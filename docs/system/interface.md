@@ -11,23 +11,24 @@ The helper's side of the API is not built yet. Until it is, the interface runs a
 
 ## Folders
 
-| Folder in `ui/src` | Holds                                                                                                                       | Rule                       |
-| ------------------ | --------------------------------------------------------------------------------------------------------------------------- | -------------------------- |
-| `lib/messages`     | A Zod schema for each message and row the helper sends                                                                      | The only place they are    |
-| `lib/data`         | The connection, the row store and what keeps them in step                                                                   | No Svelte                  |
-| `lib/chats`        | Groups, the thread, the queue, models, suggestions, attachments, approvals, question forms, times, and the Markdown cleaner | Plain functions, no Svelte |
-| `lib/components`   | Buttons, badges, icons, menus, notices and the chip of an attached file                                                     | Know nothing about chats   |
-| `lib/shell`        | The docks, the rules of the layout, the top bar, the chat list panel and the not-connected screen                           |                            |
-| `lib/usage`        | The Usage panel and what it reads from a plan's figures                                                                     |                            |
-| `lib/changes`      | The Changes panel, the full view and the reader of diffs                                                                    |                            |
-| `lib/chat`         | The chat view and what it draws                                                                                             |                            |
-| `lib/composer`     | The message box, its pickers and lists, and the messages that wait                                                          |                            |
-| `lib/requests`     | The cards for an approval and a question                                                                                    |                            |
-| `lib/newChat`      | The new chat screen and its folder picker                                                                                   |                            |
-| `lib/trust`        | The question about a folder that would run something                                                                        |                            |
-| `lib/desk`         | The Desk                                                                                                                    |                            |
-| `lib/styles`       | Colours, sizes and base styles                                                                                              |                            |
-| `routes`           | `/` and `/desk` for the Desk, `/new` for a new chat, `/chat/[id]` for a chat and `/chat/[id]/changes` for its changes       |                            |
+| Folder in `ui/src` | Holds                                                                                                                                               | Rule                       |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- |
+| `lib/messages`     | A Zod schema for each message and row the helper sends                                                                                              | The only place they are    |
+| `lib/data`         | The connection, the row store and what keeps them in step                                                                                           | No Svelte                  |
+| `lib/chats`        | Groups, the thread, the queue, models, suggestions, attachments, approvals, question forms, times, and the Markdown cleaner                         | Plain functions, no Svelte |
+| `lib/components`   | Buttons, badges, icons, menus, notices and the chip of an attached file                                                                             | Know nothing about chats   |
+| `lib/shell`        | The docks, the rules of the layout, the top bar, the chat list panel and the not-connected screen                                                   |                            |
+| `lib/usage`        | The Usage panel and what it reads from a plan's figures                                                                                             |                            |
+| `lib/changes`      | The Changes panel, the full view and the reader of diffs                                                                                            |                            |
+| `lib/artefacts`    | The Artefacts panel, the pane that shows one, its versions, the frame for HTML and the gallery                                                      |                            |
+| `lib/chat`         | The chat view and what it draws                                                                                                                     |                            |
+| `lib/composer`     | The message box, its pickers and lists, and the messages that wait                                                                                  |                            |
+| `lib/requests`     | The cards for an approval and a question                                                                                                            |                            |
+| `lib/newChat`      | The new chat screen and its folder picker                                                                                                           |                            |
+| `lib/trust`        | The question about a folder that would run something                                                                                                |                            |
+| `lib/desk`         | The Desk                                                                                                                                            |                            |
+| `lib/styles`       | Colours, sizes and base styles                                                                                                                      |                            |
+| `routes`           | `/` and `/desk` for the Desk, `/new` for a new chat, `/artefacts` for the gallery, `/chat/[id]` for a chat and `/chat/[id]/changes` for its changes |                            |
 
 ```mermaid
 flowchart LR
@@ -75,9 +76,10 @@ Each message is checked with its schema. A message or a row that fails is report
 ## Rows
 
 - Every row has a change number. A copy that is not newer than the one held is dropped, so rows can arrive in any order and more than once.
-- Messages and tool calls are held only for chats that have been opened. Approvals and questions are held for every chat, because `chats.list` brings the open ones for the Desk.
+- Messages and tool calls are held only for chats that have been opened. Approvals and questions are held for every chat, because `chats.list` brings the open ones for the Desk. Artefacts are too, for the gallery.
 - A changed row from before the loaded pages is held and stays out of the thread until its page is loaded.
 - `chat.changes` brings every tool call of a chat that changed a file, however old. The Changes panel shows them all, and the thread waits for their page.
+- `chat.artefacts` brings a chat's artefacts with all their versions, and `artefacts.list` those of every chat, page by page. Neither has a file's content.
 - `stream` adds text to a reply at an offset. Text already held is ignored. Text past the end of the copy held is dropped, and the next `changed` brings the whole row.
 - `gone` drops a chat's rows. The list is read again, and the chat too if it is open and still exists.
 
@@ -90,6 +92,7 @@ Each message is checked with its schema. A message or a row that fails is report
 - A turn's finished tool calls are one line that opens to the calls. A call that is still running has its own row with a clock.
 - A turn that is running with no call in progress ends with "Working" and its time. One that failed, was cancelled or was cut short says so.
 - What a subagent wrote is counted and not drawn.
+- An artefact that the turn made or changed has a line after the tool calls, at the last version of that turn.
 - An approval or a question that waits is a card at the end of its turn. The call it is for is not drawn beside it.
 - Once answered, it is one line. When the turn ends, the line of an approval that was allowed goes, because its call is with the others. A denied one stays.
 
@@ -203,7 +206,7 @@ An open chat is marked as seen up to its latest change, when its turn has ended 
 
 ## Panels
 
-A panel is one component that draws itself inside `Panel`. There are three: Chats, Usage and Changes. Each one sits in the left, right or bottom dock.
+A panel is one component that draws itself inside `Panel`. There are four: Chats, Usage, Changes and Artefacts. Each one sits in the left, right or bottom dock.
 
 | Action           | With the pointer              | With the keyboard or by touch                                               |
 | ---------------- | ----------------------------- | --------------------------------------------------------------------------- |
@@ -277,6 +280,65 @@ sequenceDiagram
 - "Show in chat" opens the chat at the call, and loads older pages until the call is among them. A subagent's call is not drawn in the thread, so the link leads to the tool calls of its turn.
 - On a phone the list and a file are separate screens.
 
+## Artefacts
+
+An artefact is a file an agent makes to be looked at. The panel lists the open chat's, with the newest first. The gallery at `/artefacts` has those of every chat, by project.
+
+An open artefact is in the address of its chat, as `?artefact=<id>&version=<number>`. Without a version it shows the newest, also when a newer one is made. A line in the thread always names its version.
+
+- The panel shows the open artefact in place of its list, and its dock gets wider. The other panels in that dock are folded to make room, except the chat list. This is not saved in the layout.
+- On a phone the artefact has a screen of its own.
+- An older version has a line over it that says so and leads to the newest.
+- The content is fetched when the artefact is opened.
+
+`chooseDisplay` decides how a version is shown:
+
+| Kind       | Shown as                                                    |
+| ---------- | ----------------------------------------------------------- |
+| `markdown` | Markdown up to 512 KB, text up to 2 MB, then a download     |
+| `text`     | Text up to 2 MB, then a download                            |
+| `image`    | A picture up to 25 MB, then a download                      |
+| `html`     | A page in a [sandboxed frame](#html-artefacts), at any size |
+| `other`    | A download                                                  |
+
+## HTML artefacts
+
+An HTML artefact can hold anything an agent read, so it is kept apart from the interface. It is never put in the interface's own page. It is shown in a frame from the helper's second port, which serves artefacts and nothing else.
+
+```mermaid
+sequenceDiagram
+  participant Interface
+  participant API as Helper, first port
+  participant Pages as Helper, second port
+  Interface->>API: artefact.open, with the artefact and the version
+  API-->>Interface: an address that works once
+  Interface->>Pages: the frame asks for the address
+  Pages-->>Interface: the page, with its sandbox headers
+  Note over Interface: Allow scripts
+  Interface->>API: artefact.setScripts
+  API-->>Interface: changed, with the artefact
+  Interface->>API: artefact.open, for a new address
+```
+
+Scripts are off until they are allowed for that artefact. The choice covers all its versions, and the pane says which it is.
+
+| Layer                                                | Stops                                                                                                              |
+| ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| A port of its own                                    | The page having the interface's origin, also if a sandbox fails                                                    |
+| `sandbox` on the frame, with at most `allow-scripts` | Scripts, forms, new windows, downloads and moving the window. With no `allow-same-origin`, all storage and cookies |
+| `sandbox` in the page's `Content-Security-Policy`    | The same, when the page is in its own tab with no frame around it                                                  |
+| `default-src 'none'` in that policy                  | Requests and sockets, to the API as well as to the web. Styles, scripts and pictures have to be in the page        |
+| `Connection-Allowlist: ()`                           | WebRTC, name lookups and links, which the policy doesn't cover. Chrome has it from version 152                     |
+| `frame-src` in the interface's policy                | The frame going to any address but the second port                                                                 |
+| `frame-ancestors` in the page's policy               | Another site showing the page in a frame                                                                           |
+| An address with 256 random bits that works once      | Another program finding a page by its address                                                                      |
+
+`allow-same-origin` is never used, because a page that has it could read what the browser keeps for the second port.
+
+"Open in tab" asks for an address of its own, so loading that tab again shows nothing. In a browser without `Connection-Allowlist`, a page in its own tab can still reach an outside address by a link or by moving itself. The pane says so beside the button.
+
+`ui/tests/fakeHelper/artefactServer.ts` has the full headers. `ui/tests/sandbox.e2e.ts` opens a hostile page with scripts off, with scripts on and in its own tab, and checks that nothing gets out.
+
 ## Look
 
 - Colours are custom properties in `tokens.css`, each with a light and a dark value in `light-dark()`. The theme follows the system.
@@ -292,7 +354,7 @@ The build works with a policy that allows the app's own files only. The page tha
 - The start script that SvelteKit writes into `index.html`. It changes with each build, so it is worked out from the file.
 - A style attribute that SvelteKit puts on the element that reads out page titles. It needs `style-src-attr 'unsafe-hashes'` with that hash. `ui/tests/fakeHelper/server.ts` has the full policy.
 
-The policy also needs `manifest-src 'self'`.
+The policy also needs `manifest-src 'self'`, and `frame-src` with the origin of the artefacts port and nothing else, such as `frame-src http://127.0.0.1:4830`.
 
 A content file needs a policy of its own that allows nothing, and `nosniff`. Only an image is served with its own type.
 
@@ -313,6 +375,8 @@ Vite is told never to put a small file inside the stylesheet, because the policy
 A slash command, or a message with files, gets a reply that names them. Sonnet 5.6 is offered by two agents. The chat with a script for a title also has a command and a file with one.
 
 The chat "Tide alerts" has changes to three files, one of them by a subagent, and tokens of two agents. The first turn of "Station names" has a change of 1,200 lines. The saved layout is kept until the fake helper stops.
+
+The chat "Tide alerts" has an HTML, a Markdown and an image artefact, each with several versions. The chat with a script for a title has an HTML artefact that tries to get out of its frame. HTML artefacts are served from the port after the API's.
 
 A new chat in `~/orchard` with Claude Code asks for trust first. In the chat "Fog bell" another window always answers first. The fake helper is a test tool and is not part of the build.
 

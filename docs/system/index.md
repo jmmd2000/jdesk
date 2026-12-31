@@ -5,7 +5,7 @@ tags: [ai_made, jdesk, docs]
 
 # jdesk system docs
 
-jdesk is a desktop app for chatting with Claude Code, Codex and Antigravity from one window. A helper written in Rust runs as a service in WSL, and an interface built with SvelteKit runs in a browser. The helper starts, keeps a database with backups and reports its own state. It runs no agents and has no API yet. The interface starts chats, sends messages, answers approvals and questions, shows usage and changed files in panels that can be moved, and runs against a fake helper with made-up chats.
+jdesk is a desktop app for chatting with Claude Code, Codex and Antigravity from one window. A helper written in Rust runs as a service in WSL, and an interface built with SvelteKit runs in a browser. The helper starts, keeps a database with backups and reports its own state. It runs no agents and has no API yet. The interface starts chats, sends messages, answers approvals and questions, shows usage, changed files and artefacts in panels that can be moved, and runs against a fake helper with made-up chats.
 
 These docs describe the commit before the one that last changed them (2026-12-31, version 0.1.0). Where the code and an older doc disagree, the code wins.
 
@@ -37,7 +37,7 @@ The interface talks only to the helper. The helper uses the two libraries. Today
 ## Map of the docs
 
 - [Architecture](architecture.md): the crates and folders, and which may use which.
-- [Interface](interface.md): the folders, the connection, the rows, the thread, messages, approvals and questions, the Desk, the panels, usage, changes and the content policy.
+- [Interface](interface.md): the folders, the connection, the rows, the thread, messages, approvals and questions, the Desk, the panels, usage, changes, artefacts, how HTML artefacts are kept apart and the content policy.
 - [Config](config.md): every environment variable, the instances and what the data folder holds.
 - [Operations](operations.md): local set-up, running the helper, installing and uninstalling, commands, the commit hooks and the tests.
 - [Decisions](decisions.md): why things are the way they are, and the alternatives turned down.
