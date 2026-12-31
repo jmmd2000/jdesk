@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
-import { chatIDs, hostileTitle } from "./fakeHelper/chats";
+import { chatIDs, hostileDescription, hostileTitle } from "./fakeHelper/chats";
+import { hostileFile } from "./fakeHelper/files";
 
 /** Page errors and console errors. The browser reports a break of the content policy as a console error. */
 let problems: string[];
@@ -168,5 +169,90 @@ test("a title with a script in it is shown as text and runs nothing", async ({ p
     await expect(page.locator("main img, nav img, main script, nav script")).toHaveCount(0);
     await expect(page).toHaveTitle(/ · jdesk$/);
   }
+  expect(problems).toEqual([]);
+});
+
+/** The smallest PNG: one pixel. */
+const pixel = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+
+test("a model is picked, and one that another agent runs leaves the chat where it is", async ({ page }) => {
+  await page.goto(`/chat/${chatIDs.guide}`);
+  await page.getByRole("button", { name: "Model: Opus 5.6, Claude Code" }).click();
+  await expectNoSidewaysScroll(page);
+  await page.getByRole("menuitemradio", { name: "Haiku 5.5" }).click();
+  await page.getByRole("button", { name: "Model: Haiku 5.5, Claude Code" }).click();
+  await page.getByRole("menuitemradio", { name: "Gemini 3 Pro" }).click();
+  await expect(page.getByRole("region", { name: "Handover to Antigravity" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Model: Haiku 5.5, Claude Code" })).toBeVisible();
+
+  await page.getByRole("button", { name: /^Effort/ }).click();
+  await page.getByRole("menuitemradio", { name: "Low" }).click();
+  await expect(page.getByRole("button", { name: "Effort: Low" })).toBeVisible();
+  expect(problems).toEqual([]);
+});
+
+test("a new chat starts with the agent that runs the picked model", async ({ page }) => {
+  await page.goto("/new");
+  await page.getByRole("button", { name: /^Model/ }).click();
+  await page.getByRole("menuitemradio", { name: "Sonnet 5.6" }).last().click();
+  await page.getByLabel("Message").fill("Trim the lamp.");
+  await page.getByRole("button", { name: "Send" }).click();
+  await expect(page).toHaveURL(/\/chat\//);
+  await expect(page.getByRole("button", { name: "Model: Sonnet 5.6, Antigravity" })).toBeVisible();
+  expect(problems).toEqual([]);
+});
+
+test("a slash command and a file name are picked with the keys", async ({ page }) => {
+  await page.goto(`/chat/${chatIDs.guide}`);
+  const box = page.getByLabel("Message");
+  await box.pressSequentially("/re");
+  await expect(page.getByRole("option")).toHaveText([/^\/review/, /^\/code-review/]);
+  await expectNoSidewaysScroll(page);
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  await expect(box).toHaveValue("/code-review ");
+  await box.pressSequentially("@night");
+  await expect(page.getByRole("option")).toHaveCount(1);
+  await page.keyboard.press("Enter");
+  await expect(box).toHaveValue('/code-review @"docs/night log.md" ');
+  await page.keyboard.press("Enter");
+  await expect(page.locator(".prompt").last()).toHaveText('/code-review @"docs/night log.md"');
+  await expect(page.locator(".reply").last()).toHaveText("The command /code-review is done.");
+  expect(problems).toEqual([]);
+});
+
+test("files are attached, refused, removed and sent", async ({ page }) => {
+  await page.goto(`/chat/${chatIDs.guide}`);
+  await page.locator("input[type=file]").setInputFiles([
+    { name: "lamp.png", mimeType: "image/png", buffer: pixel },
+    { name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("The wick is short.") },
+    { name: "extra.txt", mimeType: "text/plain", buffer: Buffer.from("Not this one.") },
+    { name: "lamp.zip", mimeType: "application/zip", buffer: Buffer.from("PK\u0003\u0004\u0000") },
+  ]);
+  await expect(page.getByRole("alert")).toHaveText(/^lamp\.zip /);
+  await page.getByRole("button", { name: "Remove extra.txt" }).click();
+  await expectNoSidewaysScroll(page);
+  await page.getByRole("button", { name: "Send" }).click();
+  const sent = page.locator(".prompt").last();
+  await expect(sent.getByRole("listitem")).toHaveCount(2);
+  await expect(sent.getByText("notes.txt")).toBeVisible();
+  await expect.poll(() => sent.getByRole("img", { name: "lamp.png" }).evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(1);
+  await expect(page.getByRole("button", { name: /^Remove/ })).toHaveCount(0);
+  await expect(page.getByText("I have read lamp.png and notes.txt.")).toBeVisible();
+  expect(problems).toEqual([]);
+});
+
+test("a file name and a command description with a script in them are shown as text and run nothing", async ({ page }) => {
+  await page.goto(`/chat/${chatIDs.hostile}`);
+  const box = page.getByLabel("Message");
+  await box.fill("/fold");
+  await expect(page.getByRole("option")).toContainText(hostileDescription);
+  await box.fill("@");
+  await expect(page.getByRole("option").first()).toHaveText(hostileFile);
+  await box.fill("");
+  await page.locator("input[type=file]").setInputFiles({ name: hostileFile, mimeType: "text/plain", buffer: Buffer.from("A boat.") });
+  await expect(page.getByText(hostileFile)).toBeVisible();
+  await expect(page.locator("main img, main script")).toHaveCount(0);
+  await expect(page).toHaveTitle(/ · jdesk$/);
   expect(problems).toEqual([]);
 });

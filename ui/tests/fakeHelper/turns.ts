@@ -1,11 +1,11 @@
-import type { ApprovalRow, MessageRow, QuestionAnswer, QuestionRow, ToolCallRow, TurnRow } from "../../src/lib/messages/rows.ts";
+import type { ApprovalRow, Attachment, MessageRow, QuestionAnswer, QuestionRow, ToolCallRow, TurnRow } from "../../src/lib/messages/rows.ts";
 import { approvalOptions } from "./agents.ts";
 import { ApiError } from "./apiError.ts";
 import { baitChatID } from "./chats.ts";
 import type { FakeRecord } from "./record.ts";
 
 // Made-up agents that answer. What a prompt says decides what its turn does:
-// "command" asks for approval, "choose" asks a question, "wait" runs until it is stopped, and "fail" ends badly. A slash command is named in the reply.
+// "command" asks for approval, "choose" asks a question, "wait" runs until it is stopped, and "fail" ends badly. A slash command and the files of a message are named in the reply.
 
 const wordInterval = 60;
 /** The whole row of a growing reply is sent once for this many words. */
@@ -48,9 +48,9 @@ export class FakeTurns {
     return `${name}-${this.count}`;
   }
 
-  submit(chatID: string, text: string): void {
+  submit(chatID: string, text: string, attachments: Attachment[]): void {
     const { queue } = this.record.findChat(chatID);
-    this.record.updateChat(chatID, { queue: [...queue, { id: this.newID("prompt"), text }], last_activity_at: Date.now() });
+    this.record.updateChat(chatID, { queue: [...queue, { id: this.newID("prompt"), text, attachments }], last_activity_at: Date.now() });
     this.sendNext(chatID);
   }
 
@@ -94,7 +94,7 @@ export class FakeTurns {
   type(chatID: string, text: string, whenDone: () => void): void {
     const id = this.newID("reply");
     const turnID = this.record.findRunningTurn(chatID)?.id ?? "";
-    const row: Omit<MessageRow, "change" | "text" | "final"> = { id, turn_id: turnID, chat_id: chatID, position: this.record.nextPosition(chatID), role: "agent", subagent_id: null };
+    const row: Omit<MessageRow, "change" | "text" | "final"> = { id, turn_id: turnID, chat_id: chatID, position: this.record.nextPosition(chatID), role: "agent", subagent_id: null, attachments: [] };
     const words = text.split(/(?<=\s)/);
     let typed = "";
     let count = 0;
@@ -124,9 +124,21 @@ export class FakeTurns {
     this.record.save({ table: "turn", row: { id: prompt.id, segment_id: this.record.findSegment(chatID).id, status: "running", stalled: false, error: null, started_at: now } });
     this.record.save({
       table: "message",
-      row: { id: `${prompt.id}-text`, turn_id: prompt.id, chat_id: chatID, position: this.record.nextPosition(chatID), role: "user", subagent_id: null, text: prompt.text, final: true },
+      row: {
+        id: `${prompt.id}-text`,
+        turn_id: prompt.id,
+        chat_id: chatID,
+        position: this.record.nextPosition(chatID),
+        role: "user",
+        subagent_id: null,
+        text: prompt.text,
+        attachments: prompt.attachments,
+        final: true,
+      },
     });
-    this.play(chatID, prompt.id, prompt.text.toLowerCase());
+    const names = prompt.attachments.map(attachment => `\`${attachment.name}\``);
+    if (names.length > 0) this.type(chatID, `I have read ${names.join(" and ")}.`, () => this.closeTurn(chatID, { status: "ended" }));
+    else this.play(chatID, prompt.id, prompt.text.toLowerCase());
   }
 
   private play(chatID: string, turnID: string, text: string): void {

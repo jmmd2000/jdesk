@@ -1,11 +1,11 @@
 import type { ChatRows } from "$lib/data/rowStore";
-import type { Agent, ApprovalRow, MessageRow, QuestionRow, SegmentRow, ToolCallRow, TurnRow } from "$lib/messages/rows";
+import type { Agent, Attachment, ApprovalRow, MessageRow, QuestionRow, SegmentRow, ToolCallRow, TurnRow } from "$lib/messages/rows";
 import { approvalOutcome } from "./approvals";
 
 /** One thing the thread draws. `key` stays the same while the thing grows. */
 export type ThreadItem =
   | { type: "segment"; key: string; agent: Agent; isContinued: boolean; startedAt: number }
-  | { type: "prompt"; key: string; text: string }
+  | { type: "prompt"; key: string; text: string; attachments: Attachment[] }
   | { type: "handover"; key: string; text: string }
   | { type: "reply"; key: string; text: string; thoughts: string[] }
   /** Thinking with no reply after it yet. */
@@ -56,7 +56,7 @@ function messageItems(messages: MessageRow[]): ThreadItem[] {
         thoughts.push(message);
         break;
       case "user":
-        items.push({ type: "prompt", key: message.id, text: message.text });
+        items.push({ type: "prompt", key: message.id, text: message.text, attachments: message.attachments });
         break;
       case "handover":
         items.push({ type: "handover", key: message.id, text: message.text });

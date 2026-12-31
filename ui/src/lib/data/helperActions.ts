@@ -1,15 +1,19 @@
 import { agentsListReply, doneReply, folderFilesReply, folderInspectReply, startReply, type AgentChoice, type FolderFiles, type FolderInspection } from "$lib/messages/replies";
-import type { Agent, QuestionAnswer } from "$lib/messages/rows";
+import type { Agent, Attachment, QuestionAnswer } from "$lib/messages/rows";
 import type { HelperClient } from "./helperClient";
 
-interface NewChat {
+export interface NewMessage {
+  text: string;
+  attachments: Attachment[];
+}
+
+interface NewChat extends NewMessage {
   folder: string;
   agent: Agent;
   /** The model, the effort and the mode are null for the agent's own default. */
   model: string | null;
   effort: string | null;
   mode: string | null;
-  text: string;
 }
 
 /** What the person using the app can ask the helper to do. Each one fails with a `RequestError` or a `ConnectionLostError`. */
@@ -27,8 +31,8 @@ export class HelperActions {
     return reply.chat_id;
   }
 
-  async sendPrompt(chatID: string, text: string): Promise<void> {
-    await this.client.request("chat.prompt", { chat_id: chatID, text }, doneReply);
+  async sendPrompt(chatID: string, message: NewMessage): Promise<void> {
+    await this.client.request("chat.prompt", { chat_id: chatID, ...message }, doneReply);
   }
 
   async removePrompt(chatID: string, promptID: string): Promise<void> {

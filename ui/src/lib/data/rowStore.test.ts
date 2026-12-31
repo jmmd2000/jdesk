@@ -7,7 +7,7 @@ import { RowStore } from "./rowStore";
 function messageRow(columns: Partial<MessageRow> = {}): TableRow {
   return {
     table: "message",
-    row: { id: "message-1", change: 1, turn_id: "turn-1", chat_id: "chat-1", position: 1, role: "agent", subagent_id: null, text: "", final: false, ...columns },
+    row: { id: "message-1", change: 1, turn_id: "turn-1", chat_id: "chat-1", position: 1, role: "agent", subagent_id: null, attachments: [], text: "", final: false, ...columns },
   };
 }
 

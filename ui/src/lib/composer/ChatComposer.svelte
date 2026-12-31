@@ -96,7 +96,7 @@
       commands={session?.commands ?? []}
       folder={chat.folder}
       {hasFocus}
-      send={text => startTurn(() => helper.actions.sendPrompt(chat.id, text))}
+      send={message => startTurn(() => helper.actions.sendPrompt(chat.id, message))}
       bind:problem
     >
       {#snippet pickers()}

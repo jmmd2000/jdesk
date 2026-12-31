@@ -12,7 +12,7 @@ function turn(id: string, segmentID: string, columns: Partial<TurnRow> = {}): Tu
 }
 
 function message(id: string, turnID: string, position: number, columns: Partial<MessageRow> = {}): MessageRow {
-  return { id, change: 1, turn_id: turnID, chat_id: "chat", position, role: "agent", subagent_id: null, text: id, final: true, ...columns };
+  return { id, change: 1, turn_id: turnID, chat_id: "chat", position, role: "agent", subagent_id: null, text: id, attachments: [], final: true, ...columns };
 }
 
 function toolCall(id: string, turnID: string, position: number, columns: Partial<ToolCallRow> = {}): ToolCallRow {

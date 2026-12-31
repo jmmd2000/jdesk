@@ -42,7 +42,7 @@ class TestSocket extends EventTarget {
 }
 
 const chat = chatRow({ change: 5 });
-const message = { id: "message-1", change: 5, turn_id: "turn-1", chat_id: "chat-1", position: 1, role: "agent", subagent_id: null, text: "Twice a week", final: true };
+const message = { id: "message-1", change: 5, turn_id: "turn-1", chat_id: "chat-1", position: 1, role: "agent", subagent_id: null, attachments: [], text: "Twice a week", final: true };
 
 let sockets: TestSocket[];
 let store: RowStore;

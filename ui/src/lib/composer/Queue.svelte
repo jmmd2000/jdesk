@@ -1,6 +1,10 @@
 <script lang="ts">
+  import { showUnseen } from "$lib/chats/approvals";
   import type { WaitingMessages } from "$lib/chats/queue";
   import Button from "$lib/components/Button.svelte";
+  import type { QueuedPrompt } from "$lib/messages/rows";
+
+  const summary = ({ text, attachments }: QueuedPrompt) => [text, ...attachments.map(attachment => showUnseen(attachment.name))].filter(part => part !== "").join(" · ");
 
   let { waiting, release, remove }: { waiting: WaitingMessages; release: () => void; remove: (promptID: string) => void } = $props();
 </script>
@@ -16,7 +20,7 @@
     {#each waiting.prompts as prompt (prompt.id)}
       <li>
         <p>
-          {#if !waiting.isHeld}<b>{waiting.label}:</b>{/if}{prompt.text}
+          {#if !waiting.isHeld}<b>{waiting.label}:</b>{/if}{summary(prompt)}
         </p>
         <Button variant="quiet" onclick={() => remove(prompt.id)}>Remove</Button>
       </li>

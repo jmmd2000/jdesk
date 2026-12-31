@@ -59,3 +59,6 @@ export type FolderInspection = z.infer<typeof folderInspectReply>;
 /** Paths from the folder, with `/` between their parts. `more` means the folder has too many files to list them all. */
 export const folderFilesReply = z.object({ files: z.array(z.string()), more: z.boolean() });
 export type FolderFiles = z.infer<typeof folderFilesReply>;
+
+/** The reply to `POST /content`, which is not a message on the socket. */
+export const contentReply = z.object({ hash: z.string() });

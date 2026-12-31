@@ -8,6 +8,7 @@
   import Composer from "$lib/composer/Composer.svelte";
   import ModelPicker from "$lib/composer/ModelPicker.svelte";
   import OptionPicker from "$lib/composer/OptionPicker.svelte";
+  import type { NewMessage } from "$lib/data/helperActions";
   import { helper } from "$lib/helper.svelte";
   import type { Agent } from "$lib/messages/rows";
   import { FolderTrust } from "$lib/trust/folderTrust.svelte";
@@ -61,12 +62,12 @@
     picked = model;
   }
 
-  async function start(text: string): Promise<boolean> {
+  async function start(message: NewMessage): Promise<boolean> {
     if (folder === "") {
       isFolderOpen = true;
       return false;
     }
-    const chat = { folder, agent, model, effort, mode, text };
+    const chat = { folder, agent, model, effort, mode, ...message };
     const chatID = await trust.run(folder, agent, () => helper.actions.startChat(chat));
     if (chatID === null) return false;
     await goto(resolve("/chat/[id]", { id: chatID }));

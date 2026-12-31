@@ -6,6 +6,7 @@
   import QuestionCard from "$lib/requests/QuestionCard.svelte";
   import Fold from "./Fold.svelte";
   import Markdown from "./Markdown.svelte";
+  import Prompt from "./Prompt.svelte";
   import SegmentLine from "./SegmentLine.svelte";
   import ToolGroup from "./ToolGroup.svelte";
   import ToolRow from "./ToolRow.svelte";
@@ -24,7 +25,7 @@
     {#if item.type === "segment"}
       <SegmentLine agent={item.agent} isContinued={item.isContinued} startedAt={item.startedAt} />
     {:else if item.type === "prompt"}
-      <p>{item.text}</p>
+      <Prompt text={item.text} attachments={item.attachments} />
     {:else if item.type === "handover"}
       <Fold label="Handover" texts={[item.text]} />
     {:else if item.type === "reply"}
@@ -80,20 +81,6 @@
   .prompt + .tools,
   .prompt + .runningTool {
     margin-top: 12px;
-  }
-
-  p {
-    padding: 9px 14px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-large);
-    background: var(--background-subtle);
-    font-weight: 500;
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-
-    @media (width < 720px) {
-      padding: 10px 14px;
-    }
   }
 
   .box {

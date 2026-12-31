@@ -9,8 +9,12 @@ const rowBase = z.object({ id: z.string(), change: z.number().int() });
 export const agent = z.enum(["claude", "codex", "antigravity"]);
 export type Agent = z.infer<typeof agent>;
 
+/** An image or a file that goes with a message. `hash` is the SHA-256 of its bytes, and names it at the helper. */
+const attachment = z.object({ hash: z.string().regex(/^[0-9a-f]{64}$/), name: z.string(), mime_type: z.string(), size: z.number().int().nonnegative() });
+export type Attachment = z.infer<typeof attachment>;
+
 /** A message that waits in the helper. Its ID becomes the ID of the turn it starts. */
-const queuedPrompt = z.object({ id: z.string(), text: z.string() });
+const queuedPrompt = z.object({ id: z.string(), text: z.string(), attachments: z.array(attachment) });
 export type QueuedPrompt = z.infer<typeof queuedPrompt>;
 
 /**
@@ -86,6 +90,7 @@ const messageRow = rowBase.extend({
   role: z.enum(["user", "agent", "thought", "handover"]),
   subagent_id: z.string().nullable(),
   text: z.string(),
+  attachments: z.array(attachment),
   final: z.boolean(),
 });
 export type MessageRow = z.infer<typeof messageRow>;

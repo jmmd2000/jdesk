@@ -3,10 +3,11 @@ import { readFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import path from "node:path";
 import { WebSocketServer, type WebSocket } from "ws";
-import type { Agent, QuestionAnswer } from "../../src/lib/messages/rows.ts";
+import type { Agent, Attachment, QuestionAnswer } from "../../src/lib/messages/rows.ts";
 import { agentChoices, commands, firstChoices, homeFolder, inspectFolder, sessionOptions } from "./agents.ts";
 import { ApiError } from "./apiError.ts";
 import { chatIDs, fillRecord, liveReply } from "./chats.ts";
+import { hasContent, serveContent, storeContent } from "./content.ts";
 import { listFiles } from "./files.ts";
 import { FakeRecord } from "./record.ts";
 import { FakeTurns } from "./turns.ts";
@@ -30,7 +31,7 @@ const contentTypes: Record<string, string> = {
 interface Request {
   id: number;
   method: string;
-  params: { change?: number; before?: number | null; limit?: number } & Partial<TextParams> & { agent?: Agent; answer?: QuestionAnswer } & {
+  params: { change?: number; before?: number | null; limit?: number } & Partial<TextParams> & { agent?: Agent; answer?: QuestionAnswer; attachments?: Attachment[] } & {
       model?: string | null;
       effort?: string | null;
       mode?: string | null;
@@ -55,8 +56,14 @@ function contentPolicy(page: string): string {
   ].join("; ");
 }
 
-async function serveFile(request: IncomingMessage, response: ServerResponse): Promise<void> {
+async function serve(request: IncomingMessage, response: ServerResponse): Promise<void> {
   const { pathname } = new URL(request.url ?? "/", "http://127.0.0.1");
+  if (pathname === "/content" && request.method === "POST") return storeContent(request, response);
+  if (pathname.startsWith("/content/")) return serveContent(pathname.slice("/content/".length), response);
+  return serveFile(pathname, response);
+}
+
+async function serveFile(pathname: string, response: ServerResponse): Promise<void> {
   const file = path.join(buildFolder, pathname);
   const type = contentTypes[path.extname(file)];
   try {
@@ -90,10 +97,16 @@ function checkFolder(folder: string): string {
   return path;
 }
 
-function startChat(record: FakeRecord, turns: FakeTurns, { folder = "", agent = "claude", text = "", ...params }: Request["params"]): object {
+function checkAttachments(attachments: Attachment[]): Attachment[] {
+  if (!attachments.every(attachment => hasContent(attachment.hash))) throw new ApiError("content_missing");
+  return attachments;
+}
+
+function startChat(record: FakeRecord, turns: FakeTurns, { folder = "", agent = "claude", text = "", attachments = [], ...params }: Request["params"]): object {
   const first = firstChoices(agent);
   const path = checkFolder(folder);
   checkTrust(path, agent);
+  checkAttachments(attachments);
   const id = turns.newID("chat");
   const project = record.list("project").find(row => row.path === path);
   record.save({ table: "segment", row: { id: `${id}-segment`, chat_id: id, position: 0, agent, hidden: false, options: sessionOptions(agent), commands: commands[agent], started_at: Date.now() } });
@@ -105,7 +118,7 @@ function startChat(record: FakeRecord, turns: FakeTurns, { folder = "", agent = 
       ...{ model: params.model ?? first.model, effort: params.effort ?? first.effort, mode: params.mode ?? first.mode },
     },
   });
-  turns.submit(id, text);
+  turns.submit(id, text, attachments);
   return { chat_id: id };
 }
 
@@ -136,7 +149,7 @@ type Action = (turns: FakeTurns, params: Request["params"], record: FakeRecord) 
 
 /** The requests that only do something. */
 const actions: Record<string, Action> = {
-  "chat.prompt": (turns, { chat_id = "", text = "" }) => turns.submit(chat_id, text),
+  "chat.prompt": (turns, { chat_id = "", text = "", attachments = [] }) => turns.submit(chat_id, text, checkAttachments(attachments)),
   "chat.removePrompt": (turns, { chat_id = "", prompt_id = "" }) => turns.removePrompt(chat_id, prompt_id),
   "chat.releaseQueue": (turns, { chat_id = "" }) => turns.releaseQueue(chat_id),
   "chat.cancel": (turns, { chat_id = "" }) => turns.cancel(chat_id),
@@ -159,7 +172,7 @@ export function startFakeHelper(port: number): Server {
   const record = new FakeRecord();
   fillRecord(record, Date.now());
 
-  const server = createServer((request, response) => void serveFile(request, response));
+  const server = createServer((request, response) => void serve(request, response));
   const sockets = new WebSocketServer({ server, path: "/api" });
   const send = (socket: WebSocket, message: object) => socket.send(JSON.stringify({ jsonrpc: "2.0", ...message }));
   const broadcast = (method: string, params: object) => sockets.clients.forEach(socket => send(socket, { method, params }));

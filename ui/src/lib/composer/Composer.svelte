@@ -2,13 +2,15 @@
   import { onMount, tick, type Snippet } from "svelte";
   import Button from "$lib/components/Button.svelte";
   import Icon from "$lib/components/Icon.svelte";
+  import AttachmentChip from "$lib/components/AttachmentChip.svelte";
+  import type { NewMessage } from "$lib/data/helperActions";
   import { describeProblem } from "$lib/data/problems";
   import type { SlashCommand } from "$lib/messages/rows";
-  import { drafts } from "./drafts";
+  import { draftFor } from "./drafts.svelte";
   import Suggestions from "./Suggestions.svelte";
 
   interface Props {
-    /** Names the text that is kept while another screen is open. */
+    /** Names the draft that is kept while another screen is open. */
     draftKey: string;
     placeholder: string;
     /** What `/` lists. */
@@ -20,7 +22,7 @@
     /** What went wrong with something other than sending. */
     problem?: string | null;
     /** Returns false when the message was not sent and there is nothing to say about it. */
-    send: (text: string) => Promise<boolean>;
+    send: (message: NewMessage) => Promise<boolean>;
     pickers?: Snippet;
     actions?: Snippet;
   }
@@ -29,23 +31,21 @@
 
   // A box belongs to one chat for as long as it exists.
   // svelte-ignore state_referenced_locally
-  let text = $state(drafts.get(draftKey) ?? "");
+  const draft = draftFor(draftKey);
   let isSending = $state(false);
   let isFocused = $state(false);
   let cursor = $state(0);
   let activeID = $state<string | null>(null);
   let box: HTMLTextAreaElement;
+  let fileField: HTMLInputElement;
   let suggestions = $state<Suggestions>();
+  let isDragging = $state(false);
   const listID = $props.id();
   const isTouch = matchMedia("(pointer: coarse)").matches;
 
-  $effect(() => {
-    drafts.set(draftKey, text);
-  });
-
   // The box grows with its text, up to a third of the window.
   $effect(() => {
-    void text;
+    void draft.text;
     box.style.height = "auto";
     box.style.height = `${Math.min(box.scrollHeight, window.innerHeight / 3)}px`;
   });
@@ -55,16 +55,17 @@
   });
 
   async function submit(): Promise<void> {
-    const message = text.trim();
-    if (message === "" || isSending) return;
+    const text = draft.text.trim();
+    const { attachments } = draft;
+    if ((text === "" && attachments.length === 0) || draft.isAdding || isSending) return;
     isSending = true;
     problem = null;
     try {
-      const isSent = await send(message);
-      // What was typed while the message was on its way stays.
-      if (isSent && text.trim() === message) text = "";
-      // The box can be gone by now, and then nothing else saves its text.
-      drafts.set(draftKey, text);
+      const isSent = await send({ text, attachments });
+      if (!isSent) return;
+      // What was typed or added while the message was on its way stays.
+      if (draft.text.trim() === text) draft.text = "";
+      draft.remove(attachments);
     } catch (error) {
       problem = `Not sent. ${describeProblem(error)}.`;
     } finally {
@@ -72,12 +73,51 @@
     }
   }
 
+  async function attach(files: File[]): Promise<void> {
+    if (files.length > 0) problem = await draft.addFiles(files);
+  }
+
+  async function attachPicked(): Promise<void> {
+    const files = [...(fileField.files ?? [])];
+    // The same file can be picked again after it was removed.
+    fileField.value = "";
+    await attach(files);
+    if (!isTouch) box.focus();
+  }
+
+  /** Some apps copy a picture of the text beside the text itself, and then the text is what is wanted. */
+  async function attachPasted(event: ClipboardEvent): Promise<void> {
+    const files = [...(event.clipboardData?.files ?? [])];
+    if (files.length === 0 || event.clipboardData?.types.includes("text/plain")) return;
+    event.preventDefault();
+    await attach(files);
+  }
+
+  /** Files can be dropped anywhere in the window. Without this the browser would open them in place of the app. */
+  function allowDrop(event: DragEvent): void {
+    if (!event.dataTransfer?.types.includes("Files")) return;
+    event.preventDefault();
+    isDragging = true;
+  }
+
+  function endDrag(event: DragEvent): void {
+    if (event.relatedTarget === null) isDragging = false;
+  }
+
+  async function attachDropped(event: DragEvent): Promise<void> {
+    isDragging = false;
+    const files = [...(event.dataTransfer?.files ?? [])];
+    if (files.length === 0) return;
+    event.preventDefault();
+    await attach(files);
+  }
+
   function readCursor(): void {
     cursor = box.selectionStart;
   }
 
   async function placeSuggestion(newText: string, newCursor: number): Promise<void> {
-    text = newText;
+    draft.text = newText;
     await tick();
     box.setSelectionRange(newCursor, newCursor);
     readCursor();
@@ -95,11 +135,19 @@
   }
 </script>
 
+<svelte:window ondragover={allowDrop} ondragleave={endDrag} ondrop={attachDropped} />
 <svelte:document onselectionchange={readCursor} />
 
 {#if problem}<p role="alert">{problem}</p>{/if}
-<div class="box">
-  {#if isFocused}<Suggestions {text} {cursor} {commands} {folder} {listID} bind:activeID pick={placeSuggestion} bind:this={suggestions} />{/if}
+<div class={["box", { dragging: isDragging }]}>
+  {#if isFocused}<Suggestions text={draft.text} {cursor} {commands} {folder} {listID} bind:activeID pick={placeSuggestion} bind:this={suggestions} />{/if}
+  {#if draft.attachments.length > 0}
+    <ul>
+      {#each draft.attachments as attachment (attachment)}
+        <li><AttachmentChip {attachment} remove={() => draft.remove([attachment])} /></li>
+      {/each}
+    </ul>
+  {/if}
   <textarea
     rows="1"
     aria-label="Message"
@@ -108,13 +156,16 @@
     aria-activedescendant={activeID}
     {placeholder}
     bind:this={box}
-    bind:value={text}
+    bind:value={draft.text}
     bind:focused={isFocused}
     oninput={readCursor}
+    onpaste={attachPasted}
     onkeydown={handleKey}></textarea>
   <div class="actions">
+    <input type="file" multiple hidden bind:this={fileField} onchange={attachPicked} />
+    <Button variant="quiet" isSquare aria-label="Attach" onclick={() => fileField.click()}><Icon name="clip" /></Button>
     {@render actions?.()}
-    <Button variant="primary" isSquare aria-label="Send" disabled={isSending} onclick={submit}><Icon name="up" /></Button>
+    <Button variant="primary" isSquare aria-label="Send" disabled={isSending || draft.isAdding} onclick={submit}><Icon name="up" /></Button>
   </div>
   <div class="pickers">{@render pickers?.()}</div>
 </div>
@@ -128,16 +179,39 @@
     background: var(--background);
     box-shadow: var(--shadow-medium);
     display: grid;
-    grid-template: "text text" auto "pickers actions" auto / minmax(0, 1fr) auto;
+    grid-template: "files files" auto "text text" auto "pickers actions" auto / minmax(0, 1fr) auto;
 
-    &:has(textarea:focus-visible) {
+    &:has(textarea:focus-visible):not(.dragging) {
       border-color: var(--text-tertiary);
+    }
+
+    &.dragging {
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px var(--accent-ring);
     }
 
     @media (width < 720px) {
       padding: 4px 4px 4px 14px;
-      grid-template: "text actions" auto "pickers pickers" auto / minmax(0, 1fr) auto;
+      grid-template: "files files" auto "text actions" auto "pickers pickers" auto / minmax(0, 1fr) auto;
     }
+  }
+
+  ul {
+    grid-area: files;
+    max-height: 30dvh;
+    margin: 0 4px 10px 0;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    overflow: hidden auto;
+
+    @media (width < 720px) {
+      margin: 8px 8px 4px -4px;
+    }
+  }
+
+  li {
+    min-width: 0;
   }
 
   textarea {

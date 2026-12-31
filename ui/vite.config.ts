@@ -21,7 +21,10 @@ export default defineConfig({
   server: {
     port: 48601,
     strictPort: true,
-    proxy: { "/api": { target: `http://127.0.0.1:${fakeHelperPort}`, ws: true } },
+    proxy: {
+      "/api": { target: `http://127.0.0.1:${fakeHelperPort}`, ws: true },
+      "/content": { target: `http://127.0.0.1:${fakeHelperPort}` },
+    },
   },
   build: {
     // The content policy allows files from the app's own address only, so a small picture or font can't be put inside the stylesheet.

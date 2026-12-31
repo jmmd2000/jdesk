@@ -3,6 +3,7 @@ import { ConnectionLostError, RequestError } from "./rpcSocket";
 const problems: Record<string, string> = {
   already_answered: "Already answered",
   agent_unavailable: "The agent isn't installed",
+  content_missing: "An attachment is gone. Add it again",
   folder_changed: "The folder changed. Check the list again",
   folder_missing: "Folder not found",
   live_limit: "Too many chats are awake",

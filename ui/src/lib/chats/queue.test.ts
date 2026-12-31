@@ -5,8 +5,8 @@ import { chatRow } from "$lib/messages/testRows";
 import { waitingMessages } from "./queue";
 
 const queue = [
-  { id: "a", text: "First" },
-  { id: "b", text: "Second" },
+  { id: "a", text: "First", attachments: [] },
+  { id: "b", text: "Second", attachments: [] },
 ];
 
 function rowsWithTurns(...turns: Partial<TurnRow>[]): ChatRows {

@@ -359,7 +359,7 @@ function saveTurn(record: FakeRecord, place: TurnPlace, turn: FakeTurn): number 
   const saveMessage = (role: "user" | "agent" | "thought", text: string) =>
     record.save({
       table: "message",
-      row: { id: `${turnID}-${position}`, turn_id: turnID, chat_id: chatID, position: position++, role, subagent_id: null, text, final: true },
+      row: { id: `${turnID}-${position}`, turn_id: turnID, chat_id: chatID, position: position++, role, subagent_id: null, text, attachments: [], final: true },
     });
 
   saveMessage("user", turn.prompt);
@@ -422,7 +422,7 @@ function saveChat(record: FakeRecord, chat: FakeChat, now: number): void {
   });
   const agent = chat.segments.at(-1)?.agent ?? null;
   const isIdle = chat.state === undefined;
-  const queue = (chat.queue ?? []).map((text, index) => ({ id: `${chat.id}-waiting-${index}`, text }));
+  const queue = (chat.queue ?? []).map((text, index) => ({ id: `${chat.id}-waiting-${index}`, text, attachments: [] }));
   record.save({
     table: "chat",
     row: {
