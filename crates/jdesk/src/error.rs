@@ -48,6 +48,11 @@ pub enum HelperError {
     )]
     DidNotStart { seconds: u64, way_back: String },
 
+    #[error(
+        "an install would cut short the chats that are working, {0} in all. Wait for them or cancel them, then run it again. See them with: JDESK_INSTANCE=daily jdesk status"
+    )]
+    ChatsWorking(usize),
+
     #[error("make install has left no record on this PC, so there is nothing to undo")]
     NotInstalled,
 

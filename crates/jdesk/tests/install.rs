@@ -7,12 +7,16 @@
 #![allow(clippy::unwrap_used)]
 
 use std::fs;
+use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
 use std::os::unix::fs::PermissionsExt;
+use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::thread;
 use std::time::{Duration, Instant};
+
+use serde_json::{Value, json};
 
 /// Starts the installed program on `restart`, as systemd would.
 const SYSTEMCTL: &str = r#"
@@ -417,6 +421,46 @@ fn a_refused_backup_folder_changes_nothing() {
 
     assert_eq!(computer.snapshot(), Vec::new());
     assert!(!computer.text("calls").contains("powershell.exe"));
+}
+
+/// Answers `jdesk status` as a helper does whose one chat is in this state.
+fn answer_status(computer: &Computer, is_working: bool) {
+    let data = computer.path("home/.local/share/jdesk");
+    let ask = |text: &str| {
+        let mut stream = UnixStream::connect(data.join("helper.sock")).unwrap();
+        stream.write_all(text.as_bytes()).unwrap();
+        let mut reply = String::new();
+        BufReader::new(stream).read_line(&mut reply).unwrap();
+        reply
+    };
+    let mut status: Value = serde_json::from_str(&ask("\"Status\"\n")).unwrap();
+    status["Done"]["chats"] = json!([{ "id": "one", "folder": "/work", "is_working": is_working }]);
+
+    fs::remove_file(data.join("helper.sock")).unwrap();
+    let listener = UnixListener::bind(data.join("helper.sock")).unwrap();
+    thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        BufReader::new(&stream)
+            .read_line(&mut String::new())
+            .unwrap();
+        writeln!(stream, "{status}").unwrap();
+    });
+}
+
+#[test]
+fn an_install_waits_for_the_chats_that_work() {
+    let computer = Computer::new();
+    computer.install();
+    computer.build_interface("second build");
+    let page = ".local/lib/jdesk/interface/index.html";
+
+    answer_status(&computer, true);
+    let calls = computer.text("calls");
+    let refused = computer.try_install(&[]);
+    assert!(!refused.status.success());
+    assert!(error_text(&refused).contains("the chats that are working, 1 in all"));
+    assert_eq!(computer.text(&format!("home/{page}")), "first build");
+    assert_eq!(computer.text("calls"), calls);
 }
 
 #[test]

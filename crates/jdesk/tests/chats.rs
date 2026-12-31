@@ -379,6 +379,8 @@ fn a_turn_that_never_returns_stalls_and_a_cancel_it_ignores_ends_the_scope() {
         turns.first().is_some_and(|turn| turn["stalled"] == true)
     });
     assert_eq!(desk.scopes().len(), 1);
+    assert_eq!(desk.out_of_memory_scores(), ["800"]);
+    assert!(desk.status().contains(&format!("working  {id}")));
 
     let turn_id = desk.rows(&id, "turn")[0]["id"].clone();
     let params = json!({ "chat_id": id, "turn_id": turn_id });

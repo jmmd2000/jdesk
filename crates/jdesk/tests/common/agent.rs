@@ -4,7 +4,7 @@
 #![allow(dead_code)]
 
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::OnceLock;
 use std::thread;
@@ -154,29 +154,39 @@ impl Desk {
     }
 
     /// The lines of the chat's traces, oldest first, as `direction line`.
-    /// The compressed ones are read with the `zstd` that a trace can be read with by hand.
     pub fn trace(&self, id: &str) -> Vec<String> {
         let folder = self.helper.data().join("trace").join(id);
-        let mut lines = Vec::new();
-        let mut files: Vec<PathBuf> = fs::read_dir(&folder)
+        let mut segments: Vec<PathBuf> = fs::read_dir(&folder)
             .unwrap()
             .map(|file| file.unwrap().path())
+            .map(|file| {
+                folder.join(
+                    file.file_name()
+                        .unwrap()
+                        .to_str()
+                        .unwrap()
+                        .split('.')
+                        .next()
+                        .unwrap(),
+                )
+            })
             .collect();
-        files.sort_by_key(|file| fs::metadata(file).unwrap().created().unwrap());
-        for file in files {
-            let bytes = fs::read(&file).unwrap();
-            let text = if file.extension().is_some_and(|end| end == "zst") {
-                zstd::decode_all(bytes.as_slice()).unwrap()
-            } else {
-                bytes
-            };
-            for line in String::from_utf8(text).unwrap().lines() {
-                let line: Value = serde_json::from_str(line).unwrap();
+        segments.sort();
+        segments.dedup();
+        let mut lines: Vec<(i64, i64, String)> = Vec::new();
+        for segment in segments {
+            for line in lines_of_segment(&segment) {
                 let direction = line["direction"].as_str().unwrap();
-                lines.push(format!("{direction} {}", line["line"].as_str().unwrap()));
+                let text = format!("{direction} {}", line["line"].as_str().unwrap());
+                lines.push((
+                    line["at"].as_i64().unwrap(),
+                    line["number"].as_i64().unwrap(),
+                    text,
+                ));
             }
         }
-        lines
+        lines.sort();
+        lines.into_iter().map(|(_, _, text)| text).collect()
     }
 
     pub fn trace_has(&self, id: &str, direction: &str, text: &str) -> bool {
@@ -213,8 +223,23 @@ impl Desk {
             .collect()
     }
 
-    /// The processes whose working folder is one of this test's.
+    /// What `jdesk status` prints.
+    pub fn status(&self) -> String {
+        let mut command = crate::common::command(&self.helper.data());
+        let output = command.arg("status").output().unwrap();
+        String::from_utf8(output.stdout).unwrap()
+    }
+
+    /// The commands of the processes whose working folder is one of this test's.
     pub fn processes(&self) -> Vec<String> {
+        self.of_each_process("cmdline")
+    }
+
+    pub fn out_of_memory_scores(&self) -> Vec<String> {
+        self.of_each_process("oom_score_adj")
+    }
+
+    fn of_each_process(&self, file: &str) -> Vec<String> {
         let parent = self.helper.parent.path().canonicalize().unwrap();
         let mut found = Vec::new();
         for entry in fs::read_dir("/proc").unwrap() {
@@ -224,7 +249,8 @@ impl Desk {
                 continue;
             };
             if folder.starts_with(&parent) {
-                found.push(fs::read_to_string(path.join("cmdline")).unwrap_or_default());
+                let text = fs::read_to_string(path.join(file)).unwrap_or_default();
+                found.push(text.trim().to_string());
             }
         }
         found
@@ -235,6 +261,37 @@ impl Desk {
         self.helper.stop();
         assert_eq!(self.scopes(), Vec::<String>::new());
         assert_eq!(self.processes(), Vec::<String>::new());
+    }
+}
+
+/// The trace of a chat that is going to sleep moves from one file to the other, so this tries until it reads both.
+fn lines_of_segment(segment: &Path) -> Vec<Value> {
+    let deadline = Instant::now() + LONGEST_WAIT;
+    loop {
+        assert!(
+            Instant::now() < deadline,
+            "no trace in {}",
+            segment.display()
+        );
+        let is_moving = segment.with_extension("jsonl.partial").exists();
+        let plain = fs::read(segment.with_extension("jsonl")).unwrap_or_default();
+        let compressed = fs::read(segment.with_extension("jsonl.zst")).unwrap_or_default();
+        if !is_moving && !(plain.is_empty() && compressed.is_empty()) {
+            let mut bytes = match compressed.is_empty() {
+                true => Vec::new(),
+                false => zstd::decode_all(compressed.as_slice()).unwrap(),
+            };
+            bytes.extend(plain);
+            let text = String::from_utf8(bytes).unwrap();
+            let mut lines: Vec<Value> = text
+                .lines()
+                .map(|line| serde_json::from_str(line).unwrap())
+                .collect();
+            // A line may be in both files for a moment.
+            lines.dedup_by_key(|line| line["number"].clone());
+            return lines;
+        }
+        thread::sleep(Duration::from_millis(20));
     }
 }
 

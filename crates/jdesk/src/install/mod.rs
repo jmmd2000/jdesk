@@ -47,6 +47,7 @@ pub fn install(
     if !interface.join(PAGE).exists() {
         return Err(HelperError::NoInterface(interface.to_path_buf()));
     }
+    refuse_while_chats_work(&places.data)?;
     let mut record = Record::load(&places.record)?.unwrap_or_default();
 
     place_program_and_interface(interface, &places, &mut record)?;
@@ -77,6 +78,16 @@ pub fn install(
     record.last_start_worked = true;
     record.save(&places.record)?;
     println!("The helper is running. See it with: JDESK_INSTANCE=daily jdesk status");
+    Ok(())
+}
+
+/// The restart at the end ends every agent. A helper that gives no answer has no chats to lose.
+fn refuse_while_chats_work(data: &Path) -> Result<(), HelperError> {
+    let working =
+        control::ask::<Status>(data, &Request::Status).map_or(0, |status| status.working_chats());
+    if working > 0 {
+        return Err(HelperError::ChatsWorking(working));
+    }
     Ok(())
 }
 

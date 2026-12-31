@@ -5,6 +5,8 @@ use std::path::Path;
 use jdesk_store::{DataFolder, MetaKey, Reader, StoreError, TableSize, folder_bytes, free_bytes};
 use serde::{Deserialize, Serialize};
 
+use crate::chats::AwakeChat;
+
 const LOW_SPACE_BYTES: u64 = 20 * 1024 * 1024 * 1024;
 const DAY_MILLISECONDS: i64 = 24 * 60 * 60 * 1000;
 const BACKUP_LATE_AFTER_MILLISECONDS: i64 = 2 * DAY_MILLISECONDS;
@@ -31,6 +33,16 @@ pub struct Status {
     pub last_check_at: Option<i64>,
     pub last_check_failed_at: Option<i64>,
     pub programs: Vec<Program>,
+    /// The chats whose agent is running. An older helper says nothing of them.
+    #[serde(default)]
+    pub chats: Vec<LiveChat>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LiveChat {
+    pub id: String,
+    pub folder: String,
+    pub is_working: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -47,12 +59,24 @@ pub struct Program {
 
 impl Status {
     pub fn gather(
-        reader: &Reader,
+        reader: &mut Reader,
         address: String,
         folder: &DataFolder,
         backup_folder: &Path,
         programs: Vec<Program>,
+        awake: Vec<AwakeChat>,
     ) -> Result<Status, StoreError> {
+        let mut chats = Vec::new();
+        for AwakeChat { id, is_working } in awake {
+            // A chat that is being made has a place before it has a row.
+            if let Some(resume) = reader.resume_point(&id)? {
+                chats.push(LiveChat {
+                    id,
+                    folder: resume.chat.folder,
+                    is_working,
+                });
+            }
+        }
         let tables = reader
             .table_sizes()?
             .into_iter()
@@ -83,7 +107,13 @@ impl Status {
             last_check_at: reader.meta_time(MetaKey::LastCheckAt)?,
             last_check_failed_at: reader.meta_time(MetaKey::LastCheckFailedAt)?,
             programs,
+            chats,
         })
+    }
+
+    /// How many chats have a turn, a question or a background command under way.
+    pub fn working_chats(&self) -> usize {
+        self.chats.iter().filter(|chat| chat.is_working).count()
     }
 
     /// Everything the user should act on. `now` is in UTC milliseconds.
@@ -182,6 +212,13 @@ impl Status {
             ));
         }
 
+        lines.push(String::new());
+        lines.push(format!("Chats awake    {}", self.chats.len()));
+        for chat in &self.chats {
+            let state = if chat.is_working { "working" } else { "idle" };
+            lines.push(format!("  {state:<8} {}  in {}", chat.id, chat.folder));
+        }
+
         let mut warnings = self.warnings(now);
         warnings.extend(access_warning);
         if !warnings.is_empty() {
@@ -254,6 +291,7 @@ mod tests {
                 name: "node".to_string(),
                 path: Some("/usr/bin/node".to_string()),
             }],
+            chats: Vec::new(),
         }
     }
 

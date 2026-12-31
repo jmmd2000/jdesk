@@ -78,9 +78,12 @@ impl ControlServer {
         let folder = self.folder.clone();
         let backup_folder = self.backup_folder.clone();
         let programs = self.programs.clone();
+        let awake = self.api.chats.awake();
         self.api
             .readers
-            .read(move |reader| Status::gather(reader, address, &folder, &backup_folder, programs))
+            .read(move |reader| {
+                Status::gather(reader, address, &folder, &backup_folder, programs, awake)
+            })
             .await
     }
 
