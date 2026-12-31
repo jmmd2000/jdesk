@@ -87,7 +87,22 @@ mv ~/.local/bin/jdesk.previous ~/.local/bin/jdesk \
   && systemctl --user restart jdesk.service
 ```
 
-The previous program is always one that has worked. A retry after a failed start keeps the same one, and a first install that fails has none. If the previous program says the database is from a newer version, stop the service and replace `jdesk.sqlite` with the newest file in `backups/before-change/`.
+The previous program is always one that has worked. A retry after a failed start keeps the same one, and a first install that fails has none. If the previous program says the database is from a newer version, put an older copy back.
+
+### Restoring a copy of the database
+
+SQLite keeps two files beside the database, `jdesk.sqlite-wal` and `jdesk.sqlite-shm`. They belong to the old database and can damage the copy, so they move away with it.
+
+```bash
+systemctl --user stop jdesk.service
+cd ~/.local/share/jdesk
+mkdir replaced
+mv jdesk.sqlite* replaced/
+cp backups/before-change/<newest copy>.sqlite jdesk.sqlite
+systemctl --user start jdesk.service
+```
+
+For a daily copy, name a file in the backup folder instead. Delete `replaced` once the helper works. An open page loads everything again by itself, because the helper has a new `run_id`.
 
 ### Stopping and starting
 
