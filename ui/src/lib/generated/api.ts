@@ -42,6 +42,12 @@ export interface Methods {
   "outside.read": { params: OutsideReadParams; result: OutsideReadReply };
   "outside.follow": { params: OutsideFollowParams; result: Done };
   "outside.fork": { params: OutsideForkParams; result: Done };
+  "servers.list": { params: ServersListParams; result: ServersListReply };
+  "servers.save": { params: ServersSaveParams; result: Done };
+  "servers.remove": { params: ServersRemoveParams; result: Done };
+  "settings.get": { params: SettingsGetParams; result: SettingsGetReply };
+  "settings.set": { params: SettingsSetParams; result: Done };
+  "agents.check": { params: AgentsCheckParams; result: Done };
 }
 
 /** The first message on every connection. */
@@ -290,6 +296,12 @@ export type AgentChoice = {
    * and for an agent that never does.
    */
   plan: string | null;
+  /** The version of the agent itself, not of its adapter. Null when it is not known. */
+  version: string | null;
+  /** Whether its stored sign-in worked when it was last used. Null when it has not been used yet. */
+  is_signed_in: boolean | null;
+  /** What signs it in, to run in a terminal. Null for an agent that is not available. */
+  sign_in_command: string | null;
   options: SessionOptions;
   commands: Array<SlashCommand>;
   /** The model of its last session, to offer for a new chat. Null before the first one, like `effort`. */
@@ -496,6 +508,99 @@ export type OutsideFollowParams = {
 /** Goes on with a chat from outside in a copy of its session, which jdesk runs. */
 export type OutsideForkParams = { chat_id: string };
 
+/** Asks for the user's list of MCP servers. */
+export type ServersListParams = Record<symbol, never>;
+
+export type ServersListReply = {
+  /** In the order they were added. A secret has no text in it. */
+  servers: Array<McpServer>;
+};
+
+/** Adds a server, or replaces the one with the same ID. A chat gets it from its next start on. */
+export type ServersSaveParams = { server: McpServer };
+
+/** Takes a server off the list. One that is not there changes nothing. */
+export type ServersRemoveParams = { server_id: string };
+
+/** One MCP server. */
+export type McpServer = {
+  /** A UUID that the client makes for a new server. */
+  id: string;
+  /** Letters, digits, `-` and `_`. No two servers have the same one. */
+  name: string;
+  /** False for a server that no agent gets. */
+  is_on: boolean;
+  connection: ServerConnection;
+};
+
+/** How an agent reaches a server. */
+export type ServerConnection = { kind: "command"; command: string; arguments: Array<string>; variables: Array<ServerValue> } | { kind: "http"; address: string; headers: Array<ServerValue> };
+
+/** An environment variable of a command, or a header of an address. */
+export type ServerValue = {
+  name: string;
+  /** Null in a reply when the value is secret. Null in `servers.save` keeps the value that the server has. */
+  value: string | null;
+  is_secret: boolean;
+};
+
+/** Asks for what the user has chosen, and for what counts now. */
+export type SettingsGetParams = Record<symbol, never>;
+
+export type SettingsGetReply = { settings: Settings; idle_minutes: Limit; live_limit: Limit; backup: BackupState };
+
+/** A limit that counts now. */
+export type Limit = {
+  value: number;
+  /** The environment variable that sets it, and that wins over the user's choice. Null when it is not set. */
+  variable: string | null;
+};
+
+export type BackupState = {
+  folder: string;
+  /** False when it is inside the data folder, where one disk failure takes both. */
+  is_elsewhere: boolean;
+  /** Null when there is no such folder now. */
+  free_bytes: number | null;
+  /** Null until the first backup. */
+  last_at: number | null;
+  /** Set when the last one failed. */
+  failed_at: number | null;
+};
+
+/** Replaces what the user has chosen. It counts at once. */
+export type SettingsSetParams = { settings: Settings };
+
+/** A field that is null has not been chosen. */
+export type Settings = {
+  new_chat: NewChatSettings;
+  /** How many minutes a chat does nothing before it sleeps. */
+  idle_minutes: number | null;
+  /** How many chats may be awake at once. */
+  live_limit: number | null;
+};
+
+/** What a new chat starts with. A client puts it in `chat.start`. */
+export type NewChatSettings = {
+  /** The model with the agent that runs it. Null for those of the last chat. */
+  model: ChosenModel | null;
+  /** A level of that model. Null for that of the agent's last chat. */
+  effort: string | null;
+  mode: SharedMode;
+};
+
+export type ChosenModel = {
+  agent: Agent;
+  /** Null for the agent's own default. */
+  model: string | null;
+};
+
+/** What an agent may do without asking, under one name for every agent. */
+export type SharedMode = "ask" | "edits" | "auto" | "full" | "plan";
+
+/** Has an agent open a session with no prompt, to see whether its sign-in works. `agents.list` then has the answer. */
+export type AgentsCheckParams = { agent: Agent };
+
 /** The protocol's own version, `"2.0"` in every message. */
 export type Protocol = "2.0";
 
@@ -533,6 +638,7 @@ export type ErrorCode =
   | "unknown_chat"
   | "unknown_request"
   | "agent_unavailable"
+  | "agent_failed"
   | "option_refused"
   | "folder_missing"
   | "folder_not_trusted"
@@ -558,6 +664,7 @@ export type HelperMessage = { jsonrpc: Protocol } & (
   | { method: "behind" }
   | { method: "agents_changed" }
   | { method: "quota_changed" }
+  | { method: "settings_changed" }
   | { method: "heartbeat" }
 );
 
@@ -568,6 +675,7 @@ export type HelperEvent =
   | { method: "behind" }
   | { method: "agents_changed" }
   | { method: "quota_changed" }
+  | { method: "settings_changed" }
   | { method: "heartbeat" };
 
 /** The rows of one write, each as it is after the write. */

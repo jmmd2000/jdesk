@@ -133,7 +133,7 @@ fn is_in_settings_folder(file: &str) -> bool {
 
 /// The folder, and in a git repo each folder above it up to the repo's own, because an agent looks there too.
 /// Each comes with its path from the folder.
-fn places(folder: &Path) -> Vec<(PathBuf, String)> {
+pub fn places(folder: &Path) -> Vec<(PathBuf, String)> {
     let real = folder.canonicalize();
     let folder = real.as_deref().unwrap_or(folder);
     let depth = folder

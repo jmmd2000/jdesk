@@ -12,15 +12,18 @@ pub mod claude;
 pub mod codex;
 pub mod handover;
 pub mod line;
+pub mod mcp_server;
 pub mod note;
 pub mod options;
 pub mod outside;
+pub mod own_server;
 pub mod project;
 pub mod quota;
 pub mod record;
 pub mod recorder;
 pub mod replay;
 pub mod secrets;
+pub mod settings;
 pub mod standing_question;
 mod subagents;
 #[cfg(test)]

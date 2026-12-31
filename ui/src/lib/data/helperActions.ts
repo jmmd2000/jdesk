@@ -1,4 +1,4 @@
-import type { AgentChoice, AgentSetup, FolderFiles, FolderInspection, FoundText, HandoverPreview, Usage } from "$lib/messages/replies";
+import type { AgentChoice, AgentSetup, FolderFiles, FolderInspection, FoundText, HandoverPreview, McpServer, SavedSettings, Settings, Usage } from "$lib/messages/replies";
 import type { Agent, Attachment, QuestionAnswer, SavedLayout } from "$lib/messages/rows";
 import type { PickedModel } from "$lib/chats/models";
 import type { HelperClient } from "./helperClient";
@@ -33,6 +33,33 @@ export class HelperActions {
   async listAgents(): Promise<AgentChoice[]> {
     const reply = await this.client.request("agents.list", {});
     return reply.agents;
+  }
+
+  /** Has an agent open a session with no message. The list of agents then says whether it is signed in. */
+  async checkAgent(agent: Agent): Promise<void> {
+    await this.client.request("agents.check", { agent });
+  }
+
+  async readSettings(): Promise<SavedSettings> {
+    return this.client.request("settings.get", {});
+  }
+
+  async saveSettings(settings: Settings): Promise<void> {
+    await this.client.request("settings.set", { settings });
+  }
+
+  async listServers(): Promise<McpServer[]> {
+    const reply = await this.client.request("servers.list", {});
+    return reply.servers;
+  }
+
+  /** Adds a server, or replaces the one with its ID. A secret with a null value keeps its text. */
+  async saveServer(server: McpServer): Promise<void> {
+    await this.client.request("servers.save", { server });
+  }
+
+  async removeServer(serverID: string): Promise<void> {
+    await this.client.request("servers.remove", { server_id: serverID });
   }
 
   /** Starts a chat with its first message and returns the chat's ID. */

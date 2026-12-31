@@ -38,6 +38,11 @@ export const helper = {
     watchStatus();
     return client.plansVersion;
   },
+  /** The same for the settings and the MCP servers. */
+  get settingsVersion() {
+    watchStatus();
+    return client.settingsVersion;
+  },
   offers(feature: Feature): boolean {
     watchStatus();
     return client.offers(feature);

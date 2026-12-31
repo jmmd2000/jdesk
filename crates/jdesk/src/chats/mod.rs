@@ -50,6 +50,7 @@ use crate::projects;
 use crate::random;
 use crate::readers::Readers;
 use crate::scope::Scopes;
+use crate::servers::Servers;
 use crate::skills;
 use crate::trust::{Inspection, Trust};
 use crate::writer::Writer;
@@ -89,6 +90,7 @@ pub struct Settings {
     pub session_file: PathBuf,
     pub agents: Agents,
     pub scopes: Scopes,
+    pub servers: Arc<Servers>,
     pub live_limit: usize,
     pub idle: Duration,
     pub stall: Duration,
@@ -106,6 +108,7 @@ pub struct Services {
     session_file: PathBuf,
     agents: Agents,
     scopes: Scopes,
+    servers: Arc<Servers>,
     stall: Duration,
     places: Arc<Places>,
     trust: Trust,
@@ -156,6 +159,16 @@ impl Services {
         }))
     }
 
+    /// The version of the agent's engine. An agent with no adapter tells its version when a chat starts.
+    async fn version(&self, kind: Agent) -> Result<Option<String>, HelperError> {
+        if let Some(version) = self.agents.version(kind) {
+            return Ok(Some(version));
+        }
+        let read = self.readers.read(move |reader| reader.last_session(kind));
+        let last = read.await?;
+        Ok(last.and_then(|(segment, _)| segment.adapter_version))
+    }
+
     /// Fails for a chat that takes no prompt, and for an agent that is not there or has no such model.
     async fn check_can_take_over(
         &self,
@@ -198,7 +211,8 @@ type Tasks = Arc<Mutex<HashMap<String, mpsc::Sender<Request>>>>;
 
 pub struct Chats {
     services: Arc<Services>,
-    idle: Duration,
+    /// How long a chat may do nothing before it goes to sleep.
+    idle: Mutex<Duration>,
     /// One for each chat that has been asked for something since the helper started.
     tasks: Tasks,
     /// Held while a chat is made, so that a start and its repeat can't both make one.
@@ -229,6 +243,7 @@ impl Chats {
             session_file: settings.session_file,
             agents: settings.agents,
             scopes: settings.scopes,
+            servers: settings.servers,
             stall: settings.stall,
             places: Arc::new(Places::new(
                 settings.live_limit,
@@ -242,7 +257,7 @@ impl Chats {
         };
         Chats {
             services: Arc::new(services),
-            idle: settings.idle,
+            idle: Mutex::new(settings.idle),
             tasks,
             starting: AsyncMutex::new(()),
         }
@@ -254,7 +269,8 @@ impl Chats {
         timer.set_missed_tick_behavior(MissedTickBehavior::Delay);
         loop {
             timer.tick().await;
-            self.services.places.sleep_idle(self.idle);
+            let idle = *self.idle.lock().unwrap_or_else(PoisonError::into_inner);
+            self.services.places.sleep_idle(idle);
             outside::keep_time(&self.services);
             let awake = self.awake();
             let tasks = lock(&self.tasks);
@@ -265,6 +281,12 @@ impl Chats {
                 }
             }
         }
+    }
+
+    /// Sets when a chat sleeps and how many may be awake. It counts at once, also for the chats that are awake now.
+    pub fn set_limits(&self, idle: Duration, live_limit: usize) {
+        *self.idle.lock().unwrap_or_else(PoisonError::into_inner) = idle;
+        self.services.places.set_limit(live_limit);
     }
 
     pub fn awake(&self) -> Vec<AwakeChat> {
@@ -565,7 +587,8 @@ impl Chats {
         outside::follow(&self.services, chat_id)
     }
 
-    /// Every agent, with what its last session offered. One that has offered nothing yet is asked in the background, and
+    /// Every agent, with what its last session offered. One that has offered nothing yet, or whose sign-in has not been
+    /// used yet, is asked in the background, and
     /// `agents_changed` tells every client once it has answered.
     pub async fn agents(&self) -> Result<Vec<AgentChoice>, HelperError> {
         let mut choices = Vec::new();
@@ -573,9 +596,11 @@ impl Chats {
         for kind in Agent::ALL {
             let offer = self.services.offer(kind).await?;
             let readers = &self.services.readers;
-            let plan = readers.read(move |reader| reader.plan(kind)).await?;
+            let account =
+                readers.read(move |reader| Ok((reader.plan(kind)?, reader.is_signed_in(kind)?)));
+            let (plan, is_signed_in) = account.await?;
             let agent = self.services.agent(kind).ok();
-            if offer.is_none() && agent.is_some() {
+            if (offer.is_none() || is_signed_in.is_none()) && agent.is_some() {
                 unknown.push(kind);
             }
             let offered = offer.unwrap_or_default();
@@ -583,6 +608,11 @@ impl Chats {
                 agent: kind,
                 is_available: agent.is_some(),
                 plan,
+                version: self.services.version(kind).await?,
+                is_signed_in,
+                sign_in_command: agent
+                    .as_ref()
+                    .map(|agent| agent.sign_in_command().to_string()),
                 options: offered.options,
                 commands: offered.commands,
                 model: offered.chosen.model,
@@ -597,6 +627,11 @@ impl Chats {
         }
         offers::ask_in_background(&self.services, unknown);
         Ok(choices)
+    }
+
+    /// Has the agent open a session with no prompt, which tells whether it is signed in.
+    pub async fn check_agent(&self, kind: Agent) -> Result<(), ChatError> {
+        offers::check(&self.services, kind).await
     }
 
     pub async fn remove_prompt(&self, chat_id: &str, prompt_id: String) -> Result<(), ChatError> {
@@ -928,6 +963,7 @@ mod tests {
         let no_shell = Path::new("/usr/bin/false");
         let limit = Duration::from_secs(5);
         let (environment, _) = environment::read(no_shell, limit, &parent.join("none")).await;
+        let servers = Servers::new(&data, None, writer.clone(), log.clone());
         Chats::new(Settings {
             readers: Arc::new(Readers::new(data.clone())),
             writer,
@@ -940,6 +976,7 @@ mod tests {
                 fake: None,
             },
             scopes: Scopes::new(Instance::Test, data.root()),
+            servers: Arc::new(servers),
             data,
             live_limit: 1,
             idle: Duration::from_secs(60),

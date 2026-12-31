@@ -17,7 +17,7 @@ These docs describe the commit before the one that last changed them (2026-12-31
 | Version              | `package.json` at the root, and `Cargo.toml` at the root                                                                        |
 | Language and runtime | Rust 1.97 for the helper. TypeScript on Node 26 for the tooling                                                                 |
 | Frameworks           | Axum for the API. SvelteKit 2 with the static adapter, Svelte 5                                                                 |
-| Database             | SQLite, 23 migrations                                                                                                           |
+| Database             | SQLite, 24 migrations                                                                                                           |
 | Tests                | Rust and Vitest unit tests, tests that run the helper as a process, Playwright tests, and tests by hand against the real Claude |
 | Error tracking       | None                                                                                                                            |
 | Where it runs        | The PC it is built on. It is not deployed                                                                                       |
@@ -42,6 +42,7 @@ The interface talks only to the helper. The helper uses the two libraries, and t
 - [Data model](data-model.md): the tables, how rows are written and read, and the migrations.
 - [Chat states](chat-states.md): the phases of a chat, its rules, and the way from an agent's line to a row.
 - [Agents](agents.md): what the standard agent covers, what each of the three adds, sign-in, modes and the pinned adapters.
+- [MCP servers](mcp-servers.md): the list that every agent gets, what an agent has already, and where the tokens are.
 - [API](api.md): the routes, and every message on the WebSocket.
 - [Auth and security](auth-and-security.md): sign-in, the cookie, the header checks and the content policy.
 - [Artefacts](artefacts.md): the files agents make to be looked at, their versions, and the port that shows a page.

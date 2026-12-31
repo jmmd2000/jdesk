@@ -1,18 +1,25 @@
 //! Puts every line that passes between the helper and an agent in the trace, and gives the events in it.
 
+use std::borrow::Cow;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use jdesk_core::agent::{Agent, read_line};
 use jdesk_core::chat::{Clocks, Event};
 use jdesk_core::line::{LinePlace, RawLine, SentRequests};
+use jdesk_core::mcp_server::without_server_details;
 use jdesk_core::replay::OwnEvent;
+use jdesk_core::secrets::KnownSecrets;
 use jdesk_store::{Direction, Trace, TraceLine};
 
 use crate::clock;
 
 /// The trace of the segment that a chat is in now. The tasks that read and write the agent's lines share it.
 /// Adding a line is a short write to a file, so it is done on the async thread.
+///
+/// No line reaches the trace with a token of an MCP server in it: a line that hands servers over keeps only their names,
+/// and the text of each known secret is hidden in every line.
 pub struct LineLog {
+    secrets: KnownSecrets,
     open: Mutex<Option<OpenSegment>>,
 }
 
@@ -25,8 +32,10 @@ struct OpenSegment {
 }
 
 impl LineLog {
-    pub fn new(segment_id: String, trace: Trace) -> LineLog {
+    /// `secrets` are the tokens that the agent may know.
+    pub fn new(segment_id: String, trace: Trace, secrets: KnownSecrets) -> LineLog {
         LineLog {
+            secrets,
             open: Mutex::new(Some(OpenSegment {
                 id: segment_id,
                 trace,
@@ -36,7 +45,14 @@ impl LineLog {
         }
     }
 
-    /// Gives the events in the line, which happened at the time that the trace has for it.
+    /// A line of the agent with the known secrets hidden. Everything that comes from the agent goes through it before it is
+    /// used, so that no row and no error can have one either.
+    pub fn hide<'a>(&self, text: &'a str) -> Cow<'a, str> {
+        self.secrets.hide(text)
+    }
+
+    /// Takes a line that has been through `hide`. Gives the events in it, which happened at the time that the trace has for
+    /// it.
     pub fn heard(&self, text: &str, at: Clocks, agent: &dyn Agent, process: u32) -> Vec<Event> {
         let mut open = self.lock();
         let Some(segment) = open.as_mut() else {
@@ -54,14 +70,15 @@ impl LineLog {
     pub fn sent(&self, text: &str) {
         if let Some(segment) = self.lock().as_mut() {
             segment.sent.note_sent(text);
-            segment.add(Direction::ToAgent, text, clock::now());
+            let text = without_server_details(text);
+            segment.add(Direction::ToAgent, &self.secrets.hide(&text), clock::now());
         }
     }
 
     /// Adds a line of the agent's error output.
     pub fn note_error(&self, text: &str) {
         if let Some(segment) = self.lock().as_mut() {
-            segment.add(Direction::Stderr, text, clock::now());
+            segment.add(Direction::Stderr, &self.secrets.hide(text), clock::now());
         }
     }
 
@@ -73,7 +90,7 @@ impl LineLog {
         };
         match serde_json::to_string(event) {
             Ok(text) => {
-                segment.add(Direction::Helper, &text, at);
+                segment.add(Direction::Helper, &self.secrets.hide(&text), at);
             }
             Err(_) => segment.has_gap = true,
         }

@@ -10,7 +10,8 @@ use jdesk_core::api::{
     ChatHistoryReply, ChatSubagentsParams, ChatsListParams, Done, ErrorBody, ErrorCode, ErrorData,
     ErrorMessage, HelloParams, HelloReply, HelperEvent, HelperMessage, LayoutGetParams,
     LayoutGetReply, LayoutSetParams, METHODS, Method, OutsideFollowParams, Protocol, ReplyMessage,
-    RequestID, RequestMessage, SearchFindParams, UsageGetParams, UsageGetReply,
+    RequestID, RequestMessage, SearchFindParams, ServersListParams, ServersRemoveParams,
+    ServersSaveParams, SettingsGetParams, SettingsSetParams, UsageGetParams, UsageGetReply,
 };
 use jdesk_core::record::{Layout, Patch, Table};
 use jdesk_store::ListPlace;
@@ -25,6 +26,8 @@ use tokio::time::{Instant, interval_at};
 use super::Api;
 use super::artefacts;
 use super::chats;
+use super::servers;
+use super::settings;
 use super::sign_in::Session;
 use crate::chats::Following;
 use crate::error::HelperError;
@@ -293,6 +296,10 @@ async fn call(
             let reply = usage(api, params(request)?).await?;
             result::<UsageGetParams>(api, &reply)
         }
+        ServersListParams::NAME | ServersSaveParams::NAME | ServersRemoveParams::NAME => {
+            servers::call(api, request).await
+        }
+        SettingsGetParams::NAME | SettingsSetParams::NAME => settings::call(api, request).await,
         LayoutGetParams::NAME => {
             let LayoutGetParams {} = params(request)?;
             let read = api.readers.read(|reader| reader.layout()).await;
@@ -484,6 +491,7 @@ fn number(code: ErrorCode) -> i32 {
         | ErrorCode::UnknownRequest
         | ErrorCode::AgentUnavailable
         | ErrorCode::OptionRefused
+        | ErrorCode::AgentFailed
         | ErrorCode::FolderMissing
         | ErrorCode::FolderNotTrusted
         | ErrorCode::FolderChanged

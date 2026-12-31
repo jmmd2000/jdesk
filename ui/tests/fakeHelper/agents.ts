@@ -162,7 +162,10 @@ export const commands: Record<Agent, SlashCommand[]> = {
 export const agentChoices: AgentChoice[] = (["claude", "codex", "antigravity"] as const).map(agent => ({
   agent,
   is_available: true,
-  plan: null,
+  plan: agent === "claude" ? "Claude Pro" : null,
+  version: { claude: "2.1.355", codex: "0.180.0", antigravity: null }[agent],
+  is_signed_in: agent !== "codex",
+  sign_in_command: { claude: "claude auth login", codex: "codex login", antigravity: "agy" }[agent],
   options: sessionOptions(agent),
   commands: commands[agent],
   ...firstChoices(agent),

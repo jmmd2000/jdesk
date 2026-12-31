@@ -3,9 +3,11 @@
 use jdesk_core::api::*;
 use jdesk_core::artefact::*;
 use jdesk_core::attachment::*;
+use jdesk_core::mcp_server::*;
 use jdesk_core::options::*;
 use jdesk_core::quota::*;
 use jdesk_core::record::*;
+use jdesk_core::settings::*;
 use jdesk_core::trust::*;
 use ts_rs::{Config, TS};
 
@@ -56,6 +58,12 @@ fn main() {
     print_method::<OutsideReadParams>(&config);
     print_method::<OutsideFollowParams>(&config);
     print_method::<OutsideForkParams>(&config);
+    print_method::<ServersListParams>(&config);
+    print_method::<ServersSaveParams>(&config);
+    print_method::<ServersRemoveParams>(&config);
+    print_method::<SettingsGetParams>(&config);
+    print_method::<SettingsSetParams>(&config);
+    print_method::<AgentsCheckParams>(&config);
     println!("}}\n");
 
     print_type::<HelloParams>(&config);
@@ -124,6 +132,23 @@ fn main() {
     print_type::<OutsideReadReply>(&config);
     print_type::<OutsideFollowParams>(&config);
     print_type::<OutsideForkParams>(&config);
+    print_type::<ServersListParams>(&config);
+    print_type::<ServersListReply>(&config);
+    print_type::<ServersSaveParams>(&config);
+    print_type::<ServersRemoveParams>(&config);
+    print_type::<McpServer>(&config);
+    print_type::<ServerConnection>(&config);
+    print_type::<ServerValue>(&config);
+    print_type::<SettingsGetParams>(&config);
+    print_type::<SettingsGetReply>(&config);
+    print_type::<Limit>(&config);
+    print_type::<BackupState>(&config);
+    print_type::<SettingsSetParams>(&config);
+    print_type::<Settings>(&config);
+    print_type::<NewChatSettings>(&config);
+    print_type::<ChosenModel>(&config);
+    print_type::<SharedMode>(&config);
+    print_type::<AgentsCheckParams>(&config);
 
     print_type::<Protocol>(&config);
     print_type::<RequestID>(&config);

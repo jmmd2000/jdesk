@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 
 use super::Services;
 use super::places::SidePlace;
-use crate::acp::{AgentError, SideAgent};
+use crate::acp::{AgentError, SideAgent, shows_sign_in};
 use crate::error::HelperError;
 
 pub struct SideSession {
@@ -21,6 +21,21 @@ impl SideSession {
     /// Opens it in an empty folder, so that nothing there can run. When it fails, nothing of the agent is left.
     /// `earlier` is a session to go on with, if the agent still has it. `meta` goes with a new one.
     pub async fn open(
+        services: &Services,
+        agent: Arc<dyn Agent>,
+        place: &SidePlace,
+        earlier: Option<&str>,
+        meta: Option<Value>,
+    ) -> Result<SideSession, AgentError> {
+        let kind = agent.kind();
+        let opened = SideSession::try_open(services, agent, place, earlier, meta).await;
+        if let Some(is_signed_in) = shows_sign_in(&opened) {
+            services.writer.save_sign_in(kind, is_signed_in).await?;
+        }
+        opened
+    }
+
+    async fn try_open(
         services: &Services,
         agent: Arc<dyn Agent>,
         place: &SidePlace,

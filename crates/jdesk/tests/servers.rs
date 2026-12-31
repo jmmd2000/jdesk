@@ -1,0 +1,340 @@
+//! The user's list of MCP servers: which agent gets which of them, and where their tokens never are.
+
+// The lint allows `unwrap` in tests, but it can't tell that the helper functions here are test code.
+#![allow(clippy::unwrap_used)]
+
+#[path = "common/agent.rs"]
+mod agent;
+#[path = "common/browser.rs"]
+mod browser;
+mod common;
+
+use std::fs;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+
+use agent::{Desk, ends, says};
+use serde_json::{Value, json};
+
+/// Made up. The first one is sent with `Bearer` in front.
+const HEADER_TOKEN: &str = "made-up-lantern-4417";
+const VARIABLE_TOKEN: &str = "made-up-\"harbour\"-9023";
+
+fn http_server(id: &str, name: &str, address: &str) -> Value {
+    let header = json!({ "name": "Authorization", "value": format!("Bearer {HEADER_TOKEN}"), "is_secret": true });
+    let connection = json!({ "kind": "http", "address": address, "headers": [header] });
+    json!({ "id": id, "name": name, "is_on": true, "connection": connection })
+}
+
+fn command_server(id: &str, name: &str) -> Value {
+    let variables = json!([
+        { "name": "TIDES_TOKEN", "value": VARIABLE_TOKEN, "is_secret": true },
+        { "name": "TIDES_PLACE", "value": "pier", "is_secret": false },
+    ]);
+    let connection = json!({ "kind": "command", "command": "tide-server", "arguments": ["--port", "4"], "variables": variables });
+    json!({ "id": id, "name": name, "is_on": true, "connection": connection })
+}
+
+fn save(desk: &mut Desk, server: &Value) {
+    let saved = desk
+        .client
+        .result("servers.save", json!({ "server": server }));
+    assert_eq!(saved, json!({}));
+}
+
+/// A helper whose agents have this home folder, both for their own config and for what the fake agent writes down.
+fn open(home: &Path) -> Desk {
+    let home = home.display().to_string();
+    Desk::open_with(vec![("HOME", home.clone()), ("FAKE_AGENT_HOME", home)])
+}
+
+/// What came with each session that was opened, as the fake agent wrote it down, oldest first.
+fn sessions(home: &Path) -> Vec<Value> {
+    let text = fs::read_to_string(home.join("servers.txt")).unwrap_or_default();
+    // The last line may be half written.
+    text.lines()
+        .filter_map(|line| serde_json::from_str(line).ok())
+        .collect()
+}
+
+/// Whether a session belongs to no chat. Its folder is then one of the helper's own empty ones.
+fn is_beside(session: &Value) -> bool {
+    session["folder"].as_str().unwrap().contains("/empty/")
+}
+
+/// The servers that came with each session of a chat, oldest first.
+fn handed(home: &Path) -> Vec<Vec<Value>> {
+    let of_chats = sessions(home)
+        .into_iter()
+        .filter(|session| !is_beside(session));
+    of_chats
+        .map(|session| session["servers"].as_array().unwrap().clone())
+        .collect()
+}
+
+fn names(servers: &[Value]) -> Vec<&str> {
+    servers
+        .iter()
+        .map(|server| server["name"].as_str().unwrap())
+        .collect()
+}
+
+/// Every file below the folder.
+fn files_in(folder: &Path) -> Vec<PathBuf> {
+    let mut files = Vec::new();
+    for entry in fs::read_dir(folder).unwrap() {
+        let entry = entry.unwrap();
+        let kind = entry.file_type().unwrap();
+        if kind.is_dir() {
+            files.extend(files_in(&entry.path()));
+        } else if kind.is_file() {
+            files.push(entry.path());
+        }
+    }
+    files
+}
+
+/// The files of the data folder that have one of the tokens in them, packed files included.
+fn files_with_a_token(data: &Path) -> Vec<PathBuf> {
+    // The second one has quotes in it, so its last word stands for it in any way of writing it.
+    let tokens = [HEADER_TOKEN, "harbour"];
+    let has_token = |file: &PathBuf| {
+        let mut bytes = fs::read(file).unwrap();
+        if file.extension().is_some_and(|extension| extension == "zst") {
+            bytes = zstd::decode_all(bytes.as_slice()).unwrap();
+        }
+        tokens.iter().any(|token| {
+            bytes
+                .windows(token.len())
+                .any(|window| window == token.as_bytes())
+        })
+    };
+    files_in(data).into_iter().filter(has_token).collect()
+}
+
+#[test]
+fn each_agent_gets_the_servers_that_its_own_config_lacks() {
+    let home = tempfile::tempdir().unwrap();
+    let write = |file: &str, text: &str| {
+        let file = home.path().join(file);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, text).unwrap();
+    };
+    // Each has one of the servers: by its name, by its address, and by its name with another address.
+    write(
+        ".claude.json",
+        r#"{ "mcpServers": { "tides": { "command": "my-tides", "env": { "A": "b" } } } }"#,
+    );
+    write(
+        ".codex/config.toml",
+        "[mcp_servers.my-notes]\nurl = \"https://Notes.example/mcp/\"\n",
+    );
+    write(
+        ".gemini/config/mcp_config.json",
+        r#"{ "mcpServers": { "lamps": { "serverUrl": "https://other.example" } } }"#,
+    );
+    let mut desk = open(home.path());
+    save(
+        &mut desk,
+        &http_server("one", "notes", "https://notes.example/mcp"),
+    );
+    save(&mut desk, &command_server("two", "tides"));
+    save(
+        &mut desk,
+        &http_server("three", "lamps", "https://lamps.example"),
+    );
+    let mut off = http_server("four", "bells", "https://bells.example");
+    off["is_on"] = json!(false);
+    save(&mut desk, &off);
+
+    let script = json!({ "prompts": { "Hello": [says("Hello."), ends()] } });
+    for (place, (agent, expected)) in [
+        ("claude", ["notes", "lamps"]),
+        ("codex", ["tides", "lamps"]),
+        ("antigravity", ["notes", "tides"]),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let id = desk.start_chat_with(agent, &script, "Hello");
+        desk.wait_until(|desk| desk.statuses(&id) == ["ended"]);
+        assert_eq!(names(&handed(home.path())[place]), expected, "{agent}");
+    }
+    assert_eq!(
+        handed(home.path())[2],
+        [
+            json!({
+                "type": "http",
+                "name": "notes",
+                "url": "https://notes.example/mcp",
+                "headers": [{ "name": "Authorization", "value": format!("Bearer {HEADER_TOKEN}") }],
+            }),
+            json!({
+                "name": "tides",
+                "command": "tide-server",
+                "args": ["--port", "4"],
+                "env": [
+                    { "name": "TIDES_TOKEN", "value": VARIABLE_TOKEN },
+                    { "name": "TIDES_PLACE", "value": "pier" },
+                ],
+            }),
+        ]
+    );
+    desk.close();
+}
+
+#[test]
+fn a_server_in_the_folder_of_the_chat_is_not_handed_over_again() {
+    let home = tempfile::tempdir().unwrap();
+    let mut desk = open(home.path());
+    save(&mut desk, &command_server("two", "tides"));
+    let script = json!({ "prompts": { "Hello": [says("Hello."), ends()] } });
+    let folder = desk.folder("work", &script);
+    fs::create_dir(folder.join(".agents")).unwrap();
+    let own = r#"{ "mcpServers": { "tides": { "command": "own-tides" } } }"#;
+    fs::write(folder.join(".agents/mcp_config.json"), own).unwrap();
+    let params = json!({ "folder": folder, "agent": "antigravity", "text": "Hello" });
+    let started = desk.client.result("chat.start", params);
+    let id = started["chat_id"].as_str().unwrap().to_string();
+    desk.wait_until(|desk| desk.statuses(&id) == ["ended"]);
+    assert_eq!(handed(home.path())[0], Vec::<Value>::new());
+    desk.close();
+}
+
+#[test]
+fn a_session_that_belongs_to_no_chat_gets_no_server() {
+    let home = tempfile::tempdir().unwrap();
+    let mut desk = open(home.path());
+    save(&mut desk, &command_server("two", "tides"));
+    // The first list has every agent asked what it offers.
+    desk.client.result("agents.list", json!({}));
+    desk.wait_until(|_| sessions(home.path()).len() >= 3);
+    for session in sessions(home.path()) {
+        assert!(is_beside(&session));
+        assert_eq!(session["servers"], json!([]));
+    }
+    desk.wait_until(|desk| desk.times_logged("what it offers") == 3);
+    desk.close();
+}
+
+#[test]
+fn a_chat_gets_a_new_server_when_it_next_wakes() {
+    let home = tempfile::tempdir().unwrap();
+    let mut desk = open(home.path());
+    save(
+        &mut desk,
+        &http_server("one", "notes", "https://notes.example/mcp"),
+    );
+    let script = json!({ "prompts": { "Hello": [says("Hello."), ends()] } });
+    let id = desk.start_chat(&script, "Hello");
+    desk.wait_until(|desk| desk.statuses(&id) == ["ended"]);
+    save(&mut desk, &command_server("two", "tides"));
+    desk.client
+        .result("servers.remove", json!({ "server_id": "one" }));
+    let hello = json!({ "chat_id": id, "text": "Hello" });
+    desk.client.result("chat.prompt", hello.clone());
+    desk.wait_until(|desk| desk.statuses(&id) == ["ended", "ended"]);
+    // It was awake, so no session was opened.
+    assert_eq!(handed(home.path()).len(), 1);
+
+    desk.helper.restart();
+    desk.client = desk.helper.connect();
+    desk.client.result("chat.prompt", hello);
+    desk.wait_until(|desk| desk.statuses(&id).len() == 3);
+    desk.wait_until(|desk| desk.statuses(&id)[2] == "ended");
+    let handed = handed(home.path());
+    assert_eq!(handed.len(), 2);
+    assert_eq!(names(&handed[0]), ["notes"]);
+    assert_eq!(names(&handed[1]), ["tides"]);
+    assert!(desk.trace_has(&id, "to_agent", r#""method":"session/resume""#));
+    desk.close();
+}
+
+#[test]
+fn a_token_is_only_in_the_file_of_the_servers() {
+    let home = tempfile::tempdir().unwrap();
+    let mut desk = open(home.path());
+    save(
+        &mut desk,
+        &http_server("one", "notes", "https://notes.example/mcp"),
+    );
+    save(&mut desk, &command_server("two", "tides"));
+
+    // What the agent repeats goes to the trace, the database, the content files and the search.
+    let failed =
+        json!({ "fail": { "code": -32603, "message": format!("No entry with {HEADER_TOKEN}") } });
+    let script = json!({ "prompts": {
+        "Tell me": [{ "tell_servers": null }, ends()],
+        "Fail": [{ "tell_servers": null }, failed],
+    } });
+    let id = desk.start_chat(&script, "Tell me");
+    desk.wait_until(|desk| desk.statuses(&id) == ["ended"]);
+    let fail = json!({ "chat_id": id, "text": "Fail" });
+    desk.client.result("chat.prompt", fail);
+    desk.wait_until(|desk| desk.statuses(&id).len() == 2);
+    desk.wait_until(|desk| desk.statuses(&id)[1] != "running");
+    let refusing = json!({ "refuses_sessions": true });
+    let refused = desk.start_chat(&refusing, "Hello");
+    let chat = desk.wait_for_chat(&refused, |chat| !chat["last_error"].is_null());
+    let reason = chat["last_error"].as_str().unwrap();
+    assert!(reason.contains("[secret hidden]"), "{reason}");
+
+    // The agent did get them, and did repeat them.
+    let servers = handed(home.path()).remove(0);
+    assert_eq!(servers[1]["env"][0]["value"], VARIABLE_TOKEN);
+    let said = desk.messages(&id).join("\n");
+    assert!(said.contains("Bearer [secret hidden]") || said.contains("\"[secret hidden]\""));
+    assert!(desk.trace_has(&id, "stderr", "[secret hidden]"));
+    assert!(desk.trace_has(
+        &id,
+        "to_agent",
+        r#""mcpServers":[{"name":"notes"},{"name":"tides"}]"#
+    ));
+
+    // A save that fails may be one with a token in it.
+    let mut broken = http_server("three", "lamps", "https://lamps.example");
+    broken["connection"]["headers"] = json!(HEADER_TOKEN);
+    let mut short = command_server("four", "bells");
+    short["connection"]["variables"][0]["value"] = json!("bell\nharbour");
+    for server in [broken, short] {
+        let reply = desk.client.ask("servers.save", json!({ "server": server }));
+        assert_eq!(reply["error"]["data"]["code"], "bad_params");
+        let text = reply.to_string();
+        assert!(!text.contains(HEADER_TOKEN) && !text.contains("harbour"));
+    }
+    let list = desk.client.result("servers.list", json!({}));
+    let text = list.to_string();
+    assert!(!text.contains(HEADER_TOKEN) && !text.contains("harbour"));
+    let headers = &list["servers"][0]["connection"]["headers"];
+    let shown = json!([{ "name": "Authorization", "value": null, "is_secret": true }]);
+    assert_eq!(*headers, shown);
+
+    let data = desk.helper.data();
+    let file = data.join("servers.json");
+    // While the helper runs, the newest rows are in the database's log, and the traces are not packed yet.
+    assert_eq!(files_with_a_token(&data), std::slice::from_ref(&file));
+    let mode = fs::metadata(&file).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o600);
+    desk.helper.stop();
+    assert_eq!(files_with_a_token(&data), [file]);
+    desk.close();
+}
+
+#[test]
+fn a_broken_list_is_named_without_its_text_and_is_not_written_over() {
+    let home = tempfile::tempdir().unwrap();
+    let mut desk = open(home.path());
+    let file = desk.helper.data().join("servers.json");
+    let broken = format!("[{{ \"id\": \"{HEADER_TOKEN}\" ");
+    fs::write(&file, &broken).unwrap();
+    let server = command_server("two", "tides");
+    let reply = desk.client.ask("servers.save", json!({ "server": server }));
+    assert_eq!(reply["error"]["data"]["code"], "internal");
+    let script = json!({ "prompts": { "Hello": [says("Hello."), ends()] } });
+    let id = desk.start_chat(&script, "Hello");
+    desk.wait_until(|desk| desk.statuses(&id) == ["ended"]);
+    assert_eq!(fs::read_to_string(&file).unwrap(), broken);
+    let log = desk.close_and_read_log();
+    assert!(log.contains("servers.json can't be understood"), "{log}");
+    assert!(!log.contains(HEADER_TOKEN));
+}

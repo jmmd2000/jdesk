@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { MediaQuery } from "svelte/reactivity";
   import { drawDiagram, type Drawing } from "$lib/chats/diagram";
+  import { themeChoice } from "$lib/theme.svelte";
   import DrawnBlock from "./DrawnBlock.svelte";
 
   let { source }: { source: string } = $props();
@@ -10,11 +10,10 @@
 
   let drawing = $state.raw<Drawing | null>(null);
   let problem = $state<string | null>(null);
-  const isDark = new MediaQuery("prefers-color-scheme: dark");
 
   $effect(() => {
     let isCurrent = true;
-    drawDiagram(source, isDark.current).then(
+    drawDiagram(source, themeChoice.isDark).then(
       drawn => {
         if (!isCurrent) return;
         drawing = drawn;

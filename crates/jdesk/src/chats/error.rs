@@ -61,6 +61,8 @@ pub enum ChatError {
     NotOffered { option: OptionKind, value: String },
     #[error("the agent did not take the {option}: {reason}", option = .option.name())]
     OptionRefused { option: OptionKind, reason: String },
+    #[error("{0}")]
+    AgentFailed(String),
     #[error("the approval has no option {0:?}")]
     UnknownOption(String),
     #[error(transparent)]

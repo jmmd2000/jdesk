@@ -142,10 +142,13 @@ export function startFakeHelper(port: number): Server {
   };
   record.onSave = row => broadcast("changed", { change: row.row.change, rows: [row] });
   const turns = new FakeTurns(record, message => broadcast("stream", message));
-  const methods = fakeMethods(record, turns, artefactServer, chatID => {
-    const deleted = record.deleteChat(chatID);
-    broadcast("gone", deleted);
-    broadcast("changed", { change: deleted.change, rows: [] });
+  const methods = fakeMethods(record, turns, artefactServer, {
+    chatGone: chatID => {
+      const deleted = record.deleteChat(chatID);
+      broadcast("gone", deleted);
+      broadcast("changed", { change: deleted.change, rows: [] });
+    },
+    settingsChanged: () => broadcast("settings_changed"),
   });
 
   async function answer({ id, method, params }: Request): Promise<object> {

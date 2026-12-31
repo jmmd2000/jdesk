@@ -11,6 +11,11 @@
     <link rel="icon" href="%sveltekit.assets%/icon.svg" type="image/svg+xml" />
     <!-- A browser asks for a manifest without cookies unless it is told to send them. -->
     <link rel="manifest" href="%sveltekit.assets%/manifest.webmanifest" crossorigin="use-credentials" />
+    <script>
+      // Before the first paint, so that a page never flashes in the other colours.
+      const theme = localStorage.getItem("theme");
+      if (theme === "light" || theme === "dark") document.documentElement.dataset.theme = theme;
+    </script>
     %sveltekit.head%
   </head>
   <body>

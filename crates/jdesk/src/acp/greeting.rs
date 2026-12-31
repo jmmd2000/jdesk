@@ -91,6 +91,15 @@ pub fn refused(agent: &dyn Agent, what: impl Into<String>) -> impl FnOnce(Error)
     }
 }
 
+/// Whether the agent is signed in, by what came of opening a session. `None` when that does not tell.
+pub fn shows_sign_in<Opened>(opened: &Result<Opened, AgentError>) -> Option<bool> {
+    match opened {
+        Ok(_) => Some(true),
+        Err(AgentError::NotSignedIn(_)) => Some(false),
+        Err(_) => None,
+    }
+}
+
 fn not_signed_in(agent: &dyn Agent) -> AgentError {
     AgentError::NotSignedIn(sign_in_text(agent))
 }

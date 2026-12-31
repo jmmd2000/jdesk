@@ -7,13 +7,13 @@ const numbers: Partial<Record<ErrorCode, number>> = { bad_request: -32600, unkno
 export class ApiError extends Error {
   readonly code: ErrorCode;
 
-  constructor(code: ErrorCode) {
-    super(code);
+  constructor(code: ErrorCode, message: string = code) {
+    super(message);
     this.code = code;
   }
 }
 
 export function errorBody(error: unknown): ErrorBody {
   const code = error instanceof ApiError ? error.code : "internal";
-  return { code: numbers[code] ?? -32000, message: String(error), data: { code: code as ErrorCode } };
+  return { code: numbers[code] ?? -32000, message: error instanceof Error ? error.message : String(error), data: { code: code as ErrorCode } };
 }

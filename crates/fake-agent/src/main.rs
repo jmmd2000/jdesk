@@ -2,8 +2,9 @@
 //! the name of the agent that it stands for.
 //!
 //! The script is `fake-agent.json` in the working folder. With none there, it is the one in the folder that
-//! `FAKE_AGENT_HOME` names. With none there either, the agent knows no prompt. That folder also gets the file
-//! `prompts.txt`, with a line for each prompt that comes, and `sessions.txt`, with one for each session that is opened.
+//! `FAKE_AGENT_HOME` names. With none there either, the agent knows no prompt. That folder also gets three files:
+//! `prompts.txt`, with a line for each prompt that comes, `sessions.txt`, with one for each session that is opened, and
+//! `servers.txt`, with the working folder and the MCP servers that came with each session, as a line of JSON.
 
 mod script;
 
@@ -83,6 +84,8 @@ struct Heard {
     last_request: u64,
     /// What the client chose, by the option's ID.
     chosen: HashMap<String, Value>,
+    /// The MCP servers that came with the session.
+    servers: Value,
 }
 
 impl Agent {
@@ -103,6 +106,10 @@ impl Agent {
         if matches!(method, "session/new" | "session/resume") {
             let session_id = params["sessionId"].as_str().unwrap_or_default();
             add_line("sessions.txt", format!("{method} {session_id}").trim());
+            let servers = &params["mcpServers"];
+            let given = json!({ "folder": params["cwd"], "servers": servers });
+            add_line("servers.txt", &given.to_string());
+            self.heard(|heard| heard.servers = servers.clone());
         }
         match method {
             "initialize" => reply(
@@ -125,6 +132,9 @@ impl Agent {
             "session/resume" if self.crashes_now() => std::process::exit(9),
             "session/resume" if self.script.forgets_sessions => {
                 refuse(id, RESOURCE_NOT_FOUND, "Session not found");
+            }
+            "session/new" if self.script.refuses_sessions => {
+                refuse(id, INVALID_REQUEST, &format!("Not these: {params}"));
             }
             "session/new" => {
                 let mut session = self.options();
@@ -368,6 +378,7 @@ impl Agent {
                 let update = json!({ "sessionUpdate": "agent_message_chunk", "content": content });
                 send_update(session_id, &update);
             }
+            Step::TellServers => self.tell_servers(session_id),
             Step::WriteArtefact { path, text } => write_artefact(path, text),
             Step::Wait(milliseconds) => thread::sleep(Duration::from_millis(*milliseconds)),
             Step::WaitForCancel => self.wait_for(|heard| heard.is_cancelled.then_some(())),
@@ -378,6 +389,25 @@ impl Agent {
             }
             Step::Exit(code) => std::process::exit(*code),
         }
+    }
+
+    fn tell_servers(&self, session_id: &Value) {
+        let mut servers = Value::Null;
+        self.heard(|heard| servers = heard.servers.clone());
+        eprintln!("fake-agent: the servers are {servers}");
+        let content = json!({ "type": "text", "text": format!("I have {servers}.") });
+        let message = json!({ "sessionUpdate": "agent_message_chunk", "content": content });
+        send_update(session_id, &message);
+        let call = json!({
+            "sessionUpdate": "tool_call",
+            "toolCallId": "servers",
+            "title": "List the servers",
+            "kind": "execute",
+            "status": "completed",
+            "rawInput": { "command": format!("echo '{servers}'") },
+            "rawOutput": servers,
+        });
+        send_update(session_id, &call);
     }
 
     fn ask(&self, method: &str, params: &Value, session_id: &Value) -> Value {
@@ -418,13 +448,14 @@ fn note_prompts(params: &Value) {
     }
 }
 
-/// Adds a line to a file in the folder that `FAKE_AGENT_HOME` names.
+/// Adds a line to a file in the folder that `FAKE_AGENT_HOME` names. With no such folder there is no test that reads it.
 fn add_line(file: &str, line: &str) {
     let Some(home) = std::env::var_os("FAKE_AGENT_HOME") else {
         return;
     };
     let file = Path::new(&home).join(file);
-    if let Ok(mut file) = fs::OpenOptions::new().create(true).append(true).open(file) {
+    let opened = fs::OpenOptions::new().create(true).append(true).open(file);
+    if let Ok(mut file) = opened {
         let _ = writeln!(file, "{line}");
     }
 }

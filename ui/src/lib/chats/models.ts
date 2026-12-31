@@ -35,20 +35,20 @@ function compareModels(first: Option, second: Option): number {
   return 0;
 }
 
-function groupNote(choice: AgentChoice, chosenAgent: Agent, hasStarted: boolean): string | undefined {
+function groupNote(choice: AgentChoice, chosenAgent: Agent | undefined, hasStarted: boolean): string | undefined {
   if (!choice.is_available) return "Not installed";
   return hasStarted && choice.agent !== chosenAgent ? "Hands over" : undefined;
 }
 
 /** Every model under the agent that runs it. An agent that has not listed its models yet offers its default. */
-export function modelGroups(agents: AgentChoice[], chosen: PickedModel, hasStarted: boolean): ModelGroup[] {
+export function modelGroups(agents: AgentChoice[], chosen: PickedModel | null, hasStarted: boolean): ModelGroup[] {
   return agents.map(choice => {
     const listed: { value: string | null; name: string }[] = choice.options.models.length > 0 ? choice.options.models.toSorted(compareModels) : [{ value: null, name: defaultName }];
     const models = choice.is_available ? listed : [];
     return {
       agent: choice.agent,
-      note: groupNote(choice, chosen.agent, hasStarted),
-      models: models.map(({ value, name }) => ({ value, name, isChosen: choice.agent === chosen.agent && value === chosen.model })),
+      note: groupNote(choice, chosen?.agent, hasStarted),
+      models: models.map(({ value, name }) => ({ value, name, isChosen: choice.agent === chosen?.agent && value === chosen.model })),
     };
   });
 }
@@ -80,7 +80,7 @@ export function modelName(agents: AgentChoice[], { agent, model }: PickedModel):
 /** The agents with what a chat's own session offers in place of what its agent offered last. */
 export function withSession(agents: AgentChoice[], agent: Agent, options: AgentChoice["options"] | null | undefined): AgentChoice[] {
   if (!options) return agents;
-  const own: AgentChoice = { agent, is_available: true, options, commands: [], model: null, effort: null, mode: null };
+  const own: AgentChoice = { agent, is_available: true, options, commands: [], plan: null, version: null, is_signed_in: null, sign_in_command: null, model: null, effort: null, mode: null };
   if (!agents.some(choice => choice.agent === agent)) return [own, ...agents];
   return agents.map(choice => (choice.agent === agent ? own : choice));
 }

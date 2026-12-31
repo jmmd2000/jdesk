@@ -1,12 +1,12 @@
 //! The methods that ask something of a chat.
 
 use jdesk_core::api::{
-    AgentsListParams, AgentsListReply, ApprovalAnswerParams, ChatArchiveParams, ChatCancelParams,
-    ChatDeleteParams, ChatHandoverParams, ChatPreviewHandoverParams, ChatPromptParams,
-    ChatReleaseQueueParams, ChatRemovePromptParams, ChatRenameParams, ChatSeenParams,
-    ChatSetOptionParams, ChatStartParams, ChatStartReply, Done, ErrorCode, FolderFilesParams,
-    FolderFilesReply, FolderInspectParams, FolderTrustParams, Method, NoteWriteParams,
-    OutsideForkParams, OutsideReadParams, OutsideReadReply, OutsideRefreshParams,
+    AgentsCheckParams, AgentsListParams, AgentsListReply, ApprovalAnswerParams, ChatArchiveParams,
+    ChatCancelParams, ChatDeleteParams, ChatHandoverParams, ChatPreviewHandoverParams,
+    ChatPromptParams, ChatReleaseQueueParams, ChatRemovePromptParams, ChatRenameParams,
+    ChatSeenParams, ChatSetOptionParams, ChatStartParams, ChatStartReply, Done, ErrorCode,
+    FolderFilesParams, FolderFilesReply, FolderInspectParams, FolderTrustParams, Method,
+    NoteWriteParams, OutsideForkParams, OutsideReadParams, OutsideReadReply, OutsideRefreshParams,
     OutsideRefreshReply, QuestionAnswer, QuestionAnswerParams, RequestMessage,
 };
 use jdesk_core::change::Answer;
@@ -26,6 +26,10 @@ pub async fn call(api: &Api, request: &RequestMessage) -> Result<Value, ApiError
             let AgentsListParams {} = params(request)?;
             let agents = chats.agents().await.map_err(|error| failed(api, &error))?;
             return result::<AgentsListParams>(api, &AgentsListReply { agents });
+        }
+        AgentsCheckParams::NAME => {
+            let AgentsCheckParams { agent } = params(request)?;
+            chats.check_agent(agent).await
         }
         FolderInspectParams::NAME => {
             let params: FolderInspectParams = params(request)?;
@@ -174,6 +178,7 @@ fn refusal(api: &Api, error: &ChatError) -> ApiError {
         ChatError::LowMemory => ErrorCode::LowMemory,
         ChatError::ContentMissing(_) => ErrorCode::ContentMissing,
         ChatError::OptionRefused { .. } => ErrorCode::OptionRefused,
+        ChatError::AgentFailed(_) => ErrorCode::AgentFailed,
         ChatError::Own
         | ChatError::UnknownNote
         | ChatError::EmptyPrompt

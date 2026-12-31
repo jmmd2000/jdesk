@@ -9,6 +9,7 @@ use jdesk_core::change::RecordWrite;
 use jdesk_core::options::Offer;
 use jdesk_core::quota::MeterNews;
 use jdesk_core::record::{Agent, Patch};
+use jdesk_core::settings::Settings;
 use jdesk_store::{
     Applied, ContentStore, Database, FoundFile, HistoryCopy, NewIDs, RebuiltChat, RecordWriter,
     Repo, StoreError, Written,
@@ -54,6 +55,15 @@ enum Command {
     SaveMeters {
         agent: Agent,
         meters: Vec<MeterNews>,
+        reply: oneshot::Sender<Result<(), StoreError>>,
+    },
+    SaveSignIn {
+        agent: Agent,
+        is_signed_in: bool,
+        reply: oneshot::Sender<Result<(), StoreError>>,
+    },
+    SaveSettings {
+        settings: Settings,
         reply: oneshot::Sender<Result<(), StoreError>>,
     },
     Project {
@@ -189,6 +199,26 @@ impl Writer {
         Ok(())
     }
 
+    /// Keeps whether an agent's stored sign-in works. When that is news, every client is told that `agents.list` is new.
+    pub async fn save_sign_in(&self, agent: Agent, is_signed_in: bool) -> Result<(), HelperError> {
+        let (reply, saved) = oneshot::channel();
+        self.send(Command::SaveSignIn {
+            agent,
+            is_signed_in,
+            reply,
+        })?;
+        saved.await.map_err(|_| HelperError::WriterStopped)??;
+        Ok(())
+    }
+
+    /// Keeps what the user has chosen.
+    pub async fn save_settings(&self, settings: Settings) -> Result<(), HelperError> {
+        let (reply, saved) = oneshot::channel();
+        self.send(Command::SaveSettings { settings, reply })?;
+        saved.await.map_err(|_| HelperError::WriterStopped)??;
+        Ok(())
+    }
+
     /// The ID of the repo's project, which is made when the repo is new.
     pub async fn project_of(&self, repo: Repo) -> Result<String, HelperError> {
         let new_id = random::uuid()?;
@@ -250,6 +280,12 @@ impl Writer {
     /// Whether a client is connected.
     pub fn has_clients(&self) -> bool {
         self.events.receiver_count() > 0
+    }
+
+    /// Tells every client something that is no write to the database.
+    pub fn tell(&self, event: HelperEvent) {
+        // Sending fails only when no client is connected.
+        let _ = self.events.send(Arc::new(HelperMessage::new(event)));
     }
 
     fn send(&self, command: Command) -> Result<(), HelperError> {
@@ -350,6 +386,22 @@ impl Work {
                     self.send(HelperEvent::QuotaChanged);
                 }
                 let _ = reply.send(saved);
+            }
+            Command::SaveSignIn {
+                agent,
+                is_signed_in,
+                reply,
+            } => {
+                let at = clock::now_milliseconds();
+                let saved = self.database.save_sign_in(agent, is_signed_in, at);
+                let _ = reply.send(saved.map(|is_news| {
+                    if is_news {
+                        self.send(HelperEvent::AgentsChanged);
+                    }
+                }));
+            }
+            Command::SaveSettings { settings, reply } => {
+                let _ = reply.send(self.database.save_settings(&settings));
             }
             Command::Project {
                 repo,
