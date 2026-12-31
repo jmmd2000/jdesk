@@ -5,6 +5,12 @@ use std::process::{Command, Stdio};
 
 use crate::error::HelperError;
 
+/// Whether a program of this name is on the `PATH`.
+pub fn is_installed(program: &str) -> bool {
+    let folders = std::env::var_os("PATH").unwrap_or_default();
+    std::env::split_paths(&folders).any(|folder| folder.join(program).is_file())
+}
+
 /// Runs `program`, found on the `PATH`, and returns its output without the last line ending.
 /// Fails when it can't start or does not exit cleanly.
 pub fn run(program: &str, arguments: &[&str]) -> Result<String, HelperError> {

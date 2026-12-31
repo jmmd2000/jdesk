@@ -121,6 +121,18 @@ impl Desk {
         }
     }
 
+    /// Waits until the rows of a chat that sleeps say where its trace ends. That is written after its agent is gone.
+    pub fn wait_for_kept_place(&mut self, id: &str) {
+        self.wait_until(|desk| {
+            let segments = desk.rows(id, "segment");
+            let kept: i64 = segments
+                .iter()
+                .filter_map(|row| row["next_line"].as_i64())
+                .sum();
+            usize::try_from(kept).is_ok_and(|kept| kept == desk.trace(id).len())
+        });
+    }
+
     /// The chat's row, once `is_so` holds for it.
     pub fn wait_for_chat(&mut self, id: &str, is_so: impl Fn(&Value) -> bool) -> Value {
         let mut last = Value::Null;

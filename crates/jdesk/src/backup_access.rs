@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use tokio::process::Command;
 
-use crate::windows::is_on_a_drive;
+use crate::windows::{has_windows_drives, is_on_a_drive};
 
 const COMMAND_LIMIT: Duration = Duration::from_secs(10);
 
@@ -42,6 +42,9 @@ impl Access {
 
 /// `environment` is what a Windows program is started with.
 pub async fn read(folder: &Path, environment: &HashMap<String, String>) -> Access {
+    if !has_windows_drives() {
+        return Access::OwnerOnly;
+    }
     let output =
         async |program: &str, arguments: &[&str]| output(program, arguments, environment).await;
     let path = folder.display().to_string();
