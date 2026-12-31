@@ -10,14 +10,17 @@
   --text: light-dark(oklch(0.21 0.012 270), oklch(0.95 0.004 270));
   --text-secondary: light-dark(oklch(0.43 0.012 270), oklch(0.74 0.008 270));
   --text-tertiary: light-dark(oklch(0.55 0.01 270), oklch(0.6 0.008 270));
-  --accent: light-dark(oklch(0.52 0.19 268), oklch(0.72 0.14 272));
-  --accent-ring: light-dark(oklch(0.52 0.19 268 / 0.14), oklch(0.72 0.14 272 / 0.2));
+  /* The app's own accent has no hue, because a colour stands for an agent. */
+  --accent: light-dark(oklch(0.36 0.012 270), oklch(0.84 0.006 270));
+  --accent-ring: light-dark(oklch(0.36 0.012 270 / 0.12), oklch(0.84 0.006 270 / 0.18));
   --primary: light-dark(oklch(0.24 0.012 270), oklch(0.93 0.004 270));
   --on-primary: light-dark(oklch(0.985 0.002 270), oklch(0.18 0.006 270));
   /* Each is at least 3 to 1 against the background, for a border. */
   --agent-claude: light-dark(oklch(0.66 0.14 42), oklch(0.72 0.13 42));
-  --agent-codex: var(--accent);
+  --agent-codex: light-dark(oklch(0.52 0.19 268), oklch(0.72 0.14 272));
   --agent-antigravity: light-dark(oklch(0.62 0.17 255), oklch(0.72 0.13 250));
+  /* A bar that is nearly full. Its hue is further from orange than a usual red, because Claude has orange. */
+  --nearly-full: light-dark(oklch(0.53 0.22 18), oklch(0.63 0.23 16));
   --warning: light-dark(oklch(0.66 0.15 62), oklch(0.78 0.14 72));
   --work-read: light-dark(oklch(0.62 0.13 245), oklch(0.72 0.11 245));
   --work-edit: light-dark(oklch(0.6 0.13 155), oklch(0.75 0.12 155));

@@ -16,7 +16,7 @@
 
   /** A child's request shows in its parent too. */
   const asker = $derived(helper.rows.findChat(question.chat_id) ?? chat);
-  const agent = $derived(helper.rows.turnAgent(question.turn_id) ?? asker.agent);
+  const agent = $derived(helper.rows.askingAgent(question));
   const subagent = $derived(askingSubagent(question, agent ? agentNames[agent] : "the agent", asker.id === chat.id ? undefined : asker));
   const formID = $props.id();
   // A card belongs to one request for as long as it exists.

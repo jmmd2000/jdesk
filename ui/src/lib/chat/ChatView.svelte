@@ -187,7 +187,7 @@
 
 <svelte:document bind:visibilityState={visibility} />
 
-<div class="stage">
+<div class="stage" style:--agent-colour={chat.agent ? `var(--agent-${chat.agent})` : null}>
   <div class="scroller" bind:this={scroller} bind:clientHeight={scrollerHeight} onscroll={handleScroll}>
     <div class="column" bind:this={column} bind:clientHeight={columnHeight}>
       {#if history?.status === "failed"}
@@ -209,7 +209,7 @@
   {#if isArriving && chat.agent && history?.status !== "failed"}
     <ChatLoading id={chat.id} agent={chat.agent} content={column} isReady={history?.status === "ready" && (!isPartial || isTooLong)} onend={() => (isArriving = false)} />
   {:else if leftAtChange !== null}
-    <div class="newest" style:--agent-colour={chat.agent ? `var(--agent-${chat.agent})` : null}>
+    <div class="newest">
       <Button aria-label={hasNewBelow ? "Newest, with new text" : undefined} onclick={showNewest}
         >{#if hasNewBelow}<i></i>{:else}<Icon name="arrowDown" size={14} />{/if}Newest</Button
       >

@@ -17,7 +17,7 @@
   // svelte-ignore state_referenced_locally
   const answering = new Answering(request.row.id);
   const guard = new AnswerGuard();
-  const agent = $derived(helper.rows.turnAgent(request.row.turn_id) ?? chat.agent);
+  const agent = $derived(helper.rows.askingAgent(request.row));
   const refusal = $derived(request.type === "approval" ? findRefusal(request.row.options) : undefined);
 
   /** An approval with no clear way to say no is refused by stopping its turn. */

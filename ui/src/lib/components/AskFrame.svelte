@@ -6,7 +6,7 @@
     label: string;
     /** The agent that asks. The card has its colour. */
     agent?: Agent | null;
-    /** Without the accent, for a place where every card asks something. */
+    /** Without the colour, for a place where every card asks something. */
     isPlain?: boolean;
     header: Snippet;
     children: Snippet;

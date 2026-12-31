@@ -519,7 +519,7 @@ The panel asks for `usage.get` when it opens, when another chat is opened, and w
 
 The open chat comes first, then each agent's plan. The mark on a plan's bar is how much of its time has passed. A bar that is past its mark runs out before it resets, at the rate so far.
 
-- Each agent's windows are shown as the vendor reports them, with the percent used and when each resets. From 80% a window is amber.
+- Each agent's windows are shown as the vendor reports them, with the percent used and when each resets. A bar has the colour of its agent, and is red from 80% on.
 - A window is named by its length, such as "5 hours". When an agent has two of one length, the vendor's own labels are used.
 - A pool with no figure is shown only when it is used up.
 - When a window's reset time has passed since it was reported, its figure is left out until the vendor reports a new one.
@@ -611,7 +611,8 @@ Scripts are off until they are allowed for that artefact. The choice covers all 
 ## Look
 
 - Colours are custom properties in `tokens.css`, each with a light and a dark value in `light-dark()`. The theme follows the system until another is picked in the [settings](#settings).
-- Each agent has a colour, such as `--agent-claude`. What belongs to one agent sets `--agent-colour` once, and its parts read that: the message box of the picked agent, and the card of the agent that asks.
+- A colour stands for an agent. Each has one, such as `--agent-claude`. What belongs to one agent sets `--agent-colour` once, and its parts read that: the thread, the message box, the card and the badge of the agent that asks, and the bars of a plan. What belongs to no agent, such as the focus ring, has `--accent`, which has no hue.
+- The other colours say what something is: the blocks of a turn's work, added and removed lines, the marks of MCP servers, a warning, and `--nearly-full` for a bar.
 - Scrollbars are thin and in the colours of the theme, from `base.css`. The page inside an HTML artefact keeps its own.
 - Inter and Geist Mono come from Fontsource packages and are built into the app. Both have the SIL Open Font License, which allows bundling.
 - Icons are drawn in `Icon.svelte`. An agent is shown by the logo of its models: Claude, GPT or Gemini. The files are in `lib/assets/agents`, and the last two come from LobeHub Icons, under the MIT licence. The logos are trademarks of their owners.

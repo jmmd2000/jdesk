@@ -25,6 +25,11 @@
 
   /** A session from outside that was not read has no chat yet. */
   const chat = $derived(helper.rows.findChat(entry.id));
+  /** It can be a subagent's or a child's, so not always the chat's own. */
+  const askingAgent = $derived.by(() => {
+    const request = entry.state === "approval" || entry.state === "question" ? helper.rows.openRequests(entry.id)[0] : undefined;
+    return request ? helper.rows.askingAgent(request.row) : null;
+  });
   let menuPlace = $state.raw<MenuPlace | null>(null);
 
   const menuItems = $derived(chat ? chatMenuItems(chat) : sessionMenuItems(entry.id));
@@ -52,9 +57,9 @@
     {#if isStateHidden || entry.state === "idle"}
       <time datetime={new Date(entry.lastActivityAt).toISOString()}>{formatWhen(entry.lastActivityAt, now)}</time>
     {:else if entry.state === "approval"}
-      <Badge needsAnswer>Approve</Badge>
+      <Badge needsAnswer agent={askingAgent}>Approve</Badge>
     {:else if entry.state === "question"}
-      <Badge needsAnswer>Answer</Badge>
+      <Badge needsAnswer agent={askingAgent}>Answer</Badge>
     {:else}
       <Badge>{entry.state === "stopping" ? "Stopping" : "Working"}</Badge>
     {/if}

@@ -58,12 +58,12 @@
   <div class="container">
     {#if usageFigures.problem}<p role="alert">{usageFigures.problem}</p>{/if}
     <div class="parts">
-      {#if chat && chatUsage}<div class="chat"><ChatUsage title={chatTitle(chat)} usage={chatUsage} /></div>{/if}
+      {#if chat && chatUsage}<div class="chat"><ChatUsage agent={chat.agent} title={chatTitle(chat)} usage={chatUsage} /></div>{/if}
       <div class="plans">
         {#each plans as plan (plan.agent)}
           {@const isOpen = clicked[plan.agent] ?? usedAgents.includes(plan.agent)}
           {@const highest = highestLine(plan)}
-          <section class={{ isOpen }} aria-label={agentNames[plan.agent]}>
+          <section class={{ isOpen }} aria-label={agentNames[plan.agent]} style:--agent-colour="var(--agent-{plan.agent})">
             <h3>
               <button type="button" aria-expanded={isOpen} onclick={() => (clicked = { ...clicked, [plan.agent]: !isOpen })}>
                 <AgentMark agent={plan.agent} />{agentNames[plan.agent]}
