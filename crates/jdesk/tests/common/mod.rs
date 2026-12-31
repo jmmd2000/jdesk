@@ -26,8 +26,12 @@ pub fn log_text(data: &Path) -> String {
     fs::read_to_string(data.join("logs/helper.log")).unwrap_or_default()
 }
 
+/// A helper that starts on a new folder waits for the disk about 50 times. With other builds writing, that can take more
+/// than 10 seconds.
+const LONGEST_LOG_WAIT: Duration = Duration::from_secs(60);
+
 pub fn wait_for_log(data: &Path, text: &str) {
-    let deadline = Instant::now() + Duration::from_secs(10);
+    let deadline = Instant::now() + LONGEST_LOG_WAIT;
     while !log_text(data).contains(text) {
         assert!(
             Instant::now() < deadline,
