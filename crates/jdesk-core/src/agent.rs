@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 use crate::change::{Change, NewRequest, PromptEnd};
 use crate::chat::Event;
 use crate::line::{RawLine, SentRequests};
+use crate::quota::{QuotaPool, read_quota};
 use crate::record::Agent as AgentKind;
 use crate::translate::translate_standard;
 
@@ -24,10 +25,21 @@ pub trait Agent: Send + Sync {
     /// The reply is `None` for an agent that has no `auth/status`.
     fn sign_in(&self, status: Option<&Value>) -> SignIn;
 
+    /// The account the agent uses, if the line tells of it.
+    fn account(&self, line: &RawLine) -> Option<Account>;
+
+    /// Every pool of the plan, which replace the ones before, if the line tells of them.
+    fn quota(&self, line: &RawLine) -> Option<Vec<QuotaPool>>;
+
     /// The mode in which the agent asks before it acts.
     fn ask_first_mode(&self) -> &str;
 
+    /// The options of an open session that a chat can set, out of the session's `configOptions`.
+    /// Every other option is left as the agent has it.
+    fn settings(&self, config_options: &Value) -> SessionSettings;
+
     /// What one line from the agent says. `sent` tells which request a reply belongs to.
+    /// It must see each line once, in order, because a line may lean on an earlier one.
     fn translate(&self, line: &RawLine, sent: &SentRequests) -> Translated;
 
     /// Whether the line ends a turn that the agent started by itself.
@@ -38,6 +50,12 @@ pub trait Agent: Send + Sync {
 
     /// Whether the error in a reply to `session/resume` means that the session no longer exists.
     fn session_is_gone(&self, error: &Value) -> bool;
+
+    /// Whether the agent can read a chat that it did not start, without opening it, by its reply to `initialize`.
+    fn reads_outside_chats(&self, initialized: &Value) -> bool;
+
+    /// The files in a chat's folder that can make the agent run something without asking.
+    fn trust_files(&self) -> &[&str];
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -53,6 +71,39 @@ pub enum SignIn {
     Needed,
     /// The agent can't tell. A sign-in that is missing shows when the session is opened.
     Unknown,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Account {
+    pub sign_in: SignIn,
+    /// The plan's name, such as "Claude Pro".
+    pub plan: Option<String>,
+}
+
+/// The options that set the model, the effort and the mode of a session, as the agent gave them.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SessionSettings {
+    pub model: Option<Value>,
+    pub effort: Option<Value>,
+    pub mode: Option<Value>,
+}
+
+impl SessionSettings {
+    /// Finds the options whose `field` has the value given for the model, the effort and the mode, in that order.
+    pub fn find(config_options: &Value, field: &str, values: [&str; 3]) -> SessionSettings {
+        let options = config_options.as_array();
+        let [model, effort, mode] = values.map(|value| {
+            options?
+                .iter()
+                .find(|option| option[field] == value)
+                .cloned()
+        });
+        SessionSettings {
+            model,
+            effort,
+            mode,
+        }
+    }
 }
 
 /// What a line from an agent says.
@@ -135,8 +186,36 @@ impl Agent for StandardAgent {
         }
     }
 
+    fn account(&self, line: &RawLine) -> Option<Account> {
+        if line.message["method"] != "auth/status_update" {
+            return None;
+        }
+        let status = &line.message["params"];
+        let active = status["accounts"]
+            .as_array()
+            .and_then(|accounts| accounts.iter().find(|account| account["active"] == true));
+        Some(Account {
+            sign_in: self.sign_in(Some(status)),
+            plan: active
+                .and_then(|account| account["label"].as_str())
+                .map(str::to_string),
+        })
+    }
+
+    fn quota(&self, line: &RawLine) -> Option<Vec<QuotaPool>> {
+        read_quota(line)
+    }
+
     fn ask_first_mode(&self) -> &str {
         "default"
+    }
+
+    fn settings(&self, config_options: &Value) -> SessionSettings {
+        SessionSettings::find(
+            config_options,
+            "category",
+            ["model", "thought_level", "mode"],
+        )
     }
 
     fn translate(&self, line: &RawLine, sent: &SentRequests) -> Translated {
@@ -154,6 +233,14 @@ impl Agent for StandardAgent {
     fn session_is_gone(&self, error: &Value) -> bool {
         const RESOURCE_NOT_FOUND: i64 = -32002;
         error["code"] == RESOURCE_NOT_FOUND
+    }
+
+    fn reads_outside_chats(&self, _initialized: &Value) -> bool {
+        false
+    }
+
+    fn trust_files(&self) -> &[&str] {
+        &[]
     }
 }
 
