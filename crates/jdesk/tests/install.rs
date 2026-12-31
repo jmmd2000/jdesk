@@ -7,6 +7,7 @@
 #![allow(clippy::unwrap_used)]
 
 use std::fs;
+use std::net::TcpListener;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -25,7 +26,7 @@ case "$2" in
   stop) stop_helper ;;
   restart)
     stop_helper
-    JDESK_INSTANCE=daily SHELL=/usr/bin/false PATH=/usr/bin:/bin \
+    JDESK_INSTANCE=daily JDESK_PORT=$(/usr/bin/cat "$ROOT/port") SHELL=/usr/bin/false PATH=/usr/bin:/bin \
       "$HOME/.local/bin/jdesk" serve > /dev/null 2>&1 &
     echo $! > "$ROOT/helper.pid"
     ;;
@@ -72,6 +73,10 @@ impl Computer {
             fs::create_dir_all(computer.path(folder)).unwrap();
         }
         fs::create_dir_all(computer.path("drive_c/Users/Some One")).unwrap();
+        // The daily port is fixed, and these tests run side by side.
+        let free = TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = free.local_addr().unwrap().port();
+        fs::write(computer.path("port"), port.to_string()).unwrap();
         for (name, body) in [
             ("systemctl", SYSTEMCTL),
             ("loginctl", LOGINCTL),

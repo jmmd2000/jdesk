@@ -4,8 +4,6 @@
 //! from WSL that a service does not, so they go to the service in a file before the helper starts.
 
 use std::fs;
-use std::io::Write;
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::Duration;
@@ -14,6 +12,7 @@ use crate::command;
 use crate::config::ConfigError;
 use crate::environment_file;
 use crate::error::HelperError;
+use crate::private_file;
 
 /// WSL_INTEROP lets a Linux program start a Windows one, and PATH holds the Windows folders.
 /// The `code` command reads WSL_DISTRO_NAME to know it is in WSL.
@@ -39,28 +38,14 @@ pub fn hold() -> Result<(), HelperError> {
         text.push_str(&environment_file::line(name, &value));
     }
 
-    write_whole(&file, &text)?;
+    if let Some(folder) = file.parent() {
+        fs::create_dir_all(folder).map_err(HelperError::io("create", folder))?;
+    }
+    private_file::write(&file, &text)?;
     command::run("systemctl", &["--user", "start", SERVICE])?;
 
     while fs::read_to_string(&file).is_ok_and(|current| current == text) {
         thread::sleep(LOOK_EVERY);
     }
     Ok(())
-}
-
-/// Writes the file under another name first, so the service never reads half of it.
-fn write_whole(file: &Path, text: &str) -> Result<(), HelperError> {
-    if let Some(folder) = file.parent() {
-        fs::create_dir_all(folder).map_err(HelperError::io("create", folder))?;
-    }
-    let partial = file.with_extension("partial");
-    fs::OpenOptions::new()
-        .create(true)
-        .truncate(true)
-        .write(true)
-        .mode(0o600)
-        .open(&partial)
-        .and_then(|mut handle| handle.write_all(text.as_bytes()))
-        .map_err(HelperError::io("write", &partial))?;
-    fs::rename(&partial, file).map_err(HelperError::io("rename", &partial))
 }

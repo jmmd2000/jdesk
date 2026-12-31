@@ -5,7 +5,7 @@
 
 use std::collections::HashMap;
 use std::fs;
-use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
@@ -14,6 +14,7 @@ use tokio::process::Command;
 
 use crate::clock;
 use crate::error::HelperError;
+use crate::private_file;
 
 /// The variables of a login shell. It can hold secrets, so it is never logged.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -113,16 +114,8 @@ fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
 fn save(environment: &Environment, file: &Path) -> Result<(), HelperError> {
     let text = serde_json::to_string(&environment.variables)
         .map_err(|error| HelperError::io("write", file)(error.into()))?;
-    // Made with a mode only the owner can read, because the environment can hold secrets.
-    let partial = file.with_extension("partial");
-    let mut options = fs::OpenOptions::new();
-    options.create(true).truncate(true).write(true).mode(0o600);
-    let mut handle = options
-        .open(&partial)
-        .map_err(HelperError::io("open", &partial))?;
-    std::io::Write::write_all(&mut handle, text.as_bytes())
-        .map_err(HelperError::io("write", &partial))?;
-    fs::rename(&partial, file).map_err(HelperError::io("rename", &partial))
+    // It can hold secrets.
+    private_file::write(file, &text)
 }
 
 fn load(file: &Path) -> Option<Environment> {

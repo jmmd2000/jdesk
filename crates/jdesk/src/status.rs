@@ -2,10 +2,8 @@
 
 use std::path::Path;
 
-use jdesk_store::{DataFolder, MetaKey, Reader, TableSize, folder_bytes, free_bytes};
+use jdesk_store::{DataFolder, MetaKey, Reader, StoreError, TableSize, folder_bytes, free_bytes};
 use serde::{Deserialize, Serialize};
-
-use crate::error::HelperError;
 
 const LOW_SPACE_BYTES: u64 = 20 * 1024 * 1024 * 1024;
 const DAY_MILLISECONDS: i64 = 24 * 60 * 60 * 1000;
@@ -15,6 +13,8 @@ const BACKUP_LATE_AFTER_MILLISECONDS: i64 = 2 * DAY_MILLISECONDS;
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Status {
     pub version: String,
+    /// Where a browser reaches the helper.
+    pub address: String,
     pub data_folder: String,
     pub running_since: Option<i64>,
     pub database_bytes: u64,
@@ -48,10 +48,11 @@ pub struct Program {
 impl Status {
     pub fn gather(
         reader: &Reader,
+        address: String,
         folder: &DataFolder,
         backup_folder: &Path,
         programs: Vec<Program>,
-    ) -> Result<Status, HelperError> {
+    ) -> Result<Status, StoreError> {
         let tables = reader
             .table_sizes()?
             .into_iter()
@@ -66,6 +67,7 @@ impl Status {
 
         Ok(Status {
             version: env!("CARGO_PKG_VERSION").to_string(),
+            address,
             data_folder: folder.root().display().to_string(),
             running_since: reader.meta_time(MetaKey::RunningSince)?,
             database_bytes,
@@ -135,6 +137,7 @@ impl Status {
     pub fn report(&self, now: i64, access_warning: Option<String>) -> String {
         let mut lines = vec![
             format!("jdesk {}", self.version),
+            format!("Address        {}", self.address),
             format!("Data folder    {}", self.data_folder),
             format!("Running since  {}", format_time(self.running_since)),
             String::new(),
@@ -229,6 +232,7 @@ mod tests {
     fn healthy() -> Status {
         Status {
             version: "0.1.0".to_string(),
+            address: "http://127.0.0.1:4820".to_string(),
             data_folder: "/data/jdesk_test".to_string(),
             running_since: Some(NOW - 1000),
             database_bytes: 4096,

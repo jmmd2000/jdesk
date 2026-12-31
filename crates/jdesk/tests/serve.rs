@@ -3,49 +3,20 @@
 // The lint allows `unwrap` in tests, but it can't tell that the helper functions here are test code.
 #![allow(clippy::unwrap_used)]
 
+mod common;
+
 use std::fs;
 use std::path::Path;
-use std::process::{Child, Command, ExitStatus, Stdio};
-use std::thread;
-use std::time::{Duration, Instant};
+use std::process::{Child, Command, Stdio};
+
+use common::{command, log_text, stop, wait_for_log};
 
 fn start(data: &Path) -> Child {
-    Command::new(env!("CARGO_BIN_EXE_jdesk"))
+    command(data)
         .arg("serve")
-        .env_clear()
-        .env("JDESK_INSTANCE", "test")
-        .env("JDESK_DATA", data)
-        .env("SHELL", "/bin/sh")
-        .env("PATH", "/usr/bin:/bin")
         .stderr(Stdio::null())
         .spawn()
         .unwrap()
-}
-
-fn log_text(data: &Path) -> String {
-    fs::read_to_string(data.join("logs/helper.log")).unwrap_or_default()
-}
-
-fn wait_for_log(data: &Path, text: &str) {
-    let deadline = Instant::now() + Duration::from_secs(10);
-    while !log_text(data).contains(text) {
-        assert!(
-            Instant::now() < deadline,
-            "the log never said {text:?}. It holds: {}",
-            log_text(data)
-        );
-        thread::sleep(Duration::from_millis(20));
-    }
-}
-
-fn stop(mut helper: Child, signal: &str) -> ExitStatus {
-    let killed = Command::new("kill")
-        .arg(signal)
-        .arg(helper.id().to_string())
-        .status()
-        .unwrap();
-    assert!(killed.success());
-    helper.wait().unwrap()
 }
 
 #[test]
@@ -108,15 +79,7 @@ fn stops_with_a_clear_error_when_a_setting_is_missing() {
 fn status_reports_the_running_helper_and_fails_when_none_runs() {
     let parent = tempfile::tempdir().unwrap();
     let data = parent.path().join("jdesk_test");
-    let status = || {
-        Command::new(env!("CARGO_BIN_EXE_jdesk"))
-            .arg("status")
-            .env_clear()
-            .env("JDESK_INSTANCE", "test")
-            .env("JDESK_DATA", &data)
-            .output()
-            .unwrap()
-    };
+    let status = || command(&data).arg("status").output().unwrap();
 
     let helper = start(&data);
     wait_for_log(&data, "backed up to");
@@ -126,6 +89,8 @@ fn status_reports_the_running_helper_and_fails_when_none_runs() {
     assert!(running.status.success());
     let report = String::from_utf8_lossy(&running.stdout).into_owned();
     assert!(report.contains("meta"), "the report was: {report}");
+    let port = common::port(&data);
+    assert!(report.contains(&format!("http://127.0.0.1:{port}")));
     assert!(report.contains("Backups are inside the data folder"));
 
     let stopped = status();

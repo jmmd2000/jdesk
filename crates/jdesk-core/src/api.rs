@@ -94,6 +94,15 @@ pub struct HelperMessage {
     pub event: HelperEvent,
 }
 
+impl HelperMessage {
+    pub fn new(event: HelperEvent) -> HelperMessage {
+        HelperMessage {
+            jsonrpc: Protocol::JSONRPC2,
+            event,
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[serde(tag = "method", content = "params", rename_all = "snake_case")]
 pub enum HelperEvent {

@@ -48,6 +48,24 @@ pub enum HelperError {
     #[error("make install has left no record on this PC, so there is nothing to undo")]
     NotInstalled,
 
+    #[error(
+        "could not listen on port {port} of 127.0.0.1: {source}. Another program may be using it"
+    )]
+    Listen {
+        port: u16,
+        #[source]
+        source: io::Error,
+    },
+
+    #[error("the thread that writes to the database has stopped")]
+    WriterStopped,
+
+    #[error("a background task failed: {0}")]
+    Task(#[source] tokio::task::JoinError),
+
+    #[error("the system gave no random numbers: {0}")]
+    Random(#[source] getrandom::Error),
+
     #[error("could not start the runtime: {0}")]
     Runtime(#[source] io::Error),
 }

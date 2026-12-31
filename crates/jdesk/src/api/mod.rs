@@ -1,0 +1,149 @@
+//! The HTTP server: the interface's files, the sign-in, the health route and the WebSocket.
+
+mod client;
+mod headers;
+mod health;
+mod interface;
+mod sign_in;
+
+use std::net::Ipv4Addr;
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use axum::Router;
+use axum::extract::ws::WebSocketUpgrade;
+use axum::extract::ws::rejection::WebSocketUpgradeRejection;
+use axum::extract::{Query, Request, State};
+use axum::http::{HeaderMap, HeaderName, StatusCode, header};
+use axum::middleware::{self, Next};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{any, get};
+use serde::Deserialize;
+use tokio::net::TcpListener;
+
+use crate::clock;
+use crate::error::HelperError;
+use crate::log::Log;
+use crate::readers::Readers;
+use crate::writer::Writer;
+
+pub use self::interface::PAGE;
+pub use self::sign_in::SignIn;
+
+/// The largest message a client may send.
+const LARGEST_MESSAGE_BYTES: usize = 1024 * 1024;
+
+/// What every request needs.
+pub struct Api {
+    pub port: u16,
+    pub readers: Readers,
+    pub writer: Writer,
+    pub sign_in: SignIn,
+    /// The folder of the built interface.
+    pub interface: Option<PathBuf>,
+    pub log: Arc<Log>,
+}
+
+/// The one address the helper answers on.
+pub fn address(port: u16) -> String {
+    format!("http://{}:{port}", Ipv4Addr::LOCALHOST)
+}
+
+/// Opens the port on this computer only. Port 0 takes any free one.
+pub async fn listen(port: u16) -> Result<TcpListener, HelperError> {
+    TcpListener::bind((Ipv4Addr::LOCALHOST, port))
+        .await
+        .map_err(|source| HelperError::Listen { port, source })
+}
+
+/// Answers requests until the task is stopped.
+pub async fn serve(listener: TcpListener, api: Arc<Api>) -> Result<(), HelperError> {
+    let router = Router::new()
+        .route("/health", get(health::health))
+        .route("/start", get(start))
+        .route("/api", any(connect))
+        .fallback(interface::serve)
+        .layer(middleware::from_fn_with_state(api.clone(), check_headers))
+        .with_state(api);
+    axum::serve(listener, router)
+        .await
+        .map_err(HelperError::Runtime)
+}
+
+async fn check_headers(State(api): State<Arc<Api>>, request: Request, next: Next) -> Response {
+    match headers::check(request.method(), request.headers(), api.port) {
+        Ok(()) => next.run(request).await,
+        Err(refused) => (StatusCode::FORBIDDEN, refused.to_string()).into_response(),
+    }
+}
+
+#[derive(Deserialize)]
+struct StartQuery {
+    token: String,
+}
+
+/// Swaps a one-time token for the sign-in cookie, then opens the interface.
+async fn start(
+    State(api): State<Arc<Api>>,
+    Query(query): Query<StartQuery>,
+) -> Result<Response, ServerError> {
+    let not_kept: [(HeaderName, &str); 2] = [
+        (header::CACHE_CONTROL, "no-store"),
+        (header::REFERRER_POLICY, "no-referrer"),
+    ];
+    let session = api
+        .sign_in
+        .use_start_token(&query.token, clock::now_milliseconds())
+        .map_err(|error| ServerError::log(&api, &error))?;
+    let Some(session) = session else {
+        let text =
+            "This start address has been used or is too old. Run `jdesk open` for a new one.";
+        return Ok((StatusCode::FORBIDDEN, not_kept, text).into_response());
+    };
+    let to_interface = [
+        (header::LOCATION, "/".to_string()),
+        (
+            header::SET_COOKIE,
+            sign_in::cookie_to_set(api.port, &session),
+        ),
+    ];
+    Ok((StatusCode::SEE_OTHER, not_kept, to_interface).into_response())
+}
+
+/// Opens the WebSocket. A signed-in client that asks for the page without one gets 400 or 426,
+/// so a page can tell a missing sign-in (401) from a helper that is not there.
+async fn connect(
+    State(api): State<Arc<Api>>,
+    headers: HeaderMap,
+    upgrade: Result<WebSocketUpgrade, WebSocketUpgradeRejection>,
+) -> Response {
+    let signed_in = sign_in::cookie_value(&headers, api.port)
+        .is_some_and(|token| api.sign_in.knows(token, clock::now_milliseconds()));
+    if !signed_in {
+        let text = "Not signed in. Run `jdesk open` for a start address.";
+        return (StatusCode::UNAUTHORIZED, text).into_response();
+    }
+    match upgrade {
+        Ok(upgrade) => upgrade
+            .max_message_size(LARGEST_MESSAGE_BYTES)
+            .on_upgrade(move |socket| client::talk(socket, api)),
+        Err(rejection) => rejection.into_response(),
+    }
+}
+
+/// A failure of the helper itself. The client gets no detail, and the log has the reason.
+struct ServerError;
+
+impl ServerError {
+    fn log(api: &Api, error: &HelperError) -> ServerError {
+        api.log.error(&format!("a request failed: {error}"));
+        ServerError
+    }
+}
+
+impl IntoResponse for ServerError {
+    fn into_response(self) -> Response {
+        let text = "The helper failed. Its log has the reason.";
+        (StatusCode::INTERNAL_SERVER_ERROR, text).into_response()
+    }
+}

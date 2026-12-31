@@ -1,0 +1,260 @@
+//! One client on the WebSocket: its first `hello`, its requests, and the helper's own messages to it.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use axum::extract::ws::{CloseFrame, Message, WebSocket, close_code};
+use jdesk_core::api::{
+    API_VERSION, ChangesSinceParams, ChatHistoryParams, ChatHistoryReply, ChatsListParams,
+    ErrorBody, ErrorCode, ErrorData, ErrorMessage, HelloParams, HelloReply, HelperEvent,
+    HelperMessage, Method, Protocol, ReplyMessage, RequestID, RequestMessage,
+};
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+use serde_json::{Value, json};
+use tokio::sync::broadcast::Receiver;
+use tokio::sync::broadcast::error::RecvError;
+use tokio::time::{Instant, interval_at};
+
+use super::Api;
+use crate::error::HelperError;
+
+const HEARTBEAT_EVERY: Duration = Duration::from_secs(5);
+const LARGEST_PAGE: u32 = 200;
+const USUAL_PAGE: u32 = 50;
+
+struct ApiError {
+    code: ErrorCode,
+    message: String,
+}
+
+impl ApiError {
+    fn new(code: ErrorCode, message: impl Into<String>) -> ApiError {
+        ApiError {
+            code,
+            message: message.into(),
+        }
+    }
+}
+
+/// Serves the client until either side closes the socket.
+pub async fn talk(mut socket: WebSocket, api: Arc<Api>) {
+    let Some(mut events) = greet(&mut socket, &api).await else {
+        return;
+    };
+    let mut heartbeat = interval_at(Instant::now() + HEARTBEAT_EVERY, HEARTBEAT_EVERY);
+    loop {
+        let text = tokio::select! {
+            received = socket.recv() => match received {
+                Some(Ok(Message::Text(text))) => answer(&api, &text).await,
+                Some(Ok(Message::Close(_)) | Err(_)) | None => return,
+                Some(Ok(Message::Binary(_) | Message::Ping(_) | Message::Pong(_))) => continue,
+            },
+            event = events.recv() => match event {
+                Ok(message) => to_text(message.as_ref()),
+                Err(RecvError::Lagged(_)) => to_text(&HelperMessage::new(HelperEvent::Behind)),
+                Err(RecvError::Closed) => return,
+            },
+            _ = heartbeat.tick() => to_text(&HelperMessage::new(HelperEvent::Heartbeat)),
+        };
+        if socket.send(Message::text(text)).await.is_err() {
+            return;
+        }
+    }
+}
+
+/// Takes the first message, which must be a `hello` in this version. Anything else closes the socket.
+/// Returns the events that follow the change number in the reply.
+async fn greet(socket: &mut WebSocket, api: &Api) -> Option<Receiver<Arc<HelperMessage>>> {
+    let text = loop {
+        match socket.recv().await?.ok()? {
+            Message::Text(text) => break text,
+            Message::Close(_) => return None,
+            Message::Binary(_) | Message::Ping(_) | Message::Pong(_) => {}
+        }
+    };
+
+    let refusal = match read_request(&text) {
+        Err(error) => error_text(None, error),
+        Ok(request) if request.method != HelloParams::NAME => {
+            let error = ApiError::new(ErrorCode::HelloFirst, "the first message must be `hello`");
+            error_text(Some(request.id), error)
+        }
+        Ok(request) => {
+            // Before the change number is read, so no write can fall between the two.
+            let events = api.writer.subscribe();
+            match call(api, &request).await {
+                Ok(result) => {
+                    let reply = reply_text(request.id, result);
+                    socket.send(Message::text(reply)).await.ok()?;
+                    return Some(events);
+                }
+                Err(error) => error_text(Some(request.id), error),
+            }
+        }
+    };
+    socket.send(Message::text(refusal)).await.ok()?;
+    let close = CloseFrame {
+        code: close_code::POLICY,
+        reason: "hello was refused".into(),
+    };
+    socket.send(Message::Close(Some(close))).await.ok()?;
+    None
+}
+
+/// Carries out one request and returns the text of its reply.
+async fn answer(api: &Api, text: &str) -> String {
+    let request = match read_request(text) {
+        Ok(request) => request,
+        Err(error) => return error_text(None, error),
+    };
+    match call(api, &request).await {
+        Ok(result) => reply_text(request.id, result),
+        Err(error) => error_text(Some(request.id), error),
+    }
+}
+
+fn read_request(text: &str) -> Result<RequestMessage, ApiError> {
+    serde_json::from_str(text)
+        .map_err(|error| ApiError::new(ErrorCode::BadRequest, error.to_string()))
+}
+
+async fn call(api: &Api, request: &RequestMessage) -> Result<Value, ApiError> {
+    match request.method.as_str() {
+        HelloParams::NAME => {
+            let reply = hello(api, params(request)?).await?;
+            result::<HelloParams>(api, &reply)
+        }
+        ChatsListParams::NAME => {
+            let params: ChatsListParams = params(request)?;
+            let limit = page_size(params.limit, USUAL_PAGE)?;
+            let read = api
+                .readers
+                .read(move |reader| reader.chats(params.before.as_ref(), limit));
+            let reply = read.await.map_err(|error| failed(api, &error))?;
+            result::<ChatsListParams>(api, &reply)
+        }
+        ChatHistoryParams::NAME => {
+            let reply = chat_history(api, params(request)?).await?;
+            result::<ChatHistoryParams>(api, &reply)
+        }
+        ChangesSinceParams::NAME => {
+            let params: ChangesSinceParams = params(request)?;
+            let limit = page_size(params.limit, LARGEST_PAGE)?;
+            let read = api
+                .readers
+                .read(move |reader| reader.changes(params.change, limit));
+            let reply = read.await.map_err(|error| failed(api, &error))?;
+            result::<ChangesSinceParams>(api, &reply)
+        }
+        other => Err(ApiError::new(
+            ErrorCode::UnknownMethod,
+            format!("there is no method {other:?}"),
+        )),
+    }
+}
+
+async fn hello(api: &Api, params: HelloParams) -> Result<HelloReply, ApiError> {
+    if params.api_version != API_VERSION {
+        return Err(ApiError::new(
+            ErrorCode::WrongVersion,
+            format!(
+                "this client speaks version {} of the API, and the helper speaks version {API_VERSION}",
+                params.api_version
+            ),
+        ));
+    }
+    let change = api
+        .readers
+        .read(|reader| reader.change())
+        .await
+        .map_err(|error| failed(api, &error))?;
+    Ok(HelloReply {
+        api_version: API_VERSION,
+        version: env!("CARGO_PKG_VERSION").to_string(),
+        change,
+    })
+}
+
+async fn chat_history(api: &Api, params: ChatHistoryParams) -> Result<ChatHistoryReply, ApiError> {
+    let limit = page_size(params.limit, USUAL_PAGE)?;
+    api.readers
+        .read(move |reader| reader.history(&params.chat_id, params.before, limit))
+        .await
+        .map_err(|error| failed(api, &error))?
+        .ok_or_else(|| ApiError::new(ErrorCode::UnknownChat, "there is no such chat"))
+}
+
+/// Reads a method's parameters. A request with none is the same as one with an empty object.
+fn params<Params: DeserializeOwned>(request: &RequestMessage) -> Result<Params, ApiError> {
+    let params = match &request.params {
+        Value::Null => json!({}),
+        params => params.clone(),
+    };
+    serde_json::from_value(params)
+        .map_err(|error| ApiError::new(ErrorCode::BadParams, error.to_string()))
+}
+
+fn page_size(asked: Option<u32>, usual: u32) -> Result<u32, ApiError> {
+    let limit = asked.unwrap_or(usual);
+    if (1..=LARGEST_PAGE).contains(&limit) {
+        return Ok(limit);
+    }
+    Err(ApiError::new(
+        ErrorCode::BadParams,
+        format!("limit is {limit}, but it must be from 1 to {LARGEST_PAGE}"),
+    ))
+}
+
+/// Naming the method ties the reply's type to it.
+fn result<Params: Method>(api: &Api, reply: &Params::Reply) -> Result<Value, ApiError>
+where
+    Params::Reply: Serialize,
+{
+    serde_json::to_value(reply).map_err(|error| failed(api, &HelperError::Protocol(error)))
+}
+
+/// Logs a failure of the helper itself. The client learns only that it failed.
+fn failed(api: &Api, error: &HelperError) -> ApiError {
+    api.log.error(&format!("a request failed: {error}"));
+    ApiError::new(
+        ErrorCode::Internal,
+        "the helper failed. Its log has the reason",
+    )
+}
+
+fn reply_text(id: RequestID, result: Value) -> String {
+    to_text(&ReplyMessage {
+        jsonrpc: Protocol::JSONRPC2,
+        id,
+        result,
+    })
+}
+
+fn error_text(id: Option<RequestID>, error: ApiError) -> String {
+    to_text(&ErrorMessage {
+        jsonrpc: Protocol::JSONRPC2,
+        id,
+        error: ErrorBody {
+            code: number(error.code),
+            message: error.message,
+            data: ErrorData { code: error.code },
+        },
+    })
+}
+
+/// Turning a message into JSON fails only for a map whose keys are not text, and no message has one.
+fn to_text(message: &impl Serialize) -> String {
+    serde_json::to_string(message).unwrap_or_default()
+}
+
+/// The JSON-RPC number for an error. Its own reasons all share the first number JSON-RPC leaves free.
+fn number(code: ErrorCode) -> i32 {
+    match code {
+        ErrorCode::BadRequest => -32600,
+        ErrorCode::UnknownMethod => -32601,
+        ErrorCode::BadParams => -32602,
+        ErrorCode::Internal => -32603,
+        ErrorCode::HelloFirst | ErrorCode::WrongVersion | ErrorCode::UnknownChat => -32000,
+    }
+}

@@ -4,6 +4,9 @@ use std::path::PathBuf;
 
 use jdesk_store::Tier;
 
+/// Where the installer puts the interface for the daily instance, from the home folder.
+pub const INSTALLED_INTERFACE: &str = ".local/lib/jdesk/interface";
+
 /// Which copy of jdesk this is. Each has its own data folder and lock.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Instance {
@@ -19,6 +22,10 @@ pub struct Config {
     pub data: PathBuf,
     /// Where the daily backup goes. With none set, it stays inside the data folder.
     pub backup: Option<PathBuf>,
+    /// The port on 127.0.0.1. Zero takes any free one, for the test instance only.
+    pub port: u16,
+    /// The folder of the built interface. With none, the helper serves the API alone.
+    pub interface: Option<PathBuf>,
     /// The login shell whose environment the agents are started with.
     pub shell: PathBuf,
 }
@@ -70,6 +77,21 @@ impl Config {
             None => None,
         };
 
+        let port = match variable("JDESK_PORT") {
+            Some(value) => port_number(instance, value)?,
+            None => match instance {
+                Instance::Daily => 4820,
+                Instance::Dev => 4821,
+                Instance::Test => 0,
+            },
+        };
+
+        let interface = match (variable("JDESK_INTERFACE"), instance) {
+            (Some(path), _) => Some(absolute_path("JDESK_INTERFACE", path)?),
+            (None, Instance::Daily) => Some(home(&variable)?.join(INSTALLED_INTERFACE)),
+            (None, Instance::Dev | Instance::Test) => None,
+        };
+
         let shell = match variable("SHELL") {
             Some(path) => absolute_path("SHELL", path)?,
             None => PathBuf::from("/bin/sh"),
@@ -79,6 +101,8 @@ impl Config {
             instance,
             data,
             backup,
+            port,
+            interface,
             shell,
         })
     }
@@ -88,8 +112,26 @@ fn default_data_folder(
     variable: &impl Fn(&str) -> Option<String>,
     name: &str,
 ) -> Result<PathBuf, ConfigError> {
+    Ok(home(variable)?.join(".local/share").join(name))
+}
+
+fn home(variable: &impl Fn(&str) -> Option<String>) -> Result<PathBuf, ConfigError> {
     let home = variable("HOME").ok_or(ConfigError::Missing("HOME"))?;
-    Ok(absolute_path("HOME", home)?.join(".local/share").join(name))
+    absolute_path("HOME", home)
+}
+
+/// The start address and the cookie hold the port, so only a test may leave the choice to the system.
+fn port_number(instance: Instance, value: String) -> Result<u16, ConfigError> {
+    match value.parse() {
+        Ok(0) if instance != Instance::Test => {}
+        Ok(port) => return Ok(port),
+        Err(_) => {}
+    }
+    Err(ConfigError::Invalid {
+        name: "JDESK_PORT",
+        value,
+        expected: "a port number from 1 to 65535",
+    })
 }
 
 fn absolute_path(name: &'static str, value: String) -> Result<PathBuf, ConfigError> {
@@ -244,6 +286,38 @@ mod tests {
                 ..
             })
         ));
+    }
+
+    #[test]
+    fn each_instance_has_its_own_port_and_only_a_test_may_take_any() {
+        let port = |instance: &str, port: &str| {
+            let config = read(&[
+                ("JDESK_INSTANCE", instance),
+                ("JDESK_PORT", port),
+                (
+                    "JDESK_DATA",
+                    if instance == "test" {
+                        "/tmp/jdesk_test"
+                    } else {
+                        ""
+                    },
+                ),
+                ("HOME", "/home/someone"),
+            ]);
+            config.map(|config| config.port)
+        };
+        assert_eq!(port("daily", ""), Ok(4820));
+        assert_eq!(port("dev", ""), Ok(4821));
+        assert_eq!(port("test", ""), Ok(0));
+        assert_eq!(port("daily", "5000"), Ok(5000));
+        for (instance, value) in [
+            ("daily", "0"),
+            ("dev", "0"),
+            ("test", "65536"),
+            ("test", "web"),
+        ] {
+            assert!(port(instance, value).is_err(), "{instance} took {value}");
+        }
     }
 
     #[test]

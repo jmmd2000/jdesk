@@ -1,10 +1,12 @@
 //! The jdesk helper and its command line.
 
+mod api;
 mod backup_access;
 mod clock;
 mod command;
 mod config;
 mod control;
+mod control_server;
 mod crash;
 mod environment;
 mod environment_file;
@@ -13,8 +15,13 @@ mod hold;
 mod install;
 mod lock;
 mod log;
+mod private_file;
+mod readers;
+mod scope;
 mod serve;
 mod status;
+mod upkeep;
+mod writer;
 
 use std::path::Path;
 use std::process::ExitCode;
@@ -24,6 +31,7 @@ use clap::{Parser, Subcommand};
 
 use crate::config::Config;
 use crate::error::HelperError;
+use crate::status::Status;
 
 #[derive(Parser)]
 #[command(
@@ -40,6 +48,8 @@ struct Cli {
 enum Command {
     /// Runs the helper until it is stopped
     Serve,
+    /// Prints a start address that signs a browser in. It works once, within five minutes
+    Open,
     /// Prints the running helper's sizes, free space, last backup and last check
     Status,
     /// Starts the helper and keeps this WSL session open. The Windows start task runs it
@@ -61,6 +71,7 @@ fn main() -> ExitCode {
     let cli = Cli::parse();
     let result = match cli.command {
         Command::Serve => serve(),
+        Command::Open => open(),
         Command::Status => status(),
         Command::Hold => hold::hold(),
         Command::Install { backup, wait } => {
@@ -89,21 +100,24 @@ fn runtime() -> Result<tokio::runtime::Runtime, HelperError> {
         .map_err(HelperError::Runtime)
 }
 
+fn open() -> Result<(), HelperError> {
+    let config = Config::read(|name| std::env::var(name).ok())?;
+    let address: String = control::ask(&config.data, &control::Request::Open)?;
+    println!("{address}");
+    Ok(())
+}
+
 fn status() -> Result<(), HelperError> {
     let config = Config::read(|name| std::env::var(name).ok())?;
-    match control::ask(&config.data, &control::Request::Status)? {
-        control::Reply::Status(status) => {
-            let access_warning = if status.backup_is_elsewhere {
-                runtime()?.block_on(backup_access::warning(Path::new(&status.backup_folder)))
-            } else {
-                None
-            };
-            println!(
-                "{}",
-                status.report(clock::now_milliseconds(), access_warning)
-            );
-            Ok(())
-        }
-        control::Reply::Failed(reason) => Err(HelperError::Refused(reason)),
-    }
+    let status: Status = control::ask(&config.data, &control::Request::Status)?;
+    let access_warning = if status.backup_is_elsewhere {
+        runtime()?.block_on(backup_access::warning(Path::new(&status.backup_folder)))
+    } else {
+        None
+    };
+    println!(
+        "{}",
+        status.report(clock::now_milliseconds(), access_warning)
+    );
+    Ok(())
 }

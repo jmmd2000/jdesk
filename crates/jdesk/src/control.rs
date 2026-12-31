@@ -1,4 +1,4 @@
-//! The local socket that `jdesk status` uses to ask the running helper a question.
+//! The local socket that a `jdesk` command uses to ask the running helper for something.
 //!
 //! One request and one reply, each a line of JSON. The socket is a file in the data folder,
 //! which only its owner can open.
@@ -7,26 +7,35 @@ use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
 use std::path::Path;
 
+use jdesk_core::record::Patch;
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 use crate::error::HelperError;
-use crate::status::Status;
 
 pub const SOCKET_NAME: &str = "helper.sock";
 
 #[derive(Debug, Serialize, Deserialize)]
 pub enum Request {
+    /// Answered with a `Status`.
     Status,
+    /// Answered with a one-time start address.
+    Open,
+    /// Writes made-up rows and is answered with the change number. Only a test instance accepts it.
+    Write(Vec<Patch>),
 }
 
 #[derive(Debug, Serialize, Deserialize)]
-pub enum Reply {
-    Status(Box<Status>),
+pub enum Reply<Answer> {
+    Done(Answer),
     Failed(String),
 }
 
-/// Asks the helper that runs on `data_folder` one question. Fails when no helper is running there.
-pub fn ask(data_folder: &Path, request: &Request) -> Result<Reply, HelperError> {
+/// Asks the helper that runs on `data_folder` for one thing. Fails when no helper is running there.
+pub fn ask<Answer: DeserializeOwned>(
+    data_folder: &Path,
+    request: &Request,
+) -> Result<Answer, HelperError> {
     let socket = data_folder.join(SOCKET_NAME);
     let mut stream = UnixStream::connect(&socket)
         .map_err(|_| HelperError::NotRunning(data_folder.to_path_buf()))?;
@@ -41,5 +50,8 @@ pub fn ask(data_folder: &Path, request: &Request) -> Result<Reply, HelperError> 
     BufReader::new(stream)
         .read_line(&mut reply)
         .map_err(HelperError::io("read from", &socket))?;
-    serde_json::from_str(&reply).map_err(HelperError::Protocol)
+    match serde_json::from_str(&reply).map_err(HelperError::Protocol)? {
+        Reply::Done(answer) => Ok(answer),
+        Reply::Failed(reason) => Err(HelperError::Refused(reason)),
+    }
 }

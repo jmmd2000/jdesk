@@ -19,10 +19,11 @@ use self::record::{Record, WslConfigEdit};
 use self::windows::{BackupFolder, Scripts};
 use crate::command;
 use crate::config::ConfigError;
-use crate::control::{self, Reply, Request};
+use crate::control::{self, Request};
 use crate::environment_file;
 use crate::error::HelperError;
 use crate::hold::SERVICE;
+use crate::status::Status;
 
 pub use self::uninstall::uninstall;
 
@@ -175,7 +176,7 @@ fn start_windows_task(
 
 fn answers_within(data: &Path, limit: Duration) -> bool {
     wait_until(limit, || {
-        matches!(control::ask(data, &Request::Status), Ok(Reply::Status(_)))
+        control::ask::<Status>(data, &Request::Status).is_ok()
     })
 }
 
