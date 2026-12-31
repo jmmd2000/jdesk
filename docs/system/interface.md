@@ -396,7 +396,7 @@ sequenceDiagram
 
 ## Settings
 
-`/settings` has a section for each part, in this order: new chats, MCP servers, appearance, agents, alerts, chats, summaries, backups and shortcuts. The helper keeps all of it for every window, except the theme and the loading state. A change is saved at once, and `settings_changed` has the other windows read it again.
+`/settings` has a section for each part, in this order: new chats, MCP servers, appearance, agents, alerts, chats, summaries, backups, shortcuts and the version. The helper keeps all of it for every window, except the theme and the loading state. A change is saved at once, and `settings_changed` has the other windows read it again.
 
 - **New chats:** a model with its effort level, and a mode by its shared name. An effort level belongs to a model, so it can be set only with one.
 - **MCP servers:** see [MCP servers](mcp-servers.md). A secret that is set shows as "Set", and an empty field keeps it. A command is written as one line, and a part with a space goes in quotes. `commandLine.ts` splits it. A server's form has its image, which is saved at once. "Agents' own servers" has those of the agents' own configs, from `setup.get`, for their images only. `serverImage.ts` makes the picture square.

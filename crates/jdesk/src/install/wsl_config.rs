@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 const KEY: &str = "vmIdleTimeout";
-const NOTE: &str = "# Added by jdesk. make uninstall removes it.";
+const NOTE: &str = "# Added by jdesk. `jdesk uninstall` removes it.";
 
 /// One edit: `inserted` went in where `replaced` was.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

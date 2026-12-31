@@ -69,7 +69,7 @@ Only its owner can read the folder.
 | `spool/`                 | Long messages still being written, and content files half written                                    |
 | `empty/`                 | The working folders of the sessions that belong to no chat. Each is made again for its next session  |
 | `trace/`                 | The raw lines of each chat                                                                           |
-| `backups/before-change/` | A copy of the database from before each migration and each rebuild. The last three stay              |
+| `backups/before-change/` | A copy of the database from before each update, migration and rebuild. The last three stay           |
 | `backups/daily/`         | The daily copies, when no other folder is set                                                        |
 | `logs/helper.log`        | The helper's log, and `helper.log.1` before it. 5 MB each at most                                    |
 | `crashes/`               | One small JSON file for each crash                                                                   |

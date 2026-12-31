@@ -195,6 +195,15 @@ impl Computer {
         String::from_utf8_lossy(&output.stdout).into_owned()
     }
 
+    /// The names of the copies of the database that an install has made.
+    fn update_copies(&self) -> Vec<String> {
+        let Ok(entries) = fs::read_dir(self.path(DATA).join("backups/before-change")) else {
+            return Vec::new();
+        };
+        let names = entries.map(|entry| entry.unwrap().file_name().into_string().unwrap());
+        names.filter(|name| name.contains("update")).collect()
+    }
+
     fn install(&self) {
         let output = self.try_install(&["--backup", r"D:\jdesk backup"]);
         assert!(output.status.success(), "{}", error_text(&output));
@@ -435,6 +444,26 @@ fn a_failed_start_prints_the_way_back_and_a_retry_keeps_it() {
     assert!(fs::read(computer.path(PREVIOUS)).unwrap() == working_program);
     let previous_page = format!("{PREVIOUS_INTERFACE}/index.html");
     assert_eq!(computer.text(&previous_page), "first build");
+}
+
+#[test]
+fn an_update_copies_the_database_first_and_a_retry_leaves_that_copy() {
+    let computer = Computer::new();
+    computer.install();
+    assert_eq!(computer.update_copies(), Vec::<String>::new());
+    computer.install();
+    assert_eq!(computer.update_copies(), ["000001-update.sqlite"]);
+
+    // The helper refuses a database from a newer version.
+    let database = rusqlite::Connection::open(computer.path(DATA).join("jdesk.sqlite")).unwrap();
+    database.pragma_update(None, "user_version", 999).unwrap();
+    drop(database);
+    for _ in 0..3 {
+        assert!(!computer.try_install(&["--wait", "1"]).status.success());
+    }
+    let mut copies = computer.update_copies();
+    copies.sort();
+    assert_eq!(copies, ["000001-update.sqlite", "000002-update.sqlite"]);
 }
 
 #[test]

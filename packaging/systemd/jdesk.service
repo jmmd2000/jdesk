@@ -1,4 +1,4 @@
-# The daily copy of the jdesk helper. `make install` puts this file in ~/.config/systemd/user.
+# The daily copy of the jdesk helper. `jdesk install` puts this file in ~/.config/systemd/user.
 #
 # There is no [Install] section on purpose. The Windows start task starts this service through
 # `jdesk hold`, which first writes windows.env. A service that systemd starts at boot would start

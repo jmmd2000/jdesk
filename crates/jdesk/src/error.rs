@@ -63,7 +63,7 @@ pub enum HelperError {
     )]
     ChatsWorking(usize),
 
-    #[error("make install has left no record on this PC, so there is nothing to undo")]
+    #[error("no install has left a record on this PC, so there is nothing to undo")]
     NotInstalled,
 
     #[error(

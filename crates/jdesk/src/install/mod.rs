@@ -2,6 +2,7 @@
 //!
 //! Each change is written to the record before it is made, so an install that stops half way can be undone.
 
+mod changes;
 pub mod files;
 mod places;
 mod record;
@@ -55,7 +56,16 @@ pub fn install(
         return Err(HelperError::NoAdapters(built.adapters.clone()));
     }
     refuse_while_chats_work(&places.data)?;
-    let mut record = Record::load(&places.record)?.unwrap_or_default();
+    let earlier = Record::load(&places.record)?;
+    println!("{}", changes::list(&places, backup.as_ref()));
+    // A program that did not start may have changed the database, so the copy from before it has to stay.
+    let has_failed = earlier
+        .as_ref()
+        .is_some_and(|record| !record.last_start_worked);
+    if !has_failed && let Some(copy) = jdesk_store::copy_before_update(&places.data)? {
+        println!("Copied the database to {}", copy.display());
+    }
+    let mut record = earlier.unwrap_or_default();
 
     place_program(built, &places, &mut record)?;
     files::write(&places.unit, UNIT)?;
@@ -71,7 +81,7 @@ pub fn install(
         remove_backup_setting(&places)?;
         if backup.shares_a_disk_with(&distribution, &scripts) {
             println!(
-                "Warning: the backup folder is on the same physical disk as WSL, so one disk failure would take both. To move it, run make install with a folder on another disk"
+                "Warning: the backup folder is on the same physical disk as WSL, so one disk failure would take both. To move it, install again with a folder on another disk"
             );
         }
     }
@@ -273,8 +283,10 @@ fn wait_until(limit: Duration, is_ready: impl Fn() -> bool) -> bool {
 /// What to run after a failed start.
 fn way_back(places: &Places) -> String {
     if !places.previous_program.exists() {
-        return "There is no previous program to go back to. To remove this one: make uninstall"
-            .to_string();
+        return format!(
+            "There is no previous program to go back to. To remove this one: '{}' uninstall",
+            places.program.display()
+        );
     }
     let mut steps = vec![format!(
         "mv '{}' '{}'",

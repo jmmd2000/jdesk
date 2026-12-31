@@ -75,7 +75,7 @@ enum Command {
     },
     /// Starts the helper and keeps this WSL session open. The Windows start task runs it
     Hold,
-    /// Installs this program as the daily copy. Use `make install`
+    /// Installs this program as the daily copy. `make install` and the `install` of a release run it
     Install {
         /// A folder on another physical disk for the daily backup, as a Windows path such as 'X:\jdesk backup'
         #[arg(long)]
@@ -90,7 +90,7 @@ enum Command {
         #[arg(long, default_value_t = 60)]
         wait: u64,
     },
-    /// Reverses what the installer changed, and keeps the data. Use `make uninstall`
+    /// Reverses what the installer changed, and keeps the data
     Uninstall,
 }
 
