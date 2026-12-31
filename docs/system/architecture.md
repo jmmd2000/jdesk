@@ -88,6 +88,7 @@ Reads run on blocking threads, at most four at a time. The rest of the helper ru
 | `control_server`  | The helper's answers on the local socket                                                        |
 | `scope`           | Tells whether a process runs inside a chat's scope                                              |
 | `private_file`    | Writes a file only its owner can read                                                           |
+| `random`          | Makes the random tokens and IDs                                                                 |
 | `status`          | What `jdesk status` reports, and its warnings                                                   |
 | `backup_access`   | Reads who can open a backup folder on a Windows drive                                           |
 | `hold`            | Passes a WSL session's variables to the service, starts it and keeps the session open           |

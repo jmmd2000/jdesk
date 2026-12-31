@@ -18,6 +18,7 @@ use crate::environment::{self, Source};
 use crate::error::HelperError;
 use crate::lock::InstanceLock;
 use crate::log::Log;
+use crate::random;
 use crate::readers::Readers;
 use crate::status::Program;
 use crate::upkeep::{Upkeep, check_database};
@@ -98,6 +99,7 @@ pub async fn serve(config: Config) -> Result<(), HelperError> {
     let (writer, mut writer_thread) = Writer::start(database, upkeep);
     let api = Arc::new(Api {
         port,
+        run_id: random::token()?,
         readers: Readers::new(folder.clone()),
         writer: writer.clone(),
         sign_in,

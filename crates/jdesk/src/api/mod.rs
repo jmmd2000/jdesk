@@ -36,6 +36,8 @@ const LARGEST_MESSAGE_BYTES: usize = 1024 * 1024;
 /// What every request needs.
 pub struct Api {
     pub port: u16,
+    /// New each time the helper starts.
+    pub run_id: String,
     pub readers: Readers,
     pub writer: Writer,
     pub sign_in: SignIn,

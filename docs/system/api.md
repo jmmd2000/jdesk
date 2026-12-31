@@ -26,15 +26,16 @@ The first message must be `hello`. After an error to it, the helper closes the s
 
 ### Methods
 
-| Method          | Parameters                                | Result                               |
-| --------------- | ----------------------------------------- | ------------------------------------ |
-| `hello`         | `api_version`, `page_secret`              | `api_version`, `version`, `change`   |
-| `chats.list`    | `before`, `limit`, both optional          | `change`, `chats`, `related`, `next` |
-| `chat.history`  | `chat_id`, and optional `before`, `limit` | `change`, `rows`, `related`, `next`  |
-| `changes.since` | `change`, and optional `limit`            | `change`, `rows`, `more`             |
+| Method          | Parameters                                | Result                                       |
+| --------------- | ----------------------------------------- | -------------------------------------------- |
+| `hello`         | `api_version`, `page_secret`              | `api_version`, `version`, `run_id`, `change` |
+| `chats.list`    | `before`, `limit`, both optional          | `change`, `chats`, `related`, `next`         |
+| `chat.history`  | `chat_id`, and optional `before`, `limit` | `change`, `rows`, `related`, `next`          |
+| `changes.since` | `change`, and optional `limit`            | `change`, `rows`, `more`                     |
 
 - **Rows** come as `{ "table": "message", "row": { ... } }`. [Data model](data-model.md) lists the tables.
 - **`change`** in `chats.list` and `chat.history` is the change number of the snapshot the page was read from. A client keeps the copy of a row with the higher change number.
+- **`run_id`** is new each time the helper starts. A client that sees a different one drops every row it holds and loads again. An older database may have been restored while the helper was stopped, and its change numbers then stand for other rows.
 - **`limit`** is from 1 to 200. It is 50 when left out, and 200 for `changes.since`.
 - **`next`** goes back as `before` for the next page. It is null on the last page.
 
@@ -42,7 +43,7 @@ The first message must be `hello`. After an error to it, the helper closes the s
 
 `chat.history` gives a chat's messages, tool calls, approvals and questions, newest first. `related` holds the turns those rows belong to, with their segments, subagents and usage. A turn that spans two pages comes with both.
 
-`changes.since` gives the rows written after a change number, the oldest change first. `change` in the reply is the number to ask from next. While `more` is true, there is another page. One write is never split, so a page can hold more rows than its limit. A number higher than the helper's own gets the helper's own number back with no rows. That happens after an older database is restored, and the client then loads everything again.
+`changes.since` gives the rows written after a change number, the oldest change first. `change` in the reply is the number to ask from next. While `more` is true, there is another page. One write is never split, so a page can hold more rows than its limit. A number higher than the helper's own gets the helper's own number back with no rows. A client asks only with a number from the same `run_id`.
 
 ### Messages from the helper
 

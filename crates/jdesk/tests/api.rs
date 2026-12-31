@@ -471,6 +471,26 @@ fn hello_comes_first_and_in_the_right_version() {
 }
 
 #[test]
+fn the_run_id_changes_only_when_the_helper_restarts() {
+    let mut helper = Helper::start();
+    let sign_in = helper.sign_in();
+    let run_id = |helper: &Helper| {
+        let headers = [
+            ("cookie", sign_in.cookie.as_str()),
+            ("origin", &helper.origin()),
+        ];
+        let mut client = helper.try_connect(&headers).unwrap();
+        client.result("hello", sign_in.hello())["run_id"].clone()
+    };
+
+    let first = run_id(&helper);
+    assert!(first.as_str().is_some_and(|id| !id.is_empty()));
+    assert_eq!(run_id(&helper), first);
+    helper.restart();
+    assert_ne!(run_id(&helper), first);
+}
+
+#[test]
 fn a_bad_request_gets_an_error_and_the_socket_stays_open() {
     let helper = Helper::start();
     let mut client = helper.connect();

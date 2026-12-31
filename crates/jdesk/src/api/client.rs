@@ -195,6 +195,7 @@ async fn hello(
     Ok(HelloReply {
         api_version: API_VERSION,
         version: env!("CARGO_PKG_VERSION").to_string(),
+        run_id: api.run_id.clone(),
         change,
     })
 }

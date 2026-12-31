@@ -17,6 +17,7 @@ use sha2::{Digest, Sha256};
 use crate::error::HelperError;
 use crate::log::Log;
 use crate::private_file;
+use crate::random;
 
 const START_TOKEN_LASTS_MILLISECONDS: i64 = 5 * 60 * 1000;
 const SIGN_IN_LASTS_SECONDS: i64 = 365 * 24 * 60 * 60;
@@ -78,7 +79,7 @@ impl SignIn {
 
     /// Makes a token that works once, within five minutes.
     pub fn new_start_token(&self, now: i64) -> Result<String, HelperError> {
-        let token = random_token()?;
+        let token = random::token()?;
         let mut tokens = self.tokens();
         tokens.start.retain(|start| start.expires_at > now);
         tokens.start.push(StartToken {
@@ -104,8 +105,8 @@ impl SignIn {
         }
 
         let session = NewSession {
-            cookie: random_token()?,
-            page_secret: random_token()?,
+            cookie: random::token()?,
+            page_secret: random::token()?,
         };
         let mut sessions = tokens.sessions.clone();
         sessions.retain(|session| session.expires_at > now);
@@ -173,18 +174,8 @@ pub fn cookie_values(headers: &HeaderMap, port: u16) -> Vec<&str> {
         .collect()
 }
 
-fn random_token() -> Result<String, HelperError> {
-    let mut bytes = [0u8; 32];
-    getrandom::fill(&mut bytes).map_err(HelperError::Random)?;
-    Ok(hexadecimal(&bytes))
-}
-
 fn hash(token: &str) -> String {
-    hexadecimal(&Sha256::digest(token))
-}
-
-fn hexadecimal(bytes: &[u8]) -> String {
-    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+    random::hexadecimal(&Sha256::digest(token))
 }
 
 #[cfg(test)]

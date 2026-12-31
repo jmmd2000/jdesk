@@ -16,6 +16,7 @@ mod install;
 mod lock;
 mod log;
 mod private_file;
+mod random;
 mod readers;
 mod scope;
 mod serve;

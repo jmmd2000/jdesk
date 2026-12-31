@@ -146,6 +146,9 @@ pub struct HelloReply {
     pub api_version: u32,
     /// The helper's own version.
     pub version: String,
+    /// New each time the helper starts. A client that held rows from another run drops them all and loads again,
+    /// because the database may be an older one that was put back.
+    pub run_id: String,
     /// The change number now. Every later write reaches this client as a `changed` message.
     pub change: i64,
 }

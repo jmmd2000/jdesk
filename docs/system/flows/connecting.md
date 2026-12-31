@@ -42,17 +42,19 @@ sequenceDiagram
   Client->>Helper: open /api with the cookie
   Client->>Helper: hello, with the page secret
   Helper->>Writer: listen to its messages
-  Helper-->>Client: change 40
+  Helper-->>Client: change 40, run A
   Client->>Helper: chats.list
   Helper-->>Client: chats, read at change 40
   Writer-->>Client: changed (41)
   Note over Client,Helper: the connection drops, and 42 to 45 are written
   Client->>Helper: open /api, hello
-  Helper-->>Client: change 45
+  Helper-->>Client: change 45, run A
   Client->>Helper: changes.since 41
   Helper-->>Client: rows of 42 to 45
   Writer-->>Client: changed (46)
 ```
+
+The client catches up only when `run_id` is the one it had before. A different one means that the helper has restarted, perhaps on a restored database, so the client drops every row it holds and starts again from `chats.list`.
 
 The helper starts to listen before it reads the change number for `hello`, so no write falls between the two. A client can get a row twice, once in a read and once in `changed`. It keeps the copy with the higher change number.
 
