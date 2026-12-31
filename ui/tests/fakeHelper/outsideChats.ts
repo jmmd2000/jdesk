@@ -67,6 +67,9 @@ export const outsideChats: FakeChat[] = [
   },
 ];
 
+/** HTML that would run a script, as the title of a session that another program named. */
+export const hostileSessionTitle = `Kites <img src="x" onerror="document.title='run'">`;
+
 /** Listed by its agent, and saved as a chat only when it is opened. */
 export const unopenedChats: FakeChat[] = [
   {
@@ -81,7 +84,7 @@ export const unopenedChats: FakeChat[] = [
     ],
   },
   {
-    ...{ id: "hostile-session", title: `<img src="x" onerror="document.title='run'">`, project: "paper-boats", age: 6 * 60 * minute, origin: "outside" },
+    ...{ id: "hostile-session", title: hostileSessionTitle, project: "paper-boats", age: 6 * 60 * minute, origin: "outside" },
     segments: [{ agent: "antigravity", age: 6 * 60 * minute, source: "load", turns: [{ prompt: "Read the page about kites.", steps: [{ reply: "The page is about kites." }] }] }],
   },
 ];

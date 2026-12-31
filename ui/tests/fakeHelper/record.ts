@@ -19,6 +19,7 @@ function isPositioned(entry: TableRow): entry is PositionedRow {
 /** The fake helper's tables, in memory. Each write raises the change number, as in the real helper. */
 export class FakeRecord {
   private readonly rows = new Map<string, TableRow>();
+  private readonly deleted: { chatID: string; change: number }[] = [];
   change = 0;
   /** Called with each row that is written, as it goes over the connection. */
   onSave: (row: TableRow) => void = () => undefined;
@@ -60,6 +61,24 @@ export class FakeRecord {
 
   updateChat(chatID: string, columns: Partial<Columns<ChatRow>>): void {
     this.save({ table: "chat", row: { ...this.findChat(chatID), ...columns } });
+  }
+
+  /** Removes a chat and every row that belongs to it. */
+  deleteChat(chatID: string): void {
+    this.change += 1;
+    this.deleted.push({ chatID, change: this.change });
+    const segmentIDs = new Set(
+      this.list("segment")
+        .filter(segment => segment.chat_id === chatID)
+        .map(segment => segment.id)
+    );
+    for (const [key, { table, row }] of this.rows) {
+      const isOwn = (table === "chat" && row.id === chatID) || (table === "turn" && segmentIDs.has(row.segment_id)) || (table !== "outside_session" && "chat_id" in row && row.chat_id === chatID);
+      if (isOwn) this.rows.delete(key);
+    }
+    for (const session of this.list("outside_session")) {
+      if (session.chat_id === chatID) this.save({ table: "outside_session", row: { ...session, hidden: true } });
+    }
   }
 
   findSegment(chatID: string): SegmentRow {
@@ -145,11 +164,13 @@ export class FakeRecord {
     return [...segments, ...turns, ...subagents];
   }
 
-  changedSince(change: number, limit: number): { rows: TableRow[]; change: number; more: boolean } {
+  changedSince(change: number, limit: number): { rows: TableRow[]; change: number; gone: string[]; more: boolean } {
     const newer = [...this.rows.values()].filter(entry => entry.row.change > change).sort((first, second) => first.row.change - second.row.change);
     const page = newer.slice(0, limit);
     const hasMore = newer.length > limit;
-    return { rows: page, change: hasMore ? (page.at(-1)?.row.change ?? change) : this.change, more: hasMore };
+    const reached = hasMore ? (page.at(-1)?.row.change ?? change) : this.change;
+    const gone = this.deleted.filter(entry => entry.change > change && entry.change <= reached).map(entry => entry.chatID);
+    return { rows: page, change: reached, gone, more: hasMore };
   }
 
   private positionedRows(chatID: string): PositionedRow[] {

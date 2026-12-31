@@ -21,9 +21,11 @@
     /** Where the way back leads. */
     back?: { address: string; label: string };
     controls?: Snippet;
+    /** Beside the title on every screen, also on a phone. */
+    menu?: Snippet;
   }
 
-  let { title, place, hasBack = true, back = { address: resolve("/"), label: "Chats" }, controls }: Props = $props();
+  let { title, place, hasBack = true, back = { address: resolve("/"), label: "Chats" }, controls, menu }: Props = $props();
 
   const toggles: { side: DockSide; label: string; icon: IconName }[] = [
     { side: "left", label: "Left dock", icon: "leftDock" },
@@ -50,6 +52,7 @@
     <h1>{title}</h1>
     {#if place}<span>{place}</span>{/if}
   </div>
+  {@render menu?.()}
   {#if screen.isPhone}
     <PanelSheet />
   {:else}

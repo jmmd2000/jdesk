@@ -2,6 +2,8 @@
   import { goto } from "$app/navigation";
   import { resolve } from "$app/paths";
   import { page } from "$app/state";
+  import ChatMenu from "$lib/archive/ChatMenu.svelte";
+  import FilingProblem from "$lib/archive/FilingProblem.svelte";
   import ArtefactScreen from "$lib/artefacts/ArtefactScreen.svelte";
   import { openArtefact } from "$lib/artefacts/openArtefact.svelte";
   import ChatView from "$lib/chat/ChatView.svelte";
@@ -31,8 +33,10 @@
       <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- parentAddress is resolved -->
       {#if parentAddress}<Button onclick={() => goto(parentAddress)}>Parent chat</Button>{/if}
     {/snippet}
+    {#snippet menu()}{#if !chat.child}<ChatMenu {chat} />{/if}{/snippet}
   </TopBar>
-  {#if chat.source !== "live"}<NewerCopy {chat} />{/if}
+  <FilingProblem chatID={chat.id} />
+  {#if chat.source !== "live" && chat.archived_at === null}<NewerCopy {chat} />{/if}
   {#key chat.id}<ChatView {chat} wantedCallID={page.url.searchParams.get("call")} wantedSubagentID={page.url.searchParams.get("subagent")} />{/key}
 {:else}
   <ChatNotFound />

@@ -10,6 +10,10 @@
     arrowRight: "M3.5 8h9M8.5 4l4 4-4 4",
     grip: "M6 4h.01M10 4h.01M6 8h.01M10 8h.01M6 12h.01M10 12h.01",
     outside: "M9.5 2.5h4v4M13.5 2.5 8 8M11.5 9v3a1.5 1.5 0 0 1-1.5 1.5H4A1.5 1.5 0 0 1 2.5 12V6A1.5 1.5 0 0 1 4 4.5h3",
+    archive: "M3 3h10a.5.5 0 0 1 .5.5v2a.5.5 0 0 1-.5.5H3a.5.5 0 0 1-.5-.5v-2A.5.5 0 0 1 3 3ZM3.5 6v5.5A1.5 1.5 0 0 0 5 13h6a1.5 1.5 0 0 0 1.5-1.5V6M6.5 8.5h3",
+    restore: "M3 8a5 5 0 1 0 1.5-3.5L3 6M3 3v3h3",
+    trash: "M3 4.5h10M6.5 4.5v-2h3v2M4.5 4.5l.5 9h6l.5-9M7 7v4M9 7v4",
+    more: "M4 8h.01M8 8h.01M12 8h.01",
     refresh: "M13 8a5 5 0 1 1-1.5-3.5L13 6M13 3v3h-3",
     hide: "M2.5 8s2-4 5.5-4 5.5 4 5.5 4-2 4-5.5 4-5.5-4-5.5-4ZM3 13 13 3",
     stop: "M5 4h6a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1Z",
@@ -51,8 +55,9 @@
     stroke-linejoin: round;
   }
 
-  /* Its dots are lines with no length, as wide as the stroke. */
-  .grip {
+  /* Their dots are lines with no length, as wide as the stroke. */
+  .grip,
+  .more {
     stroke-width: 2;
   }
 </style>

@@ -6,6 +6,7 @@
   import "$lib/styles/base.css";
   import { onMount } from "svelte";
   import { page } from "$app/state";
+  import DeleteDialog from "$lib/archive/DeleteDialog.svelte";
   import { helper } from "$lib/helper.svelte";
   import { screen } from "$lib/screen.svelte";
   import { waitingChats } from "$lib/chats/waiting";
@@ -58,6 +59,7 @@
   {/if}
 </div>
 <LiftedPanel />
+<DeleteDialog />
 
 <style>
   .shell {

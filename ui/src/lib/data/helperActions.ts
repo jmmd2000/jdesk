@@ -85,6 +85,16 @@ export class HelperActions {
     await this.client.request("note.write", { chat_id: chatID }, doneReply);
   }
 
+  /** Archives a chat, or brings it back. */
+  async setArchived(chatID: string, isArchived: boolean): Promise<void> {
+    await this.client.request("chat.archive", { chat_id: chatID, archived: isArchived }, doneReply);
+  }
+
+  /** Deletes a chat for good, with the chats that its turns started. */
+  async deleteChat(chatID: string): Promise<void> {
+    await this.client.request("chat.delete", { chat_id: chatID }, doneReply);
+  }
+
   /** Asks every agent for its sessions again. Returns the agents that didn't answer. */
   async refreshOutside(): Promise<Agent[]> {
     const reply = await this.client.request("outside.refresh", {}, outsideRefreshReply);

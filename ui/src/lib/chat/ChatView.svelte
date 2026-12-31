@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
+  import ArchivedBox from "$lib/archive/ArchivedBox.svelte";
   import { buildThread } from "$lib/chats/thread";
   import Button from "$lib/components/Button.svelte";
   import Notice from "$lib/components/Notice.svelte";
@@ -141,7 +142,7 @@
     {#if chat.last_error}<div class="error"><Notice title="The agent didn't start">{chat.last_error}</Notice></div>{/if}
   </div>
 </div>
-{#if chat.source === "live"}<ChatComposer {chat} />{:else}<OutsideBox {chat} />{/if}
+{#if chat.archived_at !== null}<ArchivedBox {chat} />{:else if chat.source === "live"}<ChatComposer {chat} />{:else}<OutsideBox {chat} />{/if}
 
 <style>
   .scroller {

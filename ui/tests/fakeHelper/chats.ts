@@ -70,6 +70,8 @@ export interface FakeChat {
   age: number;
   state?: ChatRow["state"];
   origin?: ChatRow["origin"];
+  /** How long ago the chat was archived. */
+  archivedAge?: number;
   activity?: string;
   /** Messages that wait. They are held when no turn runs. */
   queue?: string[];
@@ -83,7 +85,7 @@ export interface FakeChat {
 export const baitChatID = "fog-bell";
 export const chatIDs = {
   ...{ tideAlerts: "tide-alerts", liveTurn: "chart-export", long: "station-names", planLimit: "harvest-totals" },
-  ...{ pruning: "pruning-dates", guide: "keeper-guide", hostile: "hostile", handedOver: "log-service", bait: baitChatID },
+  ...{ pruning: "pruning-dates", guide: "keeper-guide", hostile: "hostile", handedOver: "log-service", bait: baitChatID, archived: "door-paint" },
   ...subagentChatIDs,
   ...outsideChatIDs,
 };
@@ -415,6 +417,18 @@ export function lampRange(order: number, height: number): number { return Math.r
     ],
   },
   {
+    ...{ id: chatIDs.archived, title: "Paint for the door", project: "lighthouse", age: 20 * day, archivedAge: 6 * day },
+    segments: [
+      { agent: "claude", age: 20 * day, turns: [{ prompt: "Which paint lasts in salt air?", steps: [{ reply: "Two coats of alkyd over a zinc primer. Plan for new paint every five years." }] }] },
+    ],
+  },
+  {
+    ...{ id: "ladder-rungs", title: "Ladder rungs", project: null, age: 40 * day, archivedAge: 3 * day, origin: "outside" },
+    segments: [
+      { agent: "codex", age: 40 * day, source: "read", turns: [{ prompt: "How far apart are the rungs?", steps: [{ reply: "28 cm, measured from the top of one to the top of the next." }] }] },
+    ],
+  },
+  {
     id: "no-spaces",
     title: "Averyveryverylongtitlewithnospacesinitatallsoitcannotwrap",
     project: null,
@@ -562,7 +576,7 @@ export function saveChat(record: FakeRecord, chat: FakeChat, now: number): void 
     table: "chat",
     row: {
       ...{ id: chat.id, project_id: chat.project, folder: chatFolder(chat), title: chat.title, title_by_user: null },
-      ...{ origin: chat.origin ?? "jdesk", archived_at: null, last_error: null, last_activity_at: now - chat.age, seen_change: 0 },
+      ...{ origin: chat.origin ?? "jdesk", archived_at: chat.archivedAge === undefined ? null : now - chat.archivedAge, last_error: null, last_activity_at: now - chat.age, seen_change: 0 },
       ...{ state: chat.state ?? "idle", agent, ...firstChoices(agent ?? "claude"), ...(chat.model && { model: chat.model }) },
       ...{ queue, queue_held: isIdle && queue.length > 0, activity: chat.activity ?? null, turn_started_at: isIdle ? null : now - 42_000 },
       source: chat.segments.at(-1)?.source ?? "live",

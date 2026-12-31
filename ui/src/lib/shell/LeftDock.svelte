@@ -46,6 +46,7 @@
     {#if waitingCount > 0}<Badge needsAnswer>{waitingCount}</Badge>{/if}
   </a>
   <a href={resolve("/artefacts")} aria-current={page.route.id === "/artefacts" ? "page" : undefined}><Icon name="picture" />Artefacts</a>
+  <a href={resolve("/archive")} aria-current={page.route.id === "/archive" ? "page" : undefined}><Icon name="archive" />Archive</a>
   {#if screen.isPhone}
     <PanelView panel="chats" />
   {:else if panelLayout.isLoaded}

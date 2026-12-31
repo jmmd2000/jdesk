@@ -9,7 +9,8 @@
     menuLabel: string;
     items: MenuItem[];
     side?: "below" | "above";
-    size?: "small" | "medium";
+    /** `icon` is a square that holds one icon, with no arrow beside it. */
+    size?: "small" | "medium" | "icon";
     isWide?: boolean;
     isAtEnd?: boolean;
     children: Snippet;
@@ -36,7 +37,7 @@
 
 <div class={["picker", size]}>
   <button type="button" aria-haspopup="menu" aria-expanded={isOpen} aria-label={label} bind:this={button} onclick={() => (isOpen = !isOpen)}>
-    {@render children()}<Icon name="down" size={14} />
+    {@render children()}{#if size !== "icon"}<Icon name="down" size={14} />{/if}
   </button>
   {#if isOpen}<Menu label={menuLabel} {items} {side} {isWide} {isAtEnd} {close} />{/if}
 </div>
@@ -70,6 +71,19 @@
         height: 44px;
         padding: 0 8px;
         font-size: 13px;
+      }
+    }
+
+    &.icon > button {
+      width: 28px;
+      height: 28px;
+      padding: 0;
+      border-radius: var(--radius-small);
+      justify-content: center;
+
+      @media (width < 720px) {
+        width: 44px;
+        height: 44px;
       }
     }
 

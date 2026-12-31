@@ -45,3 +45,8 @@ export function matchTitles(entries: ListEntry[], searchText: string): ListEntry
   const wanted = searchText.trim().toLowerCase();
   return entries.filter(entry => entry.title.toLowerCase().includes(wanted));
 }
+
+/** The archived chats with when each was archived, the last one first. */
+export function archivedChats(chats: ChatRow[]): { chat: ChatRow; archivedAt: number }[] {
+  return chats.flatMap(chat => (chat.archived_at === null ? [] : { chat, archivedAt: chat.archived_at })).sort((first, second) => second.archivedAt - first.archivedAt);
+}

@@ -48,6 +48,7 @@ interface Request {
       layout?: SavedLayout;
       position?: number;
       allowed?: boolean;
+      archived?: boolean;
       note_id?: string | null;
     };
 }
@@ -153,7 +154,7 @@ const reads: Record<string, Read> = {
   "chat.subagents": (record, { chat_id = "" }) => ({ change: record.change, rows: record.chatSubagents(record.findChat(chat_id).id) }),
   "chat.previewHandover": (record, { chat_id = "" }) => previewHandover(record, chat_id),
   "artefacts.list": record => ({ change: record.change, rows: record.listArtefacts(), next: null }),
-  "changes.since": (record, { change = 0, limit = 100 }) => ({ ...record.changedSince(change, limit), gone: [] }),
+  "changes.since": (record, { change = 0, limit = 100 }) => record.changedSince(change, limit),
   "usage.get": (_, { chat_id }) => readUsage(chat_id ?? null, Date.now()),
   "layout.get": record => ({ layout: record.list("layout")[0] ?? null }),
   "agents.list": () => ({ agents: agentChoices }),
@@ -168,6 +169,10 @@ const actions: Record<string, Action> = {
   "chat.prompt": (turns, { chat_id = "", text = "", attachments = [] }) => turns.submit(chat_id, text, checkAttachments(attachments)),
   "chat.removePrompt": (turns, { chat_id = "", prompt_id = "" }) => turns.removePrompt(chat_id, prompt_id),
   "chat.releaseQueue": (turns, { chat_id = "" }) => turns.releaseQueue(chat_id),
+  "chat.archive": (_, { chat_id = "", archived }, record) => {
+    checkIdle(record, chat_id);
+    record.updateChat(chat_id, { archived_at: archived ? Date.now() : null });
+  },
   "chat.cancel": (turns, { chat_id = "" }) => turns.cancel(chat_id),
   "chat.setOption": (_, { chat_id = "", option = "mode", value }, record) => record.updateChat(chat_id, { [option]: value }),
   "chat.handover": (_, { chat_id = "", agent = "claude", model, preview_id = "" }, record) => handOver(record, chat_id, { agent, model, previewID: preview_id }),
@@ -188,6 +193,10 @@ function act(record: FakeRecord, turns: FakeTurns, { method, params }: Request):
   if (!action) throw new Error(`Unknown method ${method}`);
   action(turns, params, record);
   return {};
+}
+
+function checkIdle(record: FakeRecord, chatID: string): void {
+  if (record.findChat(chatID).state !== "idle") throw new ApiError("turn_running");
 }
 
 function openArtefact(record: FakeRecord, artefactServer: ArtefactServer, { artefact_id = "", position = 1 }: Request["params"]): object {
@@ -216,6 +225,15 @@ export function startFakeHelper(port: number): Server {
   const outside = new FakeOutside(record, checkTrust);
   const special: Record<string, (params: Request["params"]) => object | Promise<object>> = {
     "artefact.open": params => openArtefact(record, artefactServer, params),
+    "chat.delete": ({ chat_id = "" }) => {
+      checkIdle(record, chat_id);
+      const childIDs = record.list("chat").filter(chat => chat.child?.parent_chat_id === chat_id);
+      for (const id of [chat_id, ...childIDs.map(child => child.id)]) {
+        record.deleteChat(id);
+        broadcast("gone", { chat_id: id });
+      }
+      return {};
+    },
     "outside.refresh": () => outside.refresh(),
     "outside.read": ({ id = "" }) => outside.read(id),
     "outside.follow": ({ chat_id }) => outside.follow(chat_id ?? null),
