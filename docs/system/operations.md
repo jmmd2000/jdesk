@@ -61,18 +61,19 @@ The WSL setting takes effect when WSL next starts: after `wsl --shutdown` in Pow
 
 ### Changes to the PC
 
-| Change                                                                                                      | How `make uninstall` reverses it                                                        |
-| ----------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
-| The program at `~/.local/bin/jdesk`, with the one it replaced beside it as `jdesk.previous`                 | Deletes both                                                                            |
-| The interface in `~/.local/lib/jdesk/interface`, with the one it replaced beside it as `interface.previous` | Deletes both                                                                            |
-| The unit `~/.config/systemd/user/jdesk.service`                                                             | Stops the service and deletes the unit                                                  |
-| `JDESK_BACKUP` in `~/.config/jdesk/service.env`                                                             | Removes that line, and the file if nothing else is in it                                |
-| Linger, which lets the user's services run with no terminal open                                            | Turns it off, if the install turned it on                                               |
-| The Windows task `jdesk helper`, with its script and log in `%LOCALAPPDATA%\jdesk`                          | Stops and removes the task and those files                                              |
-| `vmIdleTimeout=-1` under `[wsl2]` in the Windows user's `.wslconfig`, which turns off WSL's idle shutdown   | Takes the edit back and keeps later edits. Does nothing if the key was already negative |
-| `.wslconfig.before-jdesk`, a copy from before the first edit                                                | Deletes it, unless `.wslconfig` has other edits since                                   |
-| The backup folder, which only the owner's Windows account can open                                          | Leaves it, with the backups                                                             |
-| The installer's record and scripts in `~/.local/lib/jdesk`                                                  | Deletes them last                                                                       |
+| Change                                                                                                                                      | How `make uninstall` reverses it                                                        |
+| ------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| The program at `~/.local/bin/jdesk`, with the one it replaced beside it as `jdesk.previous`                                                 | Deletes both                                                                            |
+| The interface in `~/.local/lib/jdesk/interface`, with the one it replaced beside it as `interface.previous`                                 | Deletes both                                                                            |
+| The adapters in `~/.local/lib/jdesk/adapters`, with the ones they replaced beside them as `adapters.previous`. Each copy takes about 800 MB | Deletes both                                                                            |
+| The unit `~/.config/systemd/user/jdesk.service`                                                                                             | Stops the service and deletes the unit                                                  |
+| `JDESK_BACKUP` in `~/.config/jdesk/service.env`                                                                                             | Removes that line, and the file if nothing else is in it                                |
+| Linger, which lets the user's services run with no terminal open                                                                            | Turns it off, if the install turned it on                                               |
+| The Windows task `jdesk helper`, with its script and log in `%LOCALAPPDATA%\jdesk`                                                          | Stops and removes the task and those files                                              |
+| `vmIdleTimeout=-1` under `[wsl2]` in the Windows user's `.wslconfig`, which turns off WSL's idle shutdown                                   | Takes the edit back and keeps later edits. Does nothing if the key was already negative |
+| `.wslconfig.before-jdesk`, a copy from before the first edit                                                                                | Deletes it, unless `.wslconfig` has other edits since                                   |
+| The backup folder, which only the owner's Windows account can open                                                                          | Leaves it, with the backups                                                             |
+| The installer's record and scripts in `~/.local/lib/jdesk`                                                                                  | Deletes them last                                                                       |
 
 The data in `~/.local/share/jdesk` stays after an uninstall.
 
@@ -80,12 +81,14 @@ An install or uninstall that stops half way can be run again.
 
 ### Going back
 
-If the new helper does not answer within 60 seconds, the install fails and prints the command that puts the previous program and its interface back:
+If the new helper does not answer within 60 seconds, the install fails and prints the command that puts the previous program back, with its interface and adapters:
 
 ```bash
 mv ~/.local/bin/jdesk.previous ~/.local/bin/jdesk \
   && rm -r ~/.local/lib/jdesk/interface \
   && mv ~/.local/lib/jdesk/interface.previous ~/.local/lib/jdesk/interface \
+  && rm -r ~/.local/lib/jdesk/adapters \
+  && mv ~/.local/lib/jdesk/adapters.previous ~/.local/lib/jdesk/adapters \
   && systemctl --user restart jdesk.service
 ```
 
@@ -150,6 +153,7 @@ Run these from the repo root. `make <name>` runs the same command. `make install
 | Command                 | What it runs                                                                  |
 | ----------------------- | ----------------------------------------------------------------------------- |
 | `pnpm build`            | `cargo build --release` for the workspace, then the interface's build         |
+| `pnpm build:adapters`   | Copies the pinned adapters into `build/adapters`, for the installer           |
 | `pnpm lint`             | Clippy with warnings as errors, then ESLint                                   |
 | `pnpm format`           | rustfmt, then Prettier, then ESLint's fixes                                   |
 | `pnpm format:check`     | The same three, changing nothing                                              |

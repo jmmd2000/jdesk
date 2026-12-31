@@ -10,6 +10,7 @@
   "scripts": {
     "prepare": "husky",
     "build": "cargo build --workspace --release --locked && pnpm --filter jdesk-ui build",
+    "build:adapters": "rm -rf build/adapters && pnpm --filter jdesk-adapters --config.node-linker=hoisted deploy --prod --legacy build/adapters && pnpm install --frozen-lockfile",
     "lint": "pnpm lint:rust && eslint .",
     "lint:rust": "cargo clippy --workspace --all-targets --locked -- -D warnings",
     "format": "cargo fmt --all && prettier --write . && eslint . --fix",

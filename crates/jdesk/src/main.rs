@@ -71,6 +71,9 @@ enum Command {
         /// The folder of the built interface
         #[arg(long)]
         interface: PathBuf,
+        /// The folder of the adapters, whose `node_modules` has no links that lead out of it
+        #[arg(long)]
+        adapters: PathBuf,
         /// How many seconds the helper may take to answer
         #[arg(long, default_value_t = 60)]
         wait: u64,
@@ -89,8 +92,15 @@ fn main() -> ExitCode {
         Command::Install {
             backup,
             interface,
+            adapters,
             wait,
-        } => install::install(backup.as_deref(), &interface, Duration::from_secs(wait)),
+        } => {
+            let built = install::Built {
+                interface,
+                adapters,
+            };
+            install::install(backup.as_deref(), &built, Duration::from_secs(wait))
+        }
         Command::Uninstall => install::uninstall(),
     };
     match result {

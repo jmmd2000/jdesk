@@ -58,6 +58,7 @@ Run these from the repo root. `make <name>` runs the same command. `make install
 | Command                 | Purpose                                                                  |
 | ----------------------- | ------------------------------------------------------------------------ |
 | `pnpm build`            | Builds the helper and the interface                                      |
+| `pnpm build:adapters`   | Copies the pinned adapters for the installer                             |
 | `pnpm lint`             | Runs Clippy and ESLint                                                   |
 | `pnpm format`           | Formats every file with rustfmt and Prettier, and applies ESLint's fixes |
 | `pnpm format:check`     | Checks the formatting and runs ESLint, and changes nothing               |
