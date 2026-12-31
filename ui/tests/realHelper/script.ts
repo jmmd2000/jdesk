@@ -90,6 +90,16 @@ export function asksQuestion(message: string, requestedSchema: JsonValue): Step 
   return { ask: { method: "elicitation/create", params: { message, requestedSchema } } };
 }
 
+/** Starts a subagent in another agent. The first one that is started is `$1` in `waitsFor`, the second one `$2`. */
+export function startsSubagent(agent: string, title: string, prompt: string): Step {
+  return { call_tool: { tool: "start_subagent", arguments: { agent, title, prompt } } };
+}
+
+/** Waits for subagents in other agents and says what came of them. */
+export function waitsFor(...ids: string[]): Step {
+  return { call_tool: { tool: "wait_for_subagents", arguments: { ids } } };
+}
+
 /** Writes a file in the chat's artefacts folder. */
 export function writesArtefact(file: string, text: string): Step {
   return { write_artefact: { path: file, text } };

@@ -44,7 +44,7 @@
     {#if usageFigures.problem}<p role="alert">{usageFigures.problem}</p>{/if}
     <div class="parts">
       {#if chat && chatUsage}<div class="chat">
-          <ChatUsage title={chatTitle(chat)} usage={chatUsage} childAgents={[...new Set(children.map(child => child.agent))].filter(agent => agent !== null)} />
+          <ChatUsage title={chatTitle(chat)} usage={chatUsage} childAgents={[...new Set(children.map(child => child.agent))].filter(agent => agent !== null).toSorted()} />
         </div>{/if}
       <div class="plans">
         {#each plans as plan (plan.agent)}
