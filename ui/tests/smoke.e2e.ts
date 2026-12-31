@@ -187,12 +187,12 @@ test("a new chat asks before it starts in a folder that would run something", as
   const question = page.getByRole("region", { name: "Trust ~/orchard?" });
   await expect(question).toContainText("node scripts/count-baskets.js");
   await expectNoSidewaysScroll(page);
-  await question.getByRole("button", { name: "Cancel" }).click();
+  await clickAnswer(question.getByRole("button", { name: "Cancel" }));
   await expect(page).toHaveURL("/new");
   await expect(page.getByLabel("Message")).toHaveValue("Count the baskets.");
 
   await page.getByRole("button", { name: "Send" }).click();
-  await question.getByRole("button", { name: "Trust" }).click();
+  await clickAnswer(question.getByRole("button", { name: "Trust" }));
   await expect(page).toHaveURL(/\/chat\//);
   await expect(page.locator(".prompt")).toHaveText("Count the baskets.");
   expect(problems).toEqual([]);

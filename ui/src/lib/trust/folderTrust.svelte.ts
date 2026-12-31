@@ -3,7 +3,7 @@ import { helper } from "$lib/helper.svelte";
 import type { FolderInspection } from "$lib/messages/replies";
 import type { Agent } from "$lib/messages/rows";
 
-interface TrustRequest {
+export interface TrustRequest {
   agent: Agent;
   inspection: FolderInspection;
   answer: (isTrusted: boolean) => void;

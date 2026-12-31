@@ -164,10 +164,15 @@ export const agentChoices: AgentChoice[] = (["claude", "codex", "antigravity"] a
   ...firstChoices(agent),
 }));
 
-/** The one folder that makes an agent run something. */
-export const riskyFolder = `${homeFolder}/orchard`;
+/** The folders that make an agent run something. The second one has a long list. */
+const riskyFolder = `${homeFolder}/orchard`;
+const busyFolder = `${homeFolder}/granary`;
 
 export function inspectFolder(folder: string, agent: Agent): FolderInspectReply {
+  if (folder === busyFolder && agent === "claude") {
+    const runs = Array.from({ length: 30 }, (_, index) => ({ kind: "hook" as const, runs: `node scripts/count-sacks.js --row ${index + 1}`, file: ".claude/settings.json" }));
+    return { folder, runs, listed: "thirty-hooks" };
+  }
   if (folder !== riskyFolder || agent !== "claude") return { folder, runs: [], listed: "nothing" };
   return {
     folder,

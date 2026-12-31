@@ -201,6 +201,26 @@ for (const place of ["chat", "Desk"]) {
   });
 }
 
+test("a long list of what a folder runs can be refused at once and trusted only after its end was shown", async ({ page }) => {
+  await page.goto("/new");
+  await page.getByRole("button", { name: /^Folder/ }).click();
+  await page.keyboard.type("~/granary");
+  await page.keyboard.press("Enter");
+  await page.getByLabel("Message").fill("Count the sacks.");
+  await page.getByRole("button", { name: "Send" }).click();
+  const question = page.getByRole("region", { name: "Trust ~/granary?" });
+  const trust = question.getByRole("button", { name: "Trust" });
+  await clickAtOnce(question.getByRole("button", { name: "Cancel" }));
+  await expect(question.getByRole("button", { name: "Cancel" })).toHaveAttribute("aria-disabled", "false");
+  await clickAtOnce(trust);
+  await expect(question).toBeVisible();
+  await expect(trust).toHaveAttribute("aria-disabled", "true");
+
+  await question.getByText("--row 30", { exact: false }).scrollIntoViewIfNeeded();
+  await clickAnswer(trust);
+  await expect(page).toHaveURL(/\/chat\//);
+});
+
 const unshowable = "This request can't be shown";
 
 for (const { text, refusal } of [
