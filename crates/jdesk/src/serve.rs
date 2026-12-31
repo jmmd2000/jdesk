@@ -74,7 +74,7 @@ pub async fn serve(config: Config) -> Result<(), HelperError> {
         .backup
         .clone()
         .unwrap_or_else(|| folder.backups().join("daily"));
-    let sign_in = SignIn::open(&folder.root().join("sessions.json"))?;
+    let sign_in = SignIn::open(&folder.root().join("sessions.json"), &log);
     let socket = folder.root().join(control::SOCKET_NAME);
     // A socket file left by a run that was killed. The lock above proves no other helper is using it.
     if socket.exists() {

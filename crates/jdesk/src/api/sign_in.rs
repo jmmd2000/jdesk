@@ -2,6 +2,8 @@
 //!
 //! Only a hash of a token is kept. A token is 32 random bytes, so its plain SHA-256 can't be guessed from.
 
+use std::fs;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
@@ -10,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::error::HelperError;
+use crate::log::Log;
 use crate::private_file;
 
 const START_TOKEN_LASTS_MILLISECONDS: i64 = 5 * 60 * 1000;
@@ -36,20 +39,19 @@ struct Tokens {
 
 impl SignIn {
     /// Reads the sessions in `file`. A missing file means nobody has signed in yet.
-    pub fn open(file: &Path) -> Result<SignIn, HelperError> {
-        let sessions = match std::fs::read_to_string(file) {
-            Ok(text) => serde_json::from_str(&text)
-                .map_err(|error| HelperError::io("understand", file)(error.into()))?,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Vec::new(),
-            Err(error) => return Err(HelperError::io("read", file)(error)),
-        };
-        Ok(SignIn {
+    /// A file that can't be read counts as the same, and the next sign-in replaces it.
+    pub fn open(file: &Path, log: &Log) -> SignIn {
+        let sessions = read_sessions(file).unwrap_or_else(|error| {
+            log.warn(&format!("{error}. Every browser has to sign in again"));
+            Vec::new()
+        });
+        SignIn {
             file: file.to_path_buf(),
             tokens: Mutex::new(Tokens {
                 start: Vec::new(),
                 sessions,
             }),
-        })
+        }
     }
 
     /// Makes a token that works once, within five minutes.
@@ -103,6 +105,15 @@ impl SignIn {
     }
 }
 
+fn read_sessions(file: &Path) -> Result<Vec<Token>, HelperError> {
+    match fs::read_to_string(file) {
+        Ok(text) => serde_json::from_str(&text)
+            .map_err(|error| HelperError::io("understand", file)(error.into())),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(Vec::new()),
+        Err(error) => Err(HelperError::io("read", file)(error)),
+    }
+}
+
 /// The port is in the name because a browser sends a cookie to every port of a host.
 /// Without it, two copies of jdesk would overwrite each other's.
 fn cookie_name(port: u16) -> String {
@@ -150,10 +161,15 @@ mod tests {
 
     const NOW: i64 = 1_800_000_000_000;
 
+    fn open(directory: &Path) -> SignIn {
+        let log = Log::open(directory, 1024 * 1024).unwrap();
+        SignIn::open(&directory.join("sessions.json"), &log)
+    }
+
     #[test]
     fn a_start_token_works_once() {
         let directory = tempfile::tempdir().unwrap();
-        let sign_in = SignIn::open(&directory.path().join("sessions.json")).unwrap();
+        let sign_in = open(directory.path());
         let start = sign_in.new_start_token(NOW).unwrap();
 
         assert_eq!(sign_in.use_start_token("made up", NOW).unwrap(), None);
@@ -166,7 +182,7 @@ mod tests {
     #[test]
     fn tokens_stop_working_when_their_time_is_up() {
         let directory = tempfile::tempdir().unwrap();
-        let sign_in = SignIn::open(&directory.path().join("sessions.json")).unwrap();
+        let sign_in = open(directory.path());
 
         let late = sign_in.new_start_token(NOW).unwrap();
         let after = NOW + START_TOKEN_LASTS_MILLISECONDS;
@@ -183,22 +199,38 @@ mod tests {
     fn a_restart_keeps_every_session_and_the_file_holds_no_token() {
         let directory = tempfile::tempdir().unwrap();
         let file = directory.path().join("sessions.json");
-        let first_run = SignIn::open(&file).unwrap();
+        let first_run = open(directory.path());
         let sign_in_once = || {
             let start = first_run.new_start_token(NOW).unwrap();
             first_run.use_start_token(&start, NOW).unwrap().unwrap()
         };
         let sessions = [sign_in_once(), sign_in_once()];
 
-        let second_run = SignIn::open(&file).unwrap();
-        let text = std::fs::read_to_string(&file).unwrap();
+        let second_run = open(directory.path());
+        let text = fs::read_to_string(&file).unwrap();
         for session in &sessions {
             assert!(second_run.knows(session, NOW));
             assert!(!text.contains(session));
             assert!(text.contains(&hash(session)));
         }
-        let mode = std::fs::metadata(&file).unwrap().permissions().mode();
+        let mode = fs::metadata(&file).unwrap().permissions().mode();
         assert_eq!(mode & 0o777, 0o600);
+    }
+
+    #[test]
+    fn a_broken_file_means_nobody_is_signed_in_and_the_next_sign_in_replaces_it() {
+        let directory = tempfile::tempdir().unwrap();
+        for broken in ["", "[{\"hash\":", "\0\0\0\0"] {
+            fs::write(directory.path().join("sessions.json"), broken).unwrap();
+            let sign_in = open(directory.path());
+            let log = fs::read_to_string(directory.path().join("helper.log")).unwrap();
+            assert!(log.contains("sign in again"), "the log: {log}");
+
+            let start = sign_in.new_start_token(NOW).unwrap();
+            let session = sign_in.use_start_token(&start, NOW).unwrap().unwrap();
+            assert!(open(directory.path()).knows(&session, NOW));
+            fs::remove_file(directory.path().join("helper.log")).unwrap();
+        }
     }
 
     #[test]

@@ -27,7 +27,7 @@ These guards don't stop a program that runs as the same user and means to get in
 | Start   | One use, within 5 minutes | A SHA-256 hash in memory. It ends when the helper stops          |
 | Session | A year from the sign-in   | A SHA-256 hash in `sessions.json`, which only the owner can read |
 
-Each is 32 random bytes, written as 64 hexadecimal digits. A second browser gets a session of its own. To sign every browser out, stop the helper, delete `sessions.json` and start it again.
+Each is 32 random bytes, written as 64 hexadecimal digits. A second browser gets a session of its own. To sign every browser out, stop the helper, delete `sessions.json` and start it again. A `sessions.json` that can't be read signs every browser out too, with a line in the log.
 
 ## Cookie
 
