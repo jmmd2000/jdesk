@@ -1,0 +1,208 @@
+import { afterEach, beforeEach, describe, expect, test, vi, type Mock } from "vitest";
+import { HelperClient } from "./helperClient";
+import { RowStore } from "./rowStore";
+
+interface Request {
+  id: number;
+  method: string;
+  params: Record<string, unknown>;
+}
+
+/** The interface's end of a connection. The test plays the helper. */
+class TestSocket extends EventTarget {
+  readonly requests: Request[] = [];
+  private isClosed = false;
+
+  send(text: string): void {
+    this.requests.push(JSON.parse(text));
+  }
+
+  close(): void {
+    if (this.isClosed) return;
+    this.isClosed = true;
+    this.dispatchEvent(new Event("close"));
+  }
+
+  open(): void {
+    this.dispatchEvent(new Event("open"));
+  }
+
+  async say(message: object): Promise<void> {
+    this.dispatchEvent(new MessageEvent("message", { data: JSON.stringify({ jsonrpc: "2.0", ...message }) }));
+    await vi.advanceTimersByTimeAsync(0);
+  }
+
+  /** Answers the newest request, which has to be the one named. */
+  async answer(method: string, result: object): Promise<void> {
+    const request = this.requests.at(-1);
+    if (request?.method !== method) throw new Error(`Expected ${method}, got ${request?.method}`);
+    await this.say({ id: request.id, result });
+  }
+}
+
+const chat = {
+  id: "chat-1",
+  change: 5,
+  project_id: null,
+  folder: "/srv/garden",
+  title: "Watering plan",
+  title_by_user: null,
+  origin: "jdesk",
+  archived_at: null,
+  last_error: null,
+  last_activity_at: 0,
+  state: "idle",
+  agent: "codex",
+};
+const message = { id: "message-1", change: 5, turn_id: "turn-1", chat_id: "chat-1", position: 1, role: "agent", subagent_id: null, text: "Twice a week", final: true };
+
+let sockets: TestSocket[];
+let store: RowStore;
+let client: HelperClient;
+let report: Mock<(problem: string, detail: unknown) => void>;
+
+function latestSocket(): TestSocket {
+  const socket = sockets.at(-1);
+  if (!socket) throw new Error("No socket was opened");
+  return socket;
+}
+
+async function connect(change = 10): Promise<TestSocket> {
+  const socket = latestSocket();
+  socket.open();
+  await socket.answer("hello", { version: "0.1.0", change });
+  return socket;
+}
+
+async function connectWithChat(): Promise<TestSocket> {
+  const socket = await connect();
+  await socket.answer("chats.list", { change: 10, rows: [{ table: "chat", row: chat }], next: null });
+  client.openChat("chat-1");
+  await socket.answer("chat.history", { change: 10, rows: [{ table: "message", row: message }], before: null });
+  return socket;
+}
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  sockets = [];
+  store = new RowStore();
+  report = vi.fn();
+  client = new HelperClient({
+    store,
+    report,
+    createSocket: () => {
+      const socket = new TestSocket();
+      sockets.push(socket);
+      return socket as unknown as WebSocket;
+    },
+  });
+  client.start();
+});
+
+afterEach(() => {
+  client.stop();
+  vi.useRealTimers();
+});
+
+describe("a lost connection", () => {
+  test("15 seconds with no heartbeat ends the socket and opens a new one", async () => {
+    const socket = await connectWithChat();
+    await vi.advanceTimersByTimeAsync(14_000);
+    await socket.say({ method: "heartbeat", params: {} });
+    await vi.advanceTimersByTimeAsync(14_000);
+    expect(client.status).toBe("ready");
+    expect(sockets).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(client.status).toBe("unreachable");
+    expect(sockets).toHaveLength(2);
+  });
+
+  test("a new connection reads every change since the last one that arrived", async () => {
+    const socket = await connectWithChat();
+    await socket.say({ method: "changed", params: { rows: [{ table: "message", row: { ...message, change: 12, text: "Once a week" } }] } });
+    socket.close();
+    const next = await connect(300);
+    expect(next.requests.at(-1)).toMatchObject({ method: "changes.since", params: { change: 12 } });
+    await next.answer("changes.since", { change: 200, rows: [{ table: "message", row: { ...message, change: 200, text: "Every day" } }], gone: [], more: true });
+    expect(next.requests.at(-1)).toMatchObject({ method: "changes.since", params: { change: 200 } });
+    await next.answer("changes.since", { change: 300, rows: [], gone: [], more: false });
+    expect(client.status).toBe("ready");
+    expect(store.chatRows("chat-1").messages[0].text).toBe("Every day");
+  });
+
+  test("a change that arrives during a catch-up doesn't hide the older ones when the connection is lost again", async () => {
+    const socket = await connectWithChat();
+    socket.close();
+    const second = await connect(300);
+    await second.say({ method: "changed", params: { rows: [{ table: "message", row: { ...message, change: 301 } }] } });
+    second.close();
+    await vi.advanceTimersByTimeAsync(2_000);
+    const third = await connect(301);
+    expect(third.requests.at(-1)).toMatchObject({ method: "changes.since", params: { change: 10 } });
+  });
+
+  test("a chat whose page was on its way is asked for again", async () => {
+    const socket = await connect();
+    await socket.answer("chats.list", { change: 10, rows: [{ table: "chat", row: chat }], next: null });
+    client.openChat("chat-1");
+    socket.close();
+    const next = await connect();
+    await next.answer("changes.since", { change: 10, rows: [], gone: [], more: false });
+    expect(next.requests.at(-1)).toMatchObject({ method: "chat.history", params: { chat_id: "chat-1", before: null } });
+  });
+
+  test("a helper with a lower change number has another database, so everything is loaded again", async () => {
+    const socket = await connectWithChat();
+    socket.close();
+    const next = await connect(3);
+    expect(next.requests.at(-1)?.method).toBe("chats.list");
+    expect(store.listChats()).toEqual([]);
+  });
+});
+
+describe("a chat that is gone", () => {
+  test("a rebuilt chat is loaded again", async () => {
+    const socket = await connectWithChat();
+    await socket.say({ method: "gone", params: { chat_id: "chat-1" } });
+    expect(store.findChat("chat-1")).toBeUndefined();
+    await socket.answer("chats.list", { change: 20, rows: [{ table: "chat", row: { ...chat, change: 20 } }], next: null });
+    await socket.answer("chat.history", { change: 20, rows: [{ table: "message", row: { ...message, id: "rebuilt", change: 20 } }], before: null });
+    expect(store.chatRows("chat-1").messages.map(row => row.id)).toEqual(["rebuilt"]);
+  });
+
+  test("a page asked for before the chat went is not used", async () => {
+    const socket = await connect();
+    await socket.answer("chats.list", { change: 10, rows: [{ table: "chat", row: chat }], next: null });
+    client.openChat("chat-1");
+    const historyRequest = socket.requests.at(-1);
+    await socket.say({ method: "gone", params: { chat_id: "chat-1" } });
+    await socket.say({ id: historyRequest?.id, result: { change: 10, rows: [{ table: "message", row: message }], before: null } });
+    expect(store.findHistory("chat-1")).toBeUndefined();
+  });
+});
+
+test("a row that is not valid is reported and dropped, and the others are kept", async () => {
+  const socket = await connectWithChat();
+  const badRow = { ...message, id: "bad", change: 11, position: "third" };
+  const goodRow = { ...message, id: "good", change: 11, position: 2 };
+  await socket.say({
+    method: "changed",
+    params: {
+      rows: [
+        { table: "message", row: badRow },
+        { table: "message", row: goodRow },
+      ],
+    },
+  });
+  expect(report).toHaveBeenCalledOnce();
+  expect(store.chatRows("chat-1").messages.map(row => row.id)).toEqual(["message-1", "good"]);
+});
+
+test("a helper that refuses the interface's version is not asked again", async () => {
+  const socket = latestSocket();
+  socket.open();
+  await socket.say({ id: socket.requests[0].id, error: { code: -32000, message: "Unknown version" } });
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(client.status).toBe("outdated");
+  expect(sockets).toHaveLength(1);
+});

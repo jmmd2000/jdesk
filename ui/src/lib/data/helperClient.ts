@@ -1,0 +1,287 @@
+import type { z } from "zod";
+import { changedMessage, goneMessage, streamMessage } from "$lib/messages/notifications";
+import { changesSinceReply, chatHistoryReply, chatsListReply, helloReply } from "$lib/messages/replies";
+import { drawnTables, tableRow, type TableRow, type uncheckedRow } from "$lib/messages/rows";
+import { Listeners } from "./listeners";
+import type { RowStore } from "./rowStore";
+import { ConnectionLostError, RequestError, RpcSocket } from "./rpcSocket";
+
+const apiVersion = 1;
+const chatsPerPage = 100;
+const rowsPerPage = 60;
+const changesPerPage = 200;
+
+const heartbeatLimit = 15_000;
+const retryDelay = 2_000;
+
+/** `outdated` means the helper speaks another version of the API, so the page has to be loaded again. */
+export type ConnectionStatus = "connecting" | "ready" | "unreachable" | "outdated";
+
+interface HelperClientOptions {
+  store: RowStore;
+  createSocket: () => WebSocket;
+  report: (problem: string, detail: unknown) => void;
+}
+
+/** Keeps a row store in step with the helper: it connects, loads, follows changes and catches up after a lost connection. */
+export class HelperClient {
+  private readonly store: RowStore;
+  private readonly listeners = new Listeners();
+  private connection: RpcSocket | null = null;
+  private currentStatus: ConnectionStatus = "connecting";
+  private lastHeartbeat = 0;
+  private failedAttempts = 0;
+  private heartbeatTimer: ReturnType<typeof setInterval> | undefined;
+  private retryTimer: ReturnType<typeof setTimeout> | undefined;
+
+  private hasChatList = false;
+  /** Every change up to this number is in the store. */
+  private syncedChange = 0;
+  /** While older changes are still being read, a newer one doesn't mean everything before it is in. */
+  private isSynchronising = false;
+  private readonly openedChats = new Set<string>();
+  private readonly loadingOlder = new Set<string>();
+
+  constructor(private readonly options: HelperClientOptions) {
+    this.store = options.store;
+  }
+
+  get status(): ConnectionStatus {
+    return this.currentStatus;
+  }
+
+  subscribe(callback: () => void): () => void {
+    return this.listeners.add(callback);
+  }
+
+  start(): void {
+    this.heartbeatTimer = setInterval(() => this.checkHeartbeat(), 1_000);
+    this.connect();
+  }
+
+  stop(): void {
+    clearInterval(this.heartbeatTimer);
+    clearTimeout(this.retryTimer);
+    const connection = this.connection;
+    this.connection = null;
+    connection?.close();
+  }
+
+  /** Loads a chat's newest page, unless it is held already. */
+  openChat(chatID: string): void {
+    this.openedChats.add(chatID);
+    const history = this.store.findHistory(chatID);
+    if (history && history.status !== "failed") return;
+    this.store.setHistory(chatID, { status: "loading", before: null });
+    if (this.currentStatus === "ready") void this.loadNewestPage(chatID);
+  }
+
+  /** Loads the page before the oldest one held. */
+  async loadOlder(chatID: string): Promise<void> {
+    const history = this.store.findHistory(chatID);
+    if (history?.status !== "ready" || history.before === null || this.loadingOlder.has(chatID)) return;
+    this.loadingOlder.add(chatID);
+    try {
+      await this.loadPage(chatID, history.before);
+    } catch (error) {
+      if (!(error instanceof ConnectionLostError)) this.options.report("An older page of the chat could not be loaded", error);
+    } finally {
+      this.loadingOlder.delete(chatID);
+    }
+  }
+
+  private setStatus(status: ConnectionStatus): void {
+    if (status === this.currentStatus) return;
+    this.currentStatus = status;
+    this.listeners.notify();
+  }
+
+  private connect(): void {
+    this.lastHeartbeat = Date.now();
+    const connection: RpcSocket = new RpcSocket({
+      socket: this.options.createSocket(),
+      onOpen: () => void this.synchronise(connection),
+      onNotification: (method, params) => this.receive(method, params),
+      onClose: () => {
+        if (this.connection === connection) this.reconnect();
+      },
+      report: this.options.report,
+    });
+    this.connection = connection;
+  }
+
+  /** The first new attempt is made at once, and the interface says nothing unless it fails too. */
+  private reconnect(): void {
+    this.connection = null;
+    this.failedAttempts += 1;
+    if (this.failedAttempts === 1) {
+      this.connect();
+      return;
+    }
+    this.setStatus("unreachable");
+    this.retryTimer = setTimeout(() => this.connect(), retryDelay);
+  }
+
+  private checkHeartbeat(): void {
+    if (!this.connection || Date.now() - this.lastHeartbeat < heartbeatLimit) return;
+    this.setStatus("unreachable");
+    this.connection.close();
+  }
+
+  private async synchronise(connection: RpcSocket): Promise<void> {
+    this.isSynchronising = true;
+    try {
+      const hello = await this.greet();
+      if (!hello) return;
+      // The helper's database was replaced by an older one, so nothing held can be trusted.
+      if (hello.change < this.syncedChange) {
+        this.store.clear();
+        this.hasChatList = false;
+      }
+      if (this.hasChatList) {
+        await this.catchUp();
+      } else {
+        this.syncedChange = hello.change;
+        await this.loadChatList();
+        this.hasChatList = true;
+      }
+      this.failedAttempts = 0;
+      this.setStatus("ready");
+      this.loadOpenedChats();
+    } catch (error) {
+      if (!(error instanceof ConnectionLostError)) this.options.report("The chats could not be loaded", error);
+      connection.close();
+    } finally {
+      this.isSynchronising = false;
+    }
+  }
+
+  /** Returns null when the helper refuses this version of the interface. */
+  private async greet(): Promise<z.infer<typeof helloReply> | null> {
+    try {
+      return await this.request("hello", { api_version: apiVersion }, helloReply);
+    } catch (error) {
+      if (!(error instanceof RequestError)) throw error;
+      this.options.report("The helper refused the connection", error);
+      this.stop();
+      this.setStatus("outdated");
+      return null;
+    }
+  }
+
+  private async loadChatList(): Promise<void> {
+    let after: string | null = null;
+    do {
+      const page: z.infer<typeof chatsListReply> = await this.request("chats.list", { after, limit: chatsPerPage }, chatsListReply);
+      this.store.apply(this.readRows(page.rows));
+      after = page.next;
+    } while (after !== null);
+  }
+
+  private async catchUp(): Promise<void> {
+    let hasMore = true;
+    while (hasMore) {
+      const page = await this.request("changes.since", { change: this.syncedChange, limit: changesPerPage }, changesSinceReply);
+      for (const chatID of page.gone) this.store.dropChat(chatID);
+      this.store.apply(this.readRows(page.rows));
+      if (page.gone.length > 0) await this.loadChatList();
+      this.syncedChange = page.change;
+      hasMore = page.more;
+    }
+  }
+
+  /** Loads the newest page of each opened chat that has none, such as one opened while there was no connection. */
+  private loadOpenedChats(): void {
+    for (const chatID of this.openedChats) {
+      if (this.store.findHistory(chatID)?.status === "ready") continue;
+      this.store.setHistory(chatID, { status: "loading", before: null });
+      void this.loadNewestPage(chatID);
+    }
+  }
+
+  private async loadNewestPage(chatID: string): Promise<void> {
+    try {
+      await this.loadPage(chatID, null);
+    } catch (error) {
+      if (error instanceof ConnectionLostError) return;
+      this.options.report("The chat could not be loaded", error);
+      this.store.setHistory(chatID, { status: "failed", before: null });
+    }
+  }
+
+  private async loadPage(chatID: string, before: number | null): Promise<void> {
+    const historyAtStart = this.store.findHistory(chatID);
+    const page = await this.request("chat.history", { chat_id: chatID, before, limit: rowsPerPage }, chatHistoryReply);
+    // The chat was dropped or loaded again while this page was on its way, so the page may hold rows that no longer exist.
+    if (this.store.findHistory(chatID) !== historyAtStart) return;
+    this.store.apply(this.readRows(page.rows));
+    this.store.setHistory(chatID, { status: "ready", before: page.before });
+  }
+
+  private receive(method: string, params: unknown): void {
+    switch (method) {
+      case "heartbeat":
+        this.lastHeartbeat = Date.now();
+        return;
+      case "changed":
+        return this.receiveChanged(params);
+      case "stream": {
+        const stream = this.check(method, streamMessage, params);
+        if (stream) this.store.applyStream(stream);
+        return;
+      }
+      case "gone": {
+        const gone = this.check(method, goneMessage, params);
+        if (gone) void this.reloadChat(gone.chat_id);
+        return;
+      }
+      default:
+        this.options.report("The helper sent an unknown message", method);
+    }
+  }
+
+  private receiveChanged(params: unknown): void {
+    const changed = this.check("changed", changedMessage, params);
+    if (!changed) return;
+    const rows = this.readRows(changed.rows);
+    this.store.apply(rows);
+    if (this.isSynchronising) return;
+    this.syncedChange = Math.max(this.syncedChange, ...rows.map(row => row.row.change));
+  }
+
+  /** A chat that was rebuilt comes back with the list. One that was deleted doesn't. */
+  private async reloadChat(chatID: string): Promise<void> {
+    this.store.dropChat(chatID);
+    try {
+      await this.loadChatList();
+      if (!this.store.findChat(chatID)) this.openedChats.delete(chatID);
+      this.loadOpenedChats();
+    } catch (error) {
+      if (!(error instanceof ConnectionLostError)) this.options.report("The chats could not be loaded", error);
+    }
+  }
+
+  private async request<Reply>(method: string, params: object, schema: z.ZodType<Reply>): Promise<Reply> {
+    if (!this.connection) throw new ConnectionLostError(method);
+    return schema.parse(await this.connection.request(method, params));
+  }
+
+  private check<Message>(method: string, schema: z.ZodType<Message>, params: unknown): Message | undefined {
+    const message = schema.safeParse(params);
+    if (message.success) return message.data;
+    this.options.report(`A "${method}" message from the helper is not valid`, message.error);
+    return undefined;
+  }
+
+  /** Checks each row by itself, so one that is not valid doesn't take the others with it. */
+  private readRows(entries: z.infer<typeof uncheckedRow>[]): TableRow[] {
+    const rows: TableRow[] = [];
+    for (const entry of entries) {
+      if (!drawnTables.has(entry.table)) continue;
+      const row = tableRow.safeParse(entry);
+      if (row.success) rows.push(row.data);
+      else this.options.report(`A "${entry.table}" row from the helper is not valid`, row.error);
+    }
+    return rows;
+  }
+}

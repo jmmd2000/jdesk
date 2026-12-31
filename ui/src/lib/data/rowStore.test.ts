@@ -1,0 +1,105 @@
+import fc from "fast-check";
+import { describe, expect, test } from "vitest";
+import type { MessageRow, TableRow } from "$lib/messages/rows";
+import { RowStore } from "./rowStore";
+
+function messageRow(columns: Partial<MessageRow> = {}): TableRow {
+  return {
+    table: "message",
+    row: { id: "message-1", change: 1, turn_id: "turn-1", chat_id: "chat-1", position: 1, role: "agent", subagent_id: null, text: "", final: false, ...columns },
+  };
+}
+
+function storeWithChat(before: number | null = null): RowStore {
+  const store = new RowStore();
+  store.setHistory("chat-1", { status: "ready", before });
+  return store;
+}
+
+function textOf(store: RowStore): string | undefined {
+  return store.chatRows("chat-1").messages[0]?.text;
+}
+
+describe("rows", () => {
+  test("the newest copy of each row is kept, whatever order the copies arrive in", () => {
+    const copy = fc.record({ id: fc.constantFrom("a", "b", "c"), change: fc.integer({ min: 1, max: 20 }) });
+    fc.assert(
+      fc.property(fc.array(copy, { maxLength: 30 }), copies => {
+        const store = storeWithChat();
+        store.apply(copies.map(({ id, change }) => messageRow({ id, change, text: `${id} at ${change}` })));
+        const held = store.chatRows("chat-1").messages.map(message => message.text);
+        const newest = ["a", "b", "c"].flatMap(id => {
+          const changes = copies.filter(candidate => candidate.id === id).map(candidate => candidate.change);
+          return changes.length === 0 ? [] : [`${id} at ${Math.max(...changes)}`];
+        });
+        expect(held.toSorted()).toEqual(newest);
+      })
+    );
+  });
+
+  test("messages of a chat that is not opened are not held", () => {
+    const store = storeWithChat();
+    store.apply([messageRow({ chat_id: "chat-2" })]);
+    store.setHistory("chat-2", { status: "ready", before: null });
+    expect(store.chatRows("chat-2").messages).toEqual([]);
+  });
+
+  test("a changed row before the loaded pages waits until its page is loaded", () => {
+    const store = storeWithChat(50);
+    store.apply([messageRow({ id: "old", position: 10 }), messageRow({ id: "new", position: 50 })]);
+    expect(store.chatRows("chat-1").messages.map(message => message.id)).toEqual(["new"]);
+    store.setHistory("chat-1", { status: "ready", before: 1 });
+    expect(store.chatRows("chat-1").messages.map(message => message.id)).toEqual(["old", "new"]);
+  });
+
+  test("dropping a chat drops its rows and leaves the others", () => {
+    const store = storeWithChat();
+    store.setHistory("chat-2", { status: "ready", before: null });
+    const segment = { change: 1, position: 0, agent: "codex", hidden: false, started_at: 0 } as const;
+    const turn = { change: 1, status: "ended", stalled: false, error: null, started_at: 0 } as const;
+    store.apply([
+      { table: "segment", row: { ...segment, id: "segment-1", chat_id: "chat-1" } },
+      { table: "segment", row: { ...segment, id: "segment-2", chat_id: "chat-2" } },
+      { table: "turn", row: { ...turn, id: "turn-1", segment_id: "segment-1" } },
+      { table: "turn", row: { ...turn, id: "turn-2", segment_id: "segment-2" } },
+      messageRow({ id: "one" }),
+      messageRow({ id: "two", chat_id: "chat-2" }),
+    ]);
+    store.dropChat("chat-1");
+    expect(store.findHistory("chat-1")).toBeUndefined();
+    expect(store.chatRows("chat-1").messages).toEqual([]);
+    expect(store.chatRows("chat-1").segments).toEqual([]);
+    expect([...store.chatRows("chat-2").turns.keys()]).toEqual(["turn-2"]);
+    expect(store.chatRows("chat-2").messages.map(message => message.id)).toEqual(["two"]);
+  });
+});
+
+describe("a reply being written", () => {
+  test("new text is added at its offset", () => {
+    const store = storeWithChat();
+    store.apply([messageRow({ text: "The queue" })]);
+    store.applyStream({ id: "message-1", offset: 9, text: " is in" });
+    expect(textOf(store)).toBe("The queue is in");
+  });
+
+  test("text that is held already never shortens the reply", () => {
+    const store = storeWithChat();
+    store.apply([messageRow({ text: "The queue is in" })]);
+    store.applyStream({ id: "message-1", offset: 3, text: " queue" });
+    expect(textOf(store)).toBe("The queue is in");
+  });
+
+  test("text that starts past the end of the copy held leaves no gap", () => {
+    const store = storeWithChat();
+    store.apply([messageRow({ text: "The" })]);
+    store.applyStream({ id: "message-1", offset: 9, text: " is in" });
+    expect(textOf(store)).toBe("The");
+  });
+
+  test("a finished reply takes no more text", () => {
+    const store = storeWithChat();
+    store.apply([messageRow({ text: "Done", final: true })]);
+    store.applyStream({ id: "message-1", offset: 4, text: " and more" });
+    expect(textOf(store)).toBe("Done");
+  });
+});

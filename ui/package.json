@@ -8,7 +8,10 @@
     "preview": "vite preview",
     "prepare": "svelte-kit sync",
     "typecheck": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
-    "draw:hills": "node scripts/drawHills.mjs"
+    "draw:hills": "node scripts/drawHills.mjs",
+    "fake-helper": "node tests/fakeHelper/main.ts",
+    "test:unit": "vitest run",
+    "test:e2e": "playwright test"
   },
   "devDependencies": {
     "@playwright/test": "1.63.0",

@@ -1,6 +1,6 @@
-.PHONY: build lint format format\:check typecheck test\:unit test\:integration test deadcode install uninstall
+.PHONY: build dev fake-helper lint format format\:check typecheck test\:unit test\:integration test\:e2e test deadcode install uninstall
 
-build lint format typecheck test deadcode:
+build dev fake-helper lint format typecheck test deadcode:
 	pnpm $@
 
 format\:check:
@@ -11,6 +11,9 @@ test\:unit:
 
 test\:integration:
 	pnpm test:integration
+
+test\:e2e:
+	pnpm test:e2e
 
 # BACKUP is a folder on a Windows drive: make install BACKUP='D:\jdesk backup'
 install:

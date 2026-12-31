@@ -1,0 +1,15 @@
+import { z } from "zod";
+
+// The JSON-RPC 2.0 envelope around every message from the helper.
+
+const version = z.literal("2.0");
+
+const result = z.object({ jsonrpc: version, id: z.number().int(), result: z.unknown() });
+const failure = z.object({
+  jsonrpc: version,
+  id: z.number().int(),
+  error: z.object({ code: z.number().int(), message: z.string() }),
+});
+const notification = z.object({ jsonrpc: version, method: z.string(), params: z.unknown() });
+
+export const envelope = z.union([failure, notification, result]);
