@@ -1,10 +1,12 @@
 <script lang="ts">
   import Notice from "$lib/components/Notice.svelte";
   import Segments from "$lib/components/Segments.svelte";
+  import ShortcutList from "$lib/components/ShortcutList.svelte";
   import Switch from "$lib/components/Switch.svelte";
   import { agentList } from "$lib/composer/agentList.svelte";
   import { helper } from "$lib/helper.svelte";
   import { loadingChoice, type LoadingChoice } from "$lib/loading/loadingChoice.svelte";
+  import { screen } from "$lib/screen.svelte";
   import TopBar from "$lib/shell/TopBar.svelte";
   import { themeChoice, type Theme } from "$lib/theme.svelte";
   import AgentsSection from "./AgentsSection.svelte";
@@ -72,6 +74,7 @@
       </SettingsSection>
       <SummariesSection chosen={saved.settings.summaries} />
       <BackupsSection chosen={saved.settings.backup} backup={saved.backup} />
+      {#if !screen.isPhone}<SettingsSection title="Shortcuts"><ShortcutList /></SettingsSection>{/if}
     {/if}
   </div>
 </div>

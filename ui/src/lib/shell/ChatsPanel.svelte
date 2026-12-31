@@ -1,8 +1,7 @@
 <script lang="ts">
   import { tick } from "svelte";
-  import { groupChats, groupings, moveGroup, type ChatGroup, type Grouping } from "$lib/chats/groups";
+  import { groupings, moveGroup, type ChatGroup, type Grouping } from "$lib/chats/groups";
   import { agentNames } from "$lib/chats/labels";
-  import { listEntries } from "$lib/chats/listEntries";
   import { clock } from "$lib/clock.svelte";
   import Button from "$lib/components/Button.svelte";
   import ContextMenu, { type MenuPlace } from "$lib/components/ContextMenu.svelte";
@@ -13,18 +12,14 @@
   import { helper } from "$lib/helper.svelte";
   import ChatLink from "./ChatLink.svelte";
   import Panel from "./Panel.svelte";
-  import { chatList, chooseGrouping } from "./chatList.svelte";
+  import { chatGroups, chatList, chooseGrouping } from "./chatList.svelte";
   import { groupDrag } from "./groupDrag.svelte";
   import { panelLayout } from "./panelLayout.svelte";
 
   const groupingNames: Record<Grouping, string> = { project: "Project", agent: "Agent", state: "State" };
 
   const minute = $derived(clock.minute);
-  const groups = $derived.by(() => {
-    const rows = helper.rows;
-    const entries = listEntries(rows.listChats(), rows.listUnopenedSessions());
-    return groupChats(entries, chatList.grouping, projectID => rows.findProject(projectID), panelLayout.current.projects);
-  });
+  const groups = $derived(chatGroups());
   const foldedCount = $derived(groups.filter(group => chatList.foldedGroups.includes(group.key)).length);
 
   const menuItems: MenuItem[] = $derived([

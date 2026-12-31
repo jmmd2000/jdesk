@@ -246,6 +246,14 @@ stateDiagram-v2
 
 Stop asks the helper to cancel the turn on screen, by its ID, so a click that comes late can't stop the next turn. With no turn running it sends null, which stops what a turn left in the background. The chat shows "Stopping" until the turn has ended, then "Cancelled".
 
+## Shortcuts
+
+`lib/shortcuts.ts` is one table of keys. The code that acts on a key reads it from there, and so does the list of shortcuts. `?` opens the list when no text field has the focus, and the settings show it too.
+
+- Alt with the down or the up arrow opens the next or the previous chat, in the order of the chat list. Folded groups are passed over, and the ends of the list are where it stops.
+- Alt N opens the next chat that needs an answer, also one in a folded group. After the last one it starts again from the top.
+- They work while the message box has the focus. A key that is held down moves once.
+
 ## Pickers
 
 The message box has one picker each for the model, the effort and the mode. What they list comes from the `options` of the chat's newest segment. The helper gives each agent's options the same names, such as `efforts` for what Codex calls `reasoning_effort`.
@@ -375,7 +383,7 @@ sequenceDiagram
 
 ## Settings
 
-`/settings` has a section for each part, in this order: new chats, MCP servers, appearance, agents, alerts, chats, summaries and backups. The helper keeps all of it for every window, except the theme and the loading state. A change is saved at once, and `settings_changed` has the other windows read it again.
+`/settings` has a section for each part, in this order: new chats, MCP servers, appearance, agents, alerts, chats, summaries, backups and shortcuts. The helper keeps all of it for every window, except the theme and the loading state. A change is saved at once, and `settings_changed` has the other windows read it again.
 
 - **New chats:** a model with its effort level, and a mode by its shared name. An effort level belongs to a model, so it can be set only with one.
 - **MCP servers:** see [MCP servers](mcp-servers.md). A secret that is set shows as "Set", and an empty field keeps it. A command is written as one line, and a part with a space goes in quotes. `commandLine.ts` splits it. A server's form has its image, which is saved at once. "Agents' own servers" has those of the agents' own configs, from `setup.get`, for their images only. `serverImage.ts` makes the picture square.

@@ -6,6 +6,7 @@
   import type { NewMessage } from "$lib/data/helperActions";
   import { describeSendProblem } from "$lib/data/problems";
   import type { Agent, SlashCommand } from "$lib/messages/rows";
+  import { isShortcut } from "$lib/shortcuts";
   import { draftFor } from "./drafts.svelte";
   import Suggestions from "./Suggestions.svelte";
 
@@ -146,7 +147,7 @@
       event.preventDefault();
       return;
     }
-    if (event.key === "Escape") box.blur();
+    if (isShortcut(event, "leaveBox")) box.blur();
     if (event.key !== "Enter" || event.shiftKey || event.isComposing || isTouch) return;
     event.preventDefault();
     void submit();

@@ -36,7 +36,7 @@
 </script>
 
 <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- entryAddress resolves it -->
-<a oncontextmenu={openMenu} href={entryAddress(entry)} aria-current={page.params.id === entry.id ? "page" : undefined} class={{ outside: entry.mark !== null, hasTwoLines }}>
+<a data-entry={entry.id} oncontextmenu={openMenu} href={entryAddress(entry)} aria-current={page.params.id === entry.id ? "page" : undefined} class={{ outside: entry.mark !== null, hasTwoLines }}>
   <span class="mark"><AgentStack agents={entry.agents} /></span>
   <span class="title">{entry.title}</span>
   <span class="end">

@@ -24,6 +24,7 @@
   import { serverImages } from "$lib/mcp/serverImages.svelte";
   import { lookedAt } from "$lib/shell/lookedAt.svelte";
   import NotConnected from "$lib/shell/NotConnected.svelte";
+  import Shortcuts from "$lib/shell/Shortcuts.svelte";
   import { dockWidth, isDockShown, type DockSide } from "$lib/shell/layout";
   import { panelDrag } from "$lib/shell/panelDrag.svelte";
   import { panelLayout } from "$lib/shell/panelLayout.svelte";
@@ -111,6 +112,7 @@
 <LiftedPanel />
 <DeleteDialog />
 <RenameDialog />
+<Shortcuts />
 
 <style>
   .shell {

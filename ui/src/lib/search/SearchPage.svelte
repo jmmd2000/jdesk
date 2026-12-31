@@ -5,6 +5,7 @@
   import { page } from "$app/state";
   import Icon from "$lib/components/Icon.svelte";
   import { helper } from "$lib/helper.svelte";
+  import { isShortcut } from "$lib/shortcuts";
   import TopBar from "$lib/shell/TopBar.svelte";
   import SearchBar from "./SearchBar.svelte";
   import SearchResults from "./SearchResults.svelte";
@@ -69,7 +70,7 @@
 
   function handleFieldKey(event: KeyboardEvent): void {
     // These keys also choose and end a word that is put together from several keys, as in Japanese.
-    if (event.isComposing) return;
+    if (event.isComposing || event.altKey) return;
     if (event.key === "ArrowDown") void moveChosen(1);
     else if (event.key === "ArrowUp") void moveChosen(-1);
     else if (event.key === "Escape") clear();
@@ -80,7 +81,7 @@
 
   /** The left dock opens the page with the same keys. */
   function handleKey(event: KeyboardEvent): void {
-    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") field.select();
+    if (isShortcut(event, "search")) field.select();
   }
 </script>
 

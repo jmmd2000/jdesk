@@ -1,11 +1,12 @@
 import type { ApprovalOption, ApprovalRow, ChatRow } from "$lib/messages/rows";
+import { shortcutLabel } from "$lib/shortcuts";
 import { chatTitle } from "./labels";
 
 export interface AnswerButton {
   optionID: string;
   label: string;
   /** The key that presses it. */
-  key: "Y" | "N" | null;
+  key: string | null;
   isPrimary: boolean;
   /** Nothing runs because of it. An option of an unknown kind may allow something. */
   isRefusal: boolean;
@@ -22,8 +23,8 @@ export function answerButtons(options: ApprovalOption[]): AnswerButton[] {
   const isFirst = (option: ApprovalOption) => options.find(other => other.kind === option.kind) === option;
   const buttons = options.map((option): AnswerButton => {
     const button = { optionID: option.optionId, label: option.name, key: null, isPrimary: false, isRefusal: outcomes[option.kind]?.isDenied ?? false };
-    if (option.kind === "allow_once") return { ...button, label: isOnly(option) ? "Allow" : option.name, key: isFirst(option) ? "Y" : null, isPrimary: isFirst(option) };
-    if (option.kind === "reject_once") return { ...button, label: isOnly(option) ? "Deny" : option.name, key: isFirst(option) ? "N" : null };
+    if (option.kind === "allow_once") return { ...button, label: isOnly(option) ? "Allow" : option.name, key: isFirst(option) ? shortcutLabel("allow") : null, isPrimary: isFirst(option) };
+    if (option.kind === "reject_once") return { ...button, label: isOnly(option) ? "Deny" : option.name, key: isFirst(option) ? shortcutLabel("deny") : null };
     return button;
   });
   const place = (button: AnswerButton) => buttonOrder.indexOf(options[buttons.indexOf(button)].kind);
