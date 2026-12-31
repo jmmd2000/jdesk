@@ -720,7 +720,7 @@ fn a_session_that_nobody_opened_is_a_chat_with_its_messages_and_gets_the_rest_wh
         !found["results"][0].is_null()
     });
     let found = desk.client.result("search.find", find.clone());
-    let hit = found["results"][0]["hits"][0].clone();
+    let hit = found["results"][0]["hit"].clone();
     assert_eq!(found["results"][0]["chat_id"], json!(pond));
 
     let rename = json!({ "chat_id": pond, "title": "My pond" });
@@ -746,7 +746,7 @@ fn a_session_that_nobody_opened_is_a_chat_with_its_messages_and_gets_the_rest_wh
     desk.wait_until(|desk| {
         let found = desk.client.result("search.find", find.clone());
         let first = &found["results"][0];
-        first["count"] == 1 && first["hits"][0]["message_id"] == hit["message_id"]
+        first["count"] == 1 && first["hit"]["message_id"] == hit["message_id"]
     });
     desk.close();
 }

@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { resolve } from "$app/paths";
   import { page } from "$app/state";
+  import { entryAddress } from "$lib/changes/chatAddresses";
   import { chatPlace } from "$lib/chats/labels";
   import type { ListEntry } from "$lib/chats/listEntries";
   import { formatWhen } from "$lib/chats/times";
@@ -22,8 +22,6 @@
 
   let { entry, now, hasTwoLines, isStateHidden = false }: Props = $props();
 
-  const address = $derived(entry.mark === "unopened" ? resolve("/outside/[id]", { id: entry.id }) : resolve("/chat/[id]", { id: entry.id }));
-
   /** A session from outside that was not read has no chat yet. */
   const chat = $derived(helper.rows.findChat(entry.id));
   let menuPlace = $state.raw<MenuPlace | null>(null);
@@ -37,8 +35,8 @@
   }
 </script>
 
-<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- the address is resolved above -->
-<a oncontextmenu={openMenu} href={address} aria-current={page.params.id === entry.id ? "page" : undefined} class={{ outside: entry.mark !== null, hasTwoLines }}>
+<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- entryAddress resolves it -->
+<a oncontextmenu={openMenu} href={entryAddress(entry)} aria-current={page.params.id === entry.id ? "page" : undefined} class={{ outside: entry.mark !== null, hasTwoLines }}>
   <span class="mark"><AgentStack agents={entry.agents} /></span>
   <span class="title">{entry.title}</span>
   <span class="end">

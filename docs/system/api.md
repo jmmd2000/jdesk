@@ -44,7 +44,7 @@ The first message must be `hello`. After an error to it, the helper closes the s
 | `artefact.open`         | `artefact_id`, `position`                                                                                   | `address`                                                         |
 | `artefact.setScripts`   | `artefact_id`, `allowed`                                                                                    | Nothing                                                           |
 | `changes.since`         | `change`, and optional `limit`                                                                              | `change`, `rows`, `gone`, `more`                                  |
-| `search.find`           | `text`, optional `limit`, `project_id`, `agent`                                                             | `results`, `more`                                                 |
+| `search.find`           | `text`, optional `limit`, `project_id`, `agent`, `since`                                                    | `results`, `total`                                                |
 | `usage.get`             | `chat_id` or null                                                                                           | `quota`, `chat`                                                   |
 | `layout.get`            | None                                                                                                        | `layout`                                                          |
 | `layout.set`            | `layout`                                                                                                    | Nothing                                                           |
@@ -226,11 +226,12 @@ No text of a file is in the reply, and neither is an address, a header or a vari
 
 ### Search
 
-`search.find` looks for messages of the user and of the agents that have every word of the text, in any order. The last word may be the start of a longer one. See [Search](data-model.md#search) for what a word is. `project_id` keeps to one project's chats, and `agent` to what was said in that agent's part of a chat. Titles are not searched, because a client has them all.
+`search.find` looks for messages of the user and of the agents that have every word of the text, in any order. The last word may be the start of a longer one. See [Search](data-model.md#search) for what a word is. An empty text gives the last message of each chat. Titles are not searched, because a client has them all.
 
-- `results` has the chats with a match, archived ones too, the latest activity first. `limit` is how many, and `more` says that others match.
-- `count` is how many messages of the chat match, and `hits` has the newest three.
-- `snippet` is the words around the match in pieces, with `is_match` true for those that match. Secrets are hidden in it.
+- `project_id` keeps to one project's chats, and `agent` to what was said in that agent's part of a chat. `since` keeps to the turns that started at that time or later.
+- `results` has the chats with a match, archived ones too, the newest `hit` first. `limit` is how many, from 1 to 10,000. `total` is how many match without the limit.
+- `count` is how many messages of the chat match, and `hit` is the one that fits best by the ranking of FTS5. With an empty text, `count` is 1.
+- `snippet` is the words around the match in pieces, with `is_match` true for those that match. With an empty text it is the start of the message. Secrets are hidden in it.
 - `at` is when the message's turn started.
 
 ### Messages from the helper

@@ -104,12 +104,12 @@ const searchHit = z.object({
 });
 export type SearchHit = z.infer<typeof searchHit>;
 
-/** The hits of one chat, the newest first. `count` is how many messages match, and `hits` holds the first few. */
-const searchResult = z.object({ chat_id: z.string(), count: z.number().int(), hits: z.array(searchHit) });
+/** A chat with a match. `count` is how many of its messages match, and `hit` is the one that fits best. */
+const searchResult = z.object({ chat_id: z.string(), count: z.number().int(), hit: searchHit });
 export type SearchResult = z.infer<typeof searchResult>;
 
-/** The chats whose text matches, the latest activity first. `more` means there are others. */
-export const searchFindReply = z.object({ results: z.array(searchResult), more: z.boolean() });
+/** The chats whose text matches, the newest hit first. `total` counts those that the limit left out too. */
+export const searchFindReply = z.object({ results: z.array(searchResult), total: z.number().int() });
 export type FoundText = z.infer<typeof searchFindReply>;
 
 /** The agents that could not be asked for their sessions. */

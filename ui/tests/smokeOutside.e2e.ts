@@ -1,4 +1,5 @@
 import { expect } from "@playwright/test";
+import { alertPath } from "./fakeHelper/artefacts";
 import { chatIDs } from "./fakeHelper/chats";
 import { hostileSessionTitle } from "./fakeHelper/outsideChats";
 import { expectNoSidewaysScroll, watchProblems, test } from "./page";
@@ -78,70 +79,105 @@ test("a session that is found by a refresh is opened, and a newer copy takes the
 
 test("a word is searched for, and a result opens at its place far above the loaded page", async ({ page }) => {
   await page.goto("/");
-  await page.getByLabel("Find").fill("station 12");
-  await expect(page.locator("mark").first()).toHaveText("Station 12");
+  await page.getByRole("link", { name: "Search" }).click();
+  const field = page.getByRole("combobox", { name: "Search" });
+  await expect(field).toBeFocused();
+  await field.fill("check the name of station 12.");
+  const messages = page.getByRole("listbox", { name: "Messages" }).getByRole("option");
+  await expect(messages.locator("mark").first()).toHaveText("Check the name of station 12.");
   await expectNoSidewaysScroll(page);
-  await page.getByRole("link", { name: /^You .* Check the name of station 12\./ }).click();
-  await expect(page.getByText("Check the name of station 12.")).toBeInViewport();
+  await messages.first().click();
   await expect(page.locator(".prompt[data-wanted]")).toHaveText("Check the name of station 12.");
+  await expect(page.locator(".prompt[data-wanted]")).toBeInViewport();
 
-  await page.getByRole("link", { name: "Chats" }).click();
-  await page.getByLabel("Find").fill("Search sendAlert");
+  await page.goBack();
+  await field.fill("Search sendAlert");
   await expect(page.getByText("No matches")).toBeVisible();
-  await page.getByLabel("Find").fill("Found 3 callers");
-  await page.getByRole("region", { name: "Messages" }).getByRole("link").click();
+  await field.fill("Found 3 callers");
+  await messages.click();
   await expect(page.getByText("Found 3 callers:")).toBeVisible();
   await expect(page.getByRole("button", { name: /Find callers/ })).toBeInViewport();
   expect(problems).toEqual([]);
 });
 
-test("Enter in Find opens the search page with the text, and its filters and text are in the address", async ({ page }) => {
-  await page.goto("/desk");
+test("Ctrl K opens the search, the keys choose and open a row, and the way back brings the search with it", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.getByLabel("Find").fill("the bell");
-  await expect(page.getByRole("link", { name: "Open in search" })).toBeVisible();
-  await page.getByLabel("Find").press("Enter");
-  await expect(page).toHaveURL("/search?text=the+bell");
-  await expect(page.getByLabel("Find")).toHaveValue("");
-  const field = page.getByRole("searchbox", { name: "Search" });
+  await page.goto("/desk");
+  await expect(page.getByRole("region", { name: "Chats" }).getByRole("link").first()).toBeVisible();
+  await page.keyboard.press("Control+k");
+  await expect(page).toHaveURL("/search");
+  const field = page.getByRole("combobox", { name: "Search" });
   await expect(field).toBeFocused();
-  await expect(field).toHaveValue("the bell");
-  const chats = page.locator("main").getByRole("article");
-  await expect(chats.first().locator("mark").first()).toHaveText(/the bell/i);
-  const all = await chats.count();
+  const results = page.locator("#search-results");
+  const chosen = results.getByRole("option", { selected: true });
+  await expect(results.getByRole("listbox", { name: "Recent" }).getByRole("option").first()).toBeVisible();
+  await expect(chosen).toHaveCount(0);
 
+  await field.fill("the");
+  const messagesKind = page.getByRole("button", { name: /^Messages \d+$/ });
+  await messagesKind.click();
+  const messages = results.getByRole("listbox", { name: "Messages" }).getByRole("option");
+  await expect(messagesKind).toHaveText(`Messages ${await messages.count()}`);
+  const total = await messages.count();
   await page.getByRole("button", { name: /^Agent/ }).click();
   await page.getByRole("menuitemradio", { name: "Codex" }).click();
-  await expect.poll(() => chats.count()).toBeLessThan(all);
-  await page.getByRole("button", { name: /^Project/ }).click();
-  await page.getByRole("menuitemradio", { name: "orchard" }).click();
-  await expect(page.locator("main").getByText("No matches")).toBeVisible();
-  await page.getByRole("button", { name: /^Project/ }).click();
-  await page.getByRole("menuitemradio", { name: "All projects" }).click();
+  await expect.poll(() => messages.count()).toBeLessThan(total);
+  await expect(messagesKind).toHaveText(`Messages ${await messages.count()}`);
+  await page.getByRole("button", { name: /^Time/ }).click();
+  await page.getByRole("menuitemradio", { name: "Last year" }).click();
+  await expect(page).toHaveURL("/search?text=the&kind=messages&agent=codex&time=year");
 
-  await field.pressSequentially(" ");
-  await field.fill("the lamp");
-  await expect(page).toHaveURL("/search?text=the+lamp&agent=codex");
-  await chats.first().getByRole("link").first().click();
-  await expect(page).toHaveURL(/message=/);
+  await page.keyboard.press("Control+k");
+  await expect(field).toBeFocused();
+  await expect(chosen).toHaveAttribute("id", (await messages.first().getAttribute("id")) ?? "");
+  await field.press("ArrowDown");
+  const second = (await messages.nth(1).getAttribute("id")) ?? "";
+  await expect(chosen).toHaveAttribute("id", second);
+  await expect(field).toHaveAttribute("aria-activedescendant", second);
+  await field.press("Enter");
+  await expect(page).toHaveURL(/\/chat\/.*message=/);
   await page.goBack();
-  await expect(field).toHaveValue("the lamp");
+  await expect(field).toHaveValue("the");
   await expect(page.getByRole("button", { name: "Agent: Codex" })).toBeVisible();
-  await page.setViewportSize({ width: 390, height: 844 });
-  await expectNoSidewaysScroll(page);
+  await expect(messagesKind).toHaveAttribute("aria-pressed", "true");
+  await field.press("Escape");
+  await expect(field).toHaveValue("");
+  await expect(page).toHaveURL("/search?kind=messages&agent=codex&time=year");
+
+  // Enter comes before the answer, while the messages of the last text are still there.
+  await page.goto("/search?text=the&kind=messages");
+  await expect(messages.first()).toBeVisible();
+  await field.fill("Found 3 callers");
+  await field.press("Enter");
+  await expect(page.getByText("Found 3 callers:")).toBeInViewport();
+  expect(problems).toEqual([]);
+});
+
+test("an artefact is found by its name, also when the messages can't be searched", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.routeWebSocket("/api", socket => {
+    const helper = socket.connectToServer();
+    helper.onMessage(message => socket.send(String(message).replace(/"search\.find",?/, "")));
+  });
+  await page.goto(`/search?text=${alertPath}`);
+  await expect(page.getByRole("option")).toHaveCount(1);
+  await expect(page.getByRole("button", { name: /^Messages/ })).toHaveCount(0);
+  await page.getByRole("combobox", { name: "Search" }).press("Enter");
+  await expect(page).toHaveURL(/artefact=/);
+  await expect(page.getByRole("region", { name: "Artefacts" })).toContainText(alertPath);
   expect(problems).toEqual([]);
 });
 
 test("a search snippet and a session's title with a script in them are shown as text and run nothing", async ({ page }) => {
   await page.goto("/");
   await expect(page.locator("nav").getByText(hostileSessionTitle)).toBeVisible();
-  const results = page.locator("[data-results]");
-  await page.getByLabel("Find").fill("sheet too.");
-  await expect(results.getByRole("region", { name: "Messages" }).getByRole("link")).toContainText(`<img src="x" onerror="document.title='run'">`);
-  await expect(page.locator("nav img:not([src*='/_app/immutable/']), nav script")).toHaveCount(0);
-  await page.getByLabel("Find").fill("Kites");
+  await page.goto("/search?text=sheet+too.");
+  const results = page.locator("#search-results");
+  await expect(results.getByRole("listbox", { name: "Messages" }).getByRole("option")).toContainText(`<img src="x" onerror="document.title='run'">`);
+  await expect(results.locator("img:not([src*='/_app/immutable/']), script")).toHaveCount(0);
+  await page.getByRole("combobox", { name: "Search" }).fill("Kites");
   await expect(results.getByText(hostileSessionTitle)).toBeVisible();
-  await expect(page.locator("nav img:not([src*='/_app/immutable/']), nav script")).toHaveCount(0);
+  await expect(results.locator("img:not([src*='/_app/immutable/']), script")).toHaveCount(0);
   await results.getByText(hostileSessionTitle).click();
   await expect(page.getByRole("heading", { name: hostileSessionTitle })).toBeVisible();
   await expect(page.locator("main img, main script")).toHaveCount(0);
