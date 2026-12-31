@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use futures_util::FutureExt;
-use jdesk_core::agent::Agent;
+use jdesk_core::agent::{Agent, asks_for_sign_in};
 use jdesk_core::change::{Answer, Change, RecordWrite};
 use jdesk_core::chat::{
     ChatState, Clocks, Effect, Event, Limits, Phase, Refused, Report, StartOptions, step,
@@ -216,6 +216,7 @@ impl ChatTask {
                 }
                 self.last_line = event.line().cloned();
                 let has_ended = matches!(event, Event::TurnEnded { .. });
+                self.note_lost_sign_in(&event).await;
                 let done = self.step_at(event, at).await;
                 self.log_refusal(done);
                 if let Some(awake) = self.awake.as_ref().filter(|_| has_ended) {
@@ -263,6 +264,21 @@ impl ChatTask {
         let now = clock::now_milliseconds();
         if let Err(error) = self.services.writer.record(vec![write], now).await {
             self.log_failure("save the figures of a plan", &error);
+        }
+    }
+
+    /// Keeps that the agent is not signed in any more, when a prompt failed for that.
+    async fn note_lost_sign_in(&self, event: &Event) {
+        let Event::TurnEnded { end, .. } = event else {
+            return;
+        };
+        let is_lost = end.extra.get("error").is_some_and(asks_for_sign_in);
+        let Some(awake) = self.awake.as_ref().filter(|_| is_lost) else {
+            return;
+        };
+        let kind = awake.agent.kind();
+        if let Err(error) = self.services.writer.save_sign_in(kind, false).await {
+            self.log_failure("save that an agent is not signed in", &error);
         }
     }
 

@@ -22,7 +22,7 @@ The sessions that belong to no chat, such as the one that asks an agent for its 
 
 ## The list
 
-`servers.json` in the data folder has the list. Only its owner can read it, and no backup has it. `servers.list`, `servers.save` and `servers.remove` in the [API](api.md#mcp-servers) read and change it.
+`servers.json` in the data folder has the list. Only its owner can read it, and no backup has it. The [Settings](interface.md#settings) page changes it, with `servers.list`, `servers.save` and `servers.remove` of the [API](api.md#mcp-servers).
 
 A server is one of two kinds:
 

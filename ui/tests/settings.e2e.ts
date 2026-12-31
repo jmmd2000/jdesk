@@ -1,0 +1,50 @@
+import { expect, type Page } from "@playwright/test";
+import { expectNoSidewaysScroll, test, watchProblems } from "./page";
+
+let problems: string[];
+
+test.beforeEach(({ page }) => {
+  problems = watchProblems(page);
+});
+
+async function openSettings(page: Page): Promise<void> {
+  await page.goto("/");
+  await page.getByRole("link", { name: "Settings" }).click();
+  await expect(page.getByRole("region", { name: "Backups" })).toBeVisible();
+}
+
+test("a theme that was picked is there from the first paint, also after a reload", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "light" });
+  await openSettings(page);
+  const scheme = () => page.evaluate(() => getComputedStyle(document.documentElement).colorScheme);
+  await page.getByRole("button", { name: "Dark" }).click();
+  expect(await scheme()).toBe("dark");
+
+  // Without the interface's own scripts, only the one in the page itself has run.
+  await page.route("**/_app/**/*.js", route => route.abort());
+  await page.reload({ waitUntil: "commit" });
+  await expect.poll(() => page.evaluate(() => document.documentElement.dataset.theme)).toBe("dark");
+  await page.unroute("**/_app/**/*.js");
+
+  await openSettings(page);
+  await page.getByRole("button", { name: "System" }).click();
+  expect(await scheme()).toBe("light dark");
+});
+
+test("the page fits a phone, with a server's form open and an agent that is not signed in", async ({ page }) => {
+  await openSettings(page);
+  await expectNoSidewaysScroll(page);
+  await page.getByRole("button", { name: "Edit lanterns" }).click();
+  await expect(page.getByLabel("Header value")).toHaveAttribute("placeholder", "Set");
+  await expectNoSidewaysScroll(page);
+  await page.getByRole("button", { name: "Cancel" }).click();
+
+  const agents = page.getByRole("region", { name: "Agents" });
+  await expect(agents.getByText("codex login")).toBeVisible();
+  await agents.getByRole("button", { name: "Check" }).click();
+  await expect(agents.getByText("codex login")).toBeHidden();
+  // A variable of the helper sets this one.
+  await expect(page.getByRole("spinbutton", { name: "Sleep after" })).toHaveCount(0);
+  await expect(page.getByText("Set by JDESK_IDLE_MINUTES")).toBeVisible();
+  expect(problems).toEqual([]);
+});

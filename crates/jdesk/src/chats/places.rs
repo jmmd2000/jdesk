@@ -1,7 +1,7 @@
 //! Which chats are awake, and which one sleeps when another needs its place.
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -17,7 +17,7 @@ const RESERVE_BYTES: u64 = 1024 * 1024 * 1024;
 
 /// Counts the chats that are awake. A chat takes a place before it wakes, and gives it back when it is asleep.
 pub struct Places {
-    limit: usize,
+    limit: AtomicUsize,
     awake: Mutex<HashMap<String, Awake>>,
     /// Set when the helper stops.
     is_closed: AtomicBool,
@@ -68,13 +68,23 @@ impl Places {
         free_memory: fn() -> Option<u64>,
     ) -> Places {
         Places {
-            limit,
+            limit: AtomicUsize::new(limit),
             awake: Mutex::new(HashMap::new()),
             is_closed: AtomicBool::new(false),
             changed: Notify::new(),
             ask_to_sleep,
             free_memory,
         }
+    }
+
+    /// Sets how many chats may be awake. With a lower limit, none that is awake has to sleep before another needs a place.
+    pub fn set_limit(&self, limit: usize) {
+        self.limit.store(limit, Ordering::Relaxed);
+        self.changed.notify_waiters();
+    }
+
+    fn limit(&self) -> usize {
+        self.limit.load(Ordering::Relaxed)
     }
 
     /// Takes a place for the chat. With none free, the idle chat that was used least recently goes to sleep first.
@@ -114,7 +124,7 @@ impl Places {
     }
 
     fn has_room(&self, awake: &HashMap<String, Awake>) -> bool {
-        awake.len() < self.limit && self.has_memory()
+        awake.len() < self.limit() && self.has_memory()
     }
 
     /// Without a figure the limit alone decides.
@@ -130,7 +140,7 @@ impl Places {
         if awake.contains_key(chat_id) {
             return Outcome::Taken;
         }
-        let has_place = awake.len() < self.limit;
+        let has_place = awake.len() < self.limit();
         if has_place && self.has_memory() {
             let place = Awake {
                 is_working: true,
@@ -157,7 +167,9 @@ impl Places {
         if has_place {
             return Outcome::Refused(ChatError::LowMemory);
         }
-        Outcome::Refused(ChatError::LiveLimit { limit: self.limit })
+        Outcome::Refused(ChatError::LiveLimit {
+            limit: self.limit(),
+        })
     }
 
     /// Refuses every start from now on, also one that waits for a place.

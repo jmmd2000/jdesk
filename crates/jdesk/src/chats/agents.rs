@@ -61,6 +61,14 @@ impl Agents {
         engine_version(&adapter_of(kind)?, self.adapters.as_ref()?)
     }
 
+    /// The version of the agent itself, for one that comes with an adapter.
+    pub fn version(&self, kind: AgentKind) -> Option<String> {
+        let manifest = engine_manifest(&adapter_of(kind)?, self.adapters.as_ref()?)?;
+        // Claude's engine is a library with a version of its own, which names the Claude Code in it.
+        let version = manifest["claudeCodeVersion"].as_str();
+        version.or(manifest["version"].as_str()).map(str::to_string)
+    }
+
     pub fn installed_adapters(&self) -> Vec<InstalledAdapter> {
         let installed = |adapter: Adapter| {
             let folder = self.adapters.as_deref();
@@ -112,19 +120,29 @@ fn fake_command(kind: AgentKind, program: &Path) -> AgentCommand {
     }
 }
 
-/// Looks for the engine where Node would: in the `node_modules` of each folder above the adapter's real one.
 fn engine_version(adapter: &Adapter, adapters: &Path) -> Option<String> {
+    let manifest = engine_manifest(adapter, adapters)?;
+    manifest["version"].as_str().map(str::to_string)
+}
+
+/// Looks for the engine where Node would: in the `node_modules` of each folder above the adapter's real one.
+fn engine_manifest(adapter: &Adapter, adapters: &Path) -> Option<Value> {
     let folder = adapter.folder(adapters).canonicalize().ok()?;
     folder
         .ancestors()
-        .find_map(|place| version_in(&place.join("node_modules").join(adapter.engine)))
+        .find_map(|place| manifest_in(&place.join("node_modules").join(adapter.engine)))
 }
 
 /// The version in the `package.json` of an installed package.
 fn version_in(package: &Path) -> Option<String> {
+    manifest_in(package)?["version"]
+        .as_str()
+        .map(str::to_string)
+}
+
+fn manifest_in(package: &Path) -> Option<Value> {
     let text = fs::read_to_string(package.join("package.json")).ok()?;
-    let manifest: Value = serde_json::from_str(&text).ok()?;
-    manifest["version"].as_str().map(str::to_string)
+    serde_json::from_str(&text).ok()
 }
 
 #[cfg(test)]
@@ -147,7 +165,10 @@ mod tests {
         write(&package.join("dist/index.js"), "");
         write(&package.join("package.json"), r#"{ "version": "1.2.3" }"#);
         let engine = store.join(claude::ADAPTER.engine);
-        write(&engine.join("package.json"), r#"{ "version": "4.5.6" }"#);
+        write(
+            &engine.join("package.json"),
+            r#"{ "version": "4.5.6", "claudeCodeVersion": "7.8.9" }"#,
+        );
         let link = claude::ADAPTER.folder(adapters);
         fs::create_dir_all(link.parent().unwrap()).unwrap();
         symlink(package, link).unwrap();
@@ -186,6 +207,7 @@ mod tests {
         let [claude, codex] = agents.installed_adapters().try_into().unwrap();
         assert_eq!(claude.version.as_deref(), Some("1.2.3"));
         assert_eq!(claude.engine_version.as_deref(), Some("4.5.6"));
+        assert_eq!(agents.version(AgentKind::Claude).as_deref(), Some("7.8.9"));
         assert_eq!((codex.version, codex.engine_version), (None, None));
     }
 }

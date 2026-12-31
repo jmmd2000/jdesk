@@ -13,6 +13,7 @@ import type { FakeRecord } from "./record.ts";
 import { findText } from "./search.ts";
 import { asHelperRows } from "./sentRows.ts";
 import { listServers, removeServer, saveServer } from "./servers.ts";
+import { readSettings, saveSettings } from "./settings.ts";
 import { agentSetups } from "./setup.ts";
 import type { FakeTurns } from "./turns.ts";
 import { readUsage } from "./usage.ts";
@@ -22,7 +23,20 @@ type Handlers<Name extends MethodName> = { [Method in Name]: (params: ParamsOf<M
 
 /** The methods of the parts beside a chat's turns. */
 type PartMethod =
-  keyof PlannedParams | "chat.rename" | "chat.archive" | "chat.delete" | "note.write" | "search.find" | "chat.previewHandover" | "chat.handover" | "servers.list" | "servers.save" | "servers.remove";
+  | keyof PlannedParams
+  | "chat.rename"
+  | "chat.archive"
+  | "chat.delete"
+  | "note.write"
+  | "search.find"
+  | "chat.previewHandover"
+  | "chat.handover"
+  | "servers.list"
+  | "servers.save"
+  | "servers.remove"
+  | "settings.get"
+  | "settings.set"
+  | "agents.check";
 
 const done = {};
 const runID = randomUUID();
@@ -233,6 +247,17 @@ function partMethods(record: FakeRecord, turns: FakeTurns, news: News): Handlers
     "servers.remove": ({ server_id: serverID }) => {
       removeServer(serverID);
       news.settingsChanged();
+      return done;
+    },
+    "settings.get": () => readSettings(Date.now()),
+    "settings.set": ({ settings }) => {
+      saveSettings(settings);
+      news.settingsChanged();
+      return done;
+    },
+    "agents.check": ({ agent }) => {
+      const choice = agentChoices.find(candidate => candidate.agent === agent);
+      if (choice) choice.is_signed_in = true;
       return done;
     },
     "setup.get": () => ({ agents: agentSetups }),

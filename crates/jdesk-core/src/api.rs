@@ -11,6 +11,7 @@ use crate::mcp_server::McpServer;
 use crate::options::{OptionKind, SessionOptions, SlashCommand};
 use crate::quota::QuotaMeter;
 use crate::record::{Agent, Layout, PanelLayout, Role, Row};
+use crate::settings::Settings;
 use crate::trust::FolderRun;
 
 /// Goes up when a message or a row changes in a way that breaks an older interface.
@@ -23,7 +24,7 @@ pub trait Method {
 }
 
 /// Every method that the helper answers. One that is not in the list is an unknown one.
-pub const METHODS: [&str; 35] = [
+pub const METHODS: [&str; 38] = [
     HelloParams::NAME,
     ChatsListParams::NAME,
     ChatHistoryParams::NAME,
@@ -59,6 +60,9 @@ pub const METHODS: [&str; 35] = [
     ServersListParams::NAME,
     ServersSaveParams::NAME,
     ServersRemoveParams::NAME,
+    SettingsGetParams::NAME,
+    SettingsSetParams::NAME,
+    AgentsCheckParams::NAME,
 ];
 
 /// The protocol's own version, `"2.0"` in every message.
@@ -132,6 +136,8 @@ pub enum ErrorCode {
     UnknownRequest,
     /// The agent can't be started on this PC.
     AgentUnavailable,
+    /// The agent did not do what it was asked beside the chats. The message has the reason.
+    AgentFailed,
     /// The agent did not take the model, the effort level or the mode.
     OptionRefused,
     FolderMissing,
@@ -192,7 +198,7 @@ pub enum HelperEvent {
     AgentsChanged,
     /// The figures of a plan in `usage.get` are new.
     QuotaChanged,
-    /// `servers.list` has something new to give.
+    /// `servers.list` or `settings.get` has something new to give.
     SettingsChanged,
     /// Sent every five seconds.
     Heartbeat,
@@ -556,6 +562,57 @@ impl Method for UsageGetParams {
     type Reply = UsageGetReply;
 }
 
+/// Asks for what the user has chosen, and for what counts now.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct SettingsGetParams {}
+
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+pub struct SettingsGetReply {
+    pub settings: Settings,
+    pub idle_minutes: Limit,
+    pub live_limit: Limit,
+    pub backup: BackupState,
+}
+
+/// A limit that counts now.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, TS)]
+pub struct Limit {
+    pub value: f64,
+    /// The environment variable that sets it, and that wins over the user's choice. Null when it is not set.
+    pub variable: Option<&'static str>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+pub struct BackupState {
+    pub folder: String,
+    /// False when it is inside the data folder, where one disk failure takes both.
+    pub is_elsewhere: bool,
+    /// Null when there is no such folder now.
+    pub free_bytes: Option<u64>,
+    /// Null until the first backup.
+    pub last_at: Option<i64>,
+    /// Set when the last one failed.
+    pub failed_at: Option<i64>,
+}
+
+impl Method for SettingsGetParams {
+    const NAME: &'static str = "settings.get";
+    type Reply = SettingsGetReply;
+}
+
+/// Replaces what the user has chosen. It counts at once.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct SettingsSetParams {
+    pub settings: Settings,
+}
+
+impl Method for SettingsSetParams {
+    const NAME: &'static str = "settings.set";
+    type Reply = Done;
+}
+
 /// Asks for the user's list of MCP servers.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(deny_unknown_fields)]
@@ -619,6 +676,12 @@ pub struct AgentChoice {
     /// The name of the plan that the agent's account is on, such as `Claude Pro`. Null until the agent has told of it,
     /// and for an agent that never does.
     pub plan: Option<String>,
+    /// The version of the agent itself, not of its adapter. Null when it is not known.
+    pub version: Option<String>,
+    /// Whether its stored sign-in worked when it was last used. Null when it has not been used yet.
+    pub is_signed_in: Option<bool>,
+    /// What signs it in, to run in a terminal. Null for an agent that is not available.
+    pub sign_in_command: Option<String>,
     pub options: SessionOptions,
     pub commands: Vec<SlashCommand>,
     /// The model of its last session, to offer for a new chat. Null before the first one, like `effort`.
@@ -631,6 +694,18 @@ pub struct AgentChoice {
 impl Method for AgentsListParams {
     const NAME: &'static str = "agents.list";
     type Reply = AgentsListReply;
+}
+
+/// Has an agent open a session with no prompt, to see whether its sign-in works. `agents.list` then has the answer.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct AgentsCheckParams {
+    pub agent: Agent,
+}
+
+impl Method for AgentsCheckParams {
+    const NAME: &'static str = "agents.check";
+    type Reply = Done;
 }
 
 /// Asks what a folder would make an agent run without asking.

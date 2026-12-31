@@ -7,9 +7,10 @@ use std::time::Duration;
 use jdesk_store::{ContentStore, DataFolder, Database, MetaKey, RecordWriter, StopSign};
 use tokio::net::UnixListener;
 use tokio::signal::unix::{SignalKind, signal};
+use tokio::sync::Mutex;
 use tokio::task::JoinError;
 
-use crate::api::{self, Api, SignIn};
+use crate::api::{self, Api, SettingsPlace, SignIn};
 use crate::artefact_server::{self, ArtefactPages};
 use crate::artefacts::ArtefactWatch;
 use crate::chats::{Agents, Chats, Settings};
@@ -21,6 +22,7 @@ use crate::crash;
 use crate::environment::{self, Source};
 use crate::error::HelperError;
 use crate::hold;
+use crate::limits::FixedLimits;
 use crate::lock::InstanceLock;
 use crate::log::Log;
 use crate::random;
@@ -141,6 +143,11 @@ pub async fn serve(config: Config) -> Result<(), HelperError> {
         writer.clone(),
         log.clone(),
     ));
+    let limits = FixedLimits {
+        idle: config.idle,
+        live_limit: config.live_limit,
+    };
+    let chosen = readers.read(|reader| reader.settings()).await?;
     let chats = Arc::new(Chats::new(Settings {
         readers: readers.clone(),
         writer: writer.clone(),
@@ -152,8 +159,8 @@ pub async fn serve(config: Config) -> Result<(), HelperError> {
         agents,
         scopes: Scopes::new(config.instance, &config.data),
         servers: servers.clone(),
-        live_limit: config.live_limit,
-        idle: config.idle,
+        live_limit: limits.live_limit(&chosen),
+        idle: limits.idle(&chosen),
         stall: config.stall,
     }));
     chats.end_agents_left_running().await;
@@ -170,6 +177,12 @@ pub async fn serve(config: Config) -> Result<(), HelperError> {
         hidden_folder: config.hidden_folder,
         chats: chats.clone(),
         servers,
+        settings: SettingsPlace {
+            limits,
+            folder: folder.clone(),
+            backup_folder: backup_folder.clone(),
+            changing: Mutex::default(),
+        },
         sign_in,
         pages: pages.clone(),
         interface: config.interface,

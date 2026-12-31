@@ -35,9 +35,8 @@ fn an_agent_with_no_chat_tells_what_it_offers_once_and_leaves_nothing_behind() {
     let mut desk = Desk::open_with_script(home.path(), &command_script(), "3");
     // The first list doesn't wait for the agents.
     assert_eq!(model_counts(&mut desk), [0, 0, 0]);
-    for _ in 0..3 {
-        desk.client.next_with_method("agents_changed");
-    }
+    desk.client.next_with_method("agents_changed");
+    desk.wait_until(|desk| model_counts(desk) == [3, 3, 3]);
     let agents = choices(&mut desk);
     for agent in &agents {
         let models = agent["options"]["models"].as_array().unwrap();

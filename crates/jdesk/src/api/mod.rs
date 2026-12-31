@@ -9,6 +9,7 @@ mod headers;
 mod health;
 mod interface;
 mod servers;
+mod settings;
 mod sign_in;
 
 use std::net::Ipv4Addr;
@@ -40,6 +41,7 @@ use crate::writer::Writer;
 
 pub use self::connections::pause_after_failed_accept;
 pub use self::interface::PAGE;
+pub use self::settings::SettingsPlace;
 pub use self::sign_in::SignIn;
 
 /// The largest message a client may send.
@@ -62,6 +64,7 @@ pub struct Api {
     pub hidden_folder: Option<String>,
     pub chats: Arc<Chats>,
     pub servers: Arc<Servers>,
+    pub settings: SettingsPlace,
     pub sign_in: SignIn,
     /// The pages that the second port shows.
     pub pages: Arc<ArtefactPages>,

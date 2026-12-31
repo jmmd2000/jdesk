@@ -66,7 +66,7 @@ The helper uses the sign-in that the agent has stored, and never starts a new on
 
 When the user has to sign in again, `chat.last_error` or the error of the turn says so and names the command: `claude auth login`, `codex login` or `agy`. That covers an answer of `unauthenticated`, a sign-in call that fails or gets no reply in time, and the error code -32000 from any request.
 
-The name of the plan is kept in the `account` table and shown in `agents.list`. Nothing else of the account is kept there.
+The `account` table keeps the name of the plan and whether the sign-in worked when it was last used, and `agents.list` gives both. A session that opens shows that it works, and an error that asks for a sign-in shows that it does not. An agent that has not been used yet is asked in the background, with no prompt. Nothing else of the account is kept.
 
 ## Modes
 

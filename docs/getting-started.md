@@ -46,7 +46,7 @@ JDESK_INSTANCE=dev cargo run -p jdesk -- open
 Then start a chat:
 
 1. Press the plus at the top left and choose a folder.
-2. Pick a model. The model decides which agent runs the chat.
+2. Pick a model. The model decides which agent runs the chat. The Settings page has the one that new chats start with.
 3. When the folder has hooks or MCP servers of its own, read the list before you press "Trust". They run on your PC.
 4. Send a message.
 
@@ -56,15 +56,15 @@ Ctrl+C in the first terminal stops the helper. Chats are kept.
 
 These paths are inside WSL. A skill or a setting in your Windows home folder is not found.
 
-| Item                    | Claude Code                   | Codex                             | Antigravity                                     |
-| ----------------------- | ----------------------------- | --------------------------------- | ----------------------------------------------- |
-| Your skills             | `~/.claude/skills`            | `~/.agents/skills`                | `~/.agents/skills` or `~/.gemini/config/skills` |
-| A project's skills      | `.claude/skills`              | `.agents/skills`                  | `.agents/skills`                                |
-| Your instructions       | `~/.claude/CLAUDE.md`         | `~/.codex/AGENTS.md`              | `~/.gemini/AGENTS.md` or `~/.gemini/GEMINI.md`  |
-| A repo's instructions   | `CLAUDE.md`                   | `AGENTS.md`, then `CLAUDE.md`     | `AGENTS.md` or `GEMINI.md`                      |
-| Your MCP servers        | `claude mcp add --scope user` | `codex mcp add`                   | `agy mcp add`                                   |
-| A project's MCP servers | `.mcp.json`                   | `.codex/config.toml`              | `.agents/mcp_config.json`                       |
-| The default model       | The model picker              | `model` in `~/.codex/config.toml` | The model picker                                |
+| Item                           | Claude Code                   | Codex                             | Antigravity                                     |
+| ------------------------------ | ----------------------------- | --------------------------------- | ----------------------------------------------- |
+| Your skills                    | `~/.claude/skills`            | `~/.agents/skills`                | `~/.agents/skills` or `~/.gemini/config/skills` |
+| A project's skills             | `.claude/skills`              | `.agents/skills`                  | `.agents/skills`                                |
+| Your instructions              | `~/.claude/CLAUDE.md`         | `~/.codex/AGENTS.md`              | `~/.gemini/AGENTS.md` or `~/.gemini/GEMINI.md`  |
+| A repo's instructions          | `CLAUDE.md`                   | `AGENTS.md`, then `CLAUDE.md`     | `AGENTS.md` or `GEMINI.md`                      |
+| Your MCP servers in a terminal | `claude mcp add --scope user` | `codex mcp add`                   | `agy mcp add`                                   |
+| A project's MCP servers        | `.mcp.json`                   | `.codex/config.toml`              | `.agents/mcp_config.json`                       |
+| The default model              | The model picker              | `model` in `~/.codex/config.toml` | The model picker                                |
 
 In jdesk, Codex reads a repo's `CLAUDE.md` when the repo has no `AGENTS.md`. Outside jdesk it needs a setting for that.
 
@@ -98,8 +98,9 @@ An `@file` line in `CLAUDE.md` pulls in another file. That is Claude Code's own 
 
 ### MCP servers
 
-jdesk keeps one list of servers and hands each agent the ones that its own config lacks, when a chat starts. The agents' own files stay as they are.
+Add each server once, under "MCP servers" on the Settings page. jdesk hands each agent the ones that its own config lacks, from the next start of a chat. The agents' own files stay as they are.
 
+- A server is an address with headers, or a command with variables. Mark a token as secret, and the page never shows it again.
 - A server that signs in through a browser can't be on the list. When it takes an API token, put that in a header, such as `Authorization` with `Bearer <token>`. Otherwise add it with each agent's own command, and sign in once in each CLI.
 - A chat in a terminal has only the servers in that CLI's own config. To have a server there too, add it with the command in the table above.
 - Antigravity keeps a token that it is handed as plain text in its own database.
@@ -147,7 +148,7 @@ Read docs/getting-started.md and set up jdesk for me. Follow its section "For an
 
 1. **Check the [requirements](#requirements).** Report what is missing, with the vendor's own install page. Ask before you install anything.
 2. **List what the user has,** as one table: for each CLI, whether it is installed and signed in, its instructions file, the names of its skills and the names of its MCP servers. Use the paths in [Where each agent looks](#where-each-agent-looks).
-3. **Propose the changes.** Say which skills to link, which instructions file to share and which MCP servers are missing from an agent. Point out a skill that names one agent's own tools, and an instructions file with `@file` lines.
+3. **Propose the changes.** Say which skills to link, which instructions file to share and which MCP servers to add on the Settings page. Point out a skill that names one agent's own tools, and an instructions file with `@file` lines.
 4. **Make the changes** the user said yes to, one at a time.
 5. **Build and start jdesk** as in [Trying it without installing](#trying-it-without-installing). Give the user the start address. Don't open it yourself, because it works only once.
 6. **Tell the agents what a chat can draw,** if the user wants it: a line in the shared instructions file that says replies are drawn as Markdown, and a ` ```mermaid ` block as a diagram.

@@ -8,6 +8,7 @@ export const featureMethods = {
   outside: "outside.refresh",
   rename: "chat.rename",
   search: "search.find",
+  settings: "settings.get",
   setUp: "setup.get",
   subagents: "chat.subagents",
 } as const satisfies Record<string, MethodName>;

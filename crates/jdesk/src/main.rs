@@ -19,6 +19,7 @@ mod folder_files;
 mod git;
 mod hold;
 mod install;
+mod limits;
 mod lock;
 mod log;
 mod private_file;

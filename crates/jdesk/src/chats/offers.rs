@@ -11,6 +11,7 @@ use jdesk_core::record::Agent;
 
 use super::Services;
 use super::beside::SideSession;
+use super::error::ChatError;
 use super::places::SidePlace;
 use crate::acp::AgentError;
 
@@ -82,6 +83,23 @@ async fn ask_one(services: &Services, kind: Agent) {
     match saved {
         Ok(()) => log.info(&format!("asked {} what it offers", kind.title())),
         Err(error) => log.error(&format!("could not save what an agent offers: {error}")),
+    }
+}
+
+/// Asks one agent now, whatever came of the times before. An agent that is not signed in has told what was asked.
+pub async fn check(services: &Services, kind: Agent) -> Result<(), ChatError> {
+    let agent = services.agent(kind)?;
+    let place = services.places.take_free(&format!("offer-{}", kind.name()));
+    let place = place.ok_or_else(|| {
+        ChatError::AgentFailed("Too many chats are awake. Try again when one sleeps".to_string())
+    })?;
+    match read_offer(services, agent, &place).await {
+        Ok(offer) => {
+            services.asked.lock().remove(kind.name());
+            Ok(services.writer.save_offer(kind, offer).await?)
+        }
+        Err(AgentError::NotSignedIn(_)) => Ok(()),
+        Err(error) => Err(ChatError::AgentFailed(error.to_string())),
     }
 }
 

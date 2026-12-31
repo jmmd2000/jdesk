@@ -127,6 +127,13 @@ export const chatStartReply = z.object({ chat_id: z.string() });
 const agentChoice = z.object({
   agent,
   is_available: z.boolean(),
+  /** The name of the plan that the agent's account is on. */
+  plan: z.string().nullable(),
+  version: z.string().nullable(),
+  /** Whether its stored sign-in worked when it was last used. Null when it has not been used yet. */
+  is_signed_in: z.boolean().nullable(),
+  /** What signs it in, in a terminal. */
+  sign_in_command: z.string().nullable(),
   options: sessionOptions,
   commands: z.array(slashCommand),
   model: z.string().nullable(),
@@ -165,6 +172,28 @@ const mcpServer = z.object({
 export type McpServer = z.infer<typeof mcpServer>;
 
 export const serversListReply = z.object({ servers: z.array(mcpServer) });
+
+/** How a new chat starts. A null model is the one of the last chat, and a null effort level the one that its agent used last. */
+const newChatSettings = z.object({
+  model: z.object({ agent, model: z.string().nullable() }).nullable(),
+  effort: z.string().nullable(),
+  mode: z.enum(["ask", "edits", "auto", "full", "plan"]),
+});
+export type NewChatSettings = z.infer<typeof newChatSettings>;
+
+const settings = z.object({ new_chat: newChatSettings, idle_minutes: z.number().nullable(), live_limit: z.number().nullable() });
+export type Settings = z.infer<typeof settings>;
+
+/** A limit that counts now. `variable` names the environment variable that sets it, whatever the settings say. */
+const limit = z.object({ value: z.number(), variable: z.string().nullable() });
+export type Limit = z.infer<typeof limit>;
+
+/** `free_bytes` is null when the folder isn't there, and `failed_at` is set when the last backup failed. */
+const backupState = z.object({ folder: z.string(), is_elsewhere: z.boolean(), free_bytes: z.number().nullable(), last_at: z.number().nullable(), failed_at: z.number().nullable() });
+export type BackupState = z.infer<typeof backupState>;
+
+export const settingsGetReply = z.object({ settings, idle_minutes: limit, live_limit: limit, backup: backupState });
+export type SavedSettings = z.infer<typeof settingsGetReply>;
 
 /** The reply to `POST /content`, which is not a message on the socket. */
 export const contentReply = z.object({ hash: z.string() });

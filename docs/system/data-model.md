@@ -42,7 +42,7 @@ A message, tool call, approval, question or subagent also names its chat, so a p
 
 In `segment`, `position` counts within the chat. In `turn` it counts within the segment.
 
-`content`, `backup_file`, `deleted_chat`, `deleted_session`, `folder_trust`, `quota`, `account`, `offer` and `meta` have none of these, and no client gets their rows. `layout` has an ID and a change number only, and `note` has no `extra`.
+`content`, `backup_file`, `deleted_chat`, `deleted_session`, `folder_trust`, `quota`, `account`, `offer`, `settings` and `meta` have none of these, and no client gets their rows. `layout` has an ID and a change number only, and `note` has no `extra`.
 
 Times are UTC milliseconds. A yes or no is stored as 1 or 0. Lists and objects are stored as JSON text.
 
@@ -79,9 +79,10 @@ A chat, a segment, a project, an artefact and a version get a random UUID.
 | `artefact`         | File that an agent made to be looked at. See [Artefacts](artefacts.md)                                                         |
 | `artefact_version` | Content that such a file has had                                                                                               |
 | `layout`           | Layout of the interface's panels. There is one                                                                                 |
-| `account`          | Agent, with the name of the plan its account is on                                                                             |
+| `account`          | Agent, with the name of the plan its account is on, and whether its stored sign-in worked when it was last used                |
 | `offer`            | Agent that was asked what it offers before its first chat                                                                      |
 | `quota`            | Meter of an agent's plan, with its newest figure                                                                               |
+| `settings`         | What the user has chosen for every window, as JSON. There is one                                                               |
 | `folder_trust`     | Folder and agent, with a hash of what the user allowed it to run                                                               |
 | `deleted_chat`     | Chat that was deleted, with the change number of that write                                                                    |
 | `deleted_session`  | Agent's session that a deleted chat ran in                                                                                     |
@@ -246,3 +247,4 @@ A page is cut at a position or at a change number, never between two rows that s
 | `0019_deleted.sql`            | `deleted_chat` and `deleted_session`. Puts archived chats in `chat_by_activity`         |
 | `0020_standing_question.sql`  | Lets `question.request_id` be null                                                      |
 | `0021_note.sql`               | `note` and `segment.handover_text`                                                      |
+| `0022_settings.sql`           | `settings` and `account.is_signed_in`                                                   |

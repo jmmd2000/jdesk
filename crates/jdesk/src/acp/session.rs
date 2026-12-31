@@ -26,7 +26,7 @@ use tokio::time::{sleep, timeout};
 
 use super::answers::Answers;
 use super::connection::{Connection, ask, mode_requests, option_ids};
-use super::greeting::{AgentError, error_value, greet, refused};
+use super::greeting::{AgentError, error_value, greet, refused, shows_sign_in};
 use super::line_log::LineLog;
 use super::process::{self, AgentProcess, ExitWatch, LineReader};
 use crate::clock;
@@ -278,7 +278,9 @@ async fn connect(
     let session = start.clone();
     let result = client
         .connect_with(transport, async move |client: ConnectionTo<AgentRole>| {
-            let (session_id, config) = match session.open_session(&client).await {
+            let opened = session.open_session(&client).await;
+            session.note_sign_in(&opened).await;
+            let (session_id, config) = match opened {
                 Ok(opened) => opened,
                 Err(AgentError::Closed) => return Ok(()),
                 Err(error) => {
@@ -317,6 +319,19 @@ impl Start {
     /// The chat is gone only when the helper stops.
     async fn tell(&self, event: Event) {
         let _ = self.news.send(FromAgent::Event(event)).await;
+    }
+
+    /// Keeps whether the agent is signed in, when the start of its session tells.
+    async fn note_sign_in<Opened>(&self, opened: &Result<Opened, AgentError>) {
+        let Some(is_signed_in) = shows_sign_in(opened) else {
+            return;
+        };
+        let kind = self.agent.kind();
+        if let Err(error) = self.writer.save_sign_in(kind, is_signed_in).await {
+            // It is only shown, so the chat goes on without it.
+            let text = format!("the state of the sign-in was not saved: {error}");
+            self.lines.note_error(&text);
+        }
     }
 
     async fn tell_failure(&self, error: &AgentError) {

@@ -79,11 +79,28 @@ impl Database {
         at: i64,
     ) -> Result<(), StoreError> {
         self.connection.execute(
-            "INSERT OR REPLACE INTO account (agent, plan, seen_at)
-             SELECT agent, ?2, ?3 FROM segment WHERE id = ?1",
+            "INSERT INTO account (agent, plan, seen_at)
+             SELECT agent, ?2, ?3 FROM segment WHERE id = ?1
+             ON CONFLICT (agent) DO UPDATE SET plan = excluded.plan, seen_at = excluded.seen_at",
             (segment_id, &account.plan, at),
         )?;
         Ok(())
+    }
+
+    /// Keeps whether the agent's stored sign-in works. Gives whether that is news.
+    pub fn save_sign_in(
+        &self,
+        agent: Agent,
+        is_signed_in: bool,
+        at: i64,
+    ) -> Result<bool, StoreError> {
+        let changed = self.connection.execute(
+            "INSERT INTO account (agent, is_signed_in, seen_at) VALUES (?1, ?2, ?3)
+             ON CONFLICT (agent) DO UPDATE SET is_signed_in = excluded.is_signed_in
+             WHERE is_signed_in IS NOT excluded.is_signed_in",
+            (agent.name(), is_signed_in, at),
+        )?;
+        Ok(changed > 0)
     }
 }
 
@@ -118,6 +135,16 @@ impl Reader {
             .query_row([agent.name()], |row| row.get(0))
             .optional()?;
         Ok(plan.flatten())
+    }
+
+    /// Whether the agent's stored sign-in worked when it was last used. `None` when it has not been used yet.
+    pub fn is_signed_in(&self, agent: Agent) -> Result<Option<bool>, StoreError> {
+        let is_signed_in: Option<Option<bool>> = self
+            .connection
+            .prepare_cached("SELECT is_signed_in FROM account WHERE agent = ?1")?
+            .query_row([agent.name()], |row| row.get(0))
+            .optional()?;
+        Ok(is_signed_in.flatten())
     }
 
     /// What a chat has used. `None` when there is no such chat.

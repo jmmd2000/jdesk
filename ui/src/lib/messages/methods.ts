@@ -19,6 +19,7 @@ import {
   outsideRefreshReply,
   searchFindReply,
   serversListReply,
+  settingsGetReply,
   setupGetReply,
   usageGetReply,
 } from "./replies";
@@ -77,6 +78,9 @@ export const replySchemas = {
   "servers.list": serversListReply,
   "servers.save": doneReply,
   "servers.remove": doneReply,
+  "settings.get": settingsGetReply,
+  "settings.set": doneReply,
+  "agents.check": doneReply,
   "outside.refresh": outsideRefreshReply,
   "outside.read": outsideReadReply,
   "outside.follow": doneReply,

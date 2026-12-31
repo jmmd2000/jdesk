@@ -117,9 +117,9 @@ The helper offers an agent no access to files and no terminal in `initialize`, s
 
 ## Chats that are awake
 
-A chat takes a place before it wakes. There are `JDESK_LIVE_LIMIT` places, and a start also needs 1.3 GB of free memory: 300 MB for the chat and 1 GB in reserve. When either is short, the idle chat used least recently goes to sleep first. With no idle chat, the start is refused with `live_limit` or `low_memory`, and nothing is saved.
+A chat takes a place before it wakes. The user's settings say how many places there are, or `JDESK_LIVE_LIMIT` when it is set. A new number counts at once, and a start also needs 1.3 GB of free memory: 300 MB for the chat and 1 GB in reserve. When either is short, the idle chat used least recently goes to sleep first. With no idle chat, the start is refused with `live_limit` or `low_memory`, and nothing is saved.
 
-A chat that has been idle for `JDESK_IDLE_MINUTES` goes to sleep too.
+A chat that has been idle for the time in the settings, or for `JDESK_IDLE_MINUTES` when it is set, goes to sleep too.
 
 An agent that works beside the chats, such as one that is asked for its models or its plan, takes a place too. It takes only a free one, and no chat goes to sleep for it. A chat that needs the place meanwhile waits until the agent is done.
 
@@ -129,6 +129,7 @@ An agent that works beside the chats, such as one that is asked for its models o
 | ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `config`          | Reads and checks the settings                                                                                                                                                          |
 | `environment`     | Asks the login shell for its environment, between two markers, and finds programs on its `PATH`                                                                                        |
+| `limits`          | When a chat sleeps and how many may be awake, from the environment and the user's settings                                                                                             |
 | `lock`            | The lock that keeps one helper to a data folder                                                                                                                                        |
 | `log`             | The helper's log file, with a size limit                                                                                                                                               |
 | `crash`           | Writes a record of each panic                                                                                                                                                          |
@@ -171,6 +172,7 @@ An agent that works beside the chats, such as one that is asked for its models o
 | `options`              | The models, effort levels, modes and commands of a session                                    |
 | `attachment`           | The kinds and limits of the files that go with a prompt                                       |
 | `artefact`             | The rows and kinds of artefacts                                                               |
+| `settings`             | What the user has chosen for every window                                                     |
 | `quota`                | Reads the figures of a plan                                                                   |
 | `project`              | The one form of a repo's remote address                                                       |
 | `mcp_server`           | One of the user's MCP servers: its check, and what a client, an agent and the trace get of it |
@@ -198,6 +200,7 @@ An agent that works beside the chats, such as one that is asked for its models o
 | `record_writer`         | Carries out the recorder's writes and moves large content into files |
 | `diff`                  | Makes a unified diff from the text before and after                  |
 | `projects`              | Finds or makes the project of a repo                                 |
+| `settings`              | What the user has chosen for every window                            |
 | `folder_trust`          | What the user allowed each folder to run                             |
 | `artefacts`             | The artefacts and their versions                                     |
 | `usage`                 | The plans' figures, and what a chat has used                         |
