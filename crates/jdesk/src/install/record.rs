@@ -1,6 +1,5 @@
 //! What the installer changed on the PC, kept so the uninstaller reverses only that.
 
-use std::fs;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -24,7 +23,7 @@ pub struct Record {
 #[derive(Debug, Serialize, Deserialize)]
 pub struct WslConfigEdit {
     pub file: PathBuf,
-    /// The copy from before the edit. `None` when there was no file.
+    /// The copy from before the first edit. `None` when there was no file.
     pub copy: Option<PathBuf>,
     pub change: Change,
 }
@@ -43,8 +42,6 @@ impl Record {
     pub fn save(&self, file: &Path) -> Result<(), HelperError> {
         let text = serde_json::to_string_pretty(self)
             .map_err(|error| HelperError::io("write", file)(error.into()))?;
-        let partial = file.with_extension("partial");
-        files::write(&partial, &text)?;
-        fs::rename(&partial, file).map_err(HelperError::io("rename", &partial))
+        files::replace(file, &text)
     }
 }

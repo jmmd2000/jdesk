@@ -68,7 +68,7 @@ The WSL setting takes effect when WSL next starts: after `wsl --shutdown` in Pow
 | Linger, which lets the user's services run with no terminal open                                            | Turns it off, if the install turned it on                                               |
 | The Windows task `jdesk helper`, with its script and log in `%LOCALAPPDATA%\jdesk`                          | Stops and removes the task and those files                                              |
 | `vmIdleTimeout=-1` under `[wsl2]` in the Windows user's `.wslconfig`, which turns off WSL's idle shutdown   | Takes the edit back and keeps later edits. Does nothing if the key was already negative |
-| `.wslconfig.before-jdesk`, a copy from before the edit                                                      | Deletes it, unless `.wslconfig` has other edits since                                   |
+| `.wslconfig.before-jdesk`, a copy from before the first edit                                                | Deletes it, unless `.wslconfig` has other edits since                                   |
 | The backup folder, which only the owner's Windows account can open                                          | Leaves it, with the backups                                                             |
 | The installer's record and scripts in `~/.local/lib/jdesk`                                                  | Deletes them last                                                                       |
 

@@ -1,7 +1,7 @@
 //! File steps the installer and the uninstaller share.
 
 use std::fs;
-use std::io::ErrorKind;
+use std::io::{ErrorKind, Write};
 use std::path::Path;
 
 use crate::error::HelperError;
@@ -10,6 +10,21 @@ use crate::error::HelperError;
 pub fn write(file: &Path, text: &str) -> Result<(), HelperError> {
     make_folder_of(file)?;
     fs::write(file, text).map_err(HelperError::io("write", file))
+}
+
+/// Puts a new file in the old one's place in one step, so a crash or a power cut leaves the old text or the new.
+pub fn replace(file: &Path, text: &str) -> Result<(), HelperError> {
+    make_folder_of(file)?;
+    // A rename onto a link would replace the link, not the file it leads to.
+    let file = fs::canonicalize(file).unwrap_or_else(|_| file.to_path_buf());
+    let partial = file.with_extension("partial");
+    fs::File::create(&partial)
+        .and_then(|mut handle| {
+            handle.write_all(text.as_bytes())?;
+            handle.sync_all()
+        })
+        .map_err(HelperError::io("write", &partial))?;
+    fs::rename(&partial, &file).map_err(HelperError::io("rename", &partial))
 }
 
 pub fn make_folder_of(file: &Path) -> Result<(), HelperError> {
@@ -67,4 +82,24 @@ pub fn copy_folder(from: &Path, to: &Path) -> Result<(), HelperError> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn replaces_the_file_behind_a_link_and_leaves_nothing_else() {
+        let directory = tempfile::tempdir().unwrap();
+        let file = directory.path().join("real.conf");
+        let link = directory.path().join("link.conf");
+        fs::write(&file, "old").unwrap();
+        std::os::unix::fs::symlink(&file, &link).unwrap();
+
+        replace(&link, "new").unwrap();
+
+        assert!(link.is_symlink());
+        assert_eq!(fs::read_to_string(&file).unwrap(), "new");
+        assert_eq!(fs::read_dir(directory.path()).unwrap().count(), 2);
+    }
 }

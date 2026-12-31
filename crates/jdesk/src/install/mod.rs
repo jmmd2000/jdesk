@@ -151,7 +151,14 @@ fn turn_idle_shutdown_off(places: &Places, record: &mut Record) -> Result<(), He
         return Ok(());
     };
 
+    // After an earlier edit, the kept copy has the only text from before jdesk.
+    let kept = record
+        .wsl_config
+        .take()
+        .and_then(|edit| edit.copy)
+        .filter(|copy| copy.exists());
     let copy = match original {
+        _ if kept.is_some() => kept,
         Some(_) => {
             let copy = file.with_file_name(".wslconfig.before-jdesk");
             fs::copy(&file, &copy).map_err(HelperError::io("copy to", &copy))?;
@@ -165,7 +172,7 @@ fn turn_idle_shutdown_off(places: &Places, record: &mut Record) -> Result<(), He
         change,
     });
     record.save(&places.record)?;
-    files::write(&file, &edited)?;
+    files::replace(&file, &edited)?;
     println!(
         "Turned WSL's idle shutdown off in {}. It takes effect when WSL next starts",
         file.display()

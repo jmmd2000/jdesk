@@ -263,6 +263,24 @@ fn uninstall_leaves_linger_and_the_wsl_setting_when_they_were_already_on() {
 }
 
 #[test]
+fn a_second_edit_of_the_wsl_config_keeps_the_copy_from_before_the_first() {
+    let computer = Computer::new();
+    let kept_copy = format!("{WSL_CONFIG}.before-jdesk");
+    fs::write(computer.path(WSL_CONFIG), "[wsl2]\nmemory=8GB\n").unwrap();
+    computer.install();
+    // The user has taken jdesk's line out and changed another.
+    fs::write(computer.path(WSL_CONFIG), "[wsl2]\nmemory=12GB\n").unwrap();
+
+    computer.install();
+
+    assert!(computer.text(WSL_CONFIG).contains("vmIdleTimeout=-1"));
+    assert_eq!(computer.text(&kept_copy), "[wsl2]\nmemory=8GB\n");
+    assert!(computer.jdesk(&["uninstall"]).status.success());
+    assert_eq!(computer.text(WSL_CONFIG), "[wsl2]\nmemory=12GB\n");
+    assert_eq!(computer.text(&kept_copy), "[wsl2]\nmemory=8GB\n");
+}
+
+#[test]
 fn a_second_install_keeps_the_previous_copy_and_what_the_first_one_recorded() {
     let computer = Computer::new();
     computer.install();
