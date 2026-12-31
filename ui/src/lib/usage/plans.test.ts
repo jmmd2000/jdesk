@@ -26,6 +26,14 @@ describe("a plan's lines", () => {
     expect(lines(meter({ used_percent: 97, resets_at: now - 1 }))[0]).toMatchObject({ percent: null, isNear: false, ending: "Reset" });
   });
 
+  test("the part of a window that has passed comes from its length and its reset", () => {
+    const passed = (columns: Partial<QuotaMeter>) => lines(meter(columns))[0].passed;
+    expect(passed({ resets_at: now + hour })).toBe(80);
+    expect(passed({ window: "P7D", resets_at: now + 3.5 * 24 * hour })).toBe(50);
+    expect(passed({ resets_at: null })).toBeNull();
+    expect(passed({ window: "P1M" })).toBeNull();
+  });
+
   test("a pool with no meter is shown only when it is used up", () => {
     const pool = { meter: "", window: null, used_percent: null, resets_at: null };
     const credits = meter({ ...pool, agent: "codex", pool: "credits", label: "Credits", state: "exhausted" });

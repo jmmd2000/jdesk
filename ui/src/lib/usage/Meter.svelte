@@ -6,65 +6,48 @@
     /** The bar is full, also with no figure. */
     isFull?: boolean;
     isNear?: boolean;
-    /** A line of detail, such as when it resets. */
+    /** Such as when it resets. */
     detail: string;
+    /** A mark on the bar, in percent, with what it means. */
+    mark?: { percent: number; label: string } | null;
   }
 
-  let { label, percent, isFull = false, isNear = false, detail }: Props = $props();
+  let { label, percent, isFull = false, isNear = false, detail, mark = null }: Props = $props();
 
   const width = $derived(isFull ? 100 : Math.min(100, percent ?? 0));
 </script>
 
 <div class={{ isNear }}>
-  <span class="label">{label}</span>
-  <i><b style:width="{width}%"></b></i>
-  <span class="number">{percent === null ? "" : `${percent}%`}</span>
-  <span class="detail">{detail}</span>
+  <p>
+    <span class="label">{label}</span><span class="detail">{detail}</span>{#if percent !== null}<b>{percent}%</b>{/if}
+  </p>
+  <div class="bar">
+    <i style:width="{width}%"></i>{#if mark}<span class="mark" style:left="{mark.percent}%" title={mark.label}></span>{/if}
+  </div>
 </div>
 
 <style>
-  /* Narrow: the detail is under the bar. */
-  div {
-    padding: 4px 0;
-    display: grid;
-    grid-template-columns: 64px minmax(0, 1fr) 36px;
-    column-gap: 10px;
-    align-items: center;
+  p {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
     font-size: 13px;
-    line-height: 18px;
-    color: var(--text-secondary);
+    line-height: 20px;
+    white-space: nowrap;
 
     @media (width < 720px) {
       font-size: 14px;
-      line-height: 20px;
     }
   }
 
   .label {
-    overflow-wrap: anywhere;
-  }
-
-  i {
-    height: 4px;
-    border-radius: 2px;
-    background: var(--fill);
-    overflow: hidden;
-  }
-
-  b {
-    display: block;
-    height: 100%;
-    border-radius: 2px;
-    background: var(--text-tertiary);
-  }
-
-  .number {
-    text-align: right;
-    font-variant-numeric: tabular-nums;
+    color: var(--text-secondary);
   }
 
   .detail {
-    grid-column: 2 / -1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
     font-size: 12px;
     font-variant-numeric: tabular-nums;
     color: var(--text-tertiary);
@@ -74,29 +57,41 @@
     }
   }
 
-  .isNear {
-    & .label,
-    & .number {
-      font-weight: 500;
-      color: var(--text);
-    }
-
-    & b {
-      background: var(--warning);
-    }
+  b {
+    margin-left: auto;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    color: var(--text);
   }
 
-  @container panel (width >= 520px) {
-    div {
-      min-height: 32px;
-      grid-template-columns: 64px minmax(0, 1fr) 40px 128px;
-      column-gap: 12px;
-    }
+  .bar {
+    position: relative;
+    height: 6px;
+    margin-top: 6px;
+    border-radius: 3px;
+    background: var(--border);
+  }
 
-    .detail {
-      grid-column: auto;
-      text-align: right;
-      color: var(--text-secondary);
-    }
+  i {
+    display: block;
+    min-width: 6px;
+    height: 100%;
+    border-radius: 3px;
+    background: var(--accent);
+    transition: width 320ms var(--ease);
+  }
+
+  .mark {
+    position: absolute;
+    top: -3px;
+    width: 2px;
+    height: 12px;
+    margin-left: -1px;
+    border-radius: 1px;
+    background: var(--text-secondary);
+  }
+
+  .isNear i {
+    background: var(--warning);
   }
 </style>

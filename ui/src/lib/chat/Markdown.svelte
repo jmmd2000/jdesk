@@ -29,15 +29,15 @@
       h4,
       h5,
       h6 {
-        margin-top: 24px;
-        font-size: 14px;
+        margin-top: 28px;
+        font-size: 1em;
         font-weight: 600;
         line-height: 1.5;
       }
 
       h1,
       h2 {
-        font-size: 15px;
+        font-size: 1.15em;
       }
 
       &.isDocument h1 {

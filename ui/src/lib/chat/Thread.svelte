@@ -72,44 +72,40 @@
 <style>
   .segment,
   .prompt {
-    margin-top: 32px;
+    margin-top: 48px;
+  }
+
+  /* The line of the chat's start belongs to the prompt under it. */
+  .segment + .prompt {
+    margin-top: 24px;
   }
 
   .shortened,
   .reply,
   .thoughts,
-  .ending,
-  .working {
-    margin-top: 20px;
-  }
-
   .tools,
   .lanes,
   .artefact,
   .runningTool,
   .approval,
-  .question {
-    margin-top: 12px;
-  }
-
-  /* An open request stands clear of what is above it. */
-  .approval:has(> :global(div > section)),
-  .question:has(> :global(div > section)) {
+  .question,
+  .ending,
+  .working {
     margin-top: 20px;
   }
 
-  .reply + .tools,
-  .reply + .lanes,
-  .reply + .runningTool,
-  .prompt + .tools,
-  .prompt + .lanes,
-  .prompt + .runningTool {
-    margin-top: 20px;
-  }
-
-  /* The line of the chat's start belongs to the prompt under it. */
-  .segment + .prompt {
-    margin-top: 20px;
+  /* What the agent did between two texts stays close together. */
+  .thoughts,
+  .tools,
+  .lanes,
+  .artefact,
+  .runningTool,
+  .approval:not(:has(> :global(div > section))),
+  .question:not(:has(> :global(div > section))) {
+    & + :is(.thoughts, .tools, .lanes, .artefact, .runningTool, .working),
+    & + :is(.approval, .question):not(:has(> :global(div > section))) {
+      margin-top: 6px;
+    }
   }
 
   /* The message that a search led to. */

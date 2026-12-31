@@ -867,6 +867,8 @@ export type Dock = {
   is_open: boolean;
   /** In the order they are shown. */
   panels: Array<string>;
+  /** In CSS pixels. Null for a dock that has the size it starts with. */
+  width: number | null;
 };
 
 export type JsonValue = number | string | boolean | Array<JsonValue> | { [key in string]: JsonValue } | null;

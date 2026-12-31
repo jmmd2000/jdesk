@@ -14,14 +14,8 @@
 
 <div class={{ isWanted: wantedCallID !== undefined }}>
   <button type="button" aria-expanded={isOpen} onclick={() => (isOpen = !isOpen)}>
-    <Icon name="terminal" />
-    <span class="summary"
-      ><b>{phrases[0]}</b>{phrases
-        .slice(1)
-        .map(phrase => `, ${phrase}`)
-        .join("")}</span
-    >
-    <span class={["arrow", { isOpen }]}><Icon name="right" /></span>
+    <span class={["arrow", { isOpen }]}><Icon name="right" size={14} /></span>
+    <span class="summary">{phrases.join(", ")}</span>
   </button>
   {#if isOpen && toolCalls.length > 0}
     <ul>
@@ -31,35 +25,26 @@
 </div>
 
 <style>
-  div {
-    border: 1px solid var(--border);
-    border-radius: var(--radius-medium);
-    transition: border-color 120ms var(--ease);
-
-    &:has(button:hover) {
-      border-color: var(--border-strong);
-    }
-  }
-
   button {
-    width: 100%;
-    height: 32px;
-    padding: 0 10px;
-    border-radius: var(--radius-medium);
+    max-width: 100%;
+    min-height: 26px;
+    margin-left: -2px;
+    padding-right: 6px;
+    border-radius: var(--radius-tiny);
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 4px;
     font-size: 13px;
-    color: var(--text-secondary);
+    font-weight: 500;
+    color: var(--text-tertiary);
     text-align: left;
 
-    & :global(svg) {
-      color: var(--text-tertiary);
+    &:hover {
+      color: var(--text);
     }
 
     @media (width < 720px) {
-      height: 42px;
-      padding: 0 12px;
+      min-height: 44px;
       font-size: 14px;
     }
   }
@@ -71,13 +56,8 @@
     white-space: nowrap;
   }
 
-  b {
-    font-weight: 500;
-    color: var(--text);
-  }
-
   .arrow {
-    margin-left: auto;
+    flex: none;
     display: grid;
     transition: transform 160ms var(--ease);
 
@@ -87,12 +67,10 @@
   }
 
   ul {
+    margin-top: 4px;
     padding: 4px 0;
-    border-top: 1px solid var(--border);
-  }
-
-  div.isWanted {
-    border-color: var(--border-strong);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-medium);
   }
 
   li.isWanted {

@@ -18,6 +18,7 @@ import {
   stepPanel,
   savedPart,
   type Layout,
+  setDockWidth,
 } from "./layout";
 
 /** Panels of the right dock moved to the bottom, in the order given. */
@@ -76,10 +77,10 @@ test("a panel is revealed when it is hidden, folded or in a closed dock, and one
 });
 
 describe("a saved layout", () => {
-  const closed = { is_open: false, panels: [] };
+  const closed = { is_open: false, panels: [], width: null };
 
   test("a panel that no longer exists is dropped, and one that is not named goes to its first dock", () => {
-    const layout = readLayout({ docks: { left: closed, right: closed, bottom: { is_open: true, panels: ["weather", "usage"] } }, folded: ["weather"], hidden: ["weather", "changes"] });
+    const layout = readLayout({ docks: { left: closed, right: closed, bottom: { is_open: true, panels: ["weather", "usage"], width: null } }, folded: ["weather"], hidden: ["weather", "changes"] });
     expect(layout.docks.bottom.panels).toEqual(["usage"]);
     expect(layout.docks.left.panels).toEqual(["chats"]);
     expect(layout.docks.right.panels).toEqual(["subagents", "changes", "artefacts", "note"]);
@@ -88,7 +89,11 @@ describe("a saved layout", () => {
   });
 
   test("the order in a dock is kept, and a panel named twice stays in the first dock", () => {
-    const layout = readLayout({ docks: { left: { is_open: true, panels: ["changes", "chats"] }, right: { is_open: true, panels: ["usage", "changes"] }, bottom: closed }, folded: [], hidden: [] });
+    const layout = readLayout({
+      docks: { left: { is_open: true, panels: ["changes", "chats"], width: null }, right: { is_open: true, panels: ["usage", "changes"], width: null }, bottom: closed },
+      folded: [],
+      hidden: [],
+    });
     expect(layout.docks.left.panels).toEqual(["changes", "chats"]);
     expect(layout.docks.right.panels).toEqual(["usage", "subagents", "artefacts", "note"]);
   });
@@ -151,4 +156,10 @@ test("a panel that the helper has nothing for is left out, and keeps the place i
   const saved = savedPart(movePanel(absent, "usage", "right", null));
   expect(Object.keys(saved)).toEqual(["docks", "folded", "hidden"]);
   expect(shownPanels(readLayout(saved), "right")).toEqual(["subagents", "changes", "artefacts", "note", "usage"]);
+});
+
+test("a dock keeps its width within its limits, also when a panel is moved to it", () => {
+  const widen = (width: number | null) => setDockWidth(firstLayout, "right", width).docks.right.width;
+  expect([400.4, 20, 5000, null].map(widen)).toEqual([400, 280, 640, null]);
+  expect(movePanel(setDockWidth(firstLayout, "right", 400), "chats", "right", null).docks.right.width).toBe(400);
 });

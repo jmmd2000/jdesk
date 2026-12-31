@@ -17,6 +17,8 @@ export const panelTitles: Record<PanelID, string> = {
 export interface DockLayout {
   is_open: boolean;
   panels: PanelID[];
+  /** In CSS pixels. Null for the width it starts with. */
+  width: number | null;
 }
 
 export interface Layout {
@@ -29,9 +31,9 @@ export interface Layout {
 
 export const firstLayout: Layout = {
   docks: {
-    left: { is_open: true, panels: ["chats"] },
-    right: { is_open: true, panels: ["usage", "subagents", "changes", "artefacts", "note"] },
-    bottom: { is_open: false, panels: [] },
+    left: { is_open: true, panels: ["chats"], width: null },
+    right: { is_open: true, panels: ["usage", "subagents", "changes", "artefacts", "note"], width: null },
+    bottom: { is_open: false, panels: [], width: null },
   },
   folded: [],
   hidden: [],
@@ -54,7 +56,7 @@ export function readLayout(saved: SavedLayout | null, absent: PanelID[] = []): L
     const names = saved.docks[side].panels;
     const panels = panelIDs.filter(panel => names.includes(panel) && !placed.has(panel)).sort((first, second) => names.indexOf(first) - names.indexOf(second));
     for (const panel of panels) placed.add(panel);
-    return { is_open: saved.docks[side].is_open, panels };
+    return { is_open: saved.docks[side].is_open, panels, width: saved.docks[side].width };
   });
   return {
     docks: mapDocks(docks, (dock, side) => ({ ...dock, panels: [...dock.panels, ...firstLayout.docks[side].panels.filter(panel => !placed.has(panel))] })),
@@ -100,7 +102,7 @@ export function movePanel(layout: Layout, panel: PanelID, side: DockSide, before
     const others = dock.panels.filter(other => other !== panel);
     if (dockSide !== side) return { ...dock, panels: others };
     const index = before === null ? -1 : others.indexOf(before);
-    return { is_open: true, panels: index === -1 ? [...others, panel] : others.toSpliced(index, 0, panel) };
+    return { ...dock, is_open: true, panels: index === -1 ? [...others, panel] : others.toSpliced(index, 0, panel) };
   });
   return { ...layout, docks };
 }
@@ -116,6 +118,21 @@ export function stepPanel(layout: Layout, panel: PanelID, list: PanelID[], step:
   if (step === -1) return movePanel(layout, panel, side, neighbour);
   const others = layout.docks[side].panels.filter(other => other !== panel);
   return movePanel(layout, panel, side, others[others.indexOf(neighbour) + 1] ?? null);
+}
+
+/** The docks that can be made wider, with the least and the most they take and the width they start with. */
+export const dockWidths = { left: { least: 220, most: 480, first: 280 }, right: { least: 280, most: 640, first: 328 } } as const;
+export type WidthSide = keyof typeof dockWidths;
+
+export function dockWidth(layout: Layout, side: WidthSide): number {
+  return layout.docks[side].width ?? dockWidths[side].first;
+}
+
+/** Null puts back the width the dock starts with. */
+export function setDockWidth(layout: Layout, side: WidthSide, width: number | null): Layout {
+  const { least, most } = dockWidths[side];
+  const kept = width === null ? null : Math.round(Math.min(most, Math.max(least, width)));
+  return { ...layout, docks: mapDocks(layout.docks, (dock, dockSide) => (dockSide === side ? { ...dock, width: kept } : dock)) };
 }
 
 export function setFolded(layout: Layout, panel: PanelID, isFolded: boolean): Layout {

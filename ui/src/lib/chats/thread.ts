@@ -158,13 +158,16 @@ function turnItems(loaded: LoadedTurn, rows: ChatRows, { isStopping, keptIDs }: 
   const deniedIDs = new Set(approvals.filter(approval => approvalOutcome(approval).isDenied).map(approval => approval.tool_call_id));
   // A call that started a subagent is drawn by its lane.
   const startingIDs = new Set(lanes.flatMap(lane => (lane.type === "subagent" ? (lane.subagent.agent_tool_id ?? []) : [])));
-  const ownCalls = toolCalls.filter(toolCall => toolCall.subagent_id === null && !deniedIDs.has(toolCall.id) && !startingIDs.has(toolCall.agent_tool_id));
+  // A call that asked something is drawn by its question.
+  const askingIDs = new Set(questions.filter(question => question.answer !== "cancelled").map(question => question.tool_call_id));
+  const isDrawnElsewhere = (toolCall: ToolCallRow) => deniedIDs.has(toolCall.id) || askingIDs.has(toolCall.id) || startingIDs.has(toolCall.agent_tool_id);
+  const ownCalls = toolCalls.filter(toolCall => toolCall.subagent_id === null && !isDrawnElsewhere(toolCall));
 
   const isLive = turn?.status === "running";
   const unfinished = isLive ? ownCalls.filter(isRunning) : [];
   const finished = ownCalls.filter(toolCall => !unfinished.includes(toolCall));
-  // A call that waits for an answer is drawn by its approval or its question.
-  const waitingIDs = new Set([...approvals, ...questions].filter(request => request.answered_at === null).map(request => request.tool_call_id));
+  // A call that waits for an approval is drawn by the approval.
+  const waitingIDs = new Set(approvals.filter(approval => approval.answered_at === null).map(approval => approval.tool_call_id));
   const running = unfinished.filter(toolCall => !waitingIDs.has(toolCall.id));
   const requests = requestItems(loaded, keptIDs);
   const openRequests = requests.filter(item => !isAnswered(item));

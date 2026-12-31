@@ -2,6 +2,8 @@
   import { onMount, tick } from "svelte";
   import ArchivedBox from "$lib/archive/ArchivedBox.svelte";
   import { findLanding } from "$lib/chats/landing";
+  import { agentNames } from "$lib/chats/labels";
+  import { startingPrompt } from "$lib/chats/queue";
   import { buildThread } from "$lib/chats/thread";
   import Button from "$lib/components/Button.svelte";
   import Notice from "$lib/components/Notice.svelte";
@@ -10,7 +12,9 @@
   import OutsideBox from "$lib/outside/OutsideBox.svelte";
   import { lateAnswers } from "$lib/requests/lateAnswers";
   import type { ChatRow } from "$lib/messages/rows";
+  import Prompt from "./Prompt.svelte";
   import Thread from "./Thread.svelte";
+  import TurnStatus from "./TurnStatus.svelte";
 
   /** The next page is asked for this far before the top. */
   const loadDistance = 600;
@@ -35,6 +39,8 @@
   /** The text in front of a chat's first message is a note, because nothing was handed over yet. */
   const hasNote = $derived(rows.messages.some(message => message.role === "handover" && rows.turns.get(message.turn_id)?.segment_id === rows.segments[0]?.id));
   const items = $derived(history?.status === "ready" ? buildThread(rows, hasOlder, { isStopping: chat.state === "stopping", keptIDs: lateAnswers }) : []);
+
+  const starting = $derived(history?.status === "ready" ? startingPrompt(chat, rows) : null);
 
   let scroller: HTMLElement;
   let scrollerHeight = $state(0);
@@ -151,6 +157,12 @@
       </Notice>
     {/if}
     <Thread {chat} {items} {wantedCall} wantedSubagentID={wantedSubagent?.id ?? landing?.laneID} wantedMessageKey={landing?.itemKey} {hasNote} />
+    {#if starting}
+      <div class="starting">
+        <Prompt text={starting.text} attachments={starting.attachments} />
+        <TurnStatus label="Starting {chat.agent ? agentNames[chat.agent] : 'the agent'}" tone="accent" />
+      </div>
+    {/if}
     {#if chat.last_error}<div class="error"><Notice title="The agent didn't start">{chat.last_error}</Notice></div>{/if}
   </div>
 </div>
@@ -165,9 +177,12 @@
     display: flex;
     flex-direction: column;
     overflow: hidden auto;
+    /* The same room on both sides, so the chat stays in line with the message box under it. */
+    scrollbar-gutter: stable both-edges;
     overflow-anchor: none;
 
     @media (width < 720px) {
+      scrollbar-gutter: auto;
       padding: 4px 16px 0;
     }
   }
@@ -176,6 +191,14 @@
     width: 100%;
     max-width: var(--chat-width);
     margin: auto auto 0;
+    padding-bottom: 32px;
+    font-size: 15px;
+  }
+
+  .starting {
+    margin-top: 48px;
+    display: grid;
+    gap: 20px;
   }
 
   .error {

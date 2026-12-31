@@ -105,7 +105,7 @@ describe("rows", () => {
 });
 
 test("an older layout doesn't replace a newer one, whichever way it arrives", () => {
-  const dock = { is_open: true, panels: [] };
+  const dock = { is_open: true, panels: [], width: null };
   const row = (change: number) => ({ id: "layout", change, layout: { docks: { left: dock, right: dock, bottom: dock }, folded: [], hidden: [] } });
   const store = new RowStore();
   store.apply([{ table: "layout", row: row(9) }]);

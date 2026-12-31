@@ -27,22 +27,25 @@
 </div>
 
 <style>
+  /* On the right and filled, so it can't be taken for a reply. */
   .card {
+    width: fit-content;
+    max-width: 76%;
+    margin-left: auto;
     padding: 12px 16px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-large);
-    background: var(--background-subtle);
+    border-radius: var(--radius-bubble);
+    background: var(--bubble);
     display: grid;
-    gap: 8px;
+    gap: 10px;
 
     @media (width < 720px) {
-      padding: 12px 14px;
+      max-width: 88%;
     }
   }
 
   p {
     min-width: 0;
-    font-weight: 500;
+    line-height: 1.55;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
   }

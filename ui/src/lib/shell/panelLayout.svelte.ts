@@ -31,6 +31,11 @@ class PanelLayout {
     return isInView ? side : null;
   });
 
+  /** Shows a layout without saving it, as while a dock is dragged wider. `change` saves the last one. */
+  preview(update: (layout: Layout) => Layout): void {
+    this.unsaved = update(this.current);
+  }
+
   get current(): Layout {
     return this.unsaved ?? this.saved;
   }
@@ -57,7 +62,7 @@ class PanelLayout {
 
   change(update: (layout: Layout) => Layout): void {
     const layout = update(this.current);
-    if (layout === this.current) return;
+    if (layout === this.current && this.unsaved === null) return;
     this.unsaved = layout;
     void this.save(layout);
   }

@@ -25,14 +25,12 @@
 
 <style>
   div {
-    height: 34px;
-    padding: 0 10px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-medium);
+    height: 28px;
     display: flex;
     align-items: center;
-    gap: 8px;
+    gap: 6px;
     font-size: 13px;
+    color: var(--text-secondary);
     animation: land 220ms var(--ease);
 
     & > :global(svg) {
@@ -41,7 +39,6 @@
 
     @media (width < 720px) {
       height: 44px;
-      padding: 0 12px;
       font-size: 14px;
     }
   }
@@ -65,7 +62,7 @@
   .outcome {
     flex: none;
     max-width: 60%;
-    margin-left: auto;
+    margin-left: 6px;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;

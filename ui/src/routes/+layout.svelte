@@ -12,11 +12,12 @@
   import { waitingChats } from "$lib/chats/waiting";
   import { showAppBadge } from "$lib/shell/appBadge";
   import Dock from "$lib/shell/Dock.svelte";
+  import DockEdge from "$lib/shell/DockEdge.svelte";
   import EmptyMain from "$lib/shell/EmptyMain.svelte";
   import LeftDock from "$lib/shell/LeftDock.svelte";
   import LiftedPanel from "$lib/shell/LiftedPanel.svelte";
   import NotConnected from "$lib/shell/NotConnected.svelte";
-  import { isDockShown, type DockSide } from "$lib/shell/layout";
+  import { dockWidth, isDockShown, type DockSide } from "$lib/shell/layout";
   import { panelDrag } from "$lib/shell/panelDrag.svelte";
   import { panelLayout } from "$lib/shell/panelLayout.svelte";
   import TopBar from "$lib/shell/TopBar.svelte";
@@ -43,8 +44,15 @@
   });
 </script>
 
-<div class={["shell", panelLayout.wideDock && `${panelLayout.wideDock}IsWide`, { isListOnPhone }]}>
-  <div class={["left", { isClosed: !isShown("left") }]}><LeftDock /></div>
+<!-- An open artefact sets the width of its dock by itself. -->
+<div
+  class={["shell", panelLayout.wideDock && `${panelLayout.wideDock}IsWide`, { isListOnPhone }]}
+  style:--left-dock-width={panelLayout.wideDock === "left" ? null : `${dockWidth(panelLayout.current, "left")}px`}
+  style:--right-dock-width={panelLayout.wideDock === "right" ? null : `${dockWidth(panelLayout.current, "right")}px`}
+>
+  <div class={["left", { isClosed: !isShown("left") }]}>
+    <LeftDock />{#if !screen.isPhone && panelLayout.wideDock !== "left"}<DockEdge side="left" />{/if}
+  </div>
   <main>
     {#if isBlocked}
       <TopBar title="Not connected" hasBack={false} />
@@ -55,7 +63,9 @@
   </main>
   {#if !screen.isPhone && panelLayout.isLoaded}
     {#if isShown("bottom")}<div class="bottom"><Dock side="bottom" /></div>{/if}
-    {#if isShown("right")}<div class="right"><Dock side="right" /></div>{/if}
+    {#if isShown("right")}<div class="right">
+        <Dock side="right" />{#if panelLayout.wideDock !== "right"}<DockEdge side="right" />{/if}
+      </div>{/if}
   {/if}
 </div>
 <LiftedPanel />
@@ -84,6 +94,7 @@
 
   .left,
   .right {
+    position: relative;
     grid-row: 1 / -1;
     min-height: 0;
     display: grid;

@@ -22,6 +22,8 @@ export interface PlanLine {
   percent: number | null;
   /** When it resets, or that nothing is left. */
   ending: string;
+  /** How much of the window has passed, in percent. A use above it runs out before the reset. */
+  passed: number | null;
   isNear: boolean;
   isUsedUp: boolean;
 }
@@ -38,6 +40,19 @@ function windowName(window: string | null): string | null {
   if (days) return days === "1" ? "Day" : `${days} days`;
   if (hours) return hours === "1" ? "1 hour" : `${hours} hours`;
   return null;
+}
+
+/** In milliseconds. Null for a length in any other form. */
+function windowLength(window: string | null): number | null {
+  const [, days, hours] = /^P(?:(\d+)D|T(\d+)H)$/.exec(window ?? "") ?? [];
+  if (days) return Number(days) * 24 * 3_600_000;
+  return hours ? Number(hours) * 3_600_000 : null;
+}
+
+function passedPercent({ window, resets_at }: QuotaMeter, now: number): number | null {
+  const length = windowLength(window);
+  if (length === null || resets_at === null) return null;
+  return Math.min(100, Math.max(0, Math.round((1 - (resets_at - now) / length) * 100)));
 }
 
 /** Such as "Fable" for `seven_day_fable`, the pool of one model. Null for the pool of the whole plan. */
@@ -59,14 +74,14 @@ function lineLabel(meter: QuotaMeter, meters: QuotaMeter[]): string {
 }
 
 function planLine(meter: QuotaMeter, meters: QuotaMeter[], now: number): PlanLine[] {
-  const line = { key: `${meter.pool} ${meter.meter}`, label: lineLabel(meter, meters), percent: null, ending: "", isNear: false, isUsedUp: false };
+  const line = { key: `${meter.pool} ${meter.meter}`, label: lineLabel(meter, meters), percent: null, ending: "", passed: null, isNear: false, isUsedUp: false };
   // The window ended after the vendor reported it, so its figure is of the window before.
   if (meter.resets_at !== null && meter.resets_at <= now) return [{ ...line, ending: "Reset" }];
   const isUsedUp = meter.state === "exhausted" && meter.used_percent === null;
   if (isUsedUp) return [{ ...line, ending: "Used up", isNear: true, isUsedUp }];
   if (meter.used_percent === null) return [];
   const ending = meter.resets_at === null ? "" : `Resets ${formatComing(meter.resets_at, now)}`;
-  return [{ ...line, percent: Math.round(meter.used_percent), ending, isNear: meter.used_percent >= nearPercent }];
+  return [{ ...line, percent: Math.round(meter.used_percent), ending, passed: passedPercent(meter, now), isNear: meter.used_percent >= nearPercent }];
 }
 
 /** Each agent's windows. A pool with no figure is left out unless it is used up. */

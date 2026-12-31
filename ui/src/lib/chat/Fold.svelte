@@ -18,14 +18,14 @@
 
 <style>
   button {
-    height: 24px;
+    height: 26px;
     margin: 0 0 0 -2px;
     padding-right: 6px;
     border-radius: var(--radius-tiny);
     display: flex;
     align-items: center;
     gap: 4px;
-    font-size: 12px;
+    font-size: 13px;
     font-weight: 500;
     color: var(--text-tertiary);
 
@@ -36,7 +36,7 @@
     @media (width < 720px) {
       height: 44px;
       margin-top: 0;
-      font-size: 13px;
+      font-size: 14px;
     }
   }
 

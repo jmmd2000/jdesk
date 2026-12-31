@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import type { ChatRows } from "$lib/data/rowStore";
 import type { TurnRow } from "$lib/messages/rows";
 import { chatRow } from "$lib/messages/testRows";
-import { waitingMessages } from "./queue";
+import { startingPrompt, waitingMessages } from "./queue";
 
 const queue = [
   { id: "a", text: "First", attachments: [] },
@@ -35,6 +35,15 @@ test("a hold with no messages left shows nothing", () => {
 test("messages wait in order while a turn runs, whatever the turn before did", () => {
   const waiting = waitingMessages(chatRow({ queue, state: "working" }), rowsWithTurns({ status: "failed" }, { status: "running" }));
   expect(waiting).toEqual({ isHeld: false, label: "Waiting to send", prompts: queue });
+});
+
+test("the first message is not waiting while its agent starts, and the ones after it are", () => {
+  const chat = chatRow({ queue, state: "working" });
+  const rows = rowsWithTurns({ status: "ended" });
+  expect(startingPrompt(chat, rows)).toBe(queue[0]);
+  expect(waitingMessages(chat, rows)?.prompts).toEqual([queue[1]]);
+  expect(startingPrompt(chat, rowsWithTurns({ status: "running" }))).toBeNull();
+  expect(startingPrompt({ ...chat, queue_held: true }, rows)).toBeNull();
 });
 
 test("held messages name the end of this chat's newest turn", () => {

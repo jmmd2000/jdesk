@@ -578,6 +578,9 @@ pub struct Dock {
     pub is_open: bool,
     /// In the order they are shown.
     pub panels: Vec<String>,
+    /// In CSS pixels. Null for a dock that has the size it starts with.
+    #[serde(default)]
+    pub width: Option<u32>,
 }
 
 /// A prompt that waits to be sent. The row goes when it is sent or taken out of the queue.

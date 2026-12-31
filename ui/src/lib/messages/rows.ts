@@ -235,7 +235,7 @@ const questionRow = requestColumns.extend({
 });
 export type QuestionRow = z.infer<typeof questionRow>;
 
-const savedDock = z.object({ is_open: z.boolean(), panels: z.array(z.string()) });
+const savedDock = z.object({ is_open: z.boolean(), panels: z.array(z.string()), width: z.number().nullable().default(null) });
 
 /** Where the panels are. The names are not checked here, because another version of the interface can have other panels. `readLayout` does that. */
 const savedLayout = z.object({ docks: z.object({ left: savedDock, right: savedDock, bottom: savedDock }), folded: z.array(z.string()), hidden: z.array(z.string()) });
