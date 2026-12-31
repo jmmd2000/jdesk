@@ -42,6 +42,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("migrations/0030_messages_only.sql"),
     include_str!("migrations/0031_introduction.sql"),
     include_str!("migrations/0032_server_image.sql"),
+    include_str!("migrations/0033_scripts_on.sql"),
 ];
 
 /// A single value the helper keeps about itself, in the `meta` table.
@@ -410,6 +411,45 @@ mod tests {
         assert_eq!(
             text("SELECT layout FROM layout"),
             r#"{"docks":{"left":{"is_open":true,"panels":["summary","chats"],"width":null}},"hidden":["summary"]}"#
+        );
+    }
+
+    #[test]
+    fn scripts_are_on_for_an_artefact_that_nobody_has_set() {
+        let parent = tempfile::tempdir().unwrap();
+        let folder = test_folder(&parent);
+        let old = Database::open_with(&folder, &MIGRATIONS[..32]).unwrap();
+        // `off` was turned on and off again after its version. `same` has a newer version, written together with its row.
+        old.connection
+            .execute_batch(
+                "INSERT INTO chat (id, folder, origin, created_at, last_activity_at, change)
+                   VALUES ('one', '/work', 'jdesk', 1, 1, 1);
+                 INSERT INTO artefact (id, chat_id, path, kind, scripts_allowed, created_at, change)
+                   VALUES ('same', 'one', 'a.html', 'html', 0, 1, 7), ('off', 'one', 'b.html', 'html', 0, 1, 9),
+                     ('on', 'one', 'c.html', 'html', 1, 1, 9);
+                 INSERT INTO artefact_version (id, artefact_id, position, content_hash, size, seen_at, change)
+                   VALUES ('1', 'same', 1, 'h', 1, 1, 3), ('2', 'same', 2, 'h', 1, 1, 7), ('3', 'off', 1, 'h', 1, 1, 7),
+                     ('4', 'on', 1, 'h', 1, 1, 7);",
+            )
+            .unwrap();
+        drop(old);
+
+        let mut database = Database::open(&folder).unwrap();
+        let new = json!({ "chat_id": "one", "path": "d.html", "kind": "html", "created_at": 1 });
+        database
+            .write(&[patch(Table::Artefact, "new", new)])
+            .unwrap();
+        let rows = read_rows(&database.connection, Table::Artefact, "ORDER BY id", []).unwrap();
+        let allowed: Vec<(&str, bool)> = rows
+            .iter()
+            .filter_map(|row| match row {
+                Row::Artefact(artefact) => Some((artefact.id.as_str(), artefact.scripts_allowed)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            allowed,
+            [("new", true), ("off", false), ("on", true), ("same", true)]
         );
     }
 

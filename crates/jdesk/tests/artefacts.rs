@@ -181,7 +181,7 @@ fn a_page_is_shown_once_and_shut_off_from_everything() {
     let with_scripts = policy("sandbox allow-scripts", "script-src 'unsafe-inline'; ");
     for (name, value) in [
         ("content-type", "text/html; charset=utf-8"),
-        ("content-security-policy", without_scripts.as_str()),
+        ("content-security-policy", with_scripts.as_str()),
         ("connection-allowlist", "()"),
         ("x-content-type-options", "nosniff"),
         ("referrer-policy", "no-referrer"),
@@ -199,17 +199,17 @@ fn a_page_is_shown_once_and_shut_off_from_everything() {
 
     // An address keeps the setting of the moment it was made.
     let made_before = open(&mut desk, &artefact);
-    let allow = json!({ "artefact_id": artefact, "allowed": true });
-    let (_, rows) = desk.client.ask_and_hear("artefact.setScripts", allow);
-    assert_eq!(rows[0]["row"]["scripts_allowed"], true);
+    let stop = json!({ "artefact_id": artefact, "allowed": false });
+    let (_, rows) = desk.client.ask_and_hear("artefact.setScripts", stop);
+    assert_eq!(rows[0]["row"]["scripts_allowed"], false);
     let policy_at = |address| {
         get(address)
             .header("content-security-policy")
             .unwrap()
             .to_string()
     };
-    assert_eq!(policy_at(&made_before), without_scripts);
-    assert_eq!(policy_at(&open(&mut desk, &artefact)), with_scripts);
+    assert_eq!(policy_at(&made_before), with_scripts);
+    assert_eq!(policy_at(&open(&mut desk, &artefact)), without_scripts);
     desk.close();
 }
 

@@ -174,7 +174,7 @@ export type ArtefactOpenReply = {
   address: string;
 };
 
-/** Lets the scripts of an HTML artefact run in every version of it, or stops that again. */
+/** Stops the scripts of an HTML artefact in every version of it, or lets them run again. */
 export type ArtefactSetScriptsParams = { artefact_id: string; allowed: boolean };
 
 /** Asks for a page of the rows written after a change number, the oldest change first. */
@@ -1440,7 +1440,7 @@ export type Artefact = {
   /** The path from the chat's artefacts folder. */
   path: string;
   kind: ArtefactKind;
-  /** Whether the user lets the scripts of an HTML artefact run, in every version of it. */
+  /** Whether the scripts of an HTML artefact run, in every version of it. They do until the user turns them off. */
   scripts_allowed: boolean;
   created_at: number;
   change: number;

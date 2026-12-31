@@ -445,7 +445,7 @@ impl Method for ArtefactOpenParams {
     type Reply = ArtefactOpenReply;
 }
 
-/// Lets the scripts of an HTML artefact run in every version of it, or stops that again.
+/// Stops the scripts of an HTML artefact in every version of it, or lets them run again.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(deny_unknown_fields)]
 pub struct ArtefactSetScriptsParams {
