@@ -12,35 +12,17 @@
   let height = $state(0);
   const isStill = new MediaQuery("prefers-reduced-motion: reduce");
 
-  let sky: Sky | null = null;
-  let lastPointer: { x: number; y: number } | null = null;
-
-  /** The clouds are behind the page, so the pointer is followed on the whole window. */
-  function handlePointer(event: PointerEvent): void {
-    if (isStill.current) return;
-    const box = canvas.getBoundingClientRect();
-    const pointer = { x: (event.clientX - box.left) / dotSize, y: (event.clientY - box.top) / dotSize };
-    if (lastPointer) sky?.stir(lastPointer, pointer);
-    lastPointer = pointer;
-  }
-
-  /** The way back in starts somewhere else. */
-  function forgetPointer(): void {
-    lastPointer = null;
-  }
-
   $effect(() => {
     if (width === 0 || height === 0) return;
     canvas.width = Math.ceil(width / dotSize);
     canvas.height = Math.ceil(height / dotSize);
-    const drawnSky = new Sky(canvas.width, canvas.height);
-    sky = drawnSky;
+    const sky = new Sky(canvas.width, canvas.height);
     const context = canvas.getContext("2d");
     if (!context) return;
     const picture = context.createImageData(canvas.width, canvas.height);
 
     const draw = (milliseconds: number) => {
-      drawnSky.draw(picture, milliseconds / 1000);
+      sky.draw(picture, milliseconds / 1000);
       context.globalCompositeOperation = "copy";
       context.putImageData(picture, 0, 0);
       // The dots take the theme's colour.
@@ -55,7 +37,6 @@
     const next = (now: number) => {
       frame = requestAnimationFrame(next);
       if (now - drawnAt < frameGap) return;
-      drawnSky.settle(Math.min(now - drawnAt, 100) / 1000);
       drawnAt = now;
       draw(now);
     };
@@ -63,9 +44,6 @@
     return () => cancelAnimationFrame(frame);
   });
 </script>
-
-<svelte:window onpointermove={handlePointer} />
-<svelte:body onpointerleave={forgetPointer} />
 
 <div bind:clientWidth={width} bind:clientHeight={height}><canvas bind:this={canvas} aria-hidden="true"></canvas></div>
 

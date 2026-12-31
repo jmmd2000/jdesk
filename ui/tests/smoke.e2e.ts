@@ -222,9 +222,7 @@ test("the clouds stand still when the PC asks for less motion", async ({ page })
   const read = () => page.locator("canvas").evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL());
   await expect.poll(async () => (await read()).length).toBeGreaterThan(2000);
   const drawn = await read();
-  await page.mouse.move(600, 700);
-  await page.mouse.move(900, 760, { steps: 5 });
-  await page.waitForTimeout(300);
+  await page.waitForTimeout(1000);
   expect(await read()).toBe(drawn);
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await expect.poll(read).not.toBe(drawn);
