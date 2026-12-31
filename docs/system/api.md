@@ -76,6 +76,8 @@ The first message must be `hello`. After an error to it, the helper closes the s
 | `outside.read`          | `id`                                                                                                        | `chat_id`                                                         |
 | `outside.follow`        | `chat_id` or null                                                                                           | Nothing                                                           |
 | `outside.fork`          | `chat_id`                                                                                                   | Nothing                                                           |
+| `outside.holder`        | `chat_id`                                                                                                   | `closable`                                                        |
+| `outside.close`         | `chat_id`, `holder`                                                                                         | Nothing                                                           |
 | `servers.list`          | None                                                                                                        | `servers`                                                         |
 | `servers.save`          | `server`                                                                                                    | Nothing                                                           |
 | `servers.remove`        | `server_id`                                                                                                 | Nothing                                                           |
@@ -217,6 +219,8 @@ A session that jdesk did not start is an `outside_session` row. Its `chat_id` is
 - **`outside.follow`** keeps one chat in step with its session, for as long as the connection is open. Each connection follows one chat, and null ends that.
 - **`outside.archive`** archives a session that is not a chat yet. It becomes one.
 - **`outside.fork`** goes on with a chat in a copy of its session. `chat.is_shared` is false from then on. It fails with `bad_params` for a chat that is not in such a session.
+- **`outside.holder`** names the program that has the chat's session open, when it can be closed. `closable` is null for any other. See [Closing the other program](flows/outside-chats.md#a-prompt).
+- **`outside.close`** closes the program that `outside.holder` named. It fails with `open_elsewhere` when that one can't be closed any more, and with `not_closed` when it stays.
 
 A chat takes a prompt as any other does, and it goes into the session itself. `chat.is_shared` is true as long as the chat is in the session that another program started. `chat.prompt`, `chat.releaseQueue` and the answer to a question that stands fail with `open_elsewhere` while another program has it open. `outside.read` and `outside.fork` fail with `folder_not_trusted` as `chat.start` does, but a session that can be read without opening it needs no trust.
 
@@ -304,6 +308,7 @@ An error has a JSON-RPC number, a message in words and a stable `data.code`.
 | `low_memory`            | -32000 | Too little memory is free to start an agent                                 |
 | `not_running`           | -32000 | The work to cancel has ended                                                |
 | `already_answered`      | -32000 | The request has an answer, or its turn has ended                            |
+| `not_closed`            | -32000 | The program that has the chat's session open did not close                  |
 | `not_queued`            | -32000 | The prompt has left the queue                                               |
 | `preview_changed`       | -32000 | The text of the handover is not the one that was shown                      |
 | `turn_running`          | -32000 | The chat works or waits for an answer                                       |

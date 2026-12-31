@@ -108,9 +108,12 @@ pub trait Agent: Send + Sync {
     /// How to find out whether another program has one of the agent's sessions open.
     fn open_check(&self) -> OpenCheck;
 
-    /// The IDs of the processes that have the session open, in what the program of `OpenCheck::List` printed. `None` when
-    /// the text can't be understood.
-    fn holders(&self, text: &str, session_id: &str) -> Option<Vec<i32>>;
+    /// The processes that have the session open, in what the program of `OpenCheck::List` printed. `None` when the text
+    /// can't be understood.
+    fn holders(&self, text: &str, session_id: &str) -> Option<Vec<Holder>>;
+
+    /// Whether the program at this path is the agent's own.
+    fn is_own_program(&self, path: &str) -> bool;
 
     /// Whether the error in a reply to `session/resume` means that another program has the session open.
     fn session_is_open_elsewhere(&self, error: &Value) -> bool;
@@ -178,6 +181,16 @@ pub enum OpenCheck {
     },
     /// Nothing tells, so every session counts as open.
     None,
+}
+
+/// A process that has a session open, as the agent lists it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Holder {
+    pub process: i32,
+    /// When it opened the session, in UTC milliseconds.
+    pub opened_at: Option<i64>,
+    /// Whether the agent says that no turn runs in it. False when it does not say.
+    pub is_idle: bool,
 }
 
 /// A process of the agent's own program that jdesk did not start.
@@ -493,8 +506,12 @@ impl Agent for StandardAgent {
         OpenCheck::None
     }
 
-    fn holders(&self, _text: &str, _session_id: &str) -> Option<Vec<i32>> {
+    fn holders(&self, _text: &str, _session_id: &str) -> Option<Vec<Holder>> {
         None
+    }
+
+    fn is_own_program(&self, _path: &str) -> bool {
+        false
     }
 
     fn session_is_open_elsewhere(&self, _error: &Value) -> bool {

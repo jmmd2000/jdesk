@@ -5,7 +5,7 @@ use std::path::Path;
 use std::process::Stdio;
 use std::time::Duration;
 
-use jdesk_core::agent::{Agent, ForeignProcess, OpenCheck};
+use jdesk_core::agent::{Agent, ForeignProcess, Holder, OpenCheck};
 use jdesk_core::record::OutsideSession;
 use serde_json::json;
 use tokio::process::Command;
@@ -13,6 +13,7 @@ use tokio::time::timeout;
 
 use super::super::Services;
 use super::super::error::ChatError;
+use super::holder::has_ended;
 use super::seat::Lease;
 use crate::acp::error_value;
 use crate::scope::Scopes;
@@ -27,7 +28,9 @@ pub async fn check_not_open(
     let agent = services.agent(session.agent)?;
     let is_open = match agent.open_check() {
         OpenCheck::List { program, arguments } => {
-            is_listed(services, agent.as_ref(), session, program, arguments).await
+            other_holders(services, agent.as_ref(), session, program, arguments)
+                .await
+                .map(|holders| !holders.is_empty())
         }
         OpenCheck::Resume => {
             let lease = services.outside.seat(session.agent).take(services).await?;
@@ -52,13 +55,14 @@ pub async fn check_not_open(
     }
 }
 
-async fn is_listed(
+/// The processes that have the session open, without jdesk's own.
+pub(super) async fn other_holders(
     services: &Services,
     agent: &dyn Agent,
     session: &OutsideSession,
     program: &str,
     arguments: &[&str],
-) -> Result<bool, String> {
+) -> Result<Vec<Holder>, String> {
     let path = services.environment.find_program(program);
     let path = path.ok_or_else(|| format!("there is no program {program}"))?;
     let run = Command::new(path)
@@ -78,11 +82,13 @@ async fn is_listed(
         return Err(format!("{program} failed"));
     }
     let text = String::from_utf8_lossy(&output.stdout);
-    let holders = agent
+    let mut holders = agent
         .holders(&text, &session.session_id)
         .ok_or_else(|| format!("the list of {program} can't be read"))?;
-    let is_own = |process: &i32| services.scopes.hold_process(*process);
-    Ok(!holders.iter().all(is_own))
+    holders.retain(|holder| {
+        !services.scopes.hold_process(holder.process) && !has_ended(holder.process)
+    });
+    Ok(holders)
 }
 
 /// Resumes the session for a moment. The agent keeps it from others until its process ends, so that is ended too.

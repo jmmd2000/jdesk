@@ -36,6 +36,8 @@ pub enum ChatError {
     Archived,
     #[error("the chat is open in another program, or nothing could tell whether it is")]
     OpenElsewhere,
+    #[error("the other program did not close")]
+    NotClosed,
     #[error("the chat did not start outside jdesk, or has left the session it started in")]
     Own,
     #[error("the agent no longer has the session")]

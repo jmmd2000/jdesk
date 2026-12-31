@@ -37,7 +37,7 @@ use jdesk_core::chat::{Alert, CancelTarget, Event, Refused};
 use jdesk_core::mcp_use::chat_servers;
 use jdesk_core::options::{ChosenOptions, Offer, OptionKind, SessionOptions, stored_commands};
 use jdesk_core::project_summary::project_text;
-use jdesk_core::record::{Agent, ChatStatus, HoldReason, Patch, Table};
+use jdesk_core::record::{Agent, ChatStatus, HoldReason, OutsideSession, Patch, Table};
 use jdesk_core::shared_server::FoundServer;
 use jdesk_core::standing_question::{answer_prompt_id, answer_text};
 use jdesk_store::{ContentStore, DataFolder, ResumePoint};
@@ -709,6 +709,25 @@ impl Chats {
                 Ok(chat_id)
             }
         }
+    }
+
+    /// Names the program that has the chat's session open, when it can be closed from here.
+    pub async fn closable_holder(&self, chat_id: &str) -> Result<Option<String>, ChatError> {
+        let session = self.outside_session(chat_id).await?;
+        Ok(outside::closable(&self.services, &session).await)
+    }
+
+    /// Closes the program that has the chat's session open, and makes sure that the session is free then.
+    pub async fn close_holder(&self, chat_id: &str, holder: &str) -> Result<(), ChatError> {
+        let session = self.outside_session(chat_id).await?;
+        outside::close(&self.services, &session, holder).await
+    }
+
+    async fn outside_session(&self, chat_id: &str) -> Result<OutsideSession, ChatError> {
+        let id = chat_id.to_string();
+        let readers = &self.services.readers;
+        let session = readers.read(move |reader| reader.session_of_chat(&id));
+        session.await?.ok_or(ChatError::Own)
     }
 
     /// Brings in what other programs have added to the chat's session. A chat that works is left as it is.

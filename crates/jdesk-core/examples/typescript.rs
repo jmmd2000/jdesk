@@ -65,6 +65,8 @@ fn main() {
     print_method::<OutsideReadParams>(&config);
     print_method::<OutsideFollowParams>(&config);
     print_method::<OutsideForkParams>(&config);
+    print_method::<OutsideHolderParams>(&config);
+    print_method::<OutsideCloseParams>(&config);
     print_method::<OutsideArchiveParams>(&config);
     print_method::<ChatServersParams>(&config);
     print_method::<ServersListParams>(&config);
@@ -161,6 +163,9 @@ fn main() {
     print_type::<OutsideReadReply>(&config);
     print_type::<OutsideFollowParams>(&config);
     print_type::<OutsideForkParams>(&config);
+    print_type::<OutsideHolderParams>(&config);
+    print_type::<OutsideHolderReply>(&config);
+    print_type::<OutsideCloseParams>(&config);
     print_type::<OutsideArchiveParams>(&config);
     print_type::<ChatServersParams>(&config);
     print_type::<ChatServersReply>(&config);

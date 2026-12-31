@@ -185,7 +185,7 @@ stateDiagram-v2
 
 - `chat.is_shared` is true in the state Shared, and `chat.source` is the source of the chat's newest segment.
 - While a shared chat is on screen, `outside.follow` names it, and the helper sends what another program adds. Null stops it. After a lost connection it is sent again.
-- A message that is refused with `open_elsewhere` stays in the box. A notice over it says "Open in another program", with "Try again" and "Continue in a copy". The same notice shows for waiting messages that are held as `open_elsewhere`.
+- A message that is refused with `open_elsewhere` stays in the box. A notice over it says "Open in another program", with "Try again" and "Continue in a copy". When the other program does nothing and can be closed, the main button is "Use it here". It closes that program and sends the message. The notice asks for that when it appears, after each try and every five seconds. The same notice shows for waiting messages that are held as `open_elsewhere`.
 - An agent whose sessions can only be loaded, and not followed, has `updated_after_load` on its session. When `updated_at` is later, a line under the top bar offers "Bring it in". The new copy is a new segment, and the old one is hidden.
 - Its history has no times, so its tool calls show none.
 - When `read_short` is true on a segment, the chat says that its history starts part-way.

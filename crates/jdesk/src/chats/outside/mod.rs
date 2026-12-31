@@ -6,6 +6,7 @@
 mod background;
 mod follow;
 mod fork;
+mod holder;
 mod list;
 mod open_check;
 mod read;
@@ -26,6 +27,7 @@ use super::Services;
 pub use self::background::progress;
 pub use self::follow::{Following, follow};
 pub use self::fork::{fork, go_on};
+pub use self::holder::{closable, close};
 pub use self::open_check::check_not_open;
 pub use self::read::{Opened, add_unread, bring_in, find_news, read};
 

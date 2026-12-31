@@ -11,6 +11,7 @@ mod common;
 
 use std::fs;
 use std::path::Path;
+use std::process::{Child, Command};
 use std::thread;
 use std::time::Duration;
 
@@ -674,6 +675,121 @@ fn a_message_goes_into_a_shared_turn_only_while_no_other_program_has_the_session
     desk.client.result("chat.releaseQueue", release);
     wait_for_answer(&mut desk, &id, "Steep ones.");
     assert_eq!(desk.messages(&id).len(), 7);
+    desk.close();
+}
+
+/// A process of another program that has the session open. It ends with the test.
+struct Holder {
+    process: Child,
+}
+
+impl Holder {
+    /// `script` is what it does. Its program is a shell under another name, with no terminal.
+    fn start(home: &Home, script: &str) -> Holder {
+        let folder = home.parent.path().join("claude-programs");
+        fs::create_dir_all(&folder).unwrap();
+        let program = folder.join("agent");
+        if !program.exists() {
+            let copied = Command::new("install")
+                .args(["-m", "755", "/bin/bash"])
+                .arg(&program)
+                .status();
+            assert!(copied.unwrap().success());
+        }
+        let process = Command::new("setsid")
+            .arg(program)
+            .args(["-c", script])
+            .spawn()
+            .unwrap();
+        let holder = Holder { process };
+        holder.say(home, "idle");
+        holder
+    }
+
+    /// Lists it as the one that has the session open.
+    fn say(&self, home: &Home, status: &str) {
+        let listed = json!([{
+            "pid": self.process.id(), "sessionId": "Pond", "startedAt": 1_798_624_000_000_i64, "status": status,
+        }]);
+        fs::write(home.parent.path().join("open.json"), listed.to_string()).unwrap();
+    }
+
+    fn has_ended(&mut self) -> bool {
+        self.process.try_wait().unwrap().is_some()
+    }
+}
+
+impl Drop for Holder {
+    fn drop(&mut self) {
+        let _ = self.process.kill();
+        let _ = self.process.wait();
+    }
+}
+
+fn closable(desk: &mut Desk, id: &str) -> Value {
+    let params = json!({ "chat_id": id });
+    desk.client.result("outside.holder", params)["closable"].clone()
+}
+
+fn close_holder(desk: &mut Desk, id: &str, holder: &Value) -> Value {
+    let params = json!({ "chat_id": id, "holder": holder });
+    desk.client.ask("outside.close", params)
+}
+
+const WAITS: &str = "read -t 60 <> <(:)";
+
+#[test]
+fn an_idle_program_is_closed_for_a_prompt_and_only_the_one_that_was_named() {
+    let home = Home::new();
+    home.write(&[session("claude", "Pond", &home.folder(), 3)]);
+    let mut desk = home.open();
+    refresh(&mut desk);
+    let id = open_chat_of(&mut desk, "Pond");
+
+    let mut first = Holder::start(&home, WAITS);
+    desk.wait_until(|desk| closable(desk, &id).is_string());
+    let name = closable(&mut desk, &id);
+    let mut second = Holder::start(&home, WAITS);
+    desk.wait_until(|desk| closable(desk, &id).is_string());
+    let refused = close_holder(&mut desk, &id, &name);
+    assert_eq!(code(&refused), "open_elsewhere");
+    assert!(!first.has_ended() && !second.has_ended());
+
+    assert_eq!(
+        code(&send(&mut desk, &id, "And the middle?")),
+        "open_elsewhere"
+    );
+    let name = closable(&mut desk, &id);
+    assert_eq!(close_holder(&mut desk, &id, &name)["result"], json!({}));
+    assert!(second.has_ended() && !first.has_ended());
+    send(&mut desk, &id, "And the middle?");
+    wait_for_answer(&mut desk, &id, "Three metres.");
+    desk.close();
+}
+
+#[test]
+fn a_program_that_works_or_runs_a_command_is_left_alone_and_one_that_stays_is_told() {
+    let home = Home::new();
+    home.write(&[session("claude", "Pond", &home.folder(), 3)]);
+    let mut desk = home.open();
+    refresh(&mut desk);
+    let id = open_chat_of(&mut desk, "Pond");
+
+    let mut stubborn = Holder::start(&home, &format!("trap '' TERM; {WAITS}"));
+    desk.wait_until(|desk| closable(desk, &id).is_string());
+    let name = closable(&mut desk, &id);
+    stubborn.say(&home, "busy");
+    assert_eq!(closable(&mut desk, &id), Value::Null);
+    let refused = close_holder(&mut desk, &id, &name);
+    assert_eq!(code(&refused), "open_elsewhere");
+    stubborn.say(&home, "idle");
+    let refused = close_holder(&mut desk, &id, &name);
+    assert_eq!(code(&refused), "not_closed");
+    assert!(!stubborn.has_ended());
+
+    let _runs_command = Holder::start(&home, "/bin/sh -c 'sleep 60; true'; true");
+    thread::sleep(Duration::from_millis(300));
+    assert_eq!(closable(&mut desk, &id), Value::Null);
     desk.close();
 }
 

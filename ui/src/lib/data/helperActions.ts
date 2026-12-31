@@ -229,6 +229,17 @@ export class HelperActions {
     await this.client.request("outside.fork", { chat_id: chatID });
   }
 
+  /** Names the program that has the chat's session open, when it can be closed from here. */
+  async findHolder(chatID: string): Promise<string | null> {
+    const reply = await this.client.request("outside.holder", { chat_id: chatID });
+    return reply.closable;
+  }
+
+  /** Closes the program that `findHolder` named, so that the chat can go on here. */
+  async closeHolder(chatID: string, holder: string): Promise<void> {
+    await this.client.request("outside.close", { chat_id: chatID, holder });
+  }
+
   /** Archives a session from outside that is not a chat yet. It becomes one. */
   async archiveSession(sessionID: string): Promise<void> {
     await this.client.request("outside.archive", { id: sessionID });

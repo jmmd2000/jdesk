@@ -19,6 +19,7 @@ hyper-util = { version = "=0.1.23", features = ["service", "tokio"] }
 jdesk-core = { path = "../jdesk-core" }
 jdesk-store = { path = "../jdesk-store" }
 notify = { version = "=9.0.1", default-features = false }
+rustix = { version = "=1.1.7", features = ["event", "process"] }
 serde = { version = "=1.0.230", features = ["derive"] }
 serde_json = "=1.0.157"
 sha2 = "=0.11.3"

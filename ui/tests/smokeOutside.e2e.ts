@@ -49,10 +49,24 @@ test("a message stays in the box while another program has the chat open", async
   await notice.getByRole("button", { name: "Try again" }).click();
   await expect(notice.getByRole("button", { name: "Try again" })).toBeEnabled();
   await expect(notice).toBeVisible();
+  await expect(notice.getByRole("button", { name: "Use it here" })).toHaveCount(0);
   await notice.getByRole("button", { name: "Try again" }).click();
   await expect(notice).toBeHidden();
   await expect(page.getByLabel("Message")).toHaveValue("");
   await expect(page.locator(".prompt").last()).toHaveText("And in the rain?");
+  expect(problems).toEqual([]);
+});
+
+test("a program that has a chat open is closed for the message once it does nothing", async ({ page }) => {
+  await page.goto(`/chat/${chatIDs.mooringRope}`);
+  await page.getByLabel("Message").fill("And in the frost?");
+  await page.getByRole("button", { name: "Send" }).click();
+  const notice = page.getByRole("region", { name: "Open in another program" });
+  await expect(notice.getByRole("button", { name: "Try again" })).toBeEnabled();
+  await expectNoSidewaysScroll(page);
+  await notice.getByRole("button", { name: "Use it here" }).click();
+  await expect(notice).toBeHidden();
+  await expect(page.locator(".prompt").last()).toHaveText("And in the frost?");
   expect(problems).toEqual([]);
 });
 

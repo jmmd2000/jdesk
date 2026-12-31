@@ -12,8 +12,8 @@ use std::sync::{Mutex, PoisonError};
 use serde_json::{Value, json};
 
 use crate::agent::{
-    Account, Agent, AgentCommand, ModeSetting, OpenCheck, SignIn, SignInCall, StandardAgent,
-    TextSession, Translated,
+    Account, Agent, AgentCommand, Holder, ModeSetting, OpenCheck, SignIn, SignInCall,
+    StandardAgent, TextSession, Translated,
 };
 use crate::child_mode::AgentMode;
 use crate::line::{RawLine, SentRequests};
@@ -250,8 +250,12 @@ impl Agent for AntigravityAgent {
         }
     }
 
-    fn holders(&self, text: &str, session_id: &str) -> Option<Vec<i32>> {
+    fn holders(&self, text: &str, session_id: &str) -> Option<Vec<Holder>> {
         self.standard.holders(text, session_id)
+    }
+
+    fn is_own_program(&self, path: &str) -> bool {
+        self.standard.is_own_program(path)
     }
 
     fn session_is_open_elsewhere(&self, error: &Value) -> bool {

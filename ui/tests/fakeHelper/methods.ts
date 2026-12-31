@@ -28,6 +28,8 @@ type PartMethod =
   | "outside.read"
   | "outside.follow"
   | "outside.fork"
+  | "outside.holder"
+  | "outside.close"
   | "outside.archive"
   | "chat.prompt"
   | "chat.rename"
@@ -280,7 +282,7 @@ function partMethods(record: FakeRecord, turns: FakeTurns, news: News): Handlers
       return done;
     },
     "chat.prompt": ({ chat_id: chatID, prompt_id: promptID, text, attachments, into_turn: intoTurn }) => {
-      outside.goOn(chatID);
+      outside.goOn(chatID, text);
       turns.submit(chatID, { promptID, text, attachments: checkAttachments(attachments), intoTurn });
       return done;
     },
@@ -292,6 +294,11 @@ function partMethods(record: FakeRecord, turns: FakeTurns, news: News): Handlers
     },
     "outside.archive": ({ id }) => {
       outside.archive(id);
+      return done;
+    },
+    "outside.holder": ({ chat_id: chatID }) => ({ closable: outside.findHolder(chatID) }),
+    "outside.close": async ({ chat_id: chatID }) => {
+      await outside.closeHolder(chatID);
       return done;
     },
     "outside.fork": async ({ chat_id: chatID }) => {

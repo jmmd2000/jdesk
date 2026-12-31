@@ -79,6 +79,9 @@ export type Usage = z.infer<typeof usageGetReply>;
 /** The reply to a request that only does something. */
 export const doneReply = z.object({});
 
+/** `closable` names the program that has a chat's session open, when it can be closed. */
+export const holderReply = z.object({ closable: z.string().nullable() });
+
 /**
  * What a handover would send to the other agent: the chat's summary and its recent turns. `text` is exact, with each secret already replaced
  * by `[secret hidden]`. `hidden_count` says how many were. `preview_id` stands for this text, so a yes can't cover another one.

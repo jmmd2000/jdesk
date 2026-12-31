@@ -46,6 +46,8 @@ export interface Methods {
   "outside.read": { params: OutsideReadParams; result: OutsideReadReply };
   "outside.follow": { params: OutsideFollowParams; result: Done };
   "outside.fork": { params: OutsideForkParams; result: Done };
+  "outside.holder": { params: OutsideHolderParams; result: OutsideHolderReply };
+  "outside.close": { params: OutsideCloseParams; result: Done };
   "outside.archive": { params: OutsideArchiveParams; result: Done };
   "chat.servers": { params: ChatServersParams; result: ChatServersReply };
   "servers.list": { params: ServersListParams; result: ServersListReply };
@@ -597,6 +599,24 @@ export type OutsideFollowParams = {
 /** Goes on with a chat from outside in a copy of its session, which jdesk runs. */
 export type OutsideForkParams = { chat_id: string };
 
+/** Asks whether the program that has the chat's session open can be closed from here. */
+export type OutsideHolderParams = { chat_id: string };
+
+export type OutsideHolderReply = {
+  /**
+   * Names the program for `outside.close`. Null for one that can't be closed: it works, a terminal shows it, or nothing
+   * tells.
+   */
+  closable: string | null;
+};
+
+/** Closes the program that has the chat's session open, when it still can be closed. The session is free after it. */
+export type OutsideCloseParams = {
+  chat_id: string;
+  /** What `outside.holder` named. Another program is never closed. */
+  holder: string;
+};
+
 /**
  * Archives a session from outside that is not a chat yet. It becomes a chat with nothing in it, and is read when that is
  * opened.
@@ -965,6 +985,7 @@ export type ErrorCode =
   | "not_queued"
   | "preview_changed"
   | "open_elsewhere"
+  | "not_closed"
   | "turn_running"
   | "session_gone"
   | "summaries_off"

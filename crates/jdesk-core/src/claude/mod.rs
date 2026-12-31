@@ -13,8 +13,8 @@ use serde_json::{Value, json};
 
 use crate::adapter::{Adapter, with_cursors};
 use crate::agent::{
-    Account, Agent, AgentCommand, ModeSetting, OpenCheck, SignIn, SignInCall, StandardAgent,
-    TextSession, Translated,
+    Account, Agent, AgentCommand, Holder, ModeSetting, OpenCheck, SignIn, SignInCall,
+    StandardAgent, TextSession, Translated,
 };
 use crate::child_mode::AgentMode;
 use crate::line::{RawLine, SentRequests};
@@ -233,15 +233,27 @@ impl Agent for ClaudeAgent {
         }
     }
 
-    fn holders(&self, text: &str, session_id: &str) -> Option<Vec<i32>> {
+    fn holders(&self, text: &str, session_id: &str) -> Option<Vec<Holder>> {
         let sessions: Vec<Value> = serde_json::from_str(text).ok()?;
         let mut holders = Vec::new();
         for session in &sessions {
+            let has_number = |other: &&Value| other["pid"] == session["pid"];
+            // A process has one session. With two, one of them is of an older process with the same number.
+            let is_certain = sessions.iter().filter(has_number).count() == 1;
             if session["sessionId"].as_str()? == session_id {
-                holders.push(i32::try_from(session["pid"].as_i64()?).ok()?);
+                holders.push(Holder {
+                    process: i32::try_from(session["pid"].as_i64()?).ok()?,
+                    opened_at: session["startedAt"].as_i64(),
+                    is_idle: is_certain && session["status"] == "idle",
+                });
             }
         }
         Some(holders)
+    }
+
+    /// Each program that carries Claude Code names it in the path, such as `.claude/remote` or `claude-agent-sdk`.
+    fn is_own_program(&self, path: &str) -> bool {
+        path.split('/').any(|part| part.contains("claude"))
     }
 
     fn session_is_open_elsewhere(&self, error: &Value) -> bool {

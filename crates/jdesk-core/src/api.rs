@@ -27,7 +27,7 @@ pub trait Method {
 }
 
 /// Every method that the helper answers. One that is not in the list is an unknown one.
-pub const METHODS: [&str; 58] = [
+pub const METHODS: [&str; 60] = [
     HelloParams::NAME,
     ChatsListParams::NAME,
     ChatHistoryParams::NAME,
@@ -70,6 +70,8 @@ pub const METHODS: [&str; 58] = [
     OutsideReadParams::NAME,
     OutsideFollowParams::NAME,
     OutsideForkParams::NAME,
+    OutsideHolderParams::NAME,
+    OutsideCloseParams::NAME,
     OutsideArchiveParams::NAME,
     ServersListParams::NAME,
     ServersSaveParams::NAME,
@@ -185,6 +187,8 @@ pub enum ErrorCode {
     PreviewChanged,
     /// The chat's session is open in another program, or nothing could tell whether it is. Nothing was sent.
     OpenElsewhere,
+    /// The program that has the chat's session open was asked to close and did not. Nothing was sent.
+    NotClosed,
     /// The chat works or waits for an answer, so it can't be archived or deleted now.
     TurnRunning,
     /// The agent no longer has the session from outside jdesk.
@@ -1418,6 +1422,39 @@ pub struct OutsideForkParams {
 
 impl Method for OutsideForkParams {
     const NAME: &'static str = "outside.fork";
+    type Reply = Done;
+}
+
+/// Asks whether the program that has the chat's session open can be closed from here.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct OutsideHolderParams {
+    pub chat_id: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+pub struct OutsideHolderReply {
+    /// Names the program for `outside.close`. Null for one that can't be closed: it works, a terminal shows it, or nothing
+    /// tells.
+    pub closable: Option<String>,
+}
+
+impl Method for OutsideHolderParams {
+    const NAME: &'static str = "outside.holder";
+    type Reply = OutsideHolderReply;
+}
+
+/// Closes the program that has the chat's session open, when it still can be closed. The session is free after it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct OutsideCloseParams {
+    pub chat_id: String,
+    /// What `outside.holder` named. Another program is never closed.
+    pub holder: String,
+}
+
+impl Method for OutsideCloseParams {
+    const NAME: &'static str = "outside.close";
     type Reply = Done;
 }
 

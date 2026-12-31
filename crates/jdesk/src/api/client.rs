@@ -589,6 +589,7 @@ fn number(code: ErrorCode) -> i32 {
         | ErrorCode::TurnRunning
         | ErrorCode::SessionGone
         | ErrorCode::OpenElsewhere
+        | ErrorCode::NotClosed
         | ErrorCode::SummariesOff
         | ErrorCode::NothingSaid
         | ErrorCode::BackupFolderRefused

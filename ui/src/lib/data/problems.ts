@@ -10,6 +10,7 @@ const problems: Partial<Record<ErrorCode, string>> = {
   live_limit: "Too many chats are awake",
   low_memory: "Too little memory is free. Close something first",
   nothing_said: "Nothing was said in it yet",
+  not_closed: "The other program didn't close",
   not_queued: "The message was sent already",
   not_signed_in: "Not signed in. Run jdesk open",
   not_running: "The turn has ended",

@@ -105,6 +105,20 @@
     isTrying = false;
   }
 
+  /** Closes the program that has the chat open, and then sends what it held up. */
+  async function takeOver(holder: string): Promise<void> {
+    isTrying = true;
+    problem = null;
+    try {
+      await helper.actions.closeHolder(chat.id, holder);
+    } catch (error) {
+      isTrying = false;
+      problem = `Not sent. ${describeProblem(error)}.`;
+      return;
+    }
+    await retry();
+  }
+
   async function copy(): Promise<void> {
     isTrying = true;
     const isMade = await chatCopies.make(chat);
@@ -134,7 +148,7 @@
       <TrustQuestion trust={chatCopies.trust} />
       {#if chatCopies.problem}<p role="alert">{chatCopies.problem}</p>{/if}
     {/if}
-    {#if isRefused || isHeldElsewhere}<OpenElsewhere isBusy={isTrying} {retry} {copy} />{/if}
+    {#if isRefused || isHeldElsewhere}<OpenElsewhere chatID={chat.id} isBusy={isTrying} {retry} {copy} {takeOver} />{/if}
     <HandoverCard {handover} {agents} />
     {#if waiting}
       <Queue {waiting} release={() => run(release())} remove={promptID => run(helper.actions.removePrompt(chat.id, promptID))} />
