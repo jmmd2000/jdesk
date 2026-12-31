@@ -80,6 +80,7 @@ export const replySchemas = {
   "chat.seen": doneReply,
   "chat.previewHandover": chatPreviewHandoverReply,
   "chat.handover": doneReply,
+  "chat.rename": doneReply,
   "chat.archive": doneReply,
   "chat.delete": doneReply,
   "approval.answer": doneReply,

@@ -180,6 +180,7 @@ stateDiagram-v2
 A chat's menu in the top bar archives, restores or deletes it. A chat that works or waits for an answer has to end its turn first.
 
 - An archived chat is out of the chat list and the Desk. It can be read and takes no messages until it is restored.
+- A right click on a chat in the list opens the same menu as the three dots beside its title: rename it, copy its folder's path, archive it or delete it. A title that is typed stays until it is emptied, and the agent's own title then comes back.
 - "Archive" in the left dock lists the archived chats, the last one first.
 - Deleting asks first. The helper then sends `gone` for the chat and for each chat that its turns started. The session of a chat from outside gets `hidden`, so it is not listed again.
 
@@ -383,15 +384,16 @@ An open chat is marked as seen up to its latest change, when its turn has ended 
 
 A panel is one component that draws itself inside `Panel`. There are six: Chats, Usage, Subagents, Changes, Artefacts and Note. Each one sits in the left, right or bottom dock.
 
-| Action           | With the pointer              | With the keyboard or by touch                                               |
-| ---------------- | ----------------------------- | --------------------------------------------------------------------------- |
-| Move to a dock   | Drag the header or the handle | The handle's menu                                                           |
-| Change the order | Drag                          | "Move up" and "Move down" in the menu, or left and right in the bottom dock |
-| Fold             | The arrow                     | The arrow                                                                   |
-| Hide             | The handle's menu             | The handle's menu                                                           |
-| Show again       | "Panels" in the top bar       | "Panels" in the top bar                                                     |
+| Action           | With the pointer        | With the keyboard or by touch                                               |
+| ---------------- | ----------------------- | --------------------------------------------------------------------------- |
+| Move to a dock   | Drag the handle         | The handle's menu                                                           |
+| Change the order | Drag                    | "Move up" and "Move down" in the menu, or left and right in the bottom dock |
+| Fold             | The arrow               | The arrow                                                                   |
+| Hide             | The handle's menu       | The handle's menu                                                           |
+| Show again       | "Panels" in the top bar | "Panels" in the top bar                                                     |
 
 - A finger drags by the handle only, so the rest of a header still scrolls. Escape puts a dragged panel back.
+- A click on a panel's header folds and unfolds it, as its arrow does.
 - While a panel is dragged, every dock is open to take it.
 - The inner edge of a side dock changes its width: drag it, use the left and right keys on it, or double-click it to put the first width back. The helper keeps the width with the layout. An open artefact sets the width of its dock by itself.
 - The right and bottom docks close when they have no panel to show. The left dock stays, because it holds the way to the Desk.

@@ -42,6 +42,7 @@ fn main() {
     print_method::<ChatCancelParams>(&config);
     print_method::<ChatSetOptionParams>(&config);
     print_method::<ChatSeenParams>(&config);
+    print_method::<ChatRenameParams>(&config);
     print_method::<ChatArchiveParams>(&config);
     print_method::<ChatDeleteParams>(&config);
     print_method::<ApprovalAnswerParams>(&config);
@@ -92,6 +93,7 @@ fn main() {
     print_type::<ChatCancelParams>(&config);
     print_type::<ChatSetOptionParams>(&config);
     print_type::<ChatSeenParams>(&config);
+    print_type::<ChatRenameParams>(&config);
     print_type::<ChatArchiveParams>(&config);
     print_type::<ChatDeleteParams>(&config);
     print_type::<ApprovalAnswerParams>(&config);

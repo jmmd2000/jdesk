@@ -3,8 +3,8 @@
 use jdesk_core::api::{
     AgentsListParams, AgentsListReply, ApprovalAnswerParams, ChatArchiveParams, ChatCancelParams,
     ChatDeleteParams, ChatPromptParams, ChatReleaseQueueParams, ChatRemovePromptParams,
-    ChatSeenParams, ChatSetOptionParams, ChatStartParams, ChatStartReply, Done, ErrorCode,
-    FolderFilesParams, FolderFilesReply, FolderInspectParams, FolderTrustParams, Method,
+    ChatRenameParams, ChatSeenParams, ChatSetOptionParams, ChatStartParams, ChatStartReply, Done,
+    ErrorCode, FolderFilesParams, FolderFilesReply, FolderInspectParams, FolderTrustParams, Method,
     QuestionAnswer, QuestionAnswerParams, RequestMessage,
 };
 use jdesk_core::change::Answer;
@@ -86,6 +86,10 @@ pub async fn call(api: &Api, request: &RequestMessage) -> Result<Value, ApiError
         ChatSeenParams::NAME => {
             let params: ChatSeenParams = params(request)?;
             chats.mark_seen(&params.chat_id, params.change).await
+        }
+        ChatRenameParams::NAME => {
+            let ChatRenameParams { chat_id, title } = params(request)?;
+            chats.rename(&chat_id, title).await
         }
         ChatArchiveParams::NAME => {
             let ChatArchiveParams { chat_id, archived } = params(request)?;

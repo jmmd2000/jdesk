@@ -32,6 +32,8 @@
     };
 
     if (isStill.current) return draw(0);
+    // A new size empties the canvas, so it is filled again at once.
+    draw(performance.now());
     let frame = 0;
     let drawnAt = 0;
     const next = (now: number) => {
@@ -45,7 +47,9 @@
   });
 </script>
 
-<div bind:clientWidth={width} bind:clientHeight={height}><canvas bind:this={canvas} aria-hidden="true"></canvas></div>
+<div bind:clientWidth={width} bind:clientHeight={height}>
+  <canvas bind:this={canvas} style:width="{Math.ceil(width / dotSize) * dotSize}px" style:height="{Math.ceil(height / dotSize) * dotSize}px" aria-hidden="true"></canvas>
+</div>
 
 <style>
   div {
@@ -55,8 +59,6 @@
 
   canvas {
     display: block;
-    width: 100%;
-    height: 100%;
     color: var(--dots);
     image-rendering: pixelated;
     pointer-events: none;

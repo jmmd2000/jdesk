@@ -28,6 +28,7 @@ export interface Methods {
   "chat.cancel": { params: ChatCancelParams; result: Done };
   "chat.setOption": { params: ChatSetOptionParams; result: Done };
   "chat.seen": { params: ChatSeenParams; result: Done };
+  "chat.rename": { params: ChatRenameParams; result: Done };
   "chat.archive": { params: ChatArchiveParams; result: Done };
   "chat.delete": { params: ChatDeleteParams; result: Done };
   "approval.answer": { params: ApprovalAnswerParams; result: Done };
@@ -347,6 +348,9 @@ export type ChatSetOptionParams = {
 
 /** Records that the user has seen the chat up to a change number. A lower number than before changes nothing. */
 export type ChatSeenParams = { chat_id: string; change: number };
+
+/** Gives a chat a title of the user's own. Null goes back to the title that its agent gave it. */
+export type ChatRenameParams = { chat_id: string; title: string | null };
 
 /** Archives a chat, or brings it back. An archived chat takes no prompt. */
 export type ChatArchiveParams = { chat_id: string; archived: boolean };

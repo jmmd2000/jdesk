@@ -7,6 +7,7 @@
   import { onMount } from "svelte";
   import { page } from "$app/state";
   import DeleteDialog from "$lib/archive/DeleteDialog.svelte";
+  import RenameDialog from "$lib/archive/RenameDialog.svelte";
   import { helper } from "$lib/helper.svelte";
   import { screen } from "$lib/screen.svelte";
   import { waitingChats } from "$lib/chats/waiting";
@@ -70,6 +71,7 @@
 </div>
 <LiftedPanel />
 <DeleteDialog />
+<RenameDialog />
 
 <style>
   .shell {

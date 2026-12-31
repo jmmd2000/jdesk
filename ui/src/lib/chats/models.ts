@@ -15,6 +15,26 @@ export interface ModelGroup {
 
 const defaultName = "Default model";
 
+/** Such as "Opus" and [5, 6] for "Opus 5.6". */
+function splitName(name: string): { family: string; version: number[] } {
+  const version = /\d+(?:\.\d+)*/.exec(name)?.[0] ?? "";
+  return { family: name.replace(version, "").trim(), version: version === "" ? [] : version.split(".").map(Number) };
+}
+
+/** By the name of the family, and the newest version first in each. The agent's own default comes before them all. */
+function compareModels(first: Option, second: Option): number {
+  if (first.value === "default" || second.value === "default") return first.value === "default" ? -1 : 1;
+  const [one, two] = [splitName(first.name), splitName(second.name)];
+  const byFamily = one.family.localeCompare(two.family);
+  if (byFamily !== 0) return byFamily;
+  const parts = Math.max(one.version.length, two.version.length);
+  for (let part = 0; part < parts; part++) {
+    const difference = (two.version[part] ?? 0) - (one.version[part] ?? 0);
+    if (difference !== 0) return difference;
+  }
+  return 0;
+}
+
 function groupNote(choice: AgentChoice, chosenAgent: Agent, hasStarted: boolean): string | undefined {
   if (!choice.is_available) return "Not installed";
   return hasStarted && choice.agent !== chosenAgent ? "Hands over" : undefined;
@@ -23,7 +43,7 @@ function groupNote(choice: AgentChoice, chosenAgent: Agent, hasStarted: boolean)
 /** Every model under the agent that runs it. An agent that has not listed its models yet offers its default. */
 export function modelGroups(agents: AgentChoice[], chosen: PickedModel, hasStarted: boolean): ModelGroup[] {
   return agents.map(choice => {
-    const listed: { value: string | null; name: string }[] = choice.options.models.length > 0 ? choice.options.models : [{ value: null, name: defaultName }];
+    const listed: { value: string | null; name: string }[] = choice.options.models.length > 0 ? choice.options.models.toSorted(compareModels) : [{ value: null, name: defaultName }];
     const models = choice.is_available ? listed : [];
     return {
       agent: choice.agent,
@@ -38,7 +58,7 @@ export function favouriteKey(agent: Agent, model: string): string {
   return `${agent} ${model}`;
 }
 
-/** Takes the favourites out of their groups, in the order the agents list them. A group with nothing left has no heading unless it has something to say. */
+/** Takes the favourites out of their groups, in the order of their groups. A group with nothing left has no heading unless it has something to say. */
 export function splitFavourites(
   groups: ModelGroup[],
   favourites: ReadonlySet<string>

@@ -30,6 +30,13 @@ describe("the groups of models", () => {
   });
 });
 
+test("models are sorted by family, with the newest version first and the default before them all", () => {
+  const names = ["Opus 5.6", "Fable 5.2", "Opus 5", "Default (recommended)", "Opus 5.10", "Haiku 4.5", "Fable"];
+  const mixed = agentChoice("claude", Object.fromEntries(names.map(name => [name.startsWith("Default") ? "default" : name, name])));
+  const [group] = modelGroups([mixed], { agent: "claude", model: null }, false);
+  expect(group.models.map(model => model.name)).toEqual(["Default (recommended)", "Fable 5.2", "Fable", "Haiku 4.5", "Opus 5.10", "Opus 5.6", "Opus 5"]);
+});
+
 test("a favourite leaves its own group, and only under the agent it was marked for", () => {
   const groups = modelGroups([claude, antigravity], { agent: "claude", model: "opus" }, true);
   const split = splitFavourites(groups, new Set([favouriteKey("antigravity", "shared"), favouriteKey("claude", "gone")]));

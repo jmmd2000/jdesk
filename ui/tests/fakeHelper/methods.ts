@@ -20,7 +20,7 @@ type ResultOf<Name extends MethodName> = Name extends keyof Methods ? Methods[Na
 type Handlers<Name extends MethodName> = { [Method in Name]: (params: ParamsOf<Method>) => ResultOf<Method> | Promise<ResultOf<Method>> };
 
 /** The methods of the parts beside a chat's turns. */
-type PartMethod = keyof PlannedParams | "chat.archive" | "chat.delete";
+type PartMethod = keyof PlannedParams | "chat.rename" | "chat.archive" | "chat.delete";
 
 const done = {};
 const runID = randomUUID();
@@ -181,6 +181,10 @@ function partMethods(record: FakeRecord, turns: FakeTurns, tellGone: (chatID: st
     "chat.previewHandover": ({ chat_id: chatID }) => previewHandover(record, chatID),
     "chat.handover": ({ chat_id: chatID, agent, model, preview_id: previewID }) => {
       handOver(record, chatID, { agent, model, previewID });
+      return done;
+    },
+    "chat.rename": ({ chat_id: chatID, title }) => {
+      record.updateChat(chatID, { title_by_user: title?.trim() || null });
       return done;
     },
     "chat.archive": ({ chat_id: chatID, archived }) => {

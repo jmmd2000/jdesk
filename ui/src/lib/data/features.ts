@@ -6,6 +6,7 @@ export const featureMethods = {
   handover: "chat.previewHandover",
   notes: "note.write",
   outside: "outside.refresh",
+  rename: "chat.rename",
   search: "search.find",
   setUp: "setup.get",
   subagents: "chat.subagents",

@@ -49,7 +49,7 @@ function ignoreNextClick(): void {
   setTimeout(() => listening.abort());
 }
 
-/** Moves a panel with the pointer. A mouse can take the panel by its whole header. A finger takes the handle, so the rest still scrolls. */
+/** Moves a panel with the pointer. It is taken by its handle. */
 class PanelDrag {
   lifted = $state.raw<LiftedPanel | null>(null);
   place = $state.raw<DropPlace | null>(null);
@@ -65,9 +65,7 @@ class PanelDrag {
 
   private press(event: PointerEvent, panel: PanelID, header: HTMLElement): void {
     if (event.button !== 0 || screen.isPhone || !(event.target instanceof Element)) return;
-    const isOnGrip = event.target.closest("[data-grip]") !== null;
-    const isOnControl = event.target.closest("button, a, [role=menu]") !== null;
-    if (!isOnGrip && (isOnControl || event.pointerType !== "mouse")) return;
+    if (!event.target.closest("[data-grip]")) return;
     const section = header.closest<HTMLElement>("[data-panel]");
     if (section) this.follow(event, panel, section);
   }

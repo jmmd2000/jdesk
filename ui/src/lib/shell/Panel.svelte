@@ -25,11 +25,19 @@
   /** The chat list is a phone's first screen, so it stays open there. */
   const isFixed = $derived(screen.isPhone && panel === "chats");
   const isFolded = $derived(!isFixed && panelLayout.isFolded(panel));
+
+  /** The arrow does the same for the keys. */
+  function handleHeaderClick(event: MouseEvent): void {
+    const isOnControl = event.target instanceof Element && event.target.closest("button, a, [role=menu]") !== null;
+    if (!isFixed && !isOnControl) panelLayout.setFolded(panel, !isFolded);
+  }
+
   const isLifted = $derived(panelDrag.lifted?.panel === panel);
 </script>
 
 <section aria-label={title} data-panel={panel} class={{ canShrink, isWide, isFixed, isFolded, isLifted, hasLanded: panelLayout.landed === panel }}>
-  <header {@attach panelDrag.handle(panel)}>
+  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+  <header onclick={handleHeaderClick} {@attach panelDrag.handle(panel)}>
     <h2>{title}</h2>
     {#if note !== undefined}<span class="note">{note}</span>{/if}
     <span class="controls">{@render controls?.()}</span>
@@ -95,7 +103,7 @@
     display: flex;
     align-items: center;
     gap: 2px;
-    cursor: grab;
+    cursor: pointer;
     user-select: none;
 
     @media (width < 720px) {

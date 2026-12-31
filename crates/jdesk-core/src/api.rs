@@ -22,7 +22,7 @@ pub trait Method {
 }
 
 /// Every method that the helper answers. One that is not in the list is an unknown one.
-pub const METHODS: [&str; 27] = [
+pub const METHODS: [&str; 28] = [
     HelloParams::NAME,
     ChatsListParams::NAME,
     ChatHistoryParams::NAME,
@@ -46,6 +46,7 @@ pub const METHODS: [&str; 27] = [
     ChatCancelParams::NAME,
     ChatSetOptionParams::NAME,
     ChatSeenParams::NAME,
+    ChatRenameParams::NAME,
     ChatArchiveParams::NAME,
     ChatDeleteParams::NAME,
     ApprovalAnswerParams::NAME,
@@ -695,6 +696,19 @@ pub struct ChatSetOptionParams {
 
 impl Method for ChatSetOptionParams {
     const NAME: &'static str = "chat.setOption";
+    type Reply = Done;
+}
+
+/// Gives a chat a title of the user's own. Null goes back to the title that its agent gave it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct ChatRenameParams {
+    pub chat_id: String,
+    pub title: Option<String>,
+}
+
+impl Method for ChatRenameParams {
+    const NAME: &'static str = "chat.rename";
     type Reply = Done;
 }
 

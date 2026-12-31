@@ -55,6 +55,8 @@ pub use self::error::ChatError;
 pub use self::places::AwakeChat;
 pub use self::prompt::NewPrompt;
 
+/// How many characters a title of the user's own may have.
+const LONGEST_TITLE: usize = 200;
 const TICK_EVERY: Duration = Duration::from_secs(1);
 /// How long the chats may take to save their turns when the helper stops.
 const STOP_LIMIT: Duration = Duration::from_secs(8);
@@ -341,6 +343,23 @@ impl Chats {
         let _held = self.hold(&[chat_id.to_string()]).await?;
         let archived_at = archived.then(clock::now_milliseconds);
         let row = patch(Table::Chat, chat_id, json!({ "archived_at": archived_at }));
+        self.services.writer.write(vec![row]).await?;
+        Ok(())
+    }
+
+    /// Gives a chat a title of the user's own. One that is empty, or none, goes back to the agent's.
+    pub async fn rename(&self, chat_id: &str, title: Option<String>) -> Result<(), ChatError> {
+        let id = chat_id.to_string();
+        let resume = self
+            .services
+            .readers
+            .read(move |reader| reader.resume_point(&id))
+            .await?;
+        resume.ok_or(ChatError::UnknownChat)?;
+        let title: Option<String> =
+            title.map(|title| title.trim().chars().take(LONGEST_TITLE).collect());
+        let title = title.filter(|title| !title.is_empty());
+        let row = patch(Table::Chat, chat_id, json!({ "title_by_user": title }));
         self.services.writer.write(vec![row]).await?;
         Ok(())
     }

@@ -4,8 +4,10 @@
   import { chatPlace } from "$lib/chats/labels";
   import type { ListEntry } from "$lib/chats/listEntries";
   import { formatWhen } from "$lib/chats/times";
+  import { chatMenuItems } from "$lib/archive/chatMenuItems";
   import AgentMark from "$lib/components/AgentMark.svelte";
   import Badge from "$lib/components/Badge.svelte";
+  import ContextMenu, { type MenuPlace } from "$lib/components/ContextMenu.svelte";
   import Icon from "$lib/components/Icon.svelte";
   import { helper } from "$lib/helper.svelte";
 
@@ -13,10 +15,20 @@
   let { entry, now, hasTwoLines }: { entry: ListEntry; now: number; hasTwoLines: boolean } = $props();
 
   const address = $derived(entry.mark === "unopened" ? resolve("/outside/[id]", { id: entry.id }) : resolve("/chat/[id]", { id: entry.id }));
+
+  /** A session from outside that was never opened has no chat yet. */
+  const chat = $derived(helper.rows.findChat(entry.id));
+  let menuPlace = $state.raw<MenuPlace | null>(null);
+
+  function openMenu(event: MouseEvent): void {
+    if (!chat) return;
+    event.preventDefault();
+    menuPlace = { x: event.clientX, y: event.clientY };
+  }
 </script>
 
 <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- the address is resolved above -->
-<a href={address} aria-current={page.params.id === entry.id ? "page" : undefined} class={{ outside: entry.mark !== null, hasTwoLines }}>
+<a oncontextmenu={openMenu} href={address} aria-current={page.params.id === entry.id ? "page" : undefined} class={{ outside: entry.mark !== null, hasTwoLines }}>
   <span class="mark"
     >{#if entry.agent}<AgentMark agent={entry.agent} />{/if}</span
   >
@@ -37,6 +49,7 @@
   </span>
   {#if hasTwoLines}<small>{chatPlace(entry, helper.rows.findProject(entry.projectID))}{entry.mark === "unopened" ? " · Not opened" : ""}</small>{/if}
 </a>
+{#if chat && menuPlace}<ContextMenu label="Chat" items={chatMenuItems(chat)} place={menuPlace} close={() => (menuPlace = null)} />{/if}
 
 <style>
   a {

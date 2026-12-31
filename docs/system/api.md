@@ -57,6 +57,7 @@ The first message must be `hello`. After an error to it, the helper closes the s
 | `chat.cancel`         | `chat_id`, `turn_id` or null                                                                  | Nothing                                                 |
 | `chat.setOption`      | `chat_id`, `option`, `value`                                                                  | Nothing                                                 |
 | `chat.seen`           | `chat_id`, `change`                                                                           | Nothing                                                 |
+| `chat.rename`         | `chat_id`, `title` or null                                                                    | Nothing                                                 |
 | `chat.archive`        | `chat_id`, `archived`                                                                         | Nothing                                                 |
 | `chat.delete`         | `chat_id`                                                                                     | Nothing                                                 |
 | `approval.answer`     | `id`, `option_id`                                                                             | Nothing                                                 |
@@ -91,6 +92,7 @@ A method with nothing to tell replies with `{}`. What it did comes in `changed`.
 - **`chat.cancel`** names the turn, so a cancel that comes late can't hit the next one. A null `turn_id` cancels what a turn left running in the background, and stops the agent with it. It also closes a [question that stands](chat-states.md#requests). Work that has ended gets `not_running`.
 - **`chat.setOption`** sets `model`, `effort` or `mode`. A chat that is awake asks its agent, which can refuse. A chat that sleeps gets the value at its next start, and takes only one that its last session offered. An effort level that a new model does not have is left out at the start.
 - **`chat.seen`** keeps the highest number it was given.
+- **`chat.rename`** gives a chat a title of the user's own, of 200 characters or fewer. A null `title` or an empty one goes back to the agent's.
 - **`chat.archive`** archives a chat or brings it back. An archived chat has no agent running and refuses a prompt with `read_only`.
 - **`chat.delete`** deletes a chat for good, with the chats that its turns started: their rows, traces and artefacts. Their content files go with the next [sweep](data-model.md#content-files). `gone` tells every client. The agent's own session is left alone.
 

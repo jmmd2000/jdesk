@@ -99,3 +99,30 @@ fn a_deleted_chat_is_gone_with_its_files_and_only_once_it_has_no_work() {
     assert_eq!(chats[0]["id"], other);
     desk.close();
 }
+
+#[test]
+fn a_title_of_the_users_own_stays_until_it_is_emptied() {
+    let mut desk = Desk::open();
+    let script = json!({ "prompts": { "Hello": [says("Hello."), ends()] } });
+    let id = desk.start_chat(&script, "Hello");
+    desk.wait_until(|desk| desk.statuses(&id) == ["ended"]);
+    let mut rename = |title: Value| {
+        let params = json!({ "chat_id": id, "title": title });
+        desk.client.result("chat.rename", params);
+        desk.chat(&id)["title_by_user"].clone()
+    };
+    assert_eq!(rename(json!("  High tides ")), "High tides");
+    let long = "a".repeat(300);
+    assert_eq!(rename(json!(long)).as_str().unwrap().len(), 200);
+    assert_eq!(rename(json!(" ")), Value::Null);
+    assert_eq!(rename(json!("Low tides")), "Low tides");
+    assert_eq!(rename(Value::Null), Value::Null);
+    let unknown = desk
+        .client
+        .ask("chat.rename", json!({ "chat_id": "none", "title": "a" }));
+    assert_eq!(
+        unknown["error"]["data"]["code"], "unknown_chat",
+        "{unknown}"
+    );
+    desk.close();
+}

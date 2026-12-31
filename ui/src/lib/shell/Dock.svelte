@@ -33,11 +33,15 @@
     width: var(--right-dock-width);
     flex-direction: column;
     border-left: 1px solid var(--border);
-    padding-top: 8px;
     overflow: hidden auto;
 
     & > :global(section:first-child) {
       border-top: 0;
+    }
+
+    /* As high as the top bar, so their lines meet. */
+    & > :global(section:first-child > header) {
+      height: 51px;
     }
   }
 

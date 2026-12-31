@@ -83,6 +83,11 @@ export class HelperActions {
     return this.client.request("search.find", { text, limit: chatsPerSearch });
   }
 
+  /** Gives a chat a title of the user's own. An empty one goes back to the agent's. */
+  async renameChat(chatID: string, title: string): Promise<void> {
+    await this.client.request("chat.rename", { chat_id: chatID, title });
+  }
+
   /** Archives a chat, or brings it back. */
   async setArchived(chatID: string, isArchived: boolean): Promise<void> {
     await this.client.request("chat.archive", { chat_id: chatID, archived: isArchived });
