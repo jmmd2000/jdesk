@@ -32,6 +32,7 @@
   --sans: "Inter Variable", system-ui, sans-serif;
   --mono: "Geist Mono Variable", ui-monospace, monospace;
 
+  --chat-width: 800px;
   --left-dock-width: 280px;
   --right-dock-width: 328px;
   --ease: cubic-bezier(0.25, 1, 0.5, 1);

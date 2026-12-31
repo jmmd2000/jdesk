@@ -132,6 +132,7 @@
   }
 
   .column {
-    max-width: 800px;
+    max-width: var(--chat-width);
+    margin: 0 auto;
   }
 </style>

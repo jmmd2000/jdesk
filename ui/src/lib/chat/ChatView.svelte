@@ -174,8 +174,8 @@
 
   .column {
     width: 100%;
-    max-width: 800px;
-    margin-top: auto;
+    max-width: var(--chat-width);
+    margin: auto auto 0;
   }
 
   .error {

@@ -27,7 +27,8 @@
 
 <style>
   div {
-    max-width: 848px;
+    max-width: calc(var(--chat-width) + 48px);
+    margin: 0 auto;
     padding: 12px 24px 0;
 
     @media (width < 720px) {
