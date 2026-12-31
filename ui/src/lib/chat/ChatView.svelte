@@ -76,7 +76,7 @@
         {#snippet footer()}<Button onclick={() => helper.openChat(chat.id)}>Retry</Button>{/snippet}
       </Notice>
     {/if}
-    <Thread {items} />
+    <Thread {chat} {items} />
     {#if chat.last_error}<div class="error"><Notice title="The agent didn't start">{chat.last_error}</Notice></div>{/if}
   </div>
 </div>

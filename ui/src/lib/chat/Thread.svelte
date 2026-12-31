@@ -1,6 +1,9 @@
 <script lang="ts">
   import type { ThreadItem } from "$lib/chats/thread";
   import Notice from "$lib/components/Notice.svelte";
+  import type { ChatRow } from "$lib/messages/rows";
+  import ApprovalCard from "$lib/requests/ApprovalCard.svelte";
+  import QuestionCard from "$lib/requests/QuestionCard.svelte";
   import Fold from "./Fold.svelte";
   import Markdown from "./Markdown.svelte";
   import SegmentLine from "./SegmentLine.svelte";
@@ -8,7 +11,10 @@
   import ToolRow from "./ToolRow.svelte";
   import TurnStatus from "./TurnStatus.svelte";
 
-  let { items }: { items: ThreadItem[] } = $props();
+  let { chat, items }: { chat: ChatRow; items: ThreadItem[] } = $props();
+
+  /** With several approvals open, the keys answer the oldest. */
+  const approvalWithKeys = $derived(items.find(item => item.type === "approval" && item.approval.answered_at === null)?.key);
 
   const statusLabels = { working: "Working", stalled: "Stalled", stopping: "Stopping" };
 </script>
@@ -30,6 +36,10 @@
       <ToolGroup toolCalls={item.toolCalls} subagentCount={item.subagentCount} />
     {:else if item.type === "runningTool"}
       <div class="box"><ToolRow toolCall={item.toolCall} /></div>
+    {:else if item.type === "approval"}
+      <ApprovalCard approval={item.approval} {chat} hasKeys={item.key === approvalWithKeys} />
+    {:else if item.type === "question"}
+      <QuestionCard question={item.question} {chat} />
     {:else if item.type === "working"}
       <TurnStatus label={statusLabels[item.status]} startedAt={item.startedAt} tone={item.status === "stalled" ? "warning" : "accent"} />
     {:else if item.status === "failed"}
@@ -53,8 +63,16 @@
   }
 
   .tools,
-  .runningTool {
+  .runningTool,
+  .approval,
+  .question {
     margin-top: 8px;
+  }
+
+  /* An open request stands clear of what is above it. */
+  .approval:has(> :global(div > section)),
+  .question:has(> :global(section)) {
+    margin-top: 12px;
   }
 
   .reply + .tools,

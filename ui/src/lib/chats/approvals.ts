@@ -1,0 +1,70 @@
+import type { ApprovalOption, ApprovalRow } from "$lib/messages/rows";
+
+export interface AnswerButton {
+  optionID: string;
+  label: string;
+  /** The key that presses it. */
+  key: "Y" | "N" | null;
+  isPrimary: boolean;
+}
+
+const buttonOrder = ["reject_always", "reject_once", "allow_always", "allow_once"];
+
+/**
+ * The buttons for an approval's options, with the plain yes last. A plain yes or no gets a short name when it is the only one.
+ * Every other option keeps the agent's words, because they say how far it reaches.
+ */
+export function answerButtons(options: ApprovalOption[]): AnswerButton[] {
+  const isOnly = (option: ApprovalOption) => options.filter(other => other.kind === option.kind).length === 1;
+  const isFirst = (option: ApprovalOption) => options.find(other => other.kind === option.kind) === option;
+  const buttons = options.map((option): AnswerButton => {
+    const button = { optionID: option.optionId, label: option.name, key: null, isPrimary: false };
+    if (option.kind === "allow_once") return { ...button, label: isOnly(option) ? "Allow" : option.name, key: isFirst(option) ? "Y" : null, isPrimary: isFirst(option) };
+    if (option.kind === "reject_once") return { ...button, label: isOnly(option) ? "Deny" : option.name, key: isFirst(option) ? "N" : null };
+    return button;
+  });
+  const place = (button: AnswerButton) => buttonOrder.indexOf(options[buttons.indexOf(button)].kind);
+  return buttons.toSorted((first, second) => place(first) - place(second));
+}
+
+interface Outcome {
+  label: string;
+  isDenied: boolean;
+}
+
+const outcomes: Record<string, Outcome> = {
+  allow_once: { label: "Allowed", isDenied: false },
+  allow_always: { label: "Always allowed", isDenied: false },
+  reject_once: { label: "Denied", isDenied: true },
+  reject_always: { label: "Denied", isDenied: true },
+};
+
+/** How an approval ended, in a word or two. */
+export function approvalOutcome({ options, answer }: ApprovalRow): Outcome {
+  const chosen = options.find(option => option.optionId === answer);
+  return outcomes[chosen?.kind ?? ""] ?? { label: chosen?.name ?? "Cancelled", isDenied: false };
+}
+
+const wishes: Record<string, string> = {
+  read: "read a file",
+  edit: "edit a file",
+  delete: "delete a file",
+  move: "move a file",
+  search: "search",
+  execute: "run a command",
+  fetch: "fetch a page",
+};
+
+/** Such as "Codex wants to run a command". */
+export function approvalSentence(approval: ApprovalRow, agentName: string): string {
+  const asker = approval.subagent_title ? `${agentName}'s subagent ${approval.subagent_title}` : agentName;
+  return `${asker} wants to ${wishes[approval.kind] ?? "use a tool"}`;
+}
+
+/** Characters that draw nothing or turn the text around them, so a command could look like another one. A new line and a tab are safe. */
+const unseenCharacters = /(?![\n\t])[\p{Cc}\p{Cf}]/gu;
+
+/** The text with each unseen character written out, such as `\u202e`. */
+export function showUnseen(text: string): string {
+  return text.replace(unseenCharacters, character => `\\u${(character.codePointAt(0) ?? 0).toString(16).padStart(4, "0")}`);
+}

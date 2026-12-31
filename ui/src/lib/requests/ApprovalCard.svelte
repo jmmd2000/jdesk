@@ -1,0 +1,140 @@
+<script lang="ts">
+  import { answerButtons, approvalOutcome, approvalSentence, showUnseen } from "$lib/chats/approvals";
+  import { agentNames, shortenPath } from "$lib/chats/labels";
+  import Button from "$lib/components/Button.svelte";
+  import { helper } from "$lib/helper.svelte";
+  import type { ApprovalRow, ChatRow } from "$lib/messages/rows";
+  import AnsweredLine from "./AnsweredLine.svelte";
+  import { Answering } from "./answering.svelte";
+  import RequestCard from "./RequestCard.svelte";
+
+  /** A key pressed this soon was meant for something else. */
+  const keyDelay = 500;
+
+  /** `hasKeys` is for the one approval that Y and N answer. */
+  let { approval, chat, isOnDesk = false, hasKeys = false }: { approval: ApprovalRow; chat: ChatRow; isOnDesk?: boolean; hasKeys?: boolean } = $props();
+
+  const answering = new Answering();
+  const shownAt = Date.now();
+  const buttons = $derived(answerButtons(approval.options));
+  const wanted = $derived(showUnseen(approval.command ?? approval.title));
+  const place = $derived(approval.locations.length > 0 ? approval.locations.map(showUnseen).join("\n") : `In ${shortenPath(chat.folder)}`);
+
+  function answer(optionID: string): void {
+    void answering.send(() => helper.actions.answerApproval(approval.id, optionID));
+  }
+
+  function isTyping(target: EventTarget | null): boolean {
+    return target instanceof Element && target.closest("input, textarea") !== null;
+  }
+
+  function handleKey(event: KeyboardEvent): void {
+    if (!hasKeys || approval.answered_at !== null || event.repeat || event.ctrlKey || event.altKey || event.metaKey) return;
+    if (isTyping(event.target) || Date.now() - shownAt < keyDelay) return;
+    const button = buttons.find(candidate => candidate.key === event.key.toUpperCase());
+    if (!button) return;
+    event.preventDefault();
+    answer(button.optionID);
+  }
+
+  /** Takes the keyboard from an empty message box, so the keys work at once. A message half written keeps it. */
+  function takeKeyboard(card: HTMLElement): void {
+    if (!hasKeys) return;
+    const focused = document.activeElement;
+    const isFree = focused === document.body || (focused instanceof HTMLTextAreaElement && focused.value === "");
+    if (isFree) card.focus({ preventScroll: true });
+  }
+</script>
+
+<svelte:window onkeydown={handleKey} />
+
+{#if approval.answered_at === null}
+  <div class={{ isOnDesk }} tabindex="-1" {@attach takeKeyboard}>
+    <RequestCard {chat} sentence={approvalSentence(approval, chat.agent ? agentNames[chat.agent] : "The agent")} askedAt={approval.asked_at} {isOnDesk} problem={answering.problem}>
+      <pre>{wanted}</pre>
+      <p>{place}</p>
+      {#snippet footer()}
+        {#each buttons as button (button.optionID)}
+          <Button variant={button.isPrimary ? "primary" : "plain"} disabled={answering.isSending} onclick={() => answer(button.optionID)}>
+            <span>{button.label}</span>{#if hasKeys && button.key}<kbd>{button.key}</kbd>{/if}
+          </Button>
+        {/each}
+      {/snippet}
+    </RequestCard>
+  </div>
+{:else}
+  {@const outcome = approvalOutcome(approval)}
+  <AnsweredLine icon="terminal" text={wanted} isCode outcome={outcome.label} isRefused={outcome.isDenied} isLate={answering.isLate} />
+{/if}
+
+<style>
+  div {
+    outline: none;
+
+    &.isOnDesk {
+      display: grid;
+    }
+
+    & :global(footer button) {
+      max-width: 100%;
+    }
+
+    @media (width < 720px) {
+      & :global(footer button) {
+        flex: 1 1 auto;
+        justify-content: center;
+      }
+    }
+  }
+
+  pre {
+    max-height: 40dvh;
+    padding: 7px 10px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-small);
+    background: var(--background-subtle);
+    overflow: hidden auto;
+    font: 500 13px/1.5 var(--mono);
+    letter-spacing: 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+
+    .isOnDesk & {
+      max-height: 140px;
+    }
+
+    @media (width < 720px) {
+      font-size: 14px;
+    }
+  }
+
+  p {
+    margin-top: 6px;
+    font-size: 12.5px;
+    color: var(--text-tertiary);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+
+    @media (width < 720px) {
+      font-size: 13px;
+    }
+  }
+
+  span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  kbd {
+    padding: 0 4px;
+    border: 1px solid color-mix(in oklch, currentColor 28%, transparent);
+    border-radius: 4px;
+    font: 500 11px/16px var(--mono);
+    letter-spacing: 0;
+    opacity: 0.8;
+
+    @media (width < 720px) {
+      display: none;
+    }
+  }
+</style>

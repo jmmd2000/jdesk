@@ -23,6 +23,19 @@ function toolCall(id: string, turnID: string, position: number, columns: Partial
   };
 }
 
+const options = [
+  { optionId: "yes", name: "Yes", kind: "allow_once" },
+  { optionId: "no", name: "No", kind: "reject_once" },
+];
+
+function approval(id: string, position: number, columns: Partial<ApprovalRow> = {}): ApprovalRow {
+  return {
+    ...{ id, change: 1, turn_id: "one", chat_id: "chat", position, tool_call_id: null, subagent_title: null, asked_at: 0, answered_at: null },
+    ...{ kind: "execute", title: id, command: null, locations: [], options, answer: null },
+    ...columns,
+  };
+}
+
 function rows(parts: { segments: SegmentRow[]; turns: TurnRow[]; messages?: MessageRow[]; toolCalls?: ToolCallRow[]; approvals?: ApprovalRow[] }): ChatRows {
   const turns = new Map(parts.turns.map(row => [row.id, row]));
   return { segments: parts.segments, turns, messages: parts.messages ?? [], toolCalls: parts.toolCalls ?? [], approvals: parts.approvals ?? [], questions: [] };
@@ -79,5 +92,19 @@ describe("a turn", () => {
       { type: "reply", key: "a", text: "a", thoughts: [] },
       { type: "tools", key: "one-tools", toolCalls: [], subagentCount: 2 },
     ]);
+  });
+
+  test("an approval that waits stands in for its call, at the end of the turn", () => {
+    const toolCalls = [toolCall("asked", "one", 1, { ended_at: null }), toolCall("other", "one", 3, { ended_at: null })];
+    const approvals = [approval("ask", 2, { tool_call_id: "asked" })];
+    expect(outline(rows({ segments, turns: [turn("one", "only", { status: "running" })], toolCalls, approvals }), true)).toEqual(["runningTool other", "approval ask"]);
+  });
+
+  test("an approval that was allowed goes when its turn is over, and one that was denied stays", () => {
+    const approvals = [approval("allowed", 1, { answered_at: 1, answer: "yes" }), approval("denied", 2, { answered_at: 1, answer: "no" })];
+    const live = rows({ segments, turns: [turn("one", "only", { status: "running" })], approvals });
+    const over = rows({ segments, turns: [turn("one", "only")], approvals });
+    expect(outline(live, true)).toEqual(["approval allowed", "approval denied", "working one-end"]);
+    expect(outline(over, true)).toEqual(["approval denied"]);
   });
 });

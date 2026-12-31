@@ -10,7 +10,12 @@ export function chatTitle(chat: ChatRow): string {
   return chat.title_by_user || chat.title || "New chat";
 }
 
+/** The path with the home folder shortened to `~`. */
+export function shortenPath(path: string): string {
+  return path.replace(/^\/home\/[^/]+/, "~");
+}
+
 /** The project's name, or the folder with the home folder shortened to `~`. */
 export function chatPlace(chat: ChatRow, project: ProjectRow | undefined): string {
-  return project?.name ?? chat.folder.replace(/^\/home\/[^/]+/, "~");
+  return project?.name ?? shortenPath(chat.folder);
 }
