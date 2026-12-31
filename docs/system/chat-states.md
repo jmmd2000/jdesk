@@ -78,7 +78,7 @@ A request is an approval or a question.
 - A request while a turn runs waits for the user. With no turn open, it opens a late turn first.
 - A request while the chat is starting or stopping is answered as cancelled at once. While starting there is no turn, so it gets no row.
 - The first answer to a request wins. A second one is refused, and so is an answer of the wrong kind.
-- The end of a turn cancels its open requests.
+- The end of a turn answers its open requests as cancelled.
 
 ## Cancel
 

@@ -438,16 +438,22 @@ impl Chat<'_> {
         Ok(())
     }
 
-    /// Empties the open requests. Gives the changes that write each one as cancelled.
+    /// Answers each open request as cancelled. Gives the changes that write the answers.
     fn cancel_open_requests(&mut self) -> Vec<Change> {
-        std::mem::take(&mut self.state.open_requests)
-            .into_iter()
-            .map(|(row_id, request)| Change::RequestAnswered {
+        let mut changes = Vec::new();
+        for (row_id, request) in std::mem::take(&mut self.state.open_requests) {
+            self.effects.push(Effect::SendAnswer {
+                kind: request.kind,
+                request_id: request.request_id,
+                answer: Answer::Cancelled,
+            });
+            changes.push(Change::RequestAnswered {
                 row_id,
                 kind: request.kind,
                 answer: Answer::Cancelled,
-            })
-            .collect()
+            });
+        }
+        changes
     }
 
     // Scope and cancel
@@ -464,13 +470,6 @@ impl Chat<'_> {
     fn cancel_asked(&mut self) -> Result<(), Refused> {
         match self.state.phase {
             Phase::Running => {
-                for request in self.state.open_requests.values() {
-                    self.effects.push(Effect::SendAnswer {
-                        kind: request.kind,
-                        request_id: request.request_id.clone(),
-                        answer: Answer::Cancelled,
-                    });
-                }
                 let changes = self.cancel_open_requests();
                 self.write(None, changes);
                 self.effects.push(Effect::SendCancel);

@@ -572,9 +572,13 @@ fn turn_ended_with_end_turn() {
     let changes = changes(&step);
     assert!(matches!(&changes[0], Change::Usage(usage) if usage.tokens.is_some()));
     assert!(changes.contains(&answered_change("request", Answer::Cancelled)));
+    // The agent waits for an answer to each of its requests, whatever became of the turn.
     assert_eq!(
         actions(&step),
-        [Effect::Alert(Alert::TurnEnded(TurnStatus::Ended))]
+        [
+            cancel_answer(7),
+            Effect::Alert(Alert::TurnEnded(TurnStatus::Ended))
+        ]
     );
 
     let step = take(
