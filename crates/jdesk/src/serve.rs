@@ -9,6 +9,7 @@ use tokio::net::UnixListener;
 use tokio::signal::unix::{SignalKind, signal};
 
 use crate::api::{self, Api, SignIn};
+use crate::artefacts::ArtefactWatch;
 use crate::chats::{Agents, Chats, Settings};
 use crate::clock;
 use crate::config::Config;
@@ -124,6 +125,7 @@ pub async fn serve(config: Config) -> Result<(), HelperError> {
         stall: config.stall,
     }));
     chats.end_scopes().await;
+    let artefacts = ArtefactWatch::start(&folder, &readers, writer.clone(), log.clone()).await?;
     let api = Arc::new(Api {
         port,
         run_id: random::token()?,
@@ -144,6 +146,7 @@ pub async fn serve(config: Config) -> Result<(), HelperError> {
     });
     let control_task = tokio::spawn(control.serve(control_listener));
     let mut api_task = tokio::spawn(api::serve(api_listener, api));
+    let artefacts_task = tokio::spawn(artefacts.run());
     let time_task = tokio::spawn(chats.clone().keep_time());
     log.info(&format!(
         "ready: version {}, address {}, data in {}",
@@ -167,6 +170,7 @@ pub async fn serve(config: Config) -> Result<(), HelperError> {
     api_task.abort();
     control_task.abort();
     time_task.abort();
+    artefacts_task.abort();
     chats.stop().await;
     writer.stop()?;
     let database = writer_thread.await.map_err(HelperError::Task)?;

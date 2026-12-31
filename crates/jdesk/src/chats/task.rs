@@ -1,7 +1,7 @@
 //! The task of one chat. It feeds events to the chat's rules and carries out the effects in order.
 
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -23,6 +23,8 @@ use crate::error::HelperError;
 use crate::random;
 use crate::scope::{self, ScopeWatch};
 
+/// The variable that names the chat's artefacts folder to its agent and to what the agent runs.
+const ARTEFACTS_VARIABLE: &str = "JDESK_ARTEFACTS";
 /// How long a tool call may run before it is marked as long-running.
 const LONG_RUNNING: Duration = Duration::from_secs(15 * 60);
 /// How long an agent may take to answer a new model, effort level or mode.
@@ -95,6 +97,8 @@ struct Awake {
     agent: Arc<dyn Agent>,
     lines: Arc<LineLog>,
     start: ResumePoint,
+    /// Where the agent may put files for the user to look at.
+    artefacts: PathBuf,
     /// Set once the session is open. Dropping it closes the agent's input.
     connection: Option<Connection>,
     scope: Option<ScopeWatch>,
@@ -398,6 +402,11 @@ impl ChatTask {
             resume.line_after_rows,
         )
         .map_err(HelperError::Store)?;
+        let artefacts = self
+            .services
+            .data
+            .open_chat_artefacts(&self.id)
+            .map_err(HelperError::Store)?;
         let options = start_options(&resume.chat, agent.as_ref());
         self.recorder = recorder(&resume);
         self.awake = Some(Awake {
@@ -405,6 +414,7 @@ impl ChatTask {
             lines: Arc::new(LineLog::new(resume.segment.id.clone(), trace)),
             is_trace_whole: resume.chat.trace_whole,
             start: resume,
+            artefacts,
             connection: None,
             scope: None,
             options_to_send: Vec::new(),
@@ -417,11 +427,17 @@ impl ChatTask {
             return;
         };
         let services = &self.services;
+        let mut environment = services.environment.for_agent(&services.session_file);
+        environment.insert(
+            ARTEFACTS_VARIABLE.to_string(),
+            awake.artefacts.display().to_string(),
+        );
         acp::start(acp::Start {
             agent: Arc::clone(&awake.agent),
             process,
-            environment: services.environment.for_agent(&services.session_file),
+            environment,
             folder: awake.start.chat.folder.clone().into(),
+            artefacts: awake.artefacts.clone(),
             scope: services.scopes.name(&self.id, process),
             options,
             segment: awake.start.segment.clone(),

@@ -9,6 +9,8 @@ export interface Methods {
   "chats.list": { params: ChatsListParams; result: ChatsListReply };
   "chat.history": { params: ChatHistoryParams; result: ChatHistoryReply };
   "chat.changes": { params: ChatChangesParams; result: ChatRowsReply };
+  "chat.artefacts": { params: ChatArtefactsParams; result: ChatRowsReply };
+  "artefacts.list": { params: ArtefactsListParams; result: ArtefactsListReply };
   "changes.since": { params: ChangesSinceParams; result: ChangesSinceReply };
   "usage.get": { params: UsageGetParams; result: UsageGetReply };
   "layout.get": { params: LayoutGetParams; result: LayoutGetReply };
@@ -97,6 +99,26 @@ export type ChatRowsReply = {
   /** The change number of the snapshot the rows were read from. */
   change: number;
   rows: Array<Row>;
+};
+
+/** Asks for every artefact of a chat, with all its versions. */
+export type ChatArtefactsParams = { chat_id: string };
+
+/** Asks for a page of the artefacts of every chat, the newest first. */
+export type ArtefactsListParams = {
+  /** The `next` of the page before. Leave it out for the first page. */
+  after?: string | null;
+  /** From 1 to 200. 50 when left out. */
+  limit?: number | null;
+};
+
+export type ArtefactsListReply = {
+  /** The change number of the snapshot the page was read from. */
+  change: number;
+  /** The artefacts in order, and then every version of each. */
+  rows: Array<Row>;
+  /** Where the next page starts. Null on the last page. */
+  next: string | null;
 };
 
 /** Asks for a page of the rows written after a change number, the oldest change first. */
@@ -399,7 +421,9 @@ export type Row =
   | { table: "approval"; row: Approval }
   | { table: "question"; row: Question }
   | { table: "usage"; row: Usage }
-  | { table: "layout"; row: Layout };
+  | { table: "layout"; row: Layout }
+  | { table: "artefact"; row: Artefact }
+  | { table: "artefact_version"; row: ArtefactVersion };
 
 /**
  * `agent`, `queue` and `turn_started_at` are read from other tables with the row. The store sends the chat again
@@ -730,6 +754,37 @@ export type Usage = {
   tokens: JsonValue | null;
   /** What the session has cost up to this turn, in the currency that `extra` names. */
   cost: number | null;
+  change: number;
+  extra: { [key in string]: JsonValue };
+};
+
+/** A file in a chat's artefacts folder. Each content it has had is an `ArtefactVersion`. */
+export type Artefact = {
+  id: string;
+  chat_id: string;
+  /** The path from the chat's artefacts folder. */
+  path: string;
+  kind: ArtefactKind;
+  /** Whether the user lets the scripts of an HTML artefact run, in every version of it. */
+  scripts_allowed: boolean;
+  created_at: number;
+  change: number;
+  extra: { [key in string]: JsonValue };
+};
+
+export type ArtefactKind = "markdown" | "image" | "text" | "html" | "other";
+
+export type ArtefactVersion = {
+  id: string;
+  artefact_id: string;
+  /** The turn that ran when the file changed. Null when none did. */
+  turn_id: string | null;
+  /** The version's place among those of its artefact, from 1. */
+  position: number;
+  content_hash: string;
+  size: number;
+  /** When the file changed. */
+  seen_at: number;
   change: number;
   extra: { [key in string]: JsonValue };
 };

@@ -37,6 +37,7 @@ pub(crate) const NAMED_HASHES: &str = "
     UNION SELECT output_hash FROM tool_call WHERE output_hash IS NOT NULL
     UNION SELECT value FROM tool_call, json_each(tool_call.attachments)
     UNION SELECT value ->> 'diff_hash' FROM tool_call, json_each(tool_call.diffs)
+    UNION SELECT content_hash FROM artefact_version
     UNION SELECT value ->> 'hash' FROM queued_prompt, json_each(queued_prompt.attachments)";
 
 /// The hashes of the content files that a row names. A new column of hashes goes here and in `NAMED_HASHES`.
@@ -53,6 +54,7 @@ pub(crate) fn named_hashes(row: &Row) -> Vec<&str> {
             hashes.extend(&tool_call.attachments);
             hashes.extend(tool_call.diffs.iter().map(|diff| &diff.diff_hash));
         }
+        Row::ArtefactVersion(version) => hashes.push(&version.content_hash),
         Row::QueuedPrompt(prompt) => {
             hashes.extend(prompt.attachments.iter().map(|one| &one.hash));
         }
@@ -64,7 +66,8 @@ pub(crate) fn named_hashes(row: &Row) -> Vec<&str> {
         | Row::Approval(_)
         | Row::Question(_)
         | Row::Usage(_)
-        | Row::Layout(_) => {}
+        | Row::Layout(_)
+        | Row::Artefact(_) => {}
     }
     hashes.into_iter().map(String::as_str).collect()
 }
@@ -94,7 +97,7 @@ impl ContentStore {
     /// Saves the bytes as a content file and gives its hash. `at` is the time in UTC milliseconds.
     /// The caller has an hour to save a row that names it.
     pub fn save(&self, database: &Database, bytes: &[u8], at: i64) -> Result<String, StoreError> {
-        let hash = hexadecimal(&Sha256::digest(bytes));
+        let hash = hash_of(bytes);
         let _guard = self.lock();
         let file = self.path(&hash);
         if !refresh(&file)? {
@@ -235,6 +238,11 @@ impl ContentStore {
     }
 }
 
+/// The hash that names a file with these bytes.
+pub(crate) fn hash_of(bytes: &[u8]) -> String {
+    hexadecimal(&Sha256::digest(bytes))
+}
+
 /// Where the file with this hash goes in a folder of content.
 pub(crate) fn path_of_hash(folder: &Path, hash: &str) -> PathBuf {
     folder.join(&hash[..2]).join(&hash[2..4]).join(hash)
@@ -357,6 +365,11 @@ mod tests {
                 turn("t", "s", 1),
                 tool_call("a", "one", "t", 1),
                 tool_call("b", "one", "t", 2),
+                patch(
+                    Table::Artefact,
+                    "file",
+                    json!({ "chat_id": "one", "path": "a", "kind": "text", "created_at": 1 }),
+                ),
             ])
             .unwrap();
         (database, ContentStore::new(&folder))
@@ -524,6 +537,11 @@ mod tests {
                 "m",
                 json!({ "chat_id": "one", "turn_id": "t", "position": 3, "role": "agent", "attachments": [attachment(hash)] }),
             ),
+            7 => patch(
+                Table::ArtefactVersion,
+                "v",
+                json!({ "artefact_id": "file", "position": 1, "content_hash": hash, "size": 1, "seen_at": 1 }),
+            ),
             _ => patch(
                 Table::QueuedPrompt,
                 "q",
@@ -544,7 +562,7 @@ mod tests {
 
     fn actions() -> impl Strategy<Value = Vec<Action>> {
         let action = prop_oneof![
-            4 => (0u8..4, 0usize..8).prop_map(|(content, place)| Action::SaveAndName(content, place)),
+            4 => (0u8..4, 0usize..9).prop_map(|(content, place)| Action::SaveAndName(content, place)),
             1 => (0u8..4).prop_map(Action::SaveOnly),
             1 => Just(Action::SweepNow),
             2 => Just(Action::SweepLater),
@@ -559,7 +577,7 @@ mod tests {
         fn no_row_ever_names_a_missing_file(actions in actions()) {
             let parent = tempfile::tempdir().unwrap();
             let (mut database, contents) = store(&parent);
-            let mut named_now = [None; 8];
+            let mut named_now = [None; 9];
             for action in actions {
                 match action {
                     Action::SaveAndName(content, place) => {

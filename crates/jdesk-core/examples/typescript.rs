@@ -1,6 +1,7 @@
 //! Prints the TypeScript types of the API. `pnpm types` writes them into the interface.
 
 use jdesk_core::api::*;
+use jdesk_core::artefact::*;
 use jdesk_core::attachment::*;
 use jdesk_core::options::*;
 use jdesk_core::quota::*;
@@ -22,6 +23,8 @@ fn main() {
     print_method::<ChatsListParams>(&config);
     print_method::<ChatHistoryParams>(&config);
     print_method::<ChatChangesParams>(&config);
+    print_method::<ChatArtefactsParams>(&config);
+    print_method::<ArtefactsListParams>(&config);
     print_method::<ChangesSinceParams>(&config);
     print_method::<UsageGetParams>(&config);
     print_method::<LayoutGetParams>(&config);
@@ -49,6 +52,9 @@ fn main() {
     print_type::<ChatHistoryReply>(&config);
     print_type::<ChatChangesParams>(&config);
     print_type::<ChatRowsReply>(&config);
+    print_type::<ChatArtefactsParams>(&config);
+    print_type::<ArtefactsListParams>(&config);
+    print_type::<ArtefactsListReply>(&config);
     print_type::<ChangesSinceParams>(&config);
     print_type::<ChangesSinceReply>(&config);
     print_type::<UsageGetParams>(&config);
@@ -125,6 +131,9 @@ fn main() {
     print_type::<Approval>(&config);
     print_type::<Question>(&config);
     print_type::<Usage>(&config);
+    print_type::<Artefact>(&config);
+    print_type::<ArtefactKind>(&config);
+    print_type::<ArtefactVersion>(&config);
     print_type::<Layout>(&config);
     print_type::<PanelLayout>(&config);
     print_type::<Docks>(&config);

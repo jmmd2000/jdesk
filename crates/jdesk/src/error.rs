@@ -65,6 +65,9 @@ pub enum HelperError {
         source: io::Error,
     },
 
+    #[error("could not watch the artefacts: {0}")]
+    Watch(#[source] notify::Error),
+
     #[error("the thread that writes to the database has stopped")]
     WriterStopped,
 

@@ -6,7 +6,9 @@ mod script;
 
 use std::collections::HashMap;
 use std::error::Error;
+use std::fs;
 use std::io::{self, BufRead, Write};
+use std::path::Path;
 use std::process::{Command, ExitCode};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::thread;
@@ -31,7 +33,7 @@ fn main() -> ExitCode {
 }
 
 fn run() -> Result<(), Box<dyn Error>> {
-    let script: Script = serde_json::from_str(&std::fs::read_to_string(SCRIPT_FILE)?)?;
+    let script: Script = serde_json::from_str(&fs::read_to_string(SCRIPT_FILE)?)?;
     let agent = Arc::new(Agent {
         script,
         heard: Mutex::default(),
@@ -232,6 +234,7 @@ impl Agent {
                 let update = json!({ "sessionUpdate": "agent_message_chunk", "content": content });
                 send_update(session_id, &update);
             }
+            Step::WriteArtefact { path, text } => write_artefact(path, text),
             Step::Wait(milliseconds) => thread::sleep(Duration::from_millis(*milliseconds)),
             Step::WaitForCancel => self.wait_for(|heard| heard.is_cancelled.then_some(())),
             Step::LeaveRunning(seconds) => leave_running(*seconds),
@@ -253,6 +256,19 @@ impl Agent {
         });
         send(&json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params }));
         self.wait_for(|heard| heard.answers.remove(&id.to_string()))
+    }
+}
+
+/// A failure shows in the test that waits for the file.
+fn write_artefact(path: &str, text: &str) {
+    let folder = std::env::var_os("JDESK_ARTEFACTS").unwrap_or_default();
+    let file = Path::new(&folder).join(path);
+    let written = match file.parent() {
+        Some(parent) => fs::create_dir_all(parent).and_then(|()| fs::write(&file, text)),
+        None => fs::write(&file, text),
+    };
+    if let Err(error) = written {
+        eprintln!("fake-agent: could not write {}: {error}", file.display());
     }
 }
 

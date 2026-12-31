@@ -52,7 +52,15 @@ impl ListPlace {
         })
     }
 
-    fn to_cursor(&self) -> String {
+    /// Before every row of any list.
+    pub(crate) fn newest() -> ListPlace {
+        ListPlace {
+            at: i64::MAX,
+            id: String::new(),
+        }
+    }
+
+    pub(crate) fn to_cursor(&self) -> String {
         format!("{} {}", self.at, self.id)
     }
 }
@@ -119,10 +127,7 @@ impl Reader {
         limit: u32,
     ) -> Result<ChatsListReply, StoreError> {
         let snapshot = self.connection.transaction()?;
-        let newest = ListPlace {
-            at: i64::MAX,
-            id: String::new(),
-        };
+        let newest = ListPlace::newest();
         let projects = match after {
             None => read_rows(&snapshot, Table::Project, "ORDER BY name, id", [])?,
             Some(_) => Vec::new(),
@@ -519,6 +524,8 @@ mod tests {
             Row::Question(row) => &row.id,
             Row::Usage(row) => &row.id,
             Row::Layout(row) => &row.id,
+            Row::Artefact(row) => &row.id,
+            Row::ArtefactVersion(row) => &row.id,
             Row::QueuedPrompt(row) => &row.id,
         }
     }

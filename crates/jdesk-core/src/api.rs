@@ -278,6 +278,45 @@ impl Method for ChatChangesParams {
     type Reply = ChatRowsReply;
 }
 
+/// Asks for every artefact of a chat, with all its versions.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct ChatArtefactsParams {
+    pub chat_id: String,
+}
+
+impl Method for ChatArtefactsParams {
+    const NAME: &'static str = "chat.artefacts";
+    type Reply = ChatRowsReply;
+}
+
+/// Asks for a page of the artefacts of every chat, the newest first.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct ArtefactsListParams {
+    /// The `next` of the page before. Leave it out for the first page.
+    #[ts(optional = nullable)]
+    pub after: Option<String>,
+    /// From 1 to 200. 50 when left out.
+    #[ts(optional = nullable)]
+    pub limit: Option<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+pub struct ArtefactsListReply {
+    /// The change number of the snapshot the page was read from.
+    pub change: i64,
+    /// The artefacts in order, and then every version of each.
+    pub rows: Vec<Row>,
+    /// Where the next page starts. Null on the last page.
+    pub next: Option<String>,
+}
+
+impl Method for ArtefactsListParams {
+    const NAME: &'static str = "artefacts.list";
+    type Reply = ArtefactsListReply;
+}
+
 /// Asks for a page of the rows written after a change number, the oldest change first.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(deny_unknown_fields)]

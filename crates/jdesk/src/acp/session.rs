@@ -47,6 +47,8 @@ pub struct Start {
     pub environment: HashMap<String, String>,
     /// The chat's working folder.
     pub folder: PathBuf,
+    /// Where the agent may put files for the user to look at.
+    pub artefacts: PathBuf,
     pub scope: String,
     pub options: StartOptions,
     /// The chat's newest segment.
@@ -373,7 +375,11 @@ impl Start {
     }
 
     fn session_params(&self) -> Value {
-        json!({ "cwd": self.folder, "mcpServers": [] })
+        json!({
+            "cwd": self.folder,
+            "mcpServers": [],
+            "additionalDirectories": [self.artefacts],
+        })
     }
 
     /// Opens the session of an earlier process again. `None` when the agent no longer has it.

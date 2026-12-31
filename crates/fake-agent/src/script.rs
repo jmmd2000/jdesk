@@ -45,6 +45,11 @@ pub enum Step {
         method: String,
         params: Value,
     },
+    /// Writes a file in the folder that `JDESK_ARTEFACTS` names.
+    WriteArtefact {
+        path: String,
+        text: String,
+    },
     /// Waits for some milliseconds.
     Wait(u64),
     WaitForCancel,

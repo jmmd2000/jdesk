@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use ts_rs::TS;
 
+use crate::artefact::{Artefact, ArtefactVersion};
 use crate::attachment::Attachment;
 use crate::options::{SessionOptions, SlashCommand};
 
@@ -25,6 +26,8 @@ pub enum Row {
     Question(Question),
     Usage(Usage),
     Layout(Layout),
+    Artefact(Artefact),
+    ArtefactVersion(ArtefactVersion),
     /// The helper's own. A client reads the queue in the chat's row.
     #[ts(skip)]
     QueuedPrompt(QueuedPrompt),
@@ -44,6 +47,8 @@ impl Row {
             Row::Question(row) => row.change,
             Row::Usage(row) => row.change,
             Row::Layout(row) => row.change,
+            Row::Artefact(row) => row.change,
+            Row::ArtefactVersion(row) => row.change,
             Row::QueuedPrompt(row) => row.change,
         }
     }
@@ -62,6 +67,8 @@ impl Row {
             | Row::Subagent(_)
             | Row::Usage(_)
             | Row::Layout(_)
+            | Row::Artefact(_)
+            | Row::ArtefactVersion(_)
             | Row::QueuedPrompt(_) => None,
         }
     }
@@ -80,6 +87,8 @@ impl Row {
             | Row::Segment(_)
             | Row::Turn(_)
             | Row::Layout(_)
+            | Row::Artefact(_)
+            | Row::ArtefactVersion(_)
             | Row::QueuedPrompt(_) => None,
         }
     }
@@ -99,6 +108,8 @@ pub enum Table {
     Question,
     Usage,
     Layout,
+    Artefact,
+    ArtefactVersion,
     QueuedPrompt,
 }
 
@@ -117,6 +128,8 @@ impl Table {
             Table::Question => "question",
             Table::Usage => "usage",
             Table::Layout => "layout",
+            Table::Artefact => "artefact",
+            Table::ArtefactVersion => "artefact_version",
             Table::QueuedPrompt => "queued_prompt",
         }
     }

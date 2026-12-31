@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 use jdesk_core::api::{Changed, HelperEvent, HelperMessage};
 use jdesk_core::change::RecordWrite;
 use jdesk_core::record::{Agent, Patch};
-use jdesk_store::{Applied, Database, RecordWriter, Repo, StoreError, Written};
+use jdesk_store::{Applied, Database, FoundFile, NewIDs, RecordWriter, Repo, StoreError, Written};
 use tokio::sync::{broadcast, oneshot};
 use tokio::task::JoinHandle;
 
@@ -45,6 +45,11 @@ enum Command {
         repo: Repo,
         new_id: String,
         reply: oneshot::Sender<Result<String, StoreError>>,
+    },
+    KeepVersion {
+        file: FoundFile,
+        ids: NewIDs,
+        reply: oneshot::Sender<Result<(), StoreError>>,
     },
     Upkeep,
     Stop,
@@ -138,6 +143,18 @@ impl Writer {
         })?;
         let id = found.await.map_err(|_| HelperError::WriterStopped)??;
         Ok(id)
+    }
+
+    /// Keeps the content of an artefact as a new version, unless it is that of the newest one.
+    pub async fn keep_version(&self, file: FoundFile) -> Result<(), HelperError> {
+        let ids = NewIDs {
+            artefact: random::uuid()?,
+            version: random::uuid()?,
+        };
+        let (reply, kept) = oneshot::channel();
+        self.send(Command::KeepVersion { file, ids, reply })?;
+        kept.await.map_err(|_| HelperError::WriterStopped)??;
+        Ok(())
     }
 
     /// Asks for the background jobs that are due.
@@ -238,6 +255,14 @@ impl Work {
                 let _ = reply.send(found.map(|(id, written)| {
                     written.into_iter().for_each(|one| self.announce(one));
                     id
+                }));
+            }
+            Command::KeepVersion { file, ids, reply } => {
+                let contents = &self.upkeep.contents;
+                let at = clock::now_milliseconds();
+                let kept = self.database.keep_version(contents, &file, ids, at);
+                let _ = reply.send(kept.map(|written| {
+                    written.into_iter().for_each(|one| self.announce(one));
                 }));
             }
             Command::Upkeep => self.upkeep.run(&mut self.database),

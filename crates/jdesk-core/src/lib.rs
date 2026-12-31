@@ -2,6 +2,7 @@
 
 pub mod agent;
 pub mod api;
+pub mod artefact;
 pub mod attachment;
 pub mod change;
 pub mod chat;

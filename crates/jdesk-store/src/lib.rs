@@ -1,5 +1,6 @@
 //! The record on disk: the database, content files, traces and backups.
 
+mod artefacts;
 mod backup;
 mod backup_content;
 mod content;
@@ -20,6 +21,7 @@ mod trace;
 mod usage;
 mod write;
 
+pub use artefacts::{FoundFile, NewIDs};
 pub use backup::{DailyBackup, is_daily_copy, run_daily_backup};
 pub use backup_content::is_backup_content;
 pub use content::ContentStore;
