@@ -24,6 +24,8 @@ pub struct Script {
     pub crashes_at_resume: bool,
     #[serde(default)]
     pub refuses_mode: bool,
+    /// The reply to `quota/status`. An agent without one does not know the request.
+    pub quota: Option<Value>,
     /// Never answers a new model or effort level.
     #[serde(default)]
     pub ignores_options: bool,

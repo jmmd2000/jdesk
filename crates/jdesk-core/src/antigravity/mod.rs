@@ -108,6 +108,14 @@ impl Agent for AntigravityAgent {
         Some("/usage")
     }
 
+    fn answers_quota_status(&self) -> bool {
+        false
+    }
+
+    fn bare_session(&self) -> Option<Value> {
+        None
+    }
+
     fn quota_from_text(&self, text: &str) -> Option<Vec<MeterNews>> {
         read_quota_text(text)
     }

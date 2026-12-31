@@ -1,4 +1,4 @@
-//! The figures of a plan whose agent tells them only when it is asked.
+//! The figures of a plan, as an agent tells them when it is asked.
 
 // The lint allows `unwrap` in tests, but it can't tell that the helper functions here are test code.
 #![allow(clippy::unwrap_used)]
@@ -31,8 +31,18 @@ fn chat_script() -> Value {
 
 /// Every prompt that any agent was sent, in order.
 fn prompts(home: &Path) -> Vec<String> {
-    let text = fs::read_to_string(home.join("prompts.txt")).unwrap_or_default();
+    lines(home, "prompts.txt")
+}
+
+fn lines(home: &Path, file: &str) -> Vec<String> {
+    let text = fs::read_to_string(home.join(file)).unwrap_or_default();
     text.lines().map(str::to_string).collect()
+}
+
+/// The reply of Claude and Codex to `quota/status`.
+fn quota(percent: u32) -> Value {
+    let meter = json!({ "meterId": "week", "label": "Week", "usedPercent": percent });
+    json!({ "pools": [{ "poolId": "plan", "label": "Plan", "meters": [meter] }] })
 }
 
 fn figures(desk: &mut Desk) -> Vec<Value> {
@@ -52,19 +62,40 @@ fn let_time_pass() {
 }
 
 #[test]
-fn antigravity_is_asked_once_when_a_client_wants_figures_and_no_other_agent_is() {
+fn every_agent_is_asked_once_when_a_client_wants_figures() {
     let home = tempfile::tempdir().unwrap();
-    let mut desk = Desk::open_with_script(home.path(), &home_script(90), "3");
+    let mut script = home_script(90);
+    script["quota"] = quota(20);
+    let mut desk = Desk::open_with_script(home.path(), &script, "3");
     assert_eq!(figures(&mut desk), Vec::<Value>::new());
     assert_eq!(figures(&mut desk), Vec::<Value>::new());
-    desk.client.next_with_method("quota_changed");
+    for _ in 0..3 {
+        desk.client.next_with_method("quota_changed");
+    }
 
-    let quota = figures(&mut desk);
-    assert_eq!(quota.len(), 1);
-    assert_eq!(quota[0]["agent"], "antigravity");
-    assert_eq!(quota[0]["used_percent"], 10.0);
+    let mut used: Vec<_> = figures(&mut desk)
+        .iter()
+        .map(|meter| {
+            (
+                meter["agent"].to_string(),
+                meter["used_percent"].to_string(),
+            )
+        })
+        .collect();
+    used.sort();
+    let expected = [
+        ("antigravity", "10.0"),
+        ("claude", "20.0"),
+        ("codex", "20.0"),
+    ];
+    assert_eq!(
+        used,
+        expected.map(|(agent, percent)| (format!("\"{agent}\""), percent.to_string()))
+    );
     let_time_pass();
+    // No agent but Antigravity is sent a prompt, which would cost tokens.
     assert_eq!(prompts(home.path()), ["/usage"]);
+    assert_eq!(lines(home.path(), "sessions.txt").len(), 3);
     let list = desk.client.result("chats.list", json!({}));
     assert_eq!(list["rows"], json!([]));
     assert_eq!(desk.processes(), Vec::<String>::new());
@@ -72,8 +103,34 @@ fn antigravity_is_asked_once_when_a_client_wants_figures_and_no_other_agent_is()
 }
 
 #[test]
-fn a_turn_of_antigravity_brings_new_figures_once_they_are_old_and_one_of_another_agent_never_does()
-{
+fn antigravity_is_asked_again_in_the_session_that_it_was_asked_in_before() {
+    let home = tempfile::tempdir().unwrap();
+    let mut desk = Desk::open_with_script(home.path(), &home_script(90), "4");
+    figures(&mut desk);
+    desk.client.next_with_method("quota_changed");
+    let_time_pass();
+    let resumed = || {
+        let mut opened = lines(home.path(), "sessions.txt");
+        opened.retain(|line| line.starts_with("session/resume session-"));
+        opened
+    };
+    assert_eq!(resumed(), Vec::<String>::new());
+    for _ in 0..2 {
+        age_figures(&desk, 1);
+        figures(&mut desk);
+        desk.client.next_with_method("quota_changed");
+        let_time_pass();
+    }
+    let [second, third] = &resumed()[..] else {
+        panic!("it was not asked in an earlier session twice");
+    };
+    assert_eq!(second, third);
+    assert_eq!(prompts(home.path()), ["/usage"; 3]);
+    desk.close();
+}
+
+#[test]
+fn a_turn_of_antigravity_brings_new_figures_and_another_agent_is_never_sent_the_command() {
     let home = tempfile::tempdir().unwrap();
     let mut desk = Desk::open_with_script(home.path(), &home_script(90), "4");
     for agent in ["codex", "claude"] {
@@ -109,8 +166,8 @@ fn figures_are_asked_for_again_after_a_restart_only_when_they_are_old() {
         let_time_pass();
         prompts(home.path()).len()
     };
-    assert_eq!(restart(&mut desk, 10), 1);
-    assert_eq!(restart(&mut desk, 10), 2);
+    assert_eq!(restart(&mut desk, 0), 1);
+    assert_eq!(restart(&mut desk, 1), 2);
     desk.close();
 }
 
@@ -120,7 +177,8 @@ fn a_failure_keeps_the_old_figures_and_is_logged_once() {
     let mut desk = Desk::open_with_script(home.path(), &home_script(90), "3");
     figures(&mut desk);
     desk.client.next_with_method("quota_changed");
-    let useless = json!({ "prompts": { "/usage": [says("Not now."), ends()] } });
+    let useless =
+        json!({ "prompts": { "/usage": [says("Not now."), ends()] }, "quota": quota(20) });
     fs::write(home.path().join("fake-agent.json"), useless.to_string()).unwrap();
     age_figures(&desk, 60);
     desk.helper.restart();

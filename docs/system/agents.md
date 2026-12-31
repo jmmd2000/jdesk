@@ -83,6 +83,20 @@ A chat keeps its mode by the agent's own ID. The interface gives the modes of ev
 - `complete_modes` adds a mode that a session does not list as one. The helper also runs it over the stored lists when it starts, so a chat that sleeps offers every mode.
 - Codex plans with an option of its own, `collaboration_mode`. The mode `plan` is that option together with `read-only`, and `mode_setting` gives both requests. Any other mode turns planning off again.
 
+## Asking for the figures
+
+An agent tells how much of its plan is used as a turn runs in jdesk. What is used outside jdesk is only known by asking, so the helper asks too, in a session of its own that belongs to no chat and runs in an empty folder:
+
+| Agent       | What is sent                               | Session                                                                    |
+| ----------- | ------------------------------------------ | -------------------------------------------------------------------------- |
+| Claude Code | `quota/status`                             | A new one without the user's settings, so no hook or MCP server is started |
+| Codex       | `quota/status`                             | A new one                                                                  |
+| Antigravity | The prompt `/usage`, which costs no tokens | The same one each time, because Antigravity keeps every session it opens   |
+
+It asks when a client asks for `usage.get` and the figures are over 45 seconds old, which is once a minute while a Usage panel is open and in view. It also asks after a turn, when the figures are over 5 minutes old.
+
+The session takes a place among the chats that are awake. With no free place nothing is sent. Only one agent is asked at a time, and one whose answer was no use is left alone for 15 minutes. The old figures stay then.
+
 ## The user's own skills
 
 A slash command can be a skill that the user made. Claude ends the description of such a command with `(user)`. Codex says only that a command is a skill, with a `$` in front of its name, and Antigravity says nothing. For these two the helper compares the commands with the names of the folders where the user keeps skills:
@@ -186,14 +200,7 @@ Codex has no `/usage` command over ACP. The text would go to the model as a prom
 
 ### Quota
 
-Antigravity tells of its plan only when it gets the prompt `/usage`, which costs no tokens. `quota_command` names it. The helper sends it in a session of its own that belongs to no chat, in an empty folder, and closes the session again. It does so:
-
-- after a turn of Antigravity, when the figures are over 5 minutes old
-- when a client asks `usage.get`, and there are no figures or they are over 15 minutes old
-
-The session takes a place among the chats that are awake. With no free place nothing is sent. Only one agent is asked at a time, and one that gives no answer is not asked again before the same time has passed. The old figures stay then.
-
-An agent with no `quota_command` is never asked. When the user sends the command in a chat, that reply is read too.
+Antigravity tells of its plan only when it gets the prompt `/usage`, which costs no tokens. `quota_command` names it. The helper [asks for the figures](#asking-for-the-figures) with it.
 
 `quota_from_text` reads the limits out of the reply. A limit there is what remains, and a meter holds what is used. Text with no limit that can be read gives nothing, so that the last known figures can stay.
 
