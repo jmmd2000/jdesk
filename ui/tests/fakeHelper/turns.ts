@@ -32,6 +32,9 @@ const calendarForm = {
   },
 };
 
+/** Two of the choices have one value. */
+const repeatingForm = { type: "object", properties: { question_0: { type: "string", title: "Calendar", enum: ["North wall", "North wall"] } } };
+
 type Stream = (message: { id: string; offset: number; text: string }) => void;
 
 /** Runs the turns of the made-up chats, with the queue rules of the real helper. */
@@ -161,6 +164,7 @@ export class FakeTurns {
     if (text.startsWith("/")) return this.type(chatID, `The command \`${text.split(" ")[0]}\` is done.`, () => this.closeTurn(chatID, { status: "ended" }));
     const requests = findRequests(text);
     if (requests.length > 0) return this.type(chatID, "I need to run that first.", () => requests.forEach(request => this.askApproval(chatID, turnID, request)));
+    if (text.includes("repeat")) return this.type(chatID, "There are two calendars.", () => this.askQuestion(chatID, turnID, repeatingForm));
     if (text.includes("choose")) return this.type(chatID, "There are two calendars.", () => this.askQuestion(chatID, turnID));
     if (text.includes("wait")) return this.type(chatID, "I'll watch the tide until you stop me.", () => this.startCall(chatID, turnID, "watch-tide --station 4"));
     if (text.includes("fail")) return this.type(chatID, "Starting now.", () => this.closeTurn(chatID, { status: "failed", error: "The agent's plan limit was reached. It resets at 19:00." }));
@@ -180,25 +184,25 @@ export class FakeTurns {
     return id;
   }
 
-  private askApproval(chatID: string, turnID: string, { command, options }: ApprovalRequest): void {
+  private askApproval(chatID: string, turnID: string, { command, options, askedAt = Date.now() }: ApprovalRequest): void {
     const toolCallID = this.startCall(chatID, turnID, command);
     const { agent } = this.record.findChat(chatID);
     this.record.save({
       table: "approval",
       row: {
         ...{ id: this.newID("approval"), turn_id: turnID, chat_id: chatID, position: this.record.nextPosition(chatID), tool_call_id: toolCallID, subagent_title: null },
-        ...{ kind: "execute", title: command, command, locations: [], options: options ?? approvalOptions[agent ?? "claude"], asked_at: Date.now(), answered_at: null, answer: null },
+        ...{ kind: "execute", title: command, command, locations: [], options: options ?? approvalOptions[agent ?? "claude"], asked_at: askedAt, answered_at: null, answer: null },
       },
     });
     this.record.updateChat(chatID, { state: "approval" });
   }
 
-  private askQuestion(chatID: string, turnID: string): void {
+  private askQuestion(chatID: string, turnID: string, form: object = calendarForm): void {
     this.record.save({
       table: "question",
       row: {
         ...{ id: this.newID("question"), turn_id: turnID, chat_id: chatID, position: this.record.nextPosition(chatID), tool_call_id: null, subagent_title: null },
-        ...{ message: "Which calendar is right?", options: calendarForm, asked_at: Date.now(), answered_at: null, answer: null },
+        ...{ message: "Which calendar is right?", options: form, asked_at: Date.now(), answered_at: null, answer: null },
       },
     });
     this.record.updateChat(chatID, { state: "question" });

@@ -87,12 +87,17 @@ function listField(base: FieldBase, property: z.infer<typeof listProperty>): For
   return { ...base, type: "choices", options, initial: property.default ?? [], fewest: property.minItems ?? 0, most: property.maxItems ?? Infinity };
 }
 
-/** The form to draw, or null when the schema asks for something it can't hold. */
+/** Two choices with one value can't be told apart once one is sent. */
+function hasRepeatedChoice(field: FormField): boolean {
+  return "options" in field && new Set(field.options.map(choice => choice.value)).size < field.options.length;
+}
+
+/** The form to draw, or null when the schema asks for something it can't hold or repeats a choice. */
 export function readForm(schema: unknown): FormField[] | null {
   const form = formSchema.safeParse(schema);
   if (!form.success) return null;
   const required = new Set(form.data.required ?? []);
-  return Object.entries(form.data.properties).map(([key, property]): FormField => {
+  const fields = Object.entries(form.data.properties).map(([key, property]): FormField => {
     const base = { key, label: property.title ?? key, description: property.description ?? null, isRequired: required.has(key) };
     switch (property.type) {
       case "string":
@@ -106,6 +111,7 @@ export function readForm(schema: unknown): FormField[] | null {
         return listField(base, property);
     }
   });
+  return fields.some(hasRepeatedChoice) ? null : fields;
 }
 
 const formats: Record<string, { schema: z.ZodType; problem: string }> = {

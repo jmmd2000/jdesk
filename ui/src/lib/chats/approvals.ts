@@ -30,6 +30,17 @@ export function answerButtons(options: ApprovalOption[]): AnswerButton[] {
   return buttons.toSorted((first, second) => place(first) - place(second));
 }
 
+/** Whether each option can be told from the others. An answer names an option by its ID, so with a repeated one a no could count as a yes. */
+export function hasClearOptions(options: ApprovalOption[]): boolean {
+  return options.length > 0 && new Set(options.map(option => option.optionId)).size === options.length;
+}
+
+/** The option that says no and can't be taken for another one. */
+export function findRefusal(options: ApprovalOption[]): ApprovalOption | undefined {
+  const clear = options.filter(option => options.filter(other => other.optionId === option.optionId).length === 1);
+  return clear.find(option => option.kind === "reject_once") ?? clear.find(option => option.kind === "reject_always");
+}
+
 interface Outcome {
   label: string;
   isDenied: boolean;

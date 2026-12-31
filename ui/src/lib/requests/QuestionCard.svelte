@@ -12,7 +12,7 @@
   import QuestionField from "./QuestionField.svelte";
   import RequestCard from "./RequestCard.svelte";
 
-  let { question, chat, isOnDesk = false }: { question: QuestionRow; chat: ChatRow; isOnDesk?: boolean } = $props();
+  let { question, chat, isOnDesk }: { question: QuestionRow; chat: ChatRow; isOnDesk: boolean } = $props();
 
   /** A child's request shows in its parent too. */
   const asker = $derived(helper.rows.findChat(question.chat_id) ?? chat);
@@ -56,7 +56,7 @@
           {/each}
         </form>
       {:else}
-        <p>jdesk can't show this form.</p>
+        <p>This request can't be shown</p>
       {/if}
       {#snippet footer()}
         <Button disabled={answering.isSending} aria-disabled={!guard.isReady} onclick={decline}>Decline</Button>

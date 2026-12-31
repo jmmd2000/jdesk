@@ -1,8 +1,7 @@
 <script lang="ts">
   import { waitingChats } from "$lib/chats/waiting";
   import { helper } from "$lib/helper.svelte";
-  import ApprovalCard from "$lib/requests/ApprovalCard.svelte";
-  import QuestionCard from "$lib/requests/QuestionCard.svelte";
+  import RequestView from "$lib/requests/RequestView.svelte";
   import EmptyMain from "$lib/shell/EmptyMain.svelte";
   import TopBar from "$lib/shell/TopBar.svelte";
   import ChatTable from "./ChatTable.svelte";
@@ -25,11 +24,7 @@
       <h2>Needs you <span>{waiting.length}</span></h2>
       <div class="asks">
         {#each asks as { chat, request } (request.row.id)}
-          {#if request.type === "approval"}
-            <ApprovalCard approval={request.row} {chat} isOnDesk />
-          {:else}
-            <QuestionCard question={request.row} {chat} isOnDesk />
-          {/if}
+          <RequestView {request} {chat} isOnDesk />
         {/each}
       </div>
     {/if}

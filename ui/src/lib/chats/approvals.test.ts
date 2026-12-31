@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { answerButtons, showUnseen } from "./approvals";
+import { answerButtons, findRefusal, hasClearOptions, showUnseen } from "./approvals";
 
 const allow = { optionId: "yes", name: "Yes, proceed", kind: "allow_once" };
 const allowForSession = { optionId: "session", name: "Yes, for these files", kind: "allow_always" };
@@ -27,4 +27,13 @@ test("an option of an unknown kind gets a button and no key", () => {
 
 test("a character that turns the text around is written out", () => {
   expect(showUnseen("ls \u202egpj.exe\n\tnext")).toBe("ls \\u202egpj.exe\n\tnext");
+});
+
+test("a refusal that shares its ID with another option is not used", () => {
+  const twin = { ...deny, optionId: allow.optionId };
+  expect(hasClearOptions([allow, deny])).toBe(true);
+  expect(hasClearOptions([allow, twin])).toBe(false);
+  expect(hasClearOptions([])).toBe(false);
+  expect(findRefusal([allow, twin])).toBeUndefined();
+  expect(findRefusal([allow, twin, deny])).toBe(deny);
 });

@@ -200,3 +200,34 @@ for (const place of ["chat", "Desk"]) {
     await expect(card).toBeHidden();
   });
 }
+
+const unshowable = "This request can't be shown";
+
+for (const { text, refusal } of [
+  { text: "Run the twin command.", refusal: "Stop" },
+  { text: "Repeat the choice.", refusal: "Decline" },
+]) {
+  test(`a request with repeated options is refused in place of being shown: ${text}`, async ({ page }) => {
+    const chatID = await startChat(page, text);
+    const title = page.getByRole("region", { name: text });
+    await expect(title.getByText(unshowable)).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Needs you" })).toBeVisible();
+
+    await page.goto(`/chat/${chatID}`);
+    const card = page.locator("section").filter({ hasText: unshowable });
+    await expect(card).toBeVisible();
+    await expect(card.getByRole("button")).toHaveText([refusal]);
+    await clickAnswer(card.getByRole("button", { name: refusal }));
+    await expect(card).toBeHidden();
+  });
+}
+
+test("a card that can't be drawn leaves the Desk as it is, and its request can be denied", async ({ page }) => {
+  await startChat(page, "Run the broken command.");
+  const card = page.locator("section").filter({ hasText: unshowable }).first();
+  await expect(card).toBeVisible();
+  await expect(page.getByRole("link", { name: "Tide alerts" }).first()).toBeVisible();
+  await clickAnswer(card.getByRole("button", { name: "Deny" }));
+  await expect(card).toBeHidden();
+  problems = problems.filter(problem => !problem.includes("A request could not be drawn"));
+});

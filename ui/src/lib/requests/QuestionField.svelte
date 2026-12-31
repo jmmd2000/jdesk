@@ -21,7 +21,7 @@
   <fieldset aria-describedby="{id}-description {id}-problem">
     <legend>{field.label}</legend>
     <div class="options">
-      {#each field.options as option (option.value)}
+      {#each field.options as option, index (index)}
         <label class="option">
           {#if field.type === "choice"}
             <input type="radio" name={id} value={option.value} bind:group={value} />

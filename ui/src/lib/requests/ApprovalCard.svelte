@@ -11,7 +11,7 @@
   import RequestCard from "./RequestCard.svelte";
 
   /** `hasKeys` is for the one approval that Y and N answer. */
-  let { approval, chat, isOnDesk = false, hasKeys = false }: { approval: ApprovalRow; chat: ChatRow; isOnDesk?: boolean; hasKeys?: boolean } = $props();
+  let { approval, chat, isOnDesk, hasKeys }: { approval: ApprovalRow; chat: ChatRow; isOnDesk: boolean; hasKeys: boolean } = $props();
 
   // A card belongs to one request for as long as it exists.
   // svelte-ignore state_referenced_locally
@@ -65,7 +65,7 @@
       <CommandBox text={wanted} isShort={isOnDesk} bind:isRead />
       <p>{place}</p>
       {#snippet footer()}
-        {#each buttons as button (button.optionID)}
+        {#each buttons as button, index (index)}
           <Button
             variant={button.isPrimary ? "primary" : "plain"}
             data-key={button.key}

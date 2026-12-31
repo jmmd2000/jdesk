@@ -33,9 +33,12 @@ describe("a form", () => {
     expect(fields.map(field => field.initial)).toEqual(["b", ["a"], "0", true]);
   });
 
-  test.each([{ type: "object", properties: { field: { type: "object" } } }, { type: "string" }, null])("that can't be drawn is refused: %j", schema => {
-    expect(readForm(schema)).toBeNull();
-  });
+  test.each([{ type: "object", properties: { field: { type: "object" } } }, { type: "object", properties: { field: { type: "string", enum: ["a", "a"] } } }, { type: "string" }, null])(
+    "that can't be drawn is refused: %j",
+    schema => {
+      expect(readForm(schema)).toBeNull();
+    }
+  );
 });
 
 describe("an answer", () => {

@@ -289,7 +289,8 @@ sequenceDiagram
 - A card takes no answer, by key or by button, for half a second after it appears, moves, changes or becomes the one that the keys answer. A click also has to start on the card after that time.
 - A command that is longer than its box has the number of lines that are left under it, which scrolls to them. It can be allowed only after both its start and its end have been in view. It can be denied at once.
 - Characters that draw nothing or turn the text around them are written out, such as `\u202e`.
-- `readForm` reads a question's JSON schema into fields, and `checkAnswer` checks what was filled in before it is sent. A schema with something the form can't hold shows only Decline.
+- `readForm` reads a question's JSON schema into fields, and `checkAnswer` checks what was filled in before it is sent. A schema with something the form can't hold, or with two choices of one value, shows only Decline.
+- An approval whose options share an ID, or that has none, reads "This request can't be shown". So does any card that fails while it is drawn, and the rest of the page stays. Such a request can only be refused. Its button is "Deny" when the agent sent a clear way to say no, and otherwise "Stop", which stops the turn.
 - The first answer wins. A window that was too late shows "in another window" beside the answer that counted, and keeps that line after the turn.
 
 ## New chat
@@ -486,15 +487,18 @@ Vite is told never to put a small file inside the stylesheet, because the policy
 
 `ui/tests/fakeHelper` serves the API and the built interface from made-up chats, one of them with a reply that grows. Its agents answer a message by a word in it:
 
-| Word in the message | The turn                              |
-| ------------------- | ------------------------------------- |
-| `command`           | Asks for approval                     |
-| `two commands`      | Asks for two at once                  |
-| `long command`      | Asks for a command that hides its end |
-| `choose`            | Asks a question                       |
-| `wait`              | Runs until it is stopped              |
-| `fail`              | Ends badly                            |
-| None of these       | Replies and ends                      |
+| Word in the message | The turn                                       |
+| ------------------- | ---------------------------------------------- |
+| `command`           | Asks for approval                              |
+| `two commands`      | Asks for two at once                           |
+| `long command`      | Asks for a command that hides its end          |
+| `twin command`      | Asks for approval with two options of one ID   |
+| `broken command`    | Asks for approval in a way that can't be drawn |
+| `repeat`            | Asks a question that repeats a choice          |
+| `choose`            | Asks a question                                |
+| `wait`              | Runs until it is stopped                       |
+| `fail`              | Ends badly                                     |
+| None of these       | Replies and ends                               |
 
 A slash command, or a message with files, gets a reply that names them. Sonnet 5.6 is offered by two agents. The chat with a script for a title also has a command and a file with one.
 
