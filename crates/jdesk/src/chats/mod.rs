@@ -23,7 +23,7 @@ use jdesk_core::agent::Agent as AgentRules;
 use jdesk_core::api::{AgentChoice, ChatStartParams, FolderInspectReply};
 use jdesk_core::change::{Answer, RecordWrite};
 use jdesk_core::chat::{CancelTarget, Event, Refused};
-use jdesk_core::options::{OptionKind, SessionOptions};
+use jdesk_core::options::{OptionKind, SessionOptions, stored_commands};
 use jdesk_core::record::{Agent, ChatStatus, HoldReason, Patch, Table};
 use jdesk_store::{ContentStore, DataFolder};
 use serde_json::{Value, json};
@@ -538,6 +538,32 @@ impl Chats {
         }
         let log = &self.services.log;
         log.error("agents of an earlier run may still be there, and their chats can't start then");
+    }
+
+    /// Goes over the slash commands that were stored, so a chat that sleeps also shows which are the user's own skills now.
+    /// An agent lists its commands again only when its session next opens.
+    pub async fn mark_stored_commands(&self) -> Result<(), HelperError> {
+        let read = self
+            .services
+            .readers
+            .read(|reader| reader.stored_commands());
+        let home = self.services.environment.home();
+        let mut patches = Vec::new();
+        for (segment_id, kind, stored) in read.await? {
+            let mut commands = stored_commands(&stored);
+            if let Ok(agent) = self.services.agent(kind) {
+                skills::mark(&mut commands, agent.as_ref(), home.as_deref());
+            }
+            let commands = json!(commands);
+            if commands != stored {
+                let fields = json!({ "commands": commands });
+                patches.push(patch(Table::Segment, &segment_id, fields));
+            }
+        }
+        if !patches.is_empty() {
+            self.services.writer.write(patches).await?;
+        }
+        Ok(())
     }
 
     /// Ends the scope of every chat. Gives false when one may be left.

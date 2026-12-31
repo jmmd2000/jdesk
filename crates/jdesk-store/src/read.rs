@@ -355,6 +355,23 @@ impl Reader {
         Ok(said)
     }
 
+    /// The slash commands of every segment that has some, just as they were stored, with the segment's ID and its agent.
+    pub fn stored_commands(&mut self) -> Result<Vec<(String, Agent, Value)>, StoreError> {
+        let mut query = self
+            .connection
+            .prepare("SELECT id, agent, commands FROM segment WHERE commands IS NOT NULL")?;
+        let mut rows = query.query([])?;
+        let mut found = Vec::new();
+        while let Some(row) = rows.next()? {
+            let agent = Value::String(row.get("agent")?);
+            let agent = serde_json::from_value(agent).map_err(StoreError::BadRow)?;
+            let commands: String = row.get("commands")?;
+            let commands = serde_json::from_str(&commands).map_err(StoreError::BadRow)?;
+            found.push((row.get("id")?, agent, commands));
+        }
+        Ok(found)
+    }
+
     /// The segment with a session of the agent that was written last, with its chat. `None` before the first one.
     pub fn last_session(&mut self, agent: Agent) -> Result<Option<(Segment, Chat)>, StoreError> {
         let snapshot = self.connection.transaction()?;

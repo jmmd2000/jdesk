@@ -81,3 +81,21 @@ fn a_command_named_as_a_folder_of_skills_is_the_users_own() {
     assert_eq!(codex, ["$fold", "$tides", "$review"]);
     desk.close();
 }
+
+#[test]
+fn a_chat_that_sleeps_shows_a_new_skill_after_a_restart() {
+    let home = tempfile::tempdir().unwrap();
+    make_home(home.path());
+    let mut desk = Desk::open_with(vec![("HOME", home.path().display().to_string())]);
+    let commands = json!([{ "name": "$review", "description": "" }]);
+    let script = json!({ "commands": commands, "prompts": { "Hello": [says("Hello."), ends()] } });
+    let id = desk.start_chat_with("codex", &script, "Hello");
+    desk.wait_until(|desk| desk.statuses(&id) == ["ended"]);
+    assert!(own(&desk.rows(&id, "segment")[0]["commands"]).is_empty());
+
+    fs::create_dir(home.path().join(".codex/skills/review")).unwrap();
+    desk.helper.restart();
+    desk.client = desk.helper.connect();
+    assert_eq!(own(&desk.rows(&id, "segment")[0]["commands"]), ["$review"]);
+    desk.close();
+}

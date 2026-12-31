@@ -192,6 +192,16 @@ fn command_source<'a>(name: &str, description: &'a str) -> (CommandSource, &'a s
     (source, description)
 }
 
+/// Reads commands that were stored. One from before commands had a source gets it from the marks that are still on it.
+pub fn stored_commands(commands: &Value) -> Vec<SlashCommand> {
+    let read = |command: &Value| match command.get("source") {
+        Some(_) => serde_json::from_value(command.clone()).ok(),
+        None => slash_commands(&Value::Array(vec![command.clone()])).pop(),
+    };
+    let commands = commands.as_array().into_iter().flatten();
+    commands.filter_map(read).collect()
+}
+
 /// Marks the commands that are skills of the user's own. `skills` holds the names of those skills.
 /// An agent that starts the name of a skill with `$` means something else by a name without it.
 pub fn mark_own_skills(commands: &mut [SlashCommand], skills: &BTreeSet<String>) {
@@ -361,9 +371,21 @@ mod tests {
     }
 
     #[test]
-    fn a_command_that_was_stored_with_no_source_still_reads() {
-        let stored = json!({ "name": "plan", "description": "", "input": null });
-        let command: SlashCommand = serde_json::from_value(stored).unwrap();
-        assert_eq!(command.source, CommandSource::Agent);
+    fn a_stored_command_with_no_source_gets_it_from_its_marks() {
+        let stored = json!([
+            { "name": "tides", "description": "Log tides (user)", "input": null },
+            { "name": "$fold", "description": "Fold", "input": null },
+            { "name": "review", "description": "Review (user)", "source": "plugin", "input": null },
+        ]);
+        let commands = stored_commands(&stored);
+        let sources: Vec<CommandSource> = commands.iter().map(|command| command.source).collect();
+        let expected = [
+            CommandSource::User,
+            CommandSource::Skill,
+            CommandSource::Plugin,
+        ];
+        assert_eq!(sources, expected);
+        assert_eq!(commands[0].description, "Log tides");
+        assert_eq!(commands[2].description, "Review (user)");
     }
 }
