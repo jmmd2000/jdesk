@@ -301,7 +301,7 @@ sequenceDiagram
 - A card takes no answer, by key or by button, for half a second after it appears, moves, changes or becomes the one that the keys answer. A click also has to start on the card after that time.
 - A command that is longer than its box has the number of lines that are left under it, which scrolls to them. It can be allowed only after both its start and its end have been in view. It can be denied at once.
 - Characters that draw nothing or turn the text around them are written out, such as `\u202e`.
-- `readForm` reads a question's JSON schema into fields, and `checkAnswer` checks what was filled in before it is sent. A schema with something the form can't hold, or with two choices of one value, shows only Decline.
+- `readForm` reads a question's JSON schema into fields, and `checkAnswer` checks what was filled in before it is sent. It leaves a `pattern` to the helper, because a regular expression from an agent can run for ever. A schema with something the form can't hold, or with two choices of one value, shows only Decline.
 - An approval whose options share an ID, or that has none, reads "This request can't be shown". So does any card that fails while it is drawn, and the rest of the page stays. Such a request can only be refused. Its button is "Deny" when the agent sent a clear way to say no, and otherwise "Stop", which stops the turn.
 - The first answer wins. A window that was too late shows "in another window" beside the answer that counted, and keeps that line after the turn.
 
@@ -338,6 +338,7 @@ An open chat is marked as seen up to its latest change, when its turn has ended 
 `renderMarkdown` is the only code that turns an agent's text into HTML. It draws with marked and cleans with DOMPurify, which allows a short list of tags and no attributes but a link's address and a list's first number.
 
 - HTML in a reply is shown as text.
+- A reply that can't be drawn, such as one nested too deep, is shown whole as plain text.
 - A picture is shown as its description, so nothing is fetched from another address.
 - `app.html` turns DNS prefetching off, so the browser doesn't look up a link's host before the link is clicked.
 - A link opens only if it is `http` or `https`. Any other link becomes plain text.

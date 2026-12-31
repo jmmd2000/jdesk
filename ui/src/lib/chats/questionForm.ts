@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 // A question's form, read from the JSON schema the agent sent. ACP allows a flat object with these kinds of property.
+// A `pattern` is left to the helper, because a regular expression from an agent can run for ever.
 
 const option = z.object({ const: z.string(), title: z.string(), description: z.string().nullish() });
 const described = z.object({ title: z.string().nullish(), description: z.string().nullish() });
@@ -12,7 +13,6 @@ const textProperty = described.extend({
   default: z.string().nullish(),
   minLength: z.number().nullish(),
   maxLength: z.number().nullish(),
-  pattern: z.string().nullish(),
   format: z.string().nullish(),
 });
 const numberProperty = described.extend({
@@ -53,7 +53,7 @@ export type FormField = FieldBase &
   (
     | { type: "choice"; options: FormOption[]; initial: string }
     | { type: "choices"; options: FormOption[]; initial: string[]; fewest: number; most: number }
-    | { type: "text"; initial: string; shortest: number; longest: number; pattern: string | null; format: string | null }
+    | { type: "text"; initial: string; shortest: number; longest: number; format: string | null }
     | { type: "number"; initial: string; isWhole: boolean; smallest: number; largest: number }
     | { type: "yesOrNo"; initial: boolean }
   );
@@ -73,8 +73,8 @@ function textField(base: FieldBase, property: z.infer<typeof textProperty>): For
   const initial = property.default ?? "";
   if (property.oneOf) return { ...base, type: "choice", options: fromTitled(property.oneOf), initial };
   if (property.enum) return { ...base, type: "choice", options: fromPlain(property.enum), initial };
-  const { minLength, maxLength, pattern, format } = property;
-  return { ...base, type: "text", initial, shortest: minLength ?? 0, longest: maxLength ?? Infinity, pattern: pattern ?? null, format: format ?? null };
+  const { minLength, maxLength, format } = property;
+  return { ...base, type: "text", initial, shortest: minLength ?? 0, longest: maxLength ?? Infinity, format: format ?? null };
 }
 
 function numberField(base: FieldBase, property: z.infer<typeof numberProperty>): FormField {
@@ -121,21 +121,11 @@ const formats: Record<string, { schema: z.ZodType; problem: string }> = {
   "date-time": { schema: z.iso.datetime({ offset: true }), problem: "Not a date and time" },
 };
 
-function matchesPattern(text: string, pattern: string): boolean {
-  try {
-    return new RegExp(pattern, "u").test(text);
-  } catch {
-    // The agent sent a pattern the browser can't read, so there is nothing to check against.
-    return true;
-  }
-}
-
 function textProblem(text: string, field: Extract<FormField, { type: "text" }>): string | null {
   // JSON Schema counts characters, and a JavaScript string counts some of them twice.
   const length = [...text].length;
   if (length < field.shortest) return `At least ${field.shortest} characters`;
   if (length > field.longest) return `At most ${field.longest} characters`;
-  if (field.pattern !== null && !matchesPattern(text, field.pattern)) return "Not in the right form";
   const format = formats[field.format ?? ""];
   return format && !format.schema.safeParse(text).success ? format.problem : null;
 }

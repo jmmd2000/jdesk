@@ -45,10 +45,18 @@ function checkLinks(fragment: DocumentFragment): void {
   }
 }
 
-/** Draws an agent's Markdown as HTML that is safe to put in the page. */
-export function renderMarkdown(source: string): string {
+function drawMarkdown(source: string): string {
   const template = document.createElement("template");
   template.innerHTML = DOMPurify.sanitize(markdown.parse(source, { async: false }), cleaning);
   checkLinks(template.content);
   return template.innerHTML;
+}
+
+/** Draws an agent's Markdown as HTML that is safe to put in the page. Text that can't be drawn, such as when it is nested too deep, is shown as it is. */
+export function renderMarkdown(source: string): string {
+  try {
+    return drawMarkdown(source);
+  } catch {
+    return `<p>${escapeHTML(source).replaceAll("\n", "<br>")}</p>`;
+  }
 }

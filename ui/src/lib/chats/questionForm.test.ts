@@ -65,7 +65,6 @@ describe("an answer", () => {
     ["a choice that is not offered", calendar, "east"],
     ["text that is too short", { type: "string", minLength: 3 }, "ab"],
     ["text that is too long", { type: "string", maxLength: 1 }, "ab"],
-    ["text of the wrong form", { type: "string", pattern: "^[0-9]+$" }, "ab"],
     ["an email address with no domain", { type: "string", format: "email" }, "keeper"],
     ["a day that doesn't exist", { type: "string", format: "date" }, "2027-02-30"],
     ["text for a number", { type: "number" }, "two"],
@@ -81,7 +80,7 @@ describe("an answer", () => {
     expect(check({ type: "string", maxLength: 1 }, "🐟")).toMatchObject({ isValid: true });
   });
 
-  test("with a pattern the browser can't read is sent", () => {
-    expect(check({ type: "string", pattern: "(" }, "ab")).toMatchObject({ isValid: true });
+  test("isn't checked against the agent's pattern, which could take for ever", () => {
+    expect(check({ type: "string", pattern: "^[0-9]+$" }, "ab")).toMatchObject({ isValid: true });
   });
 });

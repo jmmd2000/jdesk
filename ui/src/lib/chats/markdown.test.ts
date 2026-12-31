@@ -28,6 +28,13 @@ describe("renderMarkdown", () => {
     expect(attributes).toEqual([]);
   });
 
+  test("a reply that can't be drawn is shown as plain text", () => {
+    const source = `${">".repeat(20_000)} <b>deep</b>\nend`;
+    const drawn = draw(source);
+    expect(drawn.textContent).toBe(source.replace("\n", ""));
+    expect(drawn.querySelectorAll("b, blockquote")).toHaveLength(0);
+  });
+
   test("HTML in a reply is shown as text", () => {
     expect(draw("Use <b>bold</b> here").textContent.trim()).toBe("Use <b>bold</b> here");
   });
