@@ -14,12 +14,17 @@ pub const TASK_NAME: &str = "jdesk helper";
 
 const REGISTER_START_TASK: &str = "register-start-task.ps1";
 const REMOVE_START_TASK: &str = "remove-start-task.ps1";
+/// The app that the alerts come from. `show-alert.ps1` has the same ID.
+const ALERTS_APP_ID: &str = "dev.jdesk.helper";
+
+const REGISTER_ALERTS: &str = "register-alerts.ps1";
+const REMOVE_ALERTS: &str = "remove-alerts.ps1";
 const REMOVE_TASK_FILES: &str = "remove-task-files.ps1";
 const CREATE_BACKUP_FOLDER: &str = "create-backup-folder.ps1";
 const COMPARE_DISKS: &str = "compare-disks.ps1";
 
 /// Every script, built into the program so the uninstaller works without the repo.
-const SCRIPTS: [(&str, &str); 6] = [
+const SCRIPTS: [(&str, &str); 8] = [
     (
         "start-wsl.js",
         include_str!("../../../../packaging/windows/start-wsl.js"),
@@ -31,6 +36,14 @@ const SCRIPTS: [(&str, &str); 6] = [
     (
         REMOVE_START_TASK,
         include_str!("../../../../packaging/windows/remove-start-task.ps1"),
+    ),
+    (
+        REGISTER_ALERTS,
+        include_str!("../../../../packaging/windows/register-alerts.ps1"),
+    ),
+    (
+        REMOVE_ALERTS,
+        include_str!("../../../../packaging/windows/remove-alerts.ps1"),
     ),
     (
         REMOVE_TASK_FILES,
@@ -46,6 +59,8 @@ const SCRIPTS: [(&str, &str); 6] = [
     ),
 ];
 
+const ALERT_ICON: &[u8] = include_bytes!("../../../../ui/static/icon-192.png");
+
 /// The scripts, written to a folder that Windows can read.
 pub struct Scripts {
     folder: PathBuf,
@@ -56,6 +71,8 @@ impl Scripts {
         for (name, text) in SCRIPTS {
             files::write(&folder.join(name), text)?;
         }
+        let icon = folder.join("alert-icon.png");
+        fs::write(&icon, ALERT_ICON).map_err(HelperError::io("write", &icon))?;
         Ok(Scripts { folder })
     }
 
@@ -82,6 +99,17 @@ impl Scripts {
 
     pub fn remove_start_task(&self) -> Result<(), HelperError> {
         self.run(REMOVE_START_TASK, &["-TaskName", TASK_NAME])?;
+        Ok(())
+    }
+
+    /// Gives the alerts the name and the icon of jdesk.
+    pub fn register_alerts(&self) -> Result<(), HelperError> {
+        self.run(REGISTER_ALERTS, &["-AppID", ALERTS_APP_ID])?;
+        Ok(())
+    }
+
+    pub fn remove_alerts(&self) -> Result<(), HelperError> {
+        self.run(REMOVE_ALERTS, &["-AppID", ALERTS_APP_ID])?;
         Ok(())
     }
 
@@ -207,6 +235,12 @@ fn linux_path(path: &str) -> Result<PathBuf, HelperError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_alerts_use_the_app_that_the_install_registers() {
+        let script = include_str!("../../../../packaging/windows/show-alert.ps1");
+        assert!(script.contains(&format!("'{ALERTS_APP_ID}'")));
+    }
 
     #[test]
     fn a_backup_folder_must_be_a_folder_on_a_drive() {

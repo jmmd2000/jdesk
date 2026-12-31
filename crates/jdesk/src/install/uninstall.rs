@@ -22,6 +22,8 @@ pub fn uninstall() -> Result<(), HelperError> {
     scripts.remove_start_task()?;
     // `jdesk hold` ends when this file is gone.
     files::remove_if_present(&places.session_file)?;
+    // They share a folder with the task's files, which goes with the last of them.
+    scripts.remove_alerts()?;
     scripts.remove_task_files()?;
 
     if places.unit.exists() {

@@ -288,12 +288,14 @@ fn a_first_install_sets_up_both_sides_and_uninstall_reverses_it() {
     let calls = computer.text("calls");
     assert!(calls.contains("-TaskName jdesk helper -Distribution Some Distro -Program"));
     assert!(calls.contains(r"create-backup-folder.ps1 -Folder D:\jdesk backup"));
+    assert!(calls.contains("register-alerts.ps1 -AppID dev.jdesk.helper"));
 
     let output = computer.jdesk(&["uninstall"]);
     assert!(output.status.success(), "{}", error_text(&output));
 
     let calls = computer.text("calls");
     assert!(calls.contains("remove-start-task.ps1 -TaskName jdesk helper"));
+    assert!(calls.contains("remove-alerts.ps1 -AppID dev.jdesk.helper"));
     assert!(calls.contains("remove-task-files.ps1"));
     assert!(calls.contains("systemctl --user stop jdesk.service"));
     assert!(!computer.path("linger").exists());

@@ -76,6 +76,7 @@ pub fn install(
     }
     turn_idle_shutdown_off(&places, &mut record)?;
     start_windows_task(&scripts, &distribution, &places)?;
+    scripts.register_alerts()?;
 
     command::run("systemctl", &["--user", "restart", SERVICE])?;
     if !answers_within(&places.data, start_limit) {
