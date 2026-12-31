@@ -11,6 +11,8 @@ use std::net::TcpListener;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
+use std::thread;
+use std::time::{Duration, Instant};
 
 /// Starts the installed program on `restart`, as systemd would.
 const SYSTEMCTL: &str = r#"
@@ -56,6 +58,7 @@ case "$*" in
   *register-start-task.ps1*)
     if [ -f "$ROOT/refuse_task" ]; then echo 'Access is denied.' >&2; exit 1; fi
     WSL_INTEROP=/run/WSL/1_interop "$HOME/.local/bin/jdesk" hold > /dev/null 2>&1 &
+    echo $! >> "$ROOT/hold.pids"
     ;;
 esac
 "#;
@@ -157,11 +160,16 @@ impl Computer {
 }
 
 impl Drop for Computer {
-    /// Stops the helper. `jdesk hold` ends by itself once the folder is gone.
+    /// Stops the helper and every `jdesk hold`, and waits until they are gone.
     fn drop(&mut self) {
-        let _ = Command::new("kill")
-            .arg(self.text("helper.pid").trim())
-            .output();
+        let processes = self.text("helper.pid") + &self.text("hold.pids");
+        for process in processes.lines() {
+            let _ = Command::new("kill").arg(process).output();
+            let deadline = Instant::now() + Duration::from_secs(10);
+            while Path::new("/proc").join(process).exists() && Instant::now() < deadline {
+                thread::sleep(Duration::from_millis(20));
+            }
+        }
     }
 }
 
