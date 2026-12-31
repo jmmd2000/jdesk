@@ -47,9 +47,7 @@ pub enum Change {
     TurnClosed(TurnClose),
     TurnStalled(bool),
     TurnSlept,
-    ToolCallLongRunning {
-        agent_tool_id: String,
-    },
+    ToolCallLongRunning(ToolKey),
     RequestOpened(NewRequest),
     RequestAnswered {
         row_id: String,
@@ -98,7 +96,21 @@ pub struct ToolCallChange {
     pub extra: Map<String, Value>,
 }
 
+/// What tells one tool call from another. An agent's own ID for a call is only its own within one session.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
+pub struct ToolKey {
+    pub session_id: String,
+    pub agent_tool_id: String,
+}
+
 impl ToolCallChange {
+    pub fn key(&self) -> ToolKey {
+        ToolKey {
+            session_id: self.session_id.clone(),
+            agent_tool_id: self.agent_tool_id.clone(),
+        }
+    }
+
     /// Whether the call runs after this change. `None` when the change does not say.
     ///
     /// A status that ACP does not list counts as an end, so that a new word for "stopped" can't leave a call running

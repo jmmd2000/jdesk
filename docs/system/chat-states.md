@@ -123,7 +123,7 @@ flowchart LR
 
 1. The agent's `translate` reads the raw JSON. It gives changes to the record, a request, or the end of a prompt. A kind or a field that it does not know never fails.
 2. `step` adds the turn the changes belong to, and changes of its own.
-3. The recorder finds the row of each change. Pieces of one message that follow each other go in one row. A new row gets the next position in the thread.
+3. The recorder finds the row of each change. Pieces of one message that follow each other go in one row. A new row gets the next position in the thread. A tool call is known by its session and the agent's ID for it. An ID that is used again after its call ended gets a new row.
 4. `RecordWriter` moves large content into files and writes the rows.
 
 News that has no turn and no row is kept in the segment's `extra`, under `updates`. The newest of each kind stays.

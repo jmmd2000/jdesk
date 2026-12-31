@@ -13,7 +13,7 @@ use std::time::Duration;
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::change::{Answer, Change, NewRequest, PromptEnd, RequestKind, Write};
+use crate::change::{Answer, Change, NewRequest, PromptEnd, RequestKind, ToolKey, Write};
 use crate::line::LinePlace;
 use crate::record::{CancelStep, TurnKind, TurnStatus};
 
@@ -65,8 +65,8 @@ pub struct ChatState {
     pub queue_held: bool,
     /// True while the chat's scope holds a process that is neither the agent nor one of its MCP servers.
     pub scope_busy: bool,
-    /// The tool calls that were still running when their turn ended, by the agent's ID.
-    pub tools_left_running: BTreeSet<String>,
+    /// The tool calls that were still running when their turn ended.
+    pub tools_left_running: BTreeSet<ToolKey>,
     pub last_tick: Option<Clocks>,
 }
 
@@ -123,8 +123,7 @@ pub struct TurnState {
     pub id: String,
     pub kind: TurnKind,
     pub last_update: SteadyTime,
-    /// The tool calls that run now, by the agent's ID.
-    pub tools_running: BTreeMap<String, ToolRun>,
+    pub tools_running: BTreeMap<ToolKey, ToolRun>,
     pub stalled: bool,
 }
 

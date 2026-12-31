@@ -4,7 +4,7 @@ use proptest::prelude::*;
 use serde_json::json;
 
 use super::*;
-use crate::change::{MessagePiece, ToolCallChange, TurnClose, UsageChange};
+use crate::change::{MessagePiece, ToolCallChange, ToolKey, TurnClose, UsageChange};
 use crate::record::{Role, Table};
 
 const LIMITS: Limits = Limits {
@@ -93,8 +93,12 @@ fn with_tool(mut state: ChatState, id: &str) -> ChatState {
         since: SteadyTime(0),
         marked_long: false,
     };
-    turn(&mut state).tools_running.insert(id.to_string(), run);
+    turn(&mut state).tools_running.insert(key(id), run);
     state
+}
+
+fn key(id: &str) -> ToolKey {
+    tool_change(id, false, None).key()
 }
 
 fn with_request(mut state: ChatState) -> ChatState {
@@ -354,7 +358,7 @@ fn agent_failed() {
 #[test]
 fn sleep_asked_while_idle_and_not_working() {
     let mut state = idle();
-    state.tools_left_running.insert("old".to_string());
+    state.tools_left_running.insert(key("old"));
     let step = take(&state, Event::SleepAsked, 1);
     assert_cleaned_up(&step);
     assert_eq!(
@@ -488,7 +492,7 @@ fn update_while_running_or_stopping() {
         let turn = turn(&mut step.state);
         assert_eq!(turn.last_update, SteadyTime(9000));
         assert!(!turn.stalled);
-        assert!(turn.tools_running.contains_key("new"));
+        assert!(turn.tools_running.contains_key(&key("new")));
     }
 
     let state = with_tool(running(), "old");
@@ -501,14 +505,14 @@ fn update_while_running_or_stopping() {
     ] {
         let mut step = take(&state, update(tool("old", false, status)), 9);
         let tools = &turn(&mut step.state).tools_running;
-        assert_eq!(tools.contains_key("old"), is_running, "{status:?}");
+        assert_eq!(tools.contains_key(&key("old")), is_running, "{status:?}");
     }
 }
 
 #[test]
 fn update_while_idle_for_a_tool_call_left_running() {
     let mut state = idle();
-    state.tools_left_running.insert("old".to_string());
+    state.tools_left_running.insert(key("old"));
     let step = take(&state, update(tool("old", false, Some("completed"))), 1);
     assert_eq!(step.state, idle());
     assert_eq!(changes(&step).len(), 1);
@@ -518,10 +522,26 @@ fn update_while_idle_for_a_tool_call_left_running() {
 
     // An end that comes during a later turn is not that turn's tool call.
     let mut state = running();
-    state.tools_left_running.insert("old".to_string());
+    state.tools_left_running.insert(key("old"));
     let mut step = take(&state, update(tool("old", false, Some("completed"))), 1);
     assert!(step.state.tools_left_running.is_empty());
     assert!(turn(&mut step.state).tools_running.is_empty());
+}
+
+#[test]
+fn an_end_with_the_same_id_in_another_session_is_another_tool_call() {
+    let mut end = tool_change("tool", false, Some("completed"));
+    end.session_id = "subagent".to_string();
+    let mut step = take(
+        &with_tool(running(), "tool"),
+        update(Change::ToolCall(end)),
+        1,
+    );
+    assert!(
+        turn(&mut step.state)
+            .tools_running
+            .contains_key(&key("tool"))
+    );
 }
 
 #[test]
@@ -575,7 +595,7 @@ fn turn_ended_with_end_turn() {
     assert_eq!(step.state.phase, Phase::Idle);
     assert_eq!(step.state.turn, None);
     assert!(step.state.open_requests.is_empty());
-    assert!(step.state.tools_left_running.contains("background"));
+    assert!(step.state.tools_left_running.contains(&key("background")));
     assert_eq!(closed(&step).status, TurnStatus::Ended);
     let changes = changes(&step);
     assert!(matches!(&changes[0], Change::Usage(usage) if usage.tokens.is_some()));
@@ -940,7 +960,7 @@ fn tick_when_a_late_turn_has_no_news_for_the_stall_time() {
         assert_eq!(tick(&state, 299, 0, limits).effects, []);
         let step = tick(&state, 300, 0, limits);
         assert_eq!(closed(&step).status, TurnStatus::Ended);
-        assert!(step.state.tools_left_running.contains("tool"));
+        assert!(step.state.tools_left_running.contains(&key("tool")));
         assert_eq!(step.state.turn.unwrap().id, "next");
     }
     let asks = with_request(running_late());
@@ -952,9 +972,7 @@ fn tick_when_a_tool_call_runs_long() {
     let state = with_tool(running(), "tool");
     assert_eq!(tick(&state, 899, 0, &LIMITS).effects, []);
     let step = tick(&state, 900, 0, &LIMITS);
-    let marked = Change::ToolCallLongRunning {
-        agent_tool_id: "tool".to_string(),
-    };
+    let marked = Change::ToolCallLongRunning(key("tool"));
     assert_eq!(changes(&step), [marked]);
     assert_eq!(tick(&step.state, 901, 0, &LIMITS).effects, []);
 }

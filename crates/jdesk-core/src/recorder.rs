@@ -8,8 +8,8 @@ use std::collections::{BTreeMap, HashMap};
 use serde_json::{Map, Value, json};
 
 use crate::change::{
-    Change, MessagePiece, NewRequest, RecordWrite, SubagentChange, ToolCallChange, TurnClose,
-    UsageChange, Write,
+    Change, MessagePiece, NewRequest, RecordWrite, SubagentChange, ToolCallChange, ToolKey,
+    TurnClose, UsageChange, Write,
 };
 use crate::line::LinePlace;
 use crate::record::{Patch, Role, Table, TurnKind};
@@ -29,8 +29,8 @@ pub struct Recorder {
     chat_id: String,
     segment_id: String,
     next: NextPositions,
-    /// Row IDs by the agent's tool call ID.
-    tool_calls: HashMap<String, String>,
+    /// The newest row of each tool call.
+    tool_calls: HashMap<ToolKey, ToolCallRow>,
     /// Row IDs by the subagent's session ID.
     subagents: HashMap<String, String>,
     /// The message each session is writing now, by session ID.
@@ -46,6 +46,12 @@ struct OpenMessage {
     role: Role,
     agent_message_id: Option<String>,
     other_content: Vec<Value>,
+}
+
+#[derive(Debug)]
+struct ToolCallRow {
+    id: String,
+    has_ended: bool,
 }
 
 /// What the changes of one `Write` share.
@@ -114,9 +120,10 @@ impl Recorder {
                 writes.extend(turn_row(context, json!({ "stalled": stalled })));
             }
             Change::TurnSlept => writes.extend(turn_row(context, json!({ "slept": true }))),
-            Change::ToolCallLongRunning { agent_tool_id } => {
-                if let Some(id) = self.tool_calls.get(agent_tool_id) {
-                    writes.push(row(Table::ToolCall, id, json!({ "long_running": true })));
+            Change::ToolCallLongRunning(key) => {
+                if let Some(call) = self.tool_calls.get(key) {
+                    let fields = json!({ "long_running": true });
+                    writes.push(row(Table::ToolCall, &call.id, fields));
                 }
             }
             Change::RequestOpened(request) => self.request_opened(context, request, writes),
@@ -288,8 +295,13 @@ impl Recorder {
         writes: &mut Vec<RecordWrite>,
     ) {
         let mut fields = Map::new();
-        let id = match self.tool_calls.get(&change.agent_tool_id) {
-            Some(id) => id.clone(),
+        // An agent may use an ID again once its call has ended. A line that starts a call then starts another one.
+        let known = self
+            .tool_calls
+            .get(&change.key())
+            .filter(|call| !(change.starts_call && call.has_ended));
+        let id = match known {
+            Some(call) => call.id.clone(),
             None => {
                 let Some((turn_id, line)) = context.turn_and_line() else {
                     writes.push(self.keep_aside(context, "tool_call", json!(change)));
@@ -297,8 +309,11 @@ impl Recorder {
                 };
                 self.finish_message(&change.session_id, writes);
                 let id = line.row_id(Table::ToolCall);
-                self.tool_calls
-                    .insert(change.agent_tool_id.clone(), id.clone());
+                let call = ToolCallRow {
+                    id: id.clone(),
+                    has_ended: false,
+                };
+                self.tool_calls.insert(change.key(), call);
                 fields = self.new_tool_call(turn_id, context.at, change);
                 id
             }
@@ -319,6 +334,9 @@ impl Recorder {
         if let Some(is_running) = change.is_running() {
             let ended_at = (!is_running).then_some(context.at);
             fields.insert("ended_at".to_string(), json!(ended_at));
+            if let Some(call) = self.tool_calls.get_mut(&change.key()) {
+                call.has_ended = !is_running;
+            }
         }
         if !change.extra.is_empty() {
             fields.insert("extra".to_string(), shortened(&change.extra));
@@ -448,7 +466,11 @@ impl Recorder {
         let mut extra = request.extra.clone();
         let mut tool_call_id = None;
         if let Some(agent_tool_id) = &request.agent_tool_id {
-            tool_call_id = self.tool_calls.get(agent_tool_id);
+            let key = ToolKey {
+                session_id: request.session_id.clone(),
+                agent_tool_id: agent_tool_id.clone(),
+            };
+            tool_call_id = self.tool_calls.get(&key).map(|call| &call.id);
             if tool_call_id.is_none() {
                 extra.insert("toolCallId".to_string(), json!(agent_tool_id));
             }
@@ -737,6 +759,32 @@ mod tests {
         let again = thread.add(tool("t-1", false, Some("in_progress")));
         assert_eq!(fields(&again[0])["ended_at"], Value::Null);
         assert_eq!(thread.add(tool("t-1", false, None)), []);
+    }
+
+    #[test]
+    fn an_id_that_is_used_again_gets_a_row_of_its_own() {
+        let mut thread = Thread::new();
+        thread.add(tool("t-1", true, None));
+        let row_of = |writes: &[RecordWrite]| match &writes[0] {
+            RecordWrite::Row(patch) => patch.id.clone(),
+            other => panic!("not a row: {other:?}"),
+        };
+        let mut in_subagent = tool("t-1", true, None);
+        if let Change::ToolCall(change) = &mut in_subagent {
+            change.session_id = "child".to_string();
+        }
+        assert_eq!(row_of(&thread.add(in_subagent)), "seg-3-tool_call");
+
+        // A line may say again that a call which still runs has started.
+        let again = thread.add(tool("t-1", true, Some("in_progress")));
+        assert_eq!(row_of(&again), "seg-2-tool_call");
+        thread.add(tool("t-1", false, Some("completed")));
+        let late_news = thread.add(tool("t-1", false, Some("completed")));
+        assert_eq!(row_of(&late_news), "seg-2-tool_call");
+        let reused = thread.add(tool("t-1", true, None));
+        assert_eq!(row_of(&reused), "seg-7-tool_call");
+        let ended = thread.add(tool("t-1", false, Some("completed")));
+        assert_eq!(row_of(&ended), "seg-7-tool_call");
     }
 
     #[test]

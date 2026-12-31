@@ -263,24 +263,20 @@ impl Chat<'_> {
         match change {
             Change::Message(_) => true,
             Change::ToolCall(tool_call) => {
-                tool_call.starts_call
-                    && !self
-                        .state
-                        .tools_left_running
-                        .contains(&tool_call.agent_tool_id)
+                tool_call.starts_call && !self.state.tools_left_running.contains(&tool_call.key())
             }
             _ => false,
         }
     }
 
     fn follow_tool_call(&mut self, tool_call: &ToolCallChange) {
-        let id = &tool_call.agent_tool_id;
+        let key = tool_call.key();
         let Some(is_running) = tool_call.is_running() else {
             return;
         };
-        if self.state.tools_left_running.contains(id) {
+        if self.state.tools_left_running.contains(&key) {
             if !is_running {
-                self.state.tools_left_running.remove(id);
+                self.state.tools_left_running.remove(&key);
             }
             return;
         }
@@ -292,9 +288,9 @@ impl Chat<'_> {
                 since: self.now.steady,
                 marked_long: false,
             };
-            turn.tools_running.entry(id.clone()).or_insert(run);
+            turn.tools_running.entry(key).or_insert(run);
         } else {
-            turn.tools_running.remove(id);
+            turn.tools_running.remove(&key);
         }
     }
 
@@ -595,12 +591,10 @@ impl Chat<'_> {
             return;
         };
         let mut changes = Vec::new();
-        for (id, run) in &mut turn.tools_running {
+        for (key, run) in &mut turn.tools_running {
             if !run.marked_long && now.since(run.since) >= limit {
                 run.marked_long = true;
-                changes.push(Change::ToolCallLongRunning {
-                    agent_tool_id: id.clone(),
-                });
+                changes.push(Change::ToolCallLongRunning(key.clone()));
             }
         }
         self.write(None, changes);
