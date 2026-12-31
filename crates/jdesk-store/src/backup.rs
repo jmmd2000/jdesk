@@ -117,7 +117,15 @@ fn daily_copies(directory: &Path) -> Result<Vec<Date>, StoreError> {
     Ok(dates)
 }
 
-/// Reads a date written as `2026-12-31`.
+/// Whether a file's name is that of a daily copy: `2026-12-31.sqlite`, or `2026-12-31.partial` for one half made.
+pub fn is_daily_copy(name: &str) -> bool {
+    name.strip_suffix(".sqlite")
+        .or_else(|| name.strip_suffix(".partial"))
+        .and_then(parse_date)
+        .is_some()
+}
+
+/// Reads a date written as `2026-12-31`, and in no other way.
 fn parse_date(text: &str) -> Option<Date> {
     let mut parts = text.split('-');
     let year: i32 = parts.next()?.parse().ok()?;
@@ -126,7 +134,8 @@ fn parse_date(text: &str) -> Option<Date> {
     if parts.next().is_some() {
         return None;
     }
-    Date::from_calendar_date(year, Month::try_from(month).ok()?, day).ok()
+    let date = Date::from_calendar_date(year, Month::try_from(month).ok()?, day).ok()?;
+    (date.to_string() == text).then_some(date)
 }
 
 /// Picks the daily copies to delete.
@@ -170,6 +179,25 @@ mod tests {
 
     fn test_folder(parent: &tempfile::TempDir) -> DataFolder {
         DataFolder::open(&parent.path().join("jdesk_test")).unwrap()
+    }
+
+    #[test]
+    fn only_the_exact_name_of_a_daily_copy_counts_as_one() {
+        for name in ["2026-12-31.sqlite", "2026-01-02.partial"] {
+            assert!(is_daily_copy(name), "{name}");
+        }
+        for name in [
+            "photos.sqlite",
+            "2026.sqlite",
+            "2026-1-2.sqlite",
+            "+2026-01-02.sqlite",
+            "2026-02-30.sqlite",
+            "2026-12-31-notes.sqlite",
+            "2026-12-31.sqlite.old",
+            "2026-12-31",
+        ] {
+            assert!(!is_daily_copy(name), "{name}");
+        }
     }
 
     #[test]

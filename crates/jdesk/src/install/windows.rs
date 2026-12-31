@@ -3,6 +3,8 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use jdesk_store::is_daily_copy;
+
 use super::files;
 use crate::command;
 use crate::error::HelperError;
@@ -107,7 +109,7 @@ pub struct BackupFolder {
 }
 
 impl BackupFolder {
-    /// Checks the path, and changes nothing. A folder that holds anything but backups is refused,
+    /// Checks the path, and changes nothing. A folder that holds anything but daily copies is refused,
     /// because the installer closes the folder to every other account.
     pub fn check(path: &str) -> Result<BackupFolder, HelperError> {
         let refused = |reason: &str| HelperError::BackupFolder {
@@ -157,8 +159,8 @@ fn is_folder_on_a_drive(path: &str) -> bool {
 fn holds_only_backups(folder: &Path) -> Result<bool, HelperError> {
     for entry in fs::read_dir(folder).map_err(HelperError::io("list", folder))? {
         let path = entry.map_err(HelperError::io("list", folder))?.path();
-        let extension = path.extension().and_then(|extension| extension.to_str());
-        if !matches!(extension, Some("sqlite" | "partial")) {
+        let name = path.file_name().and_then(|name| name.to_str());
+        if !path.is_file() || !name.is_some_and(is_daily_copy) {
             return Ok(false);
         }
     }

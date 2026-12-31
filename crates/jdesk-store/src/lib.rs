@@ -15,7 +15,7 @@ mod testing;
 mod trace;
 mod write;
 
-pub use backup::run_daily_backup;
+pub use backup::{is_daily_copy, run_daily_backup};
 pub use content::ContentStore;
 pub use database::{Database, MetaKey};
 pub use error::StoreError;

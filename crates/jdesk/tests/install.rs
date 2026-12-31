@@ -366,8 +366,11 @@ fn a_refused_backup_folder_changes_nothing() {
     let computer = Computer::new();
     fs::create_dir(computer.path("drive_d/photos")).unwrap();
     fs::write(computer.path("drive_d/photos/one.jpg"), "").unwrap();
+    // Another program's databases.
+    fs::create_dir(computer.path("drive_d/albums")).unwrap();
+    fs::write(computer.path("drive_d/albums/albums.sqlite"), "").unwrap();
 
-    for folder in [r"D:\", r"D:\photos"] {
+    for folder in [r"D:\", r"D:\photos", r"D:\albums"] {
         let output = computer.try_install(&["--backup", folder]);
         assert!(!output.status.success());
         assert!(error_text(&output).contains("can't be the backup folder"));
@@ -375,6 +378,14 @@ fn a_refused_backup_folder_changes_nothing() {
 
     assert_eq!(computer.snapshot(), Vec::new());
     assert!(!computer.text("calls").contains("powershell.exe"));
+}
+
+#[test]
+fn a_folder_with_daily_copies_is_accepted() {
+    let computer = Computer::new();
+    fs::create_dir(computer.path("drive_d/jdesk backup")).unwrap();
+    fs::write(computer.path("drive_d/jdesk backup/2026-12-30.sqlite"), "").unwrap();
+    computer.install();
 }
 
 #[test]

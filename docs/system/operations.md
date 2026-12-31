@@ -53,7 +53,7 @@ Run this in a WSL terminal, as a normal user:
 make install BACKUP='D:\jdesk backup'
 ```
 
-`BACKUP` is a full Windows path to a new or empty folder. Pick a drive on another disk from the one that holds WSL. A later install without `BACKUP` keeps the folder already set. With none ever set, the backups stay inside the data folder.
+`BACKUP` is a full Windows path to a folder that is new, empty or holds only jdesk's daily copies. Pick a drive on another disk from the one that holds WSL. A later install without `BACKUP` keeps the folder already set. With none ever set, the backups stay inside the data folder.
 
 The WSL setting takes effect when WSL next starts: after `wsl --shutdown` in PowerShell, or after a restart of Windows.
 
