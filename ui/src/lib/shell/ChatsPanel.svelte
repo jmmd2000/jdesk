@@ -1,6 +1,6 @@
 <script lang="ts">
   import { tick } from "svelte";
-  import { groupChats, moveGroup, type ChatGroup, type Grouping } from "$lib/chats/groups";
+  import { groupChats, groupings, moveGroup, type ChatGroup, type Grouping } from "$lib/chats/groups";
   import { agentNames } from "$lib/chats/labels";
   import { listEntries } from "$lib/chats/listEntries";
   import { clock } from "$lib/clock.svelte";
@@ -13,12 +13,11 @@
   import { helper } from "$lib/helper.svelte";
   import ChatLink from "./ChatLink.svelte";
   import Panel from "./Panel.svelte";
-  import { chatList } from "./chatList.svelte";
+  import { chatList, chooseGrouping } from "./chatList.svelte";
   import { groupDrag } from "./groupDrag.svelte";
   import { panelLayout } from "./panelLayout.svelte";
 
-  const groupingNames: Record<Grouping, string> = { project: "Project", state: "State" };
-  const groupings: Grouping[] = ["project", "state"];
+  const groupingNames: Record<Grouping, string> = { project: "Project", agent: "Agent", state: "State" };
 
   const minute = $derived(clock.minute);
   const groups = $derived.by(() => {
@@ -29,7 +28,7 @@
   const foldedCount = $derived(groups.filter(group => chatList.foldedGroups.includes(group.key)).length);
 
   const menuItems: MenuItem[] = $derived([
-    ...groupings.map((grouping): MenuItem => ({ type: "choice", label: groupingNames[grouping], isChosen: grouping === chatList.grouping, choose: () => (chatList.grouping = grouping) })),
+    ...groupings.map((grouping): MenuItem => ({ type: "choice", label: groupingNames[grouping], isChosen: grouping === chatList.grouping, choose: () => chooseGrouping(grouping) })),
     { type: "line" },
     { type: "action", label: "Collapse all groups", icon: "collapse", isDisabled: foldedCount === groups.length, run: () => (chatList.foldedGroups = groups.map(group => group.key)) },
     { type: "action", label: "Expand all groups", icon: "expand", isDisabled: foldedCount === 0, run: () => (chatList.foldedGroups = []) },
@@ -52,7 +51,7 @@
     }
   }
 
-  /** The states have a fixed order. */
+  /** The agents and the states have a fixed order. */
   const canMove = $derived(chatList.grouping === "project" && groups.length > 1);
   let menu = $state.raw<{ group: ChatGroup; place: MenuPlace } | null>(null);
 
@@ -130,7 +129,7 @@
       {#if !isFolded}
         <ul>
           {#each group.entries as entry (entry.id)}
-            <li><ChatLink {entry} now={minute} hasTwoLines={chatList.grouping === "state"} /></li>
+            <li><ChatLink {entry} now={minute} hasTwoLines={chatList.grouping !== "project"} /></li>
           {/each}
         </ul>
       {/if}
