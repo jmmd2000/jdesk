@@ -7,11 +7,12 @@ use axum::extract::ws::{CloseFrame, Message, WebSocket, close_code};
 use jdesk_core::api::{
     API_VERSION, ArtefactOpenParams, ArtefactSetScriptsParams, ArtefactsListParams,
     ChangesSinceParams, ChatArtefactsParams, ChatChangesParams, ChatHistoryParams,
-    ChatHistoryReply, ChatSubagentsParams, ChatsListParams, Done, ErrorBody, ErrorCode, ErrorData,
-    ErrorMessage, HelloParams, HelloReply, HelperEvent, HelperMessage, LayoutGetParams,
-    LayoutGetReply, LayoutSetParams, METHODS, Method, OutsideFollowParams, Protocol, ReplyMessage,
-    RequestID, RequestMessage, SearchFindParams, ServersListParams, ServersRemoveParams,
-    ServersSaveParams, SettingsGetParams, SettingsSetParams, UsageGetParams, UsageGetReply,
+    ChatHistoryReply, ChatServersParams, ChatServersReply, ChatSubagentsParams, ChatsListParams,
+    Done, ErrorBody, ErrorCode, ErrorData, ErrorMessage, HelloParams, HelloReply, HelperEvent,
+    HelperMessage, LayoutGetParams, LayoutGetReply, LayoutSetParams, METHODS, Method,
+    OutsideFollowParams, Protocol, ReplyMessage, RequestID, RequestMessage, SearchFindParams,
+    ServersListParams, ServersRemoveParams, ServersSaveParams, SettingsGetParams,
+    SettingsSetParams, UsageGetParams, UsageGetReply,
 };
 use jdesk_core::record::{Layout, Patch, Table};
 use jdesk_store::ListPlace;
@@ -281,6 +282,13 @@ async fn call(
                 .read(move |reader| reader.changes(params.change, limit));
             let reply = read.await.map_err(|error| failed(api, &error))?;
             result::<ChangesSinceParams>(api, &reply)
+        }
+        ChatServersParams::NAME => {
+            let ChatServersParams { chat_id } = params(request)?;
+            let servers = api.chats.servers(&chat_id).await;
+            let servers = servers.map_err(|error| failed(api, &error))?;
+            let servers = servers.ok_or_else(unknown_chat)?;
+            result::<ChatServersParams>(api, &ChatServersReply { servers })
         }
         SearchFindParams::NAME => {
             let SearchFindParams { text, limit } = params(request)?;

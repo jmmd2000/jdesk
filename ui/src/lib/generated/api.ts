@@ -42,6 +42,7 @@ export interface Methods {
   "outside.read": { params: OutsideReadParams; result: OutsideReadReply };
   "outside.follow": { params: OutsideFollowParams; result: Done };
   "outside.fork": { params: OutsideForkParams; result: Done };
+  "chat.servers": { params: ChatServersParams; result: ChatServersReply };
   "servers.list": { params: ServersListParams; result: ServersListReply };
   "servers.save": { params: ServersSaveParams; result: Done };
   "servers.remove": { params: ServersRemoveParams; result: Done };
@@ -507,6 +508,30 @@ export type OutsideFollowParams = {
 
 /** Goes on with a chat from outside in a copy of its session, which jdesk runs. */
 export type OutsideForkParams = { chat_id: string };
+
+/** Asks for the MCP servers of a chat: the ones that its agent last started with, and the ones it has called. */
+export type ChatServersParams = { chat_id: string };
+
+export type ChatServersReply = { servers: Array<ChatServer> };
+
+/** One MCP server of a chat. */
+export type ChatServer = {
+  name: string;
+  /** Null for a server that is known only by its calls, such as one of a plugin. */
+  origin: ServerOrigin | null;
+  /** Null when the agent has told nothing of it. */
+  state: ServerState | null;
+  /** The tools that the chat has called, the most used first. */
+  tools: Array<CalledTool>;
+};
+
+/** Where a server of a chat is from. */
+export type ServerOrigin = "agent" | "jdesk";
+
+/** What an agent tells of a server that it can't use. */
+export type ServerState = "failed" | "needs_sign_in";
+
+export type CalledTool = { name: string; calls: number };
 
 /** Asks for the user's list of MCP servers. */
 export type ServersListParams = Record<symbol, never>;

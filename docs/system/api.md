@@ -67,6 +67,7 @@ The first message must be `hello`. After an error to it, the helper closes the s
 | `approval.answer`      | `id`, `option_id`                                                                                           | Nothing                                                 |
 | `question.answer`      | `id`, `answer`                                                                                              | Nothing                                                 |
 | `summary.write`        | `chat_id`                                                                                                   | Nothing                                                 |
+| `chat.servers`         | `chat_id`                                                                                                   | `servers`                                               |
 | `outside.refresh`      | Nothing                                                                                                     | `failed`                                                |
 | `outside.read`         | `id`                                                                                                        | `chat_id`                                               |
 | `outside.follow`       | `chat_id` or null                                                                                           | Nothing                                                 |
@@ -173,6 +174,8 @@ The user's own list. See [MCP servers](mcp-servers.md) for what an agent gets of
 - **`servers.list`** gives the servers in the order they were added. The `value` of a secret is null.
 - **`servers.save`** adds a server, or replaces the one with the same `id`. The client makes the ID of a new one. A `value` of null keeps the text that the server has under that name. A server that can't be used gets `bad_params` with the reason in words.
 - **`servers.remove`** takes one off the list. One that is not there changes nothing.
+
+`chat.servers` gives the servers of one chat, with how often it has called each tool. See [the servers of a chat](mcp-servers.md#the-servers-of-a-chat).
 
 ### Usage figures
 

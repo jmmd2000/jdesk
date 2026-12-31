@@ -9,6 +9,7 @@ use ts_rs::TS;
 
 use crate::artefact::{Artefact, ArtefactVersion};
 use crate::attachment::Attachment;
+use crate::mcp_use::StartedServer;
 use crate::options::{SessionOptions, SlashCommand};
 
 /// One row of any table, with the table's name beside it.
@@ -312,6 +313,10 @@ pub struct Segment {
     #[serde(default, skip_serializing)]
     #[ts(skip)]
     pub fork_of: Option<String>,
+    /// The MCP servers that the agent started with. The helper's own.
+    #[serde(default, skip_serializing)]
+    #[ts(skip)]
+    pub servers: Option<Vec<StartedServer>>,
     pub read_cursor: Option<String>,
     /// True when a read did not reach the chat's first message.
     pub read_short: bool,

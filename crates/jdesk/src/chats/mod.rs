@@ -25,6 +25,7 @@ use jdesk_core::agent::Agent as AgentRules;
 use jdesk_core::api::{AgentChoice, ChatStartParams, FolderInspectReply, HandoverPreview};
 use jdesk_core::change::{Answer, RecordWrite};
 use jdesk_core::chat::{CancelTarget, Event, Refused};
+use jdesk_core::mcp_use::{ChatServer, chat_servers};
 use jdesk_core::options::{ChosenOptions, Offer, OptionKind, SessionOptions, stored_commands};
 use jdesk_core::record::{Agent, ChatStatus, HoldReason, Patch, SegmentSource, Table};
 use jdesk_core::standing_question::{answer_prompt_id, answer_text};
@@ -434,6 +435,24 @@ impl Chats {
     pub async fn release_queue(&self, chat_id: &str) -> Result<(), ChatError> {
         self.ask(chat_id, |reply| Request::ReleaseQueue { reply })
             .await
+    }
+
+    /// The MCP servers of a chat. `None` when there is no such chat.
+    pub async fn servers(&self, chat_id: &str) -> Result<Option<Vec<ChatServer>>, HelperError> {
+        let id = chat_id.to_string();
+        let read = self
+            .services
+            .readers
+            .read(move |reader| Ok((reader.resume_point(&id)?, reader.server_calls(&id)?)));
+        let (resume, calls) = read.await?;
+        let Some(ResumePoint { segment, .. }) = resume else {
+            return Ok(None);
+        };
+        let calls = calls
+            .into_iter()
+            .filter_map(|(agent, call)| agents::reader(agent).server_call(&call));
+        let started = segment.servers.unwrap_or_default();
+        Ok(Some(chat_servers(&started, &segment.extra, calls)))
     }
 
     /// Has the chat's agent write a summary. It wakes a chat that sleeps.

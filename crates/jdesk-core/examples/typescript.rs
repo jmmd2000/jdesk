@@ -4,6 +4,7 @@ use jdesk_core::api::*;
 use jdesk_core::artefact::*;
 use jdesk_core::attachment::*;
 use jdesk_core::mcp_server::*;
+use jdesk_core::mcp_use::*;
 use jdesk_core::options::*;
 use jdesk_core::quota::*;
 use jdesk_core::record::*;
@@ -58,6 +59,7 @@ fn main() {
     print_method::<OutsideReadParams>(&config);
     print_method::<OutsideFollowParams>(&config);
     print_method::<OutsideForkParams>(&config);
+    print_method::<ChatServersParams>(&config);
     print_method::<ServersListParams>(&config);
     print_method::<ServersSaveParams>(&config);
     print_method::<ServersRemoveParams>(&config);
@@ -132,6 +134,12 @@ fn main() {
     print_type::<OutsideReadReply>(&config);
     print_type::<OutsideFollowParams>(&config);
     print_type::<OutsideForkParams>(&config);
+    print_type::<ChatServersParams>(&config);
+    print_type::<ChatServersReply>(&config);
+    print_type::<ChatServer>(&config);
+    print_type::<ServerOrigin>(&config);
+    print_type::<ServerState>(&config);
+    print_type::<CalledTool>(&config);
     print_type::<ServersListParams>(&config);
     print_type::<ServersListReply>(&config);
     print_type::<ServersSaveParams>(&config);

@@ -171,6 +171,22 @@ const mcpServer = z.object({
 });
 export type McpServer = z.infer<typeof mcpServer>;
 
+/**
+ * An MCP server that a chat's agent started with, or that the chat has called.
+ * - `origin`: null for one that is known only by its calls.
+ * - `state`: null when the agent has told nothing of it.
+ * - `tools`: only the ones that the chat has called, the most used first.
+ */
+const chatServer = z.object({
+  name: z.string(),
+  origin: z.enum(["agent", "jdesk"]).nullable(),
+  state: z.enum(["failed", "needs_sign_in"]).nullable(),
+  tools: z.array(z.object({ name: z.string(), calls: z.number().int().positive() })),
+});
+export type ChatServer = z.infer<typeof chatServer>;
+
+export const chatServersReply = z.object({ servers: z.array(chatServer) });
+
 export const serversListReply = z.object({ servers: z.array(mcpServer) });
 
 /** How a new chat starts. A null model is the one of the last chat, and a null effort level the one that its agent used last. */

@@ -20,6 +20,7 @@ It works with the helper, and shows only what that helper has. See [Parts the he
 | `lib/components`   | Buttons, badges, icons, menus, notices and the chip of an attached file                                                                                                                                                                                                                      | Know nothing about chats   |
 | `lib/shell`        | The docks, the rules of the layout, the top bar, the chat list panel and the not-connected screen                                                                                                                                                                                            |                            |
 | `lib/usage`        | The Usage panel and what it reads from a plan's figures                                                                                                                                                                                                                                      |                            |
+| `lib/mcp`          | The MCP panel                                                                                                                                                                                                                                                                                |
 | `lib/changes`      | The Changes panel, the full view and the reader of diffs                                                                                                                                                                                                                                     |                            |
 | `lib/artefacts`    | The Artefacts panel, the pane that shows one, its versions, the frame for HTML and the gallery                                                                                                                                                                                               |                            |
 | `lib/chat`         | The chat view and what it draws                                                                                                                                                                                                                                                              |                            |
@@ -69,6 +70,7 @@ The reply to `hello` names every method that the helper answers. `lib/data/featu
 | --------- | ---------------------- | ---------------------------------------------------------------- |
 | Archive   | `chat.archive`         | No link, and no menu in a chat                                   |
 | Handover  | `chat.previewHandover` | The model picker of a chat lists only its own agent              |
+| MCP       | `chat.servers`         | No MCP panel                                                     |
 | Summaries | `summary.write`        | No Summary panel                                                 |
 | Outside   | `outside.refresh`      | No refresh button                                                |
 | Search    | `search.find`          | Find looks in the titles only                                    |
@@ -269,6 +271,10 @@ sequenceDiagram
 
 A new chat in a project shows the project's newest summary over the message box, from whichever chat wrote it. It goes out with the first message, unless it is removed. It is then in the thread, folded under "Summary". The helper hides the secrets in a summary when it saves it.
 
+## MCP servers of a chat
+
+The MCP panel lists the servers of the open chat, in groups by where each is from, with the tools that the chat has called. It asks for `chat.servers` again when the chat's state changes and at each new tool call, unless it is folded. "Settings" leads to jdesk's own list. See [MCP servers](mcp-servers.md#the-servers-of-a-chat) for what an agent tells.
+
 ## Subagents
 
 A lane holds the work of one subagent. Closed, it has the subagent's title, model, state and time, and one line: what it does now, or the first line of its answer. Open, it has the prompt, the work in the order it came, and the answer. A subagent without a title is named by the first line of its prompt. The call that started it, which has the same `agent_tool_id`, is not drawn beside it.
@@ -406,7 +412,7 @@ The rest `renderMarkdown` draws with marked and cleans with DOMPurify, which all
 
 ## Panels
 
-A panel is one component that draws itself inside `Panel`. There are six: Chats, Usage, Subagents, Changes, Artefacts and Summary. Each one sits in the left, right or bottom dock.
+A panel is one component that draws itself inside `Panel`. There are seven: Chats, Usage, Subagents, Changes, Artefacts, Summary and MCP. Each one sits in the left, right or bottom dock.
 
 | Action           | With the pointer        | With the keyboard or by touch                                               |
 | ---------------- | ----------------------- | --------------------------------------------------------------------------- |

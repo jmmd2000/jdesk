@@ -18,7 +18,7 @@ The build is under way. The parts under In progress are not ready to use yet.
 - **Desk:** every chat in one table, with the ones that wait for an answer first.
 - **Archive:** a chat is kept until it is archived or deleted by hand.
 - **Private address:** the interface opens only on this PC, after a sign-in with a one-time address from `jdesk open`.
-- **MCP servers:** one list, added once, that every agent gets. No agent's own config is changed.
+- **MCP servers:** one list, added once, that every agent gets. No agent's own config is changed. A panel shows the servers of a chat and how often it has called each tool.
 - **Settings:** the model, effort level and mode that new chats start with, the theme, and when a chat sleeps.
 - **Trusted folders:** a folder's hooks and MCP servers run only after a yes to the exact list.
 - **Artefacts:** each version of a file that an agent makes to be looked at is kept, and an HTML one is shown with no network.

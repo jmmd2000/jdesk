@@ -49,6 +49,24 @@ A server is left out when the agent has one of the same name, or one with the sa
 - Servers that come with a plugin of an agent are not looked for. A server that is there too can then show twice.
 - A file that can't be read or understood counts as one with no servers. The log names it, without its text.
 
+## The servers of a chat
+
+`chat.servers` joins three things, and the MCP panel shows them:
+
+- **The servers the agent started with.** `segment.servers` keeps their names, and whether each is from the agent's own config or from jdesk's list. It is written at each start. A chat that has not started since the column was added has none.
+- **What the agent tells of them.** It goes in the segment's `extra` as `server_states`, and a new start clears it.
+- **The calls.** `server_call` in the agent's trait finds the server and the tool in a stored tool call. The calls of every agent the chat has had count. A call that was refused doesn't. A server that is known only by its calls, such as one of a plugin, has no `origin`.
+
+| Agent       | Tells of a server that it can't use                                                                    | A call to a tool                                        |
+| ----------- | ------------------------------------------------------------------------------------------------------ | ------------------------------------------------------- |
+| Claude      | One from jdesk's list that failed or needs a sign-in, as `mcpServerStatus` in the `_meta` of a message | `toolName` is `mcp__<server>__<tool>`                   |
+| Codex       | One from jdesk's list that failed, as a failed tool call whose ID starts with `mcp_startup.`           | `is_mcp_tool_call`, and the title is `<server>: <tool>` |
+| Antigravity | Nothing                                                                                                | The tool is `call_mcp_tool`, with both names in `args`  |
+
+No agent says over ACP that a server works, or lists the tools of one. So a server with no state is shown without one, and only the tools that were called are named.
+
+A reply has names and counts only. No address, command, header or variable is in it.
+
 ## Secrets
 
 A secret leaves `servers.json` for one place only: the request that opens a session.

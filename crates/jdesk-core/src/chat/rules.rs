@@ -10,6 +10,7 @@ use crate::change::{
     UsageChange, Write,
 };
 use crate::line::LinePlace;
+use crate::mcp_use::no_states;
 use crate::record::{CancelStep, HoldReason, Table, TurnKind, TurnStatus};
 use crate::standing_question::{answer_prompt_id, is_answer_prompt};
 
@@ -106,7 +107,7 @@ impl Chat<'_> {
         self.state.last_tick = Some(self.now);
         // The segment that is opened next says whether something goes before the first prompt.
         self.state.handover = None;
-        self.write(None, vec![Change::LastError(None)]);
+        self.write(None, vec![Change::LastError(None), no_states()]);
         self.effects.push(Effect::StartAgent {
             process: self.state.process,
             options,

@@ -13,6 +13,7 @@ use jdesk_core::chat::{
 };
 use jdesk_core::handover::{LONGEST_HANDOVER, Reason, handover_text};
 use jdesk_core::line::LinePlace;
+use jdesk_core::mcp_use::StartedServer;
 use jdesk_core::options::OptionKind;
 use jdesk_core::record::{Chat, Patch, SegmentSource, Table};
 use jdesk_core::recorder::Recorder;
@@ -144,6 +145,8 @@ struct Awake {
     artefacts: PathBuf,
     /// The MCP servers that the agent lacks. They stay the same until the chat sleeps.
     servers: Vec<Value>,
+    /// Every MCP server that it starts with.
+    started: Vec<StartedServer>,
     /// Set once the session is open. Dropping it closes the agent's input.
     connection: Option<Connection>,
     /// Set once the start is carried out.
@@ -722,8 +725,14 @@ impl ChatTask {
             .open_chat_artefacts(&self.id)
             .map_err(HelperError::Store)?;
         let folder = Path::new(&resume.chat.folder);
-        let HandedServers { servers, secrets } =
-            self.services.servers.hand_to(&agent, folder).await?;
+        let HandedServers {
+            servers,
+            started,
+            secrets,
+        } = self.services.servers.hand_to(&agent, folder).await?;
+        let fields = json!({ "servers": &started });
+        self.write_row(Table::Segment, &resume.segment.id, fields)
+            .await?;
         let options = start_options(&resume.chat, agent.as_ref());
         self.recorder = recorder(&resume);
         self.awake = Some(Awake {
@@ -734,6 +743,7 @@ impl ChatTask {
             start: resume,
             artefacts,
             servers,
+            started,
             connection: None,
             running: None,
             scope: None,
@@ -763,6 +773,7 @@ impl ChatTask {
             folder: awake.start.chat.folder.clone().into(),
             artefacts: awake.artefacts.clone(),
             servers: awake.servers.clone(),
+            started: awake.started.clone(),
             home: services.environment.home(),
             scope: services.scopes.name(&self.id, process),
             options,

@@ -110,6 +110,8 @@ Some fields of a row are read from other tables with it: `chat.agent`, `chat.sou
 
 `segment.handover_text` is a text that goes to a new session before its first prompt, when the user has seen it. It stays in the helper, and goes from the row once it has been sent.
 
+`segment.servers` has the MCP servers that the agent last started with. It stays in the helper, and `chat.servers` gives its names.
+
 A `quota/status_update` replaces every meter of the pools it is about.
 
 `usage.tokens` holds the counts of the whole turn under `total`. `usage.cost` is what the session has cost up to that turn, as the agent gives it.
@@ -257,3 +259,4 @@ A page is cut at a position or at a change number, never between two rows that s
 | `0023_outside.sql`            | `outside_session` and `segment.fork_of`. Puts the time in `chat_by_activity`            |
 | `0024_settings.sql`           | `settings` and `account.is_signed_in`                                                   |
 | `0025_summary.sql`            | Renames `note` to `summary`, also in `turn.kind` and in the saved layout                |
+| `0026_servers.sql`            | `segment.servers`                                                                       |

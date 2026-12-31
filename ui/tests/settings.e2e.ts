@@ -1,4 +1,5 @@
 import { expect, type Page } from "@playwright/test";
+import { chatIDs } from "./fakeHelper/chats";
 import { expectNoSidewaysScroll, test, watchProblems } from "./page";
 
 let problems: string[];
@@ -58,5 +59,21 @@ test("with summaries off, the panel and the card over a new chat are gone", asyn
   await expect(panel).toBeHidden();
   await page.getByRole("switch", { name: "Summaries" }).click();
   await expect(panel).toBeVisible();
+  expect(problems).toEqual([]);
+});
+
+test("the MCP panel tells of the servers of the open chat and leads to the list in the settings", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1500 });
+  await page.goto(`/chat/${chatIDs.tideAlerts}`);
+  const panel = page.getByRole("region", { name: "MCP", exact: true });
+  const ownServers = panel.getByRole("region", { name: "Codex's config" });
+  await expect(ownServers.getByText("read_entries")).toBeVisible();
+  await expect(ownServers.getByText("12 calls")).toBeVisible();
+  await expect(panel.getByRole("region", { name: "jdesk's list" }).getByText("Didn't start")).toBeVisible();
+
+  await page.goto(`/chat/${chatIDs.long}`);
+  await expect(panel.getByText("None known")).toBeVisible();
+  await panel.getByRole("button", { name: "Settings" }).click();
+  await expect(page.getByRole("region", { name: "MCP servers" })).toBeInViewport();
   expect(problems).toEqual([]);
 });

@@ -338,3 +338,91 @@ fn a_broken_list_is_named_without_its_text_and_is_not_written_over() {
     assert!(log.contains("servers.json can't be understood"), "{log}");
     assert!(!log.contains(HEADER_TOKEN));
 }
+
+/// A call to a tool of a server, in the shape that each agent gives it.
+fn server_call(agent: &str, id: &str, server: &str, tool: &str) -> Value {
+    let own = match agent {
+        "claude" => json!({
+            "title": format!("{server}: {tool}"),
+            "_meta": { "claudeCode": { "toolName": format!("mcp__{server}__{tool}") } },
+        }),
+        "codex" => json!({
+            "title": format!("{server}: {tool}"),
+            "rawInput": { "server": server, "tool": tool, "arguments": {} },
+            "_meta": { "is_mcp_tool_call": true },
+        }),
+        _ => json!({
+            "title": format!("MCP Tool {tool}"),
+            "name": "call_mcp_tool",
+            "args": { "Arguments": {}, "ServerName": server, "ToolName": tool },
+        }),
+    };
+    let mut call = json!({ "sessionUpdate": "tool_call", "toolCallId": id, "kind": "other", "status": "completed" });
+    call.as_object_mut()
+        .unwrap()
+        .extend(own.as_object().unwrap().clone());
+    json!({ "update": call })
+}
+
+#[test]
+fn a_chat_tells_its_servers_and_how_often_it_has_called_them() {
+    let home = tempfile::tempdir().unwrap();
+    let own = r#"{ "mcpServers": {
+        "tides": { "command": "my-tides", "env": { "A": "a-hidden-value" } },
+        "asleep": { "serverUrl": "https://asleep.example", "disabled": true }
+    } }"#;
+    let of_claude = r#"{ "mcpServers": { "tides": { "command": "my-tides", "env": { "A": "a-hidden-value" } } } }"#;
+    fs::write(home.path().join(".claude.json"), of_claude).unwrap();
+    fs::create_dir_all(home.path().join(".gemini/config")).unwrap();
+    fs::write(home.path().join(".gemini/config/mcp_config.json"), own).unwrap();
+    fs::create_dir_all(home.path().join(".codex")).unwrap();
+    let own = "[mcp_servers.tides]\ncommand = \"my-tides\"\n[mcp_servers.asleep]\ncommand = \"x\"\nenabled = false\n";
+    fs::write(home.path().join(".codex/config.toml"), own).unwrap();
+    let mut desk = open(home.path());
+    save(
+        &mut desk,
+        &http_server("one", "notes", "https://notes.example/mcp"),
+    );
+    // How each agent tells of a server from the client that did not start. Antigravity tells nothing.
+    let failed = |agent: &str| match agent {
+        "claude" => json!({ "update": {
+            "sessionUpdate": "agent_message_chunk", "content": { "type": "text", "text": "It failed." },
+            "_meta": { "claudeCode": { "kind": "mcpServerStatus", "server": "notes", "status": "failed" } },
+        } }),
+        "codex" => json!({ "update": {
+            "sessionUpdate": "tool_call", "toolCallId": "mcp_startup.notes.6d0c", "kind": "other",
+            "title": "mcp__notes__startup", "status": "failed",
+        } }),
+        _ => says("Nothing to tell."),
+    };
+    for (agent, state) in [
+        ("claude", json!("failed")),
+        ("codex", json!("failed")),
+        ("antigravity", Value::Null),
+    ] {
+        let call = |id, server, tool| server_call(agent, id, server, tool);
+        let mut refused = call("5", "tides", "read");
+        refused["update"]["status"] = json!("cancelled");
+        let script = json!({ "prompts": { "Hello": [
+            refused,
+            failed(agent), call("1", "tides", "read"), call("2", "tides", "list"), call("3", "tides", "list"),
+            call("4", "plugin_lamps", "light"), ends(),
+        ] } });
+        let id = desk.start_chat_with(agent, &script, "Hello");
+        desk.wait_until(|desk| desk.statuses(&id) == ["ended"]);
+        let reply = desk.client.result("chat.servers", json!({ "chat_id": id }));
+        let tides = json!([{ "name": "list", "calls": 2 }, { "name": "read", "calls": 1 }]);
+        let mut expected = vec![
+            json!({ "name": "tides", "origin": "agent", "state": null, "tools": tides }),
+            json!({ "name": "notes", "origin": "jdesk", "state": state, "tools": [] }),
+        ];
+        expected.push(json!({ "name": "plugin_lamps", "origin": null, "state": null, "tools": [{ "name": "light", "calls": 1 }] }));
+        assert_eq!(reply["servers"], json!(expected), "{agent}");
+        assert!(!reply.to_string().contains("a-hidden-value"));
+    }
+    let unknown = desk
+        .client
+        .ask("chat.servers", json!({ "chat_id": "none" }));
+    assert_eq!(unknown["error"]["data"]["code"], "unknown_chat");
+    desk.close();
+}

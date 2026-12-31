@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use jdesk_core::api::{ChangesSinceReply, ChatHistoryReply, ChatRowsReply, ChatsListReply};
 use jdesk_core::handover::{Past, Said};
+use jdesk_core::mcp_use::StoredCall;
 use jdesk_core::record::{Agent, Chat, Layout, QueuedPrompt, Role, Row, Segment, Summary, Table};
 use jdesk_core::recorder::NextPositions;
 use rusqlite::{Connection, OpenFlags, OptionalExtension};
@@ -406,6 +407,28 @@ impl Reader {
             chat,
             segment,
         }))
+    }
+
+    /// The calls of the chat that may be to a tool of an MCP server, each with its agent. One that was refused is left out.
+    pub fn server_calls(&self, chat_id: &str) -> Result<Vec<(Agent, StoredCall)>, StoreError> {
+        let mut query = self.connection.prepare_cached(
+            "SELECT segment.agent, tool_call.title, tool_call.extra FROM tool_call
+             JOIN turn ON turn.id = tool_call.turn_id JOIN segment ON segment.id = turn.segment_id
+             WHERE tool_call.chat_id = ?1 AND tool_call.status != 'cancelled' AND NOT segment.hidden
+               AND tool_call.extra LIKE '%mcp%'",
+        )?;
+        let mut rows = query.query([chat_id])?;
+        let mut calls = Vec::new();
+        while let Some(row) = rows.next()? {
+            let (agent, extra): (String, String) = (row.get(0)?, row.get(2)?);
+            let call = StoredCall {
+                title: row.get(1)?,
+                extra: serde_json::from_str(&extra).map_err(StoreError::BadRow)?,
+            };
+            let agent = serde_json::from_value(Value::from(agent)).map_err(StoreError::BadRow)?;
+            calls.push((agent, call));
+        }
+        Ok(calls)
     }
 
     /// The chat's newest summary, unless summaries are off, and what the user and the agent said last. The messages stop once they have `bytes` bytes.

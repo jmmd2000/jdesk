@@ -21,6 +21,8 @@ pub struct OwnServer {
     pub name: String,
     /// In the form that `comparable_address` gives. `None` for a server that is a program.
     pub address: Option<String>,
+    /// False for one that is switched off in the config.
+    pub is_on: bool,
 }
 
 type Entries = BTreeMap<String, Entry>;
@@ -31,6 +33,10 @@ struct Entry {
     /// What Antigravity calls it.
     #[serde(rename = "serverUrl")]
     server_url: Option<String>,
+    /// How Codex switches a server off.
+    enabled: Option<bool>,
+    /// How Antigravity does.
+    disabled: Option<bool>,
 }
 
 #[derive(Deserialize)]
@@ -76,6 +82,7 @@ fn own_servers(entries: Option<Entries>) -> Vec<OwnServer> {
     entries
         .map(|(name, entry)| OwnServer {
             name,
+            is_on: entry.enabled != Some(false) && entry.disabled != Some(true),
             address: entry
                 .url
                 .or(entry.server_url)
@@ -107,6 +114,7 @@ mod tests {
         OwnServer {
             name: name.to_string(),
             address: address.map(str::to_string),
+            is_on: true,
         }
     }
 
@@ -151,12 +159,16 @@ mod tests {
             bearer_token_env_var = "NOTES_TOKEN"
             [mcp_servers.tides]
             command = "tide-server"
+            enabled = false
             [mcp_servers.tides.env]
             A = "b"
         "#;
         let expected = [
             own("notes", Some("https://example.com/mcp")),
-            own("tides", None),
+            OwnServer {
+                is_on: false,
+                ..own("tides", None)
+            },
         ];
         assert_eq!(own_servers_in_toml(config).unwrap(), expected);
     }

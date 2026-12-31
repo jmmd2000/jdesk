@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 use crate::change::{Change, NewRequest, PromptEnd};
 use crate::chat::Event;
 use crate::line::{RawLine, SentRequests};
+use crate::mcp_use::{ServerCall, StoredCall};
 use crate::options::OptionChoice;
 use crate::own_server::{OwnServer, ServerFiles, own_servers_in_json};
 use crate::quota::MeterNews;
@@ -93,6 +94,9 @@ pub trait Agent: Send + Sync {
     /// The servers that one of `server_files` names for a chat in the first of `folders`. The others are the folders
     /// above it that count. `None` when the text can't be understood.
     fn own_servers(&self, text: &str, folders: &[String]) -> Option<Vec<OwnServer>>;
+
+    /// The tool of an MCP server that a call was to. `None` for a call to another tool.
+    fn server_call(&self, call: &StoredCall) -> Option<ServerCall>;
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -349,6 +353,10 @@ impl Agent for StandardAgent {
 
     fn own_servers(&self, text: &str, folders: &[String]) -> Option<Vec<OwnServer>> {
         own_servers_in_json(text, folders)
+    }
+
+    fn server_call(&self, _call: &StoredCall) -> Option<ServerCall> {
+        None
     }
 }
 

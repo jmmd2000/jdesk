@@ -177,6 +177,7 @@ An agent that works beside the chats, such as one that is asked for its models o
 | `project`              | The one form of a repo's remote address                                                       |
 | `mcp_server`           | One of the user's MCP servers: its check, and what a client, an agent and the trace get of it |
 | `own_server`           | Reads the MCP servers in an agent's own config                                                |
+| `mcp_use`              | The MCP servers of a chat, with what its agent tells of them and its calls                    |
 | `trust`                | Reads the hooks and servers in a settings file                                                |
 | `summary`              | What an agent is asked for a summary                                                          |
 | `handover`             | The text that tells a new session what was said before it                                     |

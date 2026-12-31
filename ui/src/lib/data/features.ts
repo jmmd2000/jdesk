@@ -3,6 +3,7 @@ import type { MethodName } from "$lib/messages/methods";
 /** The parts of the interface that a helper may not have yet, each with a method that it can't do without. */
 export const featureMethods = {
   archive: "chat.archive",
+  chatServers: "chat.servers",
   handover: "chat.previewHandover",
   summaries: "summary.write",
   outside: "outside.refresh",

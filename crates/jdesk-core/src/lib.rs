@@ -13,6 +13,7 @@ pub mod codex;
 pub mod handover;
 pub mod line;
 pub mod mcp_server;
+pub mod mcp_use;
 pub mod options;
 pub mod outside;
 pub mod own_server;

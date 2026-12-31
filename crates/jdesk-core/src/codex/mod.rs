@@ -2,6 +2,7 @@
 
 mod calls;
 mod plan_mode;
+mod servers;
 #[cfg(test)]
 mod tests;
 
@@ -17,6 +18,7 @@ use crate::agent::{
     Account, Agent, AgentCommand, ModeSetting, SignIn, SignInCall, StandardAgent, Translated,
 };
 use crate::line::{RawLine, SentRequests};
+use crate::mcp_use::{ServerCall, StoredCall};
 use crate::options::OptionChoice;
 use crate::own_server::{OwnServer, ServerFiles, own_servers_in_toml};
 use crate::quota::MeterNews;
@@ -146,6 +148,7 @@ impl Agent for CodexAgent {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .translate(line, sent);
+        let translated = servers::add_states(translated);
         self.plan_mode
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -184,5 +187,9 @@ impl Agent for CodexAgent {
 
     fn own_servers(&self, text: &str, _folders: &[String]) -> Option<Vec<OwnServer>> {
         own_servers_in_toml(text)
+    }
+
+    fn server_call(&self, call: &StoredCall) -> Option<ServerCall> {
+        servers::call(call)
     }
 }

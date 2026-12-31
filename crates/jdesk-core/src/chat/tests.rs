@@ -5,6 +5,7 @@ use super::*;
 use crate::change::{
     MessagePiece, SubagentChange, ToolCallChange, ToolKey, TurnClose, UsageChange,
 };
+use crate::mcp_use::no_states;
 use crate::options::{ChosenOptions, SessionOptions};
 use crate::record::{ChatStatus, HoldReason, Role, Table};
 use crate::standing_question::{StandingQuestion, answer_prompt_id};
@@ -308,7 +309,7 @@ fn start_asked_while_asleep() {
             options: options()
         }]
     );
-    assert_eq!(changes(&step), [Change::LastError(None)]);
+    assert_eq!(changes(&step), [Change::LastError(None), no_states()]);
 }
 
 #[test]

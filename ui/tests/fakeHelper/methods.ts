@@ -11,7 +11,7 @@ import { handOver, holdText, previewHandover } from "./handover.ts";
 import { FakeOutside } from "./outside.ts";
 import type { FakeRecord } from "./record.ts";
 import { findText } from "./search.ts";
-import { listServers, removeServer, saveServer } from "./servers.ts";
+import { listServers, readChatServers, removeServer, saveServer } from "./servers.ts";
 import { readSettings, saveSettings } from "./settings.ts";
 import { agentSetups } from "./setup.ts";
 import type { FakeTurns } from "./turns.ts";
@@ -35,6 +35,7 @@ type PartMethod =
   | "chat.subagents"
   | "chat.previewHandover"
   | "chat.handover"
+  | "chat.servers"
   | "servers.list"
   | "servers.save"
   | "servers.remove"
@@ -242,6 +243,7 @@ function partMethods(record: FakeRecord, turns: FakeTurns, news: News): Handlers
       return done;
     },
     "search.find": ({ text, limit }) => findText(record, text, checkLimit(limit)),
+    "chat.servers": ({ chat_id: chatID }) => ({ servers: readChatServers(chatID) }),
     "servers.list": () => ({ servers: listServers() }),
     "servers.save": ({ server }) => {
       saveServer(server);

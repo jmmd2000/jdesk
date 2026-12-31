@@ -95,6 +95,7 @@ pub(crate) fn columns(table: Table) -> &'static [Column] {
             ("handover_text", Text),
             ("source", Text),
             ("fork_of", Text),
+            ("servers", Json),
             ("read_cursor", Text),
             ("read_short", Boolean),
             ("hidden", Boolean),

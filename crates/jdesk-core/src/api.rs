@@ -8,6 +8,7 @@ use ts_rs::TS;
 
 use crate::attachment::Attachment;
 use crate::mcp_server::McpServer;
+use crate::mcp_use::ChatServer;
 use crate::options::{OptionKind, SessionOptions, SlashCommand};
 use crate::quota::QuotaMeter;
 use crate::record::{Agent, Layout, PanelLayout, Role, Row};
@@ -24,7 +25,7 @@ pub trait Method {
 }
 
 /// Every method that the helper answers. One that is not in the list is an unknown one.
-pub const METHODS: [&str; 43] = [
+pub const METHODS: [&str; 44] = [
     HelloParams::NAME,
     ChatsListParams::NAME,
     ChatHistoryParams::NAME,
@@ -57,6 +58,7 @@ pub const METHODS: [&str; 43] = [
     ApprovalAnswerParams::NAME,
     QuestionAnswerParams::NAME,
     SummaryWriteParams::NAME,
+    ChatServersParams::NAME,
     SearchFindParams::NAME,
     OutsideRefreshParams::NAME,
     OutsideReadParams::NAME,
@@ -634,6 +636,23 @@ pub struct SettingsSetParams {
 impl Method for SettingsSetParams {
     const NAME: &'static str = "settings.set";
     type Reply = Done;
+}
+
+/// Asks for the MCP servers of a chat: the ones that its agent last started with, and the ones it has called.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct ChatServersParams {
+    pub chat_id: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+pub struct ChatServersReply {
+    pub servers: Vec<ChatServer>,
+}
+
+impl Method for ChatServersParams {
+    const NAME: &'static str = "chat.servers";
+    type Reply = ChatServersReply;
 }
 
 /// Asks for the user's list of MCP servers.

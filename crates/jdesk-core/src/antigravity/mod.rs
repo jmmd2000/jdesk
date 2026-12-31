@@ -15,6 +15,7 @@ use crate::agent::{
     Account, Agent, AgentCommand, ModeSetting, SignIn, SignInCall, StandardAgent, Translated,
 };
 use crate::line::{RawLine, SentRequests};
+use crate::mcp_use::{ServerCall, StoredCall};
 use crate::options::OptionChoice;
 use crate::own_server::{OwnServer, ServerFiles};
 use crate::quota::MeterNews;
@@ -200,5 +201,18 @@ impl Agent for AntigravityAgent {
 
     fn own_servers(&self, text: &str, folders: &[String]) -> Option<Vec<OwnServer>> {
         self.standard.own_servers(text, folders)
+    }
+
+    /// A server is called through one tool, whose arguments name it.
+    fn server_call(&self, call: &StoredCall) -> Option<ServerCall> {
+        if call.extra.get("name")? != "call_mcp_tool" {
+            return None;
+        }
+        // A long input is cut, and the copy in `args` has every name whole.
+        let arguments = call.extra.get("args")?;
+        Some(ServerCall {
+            server: arguments["ServerName"].as_str()?.to_string(),
+            tool: arguments["ToolName"].as_str()?.to_string(),
+        })
     }
 }

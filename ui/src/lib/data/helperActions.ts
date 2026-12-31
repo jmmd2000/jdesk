@@ -1,4 +1,4 @@
-import type { AgentChoice, AgentSetup, FolderFiles, FolderInspection, FoundText, HandoverPreview, McpServer, SavedSettings, Settings, Usage } from "$lib/messages/replies";
+import type { AgentChoice, AgentSetup, ChatServer, FolderFiles, FolderInspection, FoundText, HandoverPreview, McpServer, SavedSettings, Settings, Usage } from "$lib/messages/replies";
 import type { Agent, Attachment, QuestionAnswer, SavedLayout } from "$lib/messages/rows";
 import type { PickedModel } from "$lib/chats/models";
 import type { HelperClient } from "./helperClient";
@@ -46,6 +46,12 @@ export class HelperActions {
 
   async saveSettings(settings: Settings): Promise<void> {
     await this.client.request("settings.set", { settings });
+  }
+
+  /** The MCP servers of a chat, with how often it has called their tools. */
+  async readChatServers(chatID: string): Promise<ChatServer[]> {
+    const reply = await this.client.request("chat.servers", { chat_id: chatID });
+    return reply.servers;
   }
 
   async listServers(): Promise<McpServer[]> {

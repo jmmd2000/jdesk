@@ -10,6 +10,7 @@ use std::sync::Arc;
 use jdesk_core::agent::Agent;
 use jdesk_core::api::HelperEvent;
 use jdesk_core::mcp_server::{McpServer, ServerError, StoredServer, lacking};
+use jdesk_core::mcp_use::{ServerOrigin, StartedServer};
 use jdesk_core::own_server::OwnServer;
 use jdesk_core::secrets::KnownSecrets;
 use jdesk_store::DataFolder;
@@ -42,6 +43,8 @@ pub struct Servers {
 pub struct HandedServers {
     /// The servers that the agent lacks, as ACP names them.
     pub servers: Vec<Value>,
+    /// Every server that the agent starts with, its own ones first.
+    pub started: Vec<StartedServer>,
     /// The secrets of the whole list. An agent can come upon one that it was not given.
     pub secrets: KnownSecrets,
 }
@@ -102,8 +105,8 @@ impl Servers {
         Ok(())
     }
 
-    /// The servers that an agent lacks in this folder. A list that can't be read is the same as none, so that the chat
-    /// still starts.
+    /// What an agent gets in this folder. A list that can't be read is the same as an empty one, so that the chat still
+    /// starts.
     pub async fn hand_to(
         &self,
         agent: &Arc<dyn Agent>,
@@ -114,12 +117,9 @@ impl Servers {
             Err(error) => {
                 self.log
                     .error(&format!("a chat starts with no MCP servers: {error}"));
-                return Ok(HandedServers::default());
+                Vec::new()
             }
         };
-        if list.is_empty() {
-            return Ok(HandedServers::default());
-        }
         let agent = Arc::clone(agent);
         let folder = folder.to_path_buf();
         let home = self.home.clone();
@@ -133,7 +133,24 @@ impl Servers {
                 .warn(&format!("could not read the MCP servers in {file}"));
         }
         let lacking = lacking(&list, &own.servers);
+        let named = |name: &str, origin| StartedServer {
+            name: name.to_string(),
+            origin,
+        };
+        let mut started: Vec<StartedServer> = Vec::new();
+        for server in own.servers.iter().filter(|server| server.is_on) {
+            // One file can name a server of another.
+            if !started.iter().any(|one| one.name == server.name) {
+                started.push(named(&server.name, ServerOrigin::Agent));
+            }
+        }
+        started.extend(
+            lacking
+                .iter()
+                .map(|server| named(server.name(), ServerOrigin::Jdesk)),
+        );
         Ok(HandedServers {
+            started,
             servers: lacking.into_iter().map(StoredServer::to_acp).collect(),
             secrets: KnownSecrets::new(list.iter().flat_map(StoredServer::secrets)),
         })

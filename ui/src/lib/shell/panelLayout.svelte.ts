@@ -12,6 +12,7 @@ function absentPanels(): PanelID[] {
   const absent: PanelID[] = [];
   if (!helper.offers("subagents")) absent.push("subagents");
   if (!helper.offers("summaries") || !helperSettings.hasSummaries) absent.push("summary");
+  if (!helper.offers("chatServers")) absent.push("mcp");
   return absent;
 }
 
