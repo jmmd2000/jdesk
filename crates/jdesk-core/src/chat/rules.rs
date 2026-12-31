@@ -1,0 +1,602 @@
+use std::collections::BTreeMap;
+use std::mem::discriminant;
+use std::time::Duration;
+
+use super::{
+    Alert, ChatState, Clocks, Effect, Event, Limits, OpenRequest, Phase, Refused, StartOptions,
+    SteadyTime, Step, ToolRun, TurnState,
+};
+use crate::change::{
+    Answer, Change, NewRequest, PromptEnd, ToolCallChange, TurnClose, UsageChange, Write,
+};
+use crate::line::LinePlace;
+use crate::record::{CancelStep, Table, TurnKind, TurnStatus};
+
+const START_LIMIT: Duration = Duration::from_secs(60);
+const CANCEL_LIMIT: Duration = Duration::from_secs(10);
+const CLOSED_INPUT_LIMIT: Duration = Duration::from_secs(5);
+/// How long a turn that the agent started may be silent before it counts as ended.
+const LATE_TURN_SILENCE: Duration = Duration::from_secs(10);
+/// How far the wall clock may run ahead of the steady clock between two ticks before it means that the PC slept.
+const SLEEP_GAP_MILLISECONDS: i64 = 60_000;
+
+/// Moves a chat on by one event. A refused event changes nothing.
+pub fn step(
+    state: &ChatState,
+    event: Event,
+    now: Clocks,
+    limits: &Limits,
+) -> Result<Step, Refused> {
+    let is_stale = event
+        .process()
+        .is_some_and(|process| process != state.process || state.phase == Phase::Asleep);
+    if is_stale {
+        return Ok(Step {
+            state: state.clone(),
+            effects: Vec::new(),
+        });
+    }
+
+    let mut chat = Chat {
+        state: state.clone(),
+        effects: Vec::new(),
+        now,
+        limits,
+    };
+    chat.take(event)?;
+
+    let phase_changed = discriminant(&chat.state.phase) != discriminant(&state.phase);
+    let working = chat.state.is_working();
+    if phase_changed || working != state.is_working() {
+        let phase = chat.state.phase.clone();
+        chat.effects.push(Effect::ReportWorking { phase, working });
+    }
+    Ok(Step {
+        state: chat.state,
+        effects: chat.effects,
+    })
+}
+
+/// The chat in the middle of a step.
+struct Chat<'a> {
+    state: ChatState,
+    effects: Vec<Effect>,
+    now: Clocks,
+    limits: &'a Limits,
+}
+
+impl Chat<'_> {
+    fn take(&mut self, event: Event) -> Result<(), Refused> {
+        match event {
+            Event::StartAsked(options) => self.start_asked(options)?,
+            Event::SleepAsked => self.sleep_asked()?,
+            Event::ScopeBusyChanged { busy, .. } => self.scope_busy_changed(busy),
+            Event::Tick => self.tick(),
+            Event::AgentReady { .. } => self.agent_ready(),
+            Event::AgentFailed { reason, .. } => self.agent_failed(reason),
+            Event::AgentExited { code, .. } => self.agent_exited(code),
+            Event::Update { line, changes, .. } => self.update(line, changes),
+            Event::RequestReceived { line, request, .. } => self.request_received(line, *request),
+            Event::TurnEnded { line, end, .. } => self.prompt_ended(line, end),
+            Event::LateTurnEnded { .. } => self.late_turn_ended(),
+            Event::PromptSubmitted { prompt_id } => {
+                self.state.queue.push(prompt_id);
+                self.send_next_prompt();
+            }
+            Event::QueueReleased => {
+                self.state.queue_held = false;
+                self.send_next_prompt();
+            }
+            Event::CancelAsked => self.cancel_asked()?,
+            Event::RequestAnswered { row_id, answer } => self.request_answered(row_id, answer)?,
+        }
+        Ok(())
+    }
+
+    // Starting and stopping
+
+    fn start_asked(&mut self, options: StartOptions) -> Result<(), Refused> {
+        if self.state.phase != Phase::Asleep {
+            return Err(Refused::AlreadyAwake);
+        }
+        self.state.process += 1;
+        self.state.phase = Phase::Starting {
+            since: self.now.steady,
+            options,
+        };
+        self.state.last_tick = Some(self.now);
+        self.write(None, vec![Change::LastError(None)]);
+        self.effects.push(Effect::StartAgent {
+            process: self.state.process,
+        });
+        Ok(())
+    }
+
+    fn agent_ready(&mut self) {
+        let Phase::Starting { options, .. } = self.state.phase.clone() else {
+            return;
+        };
+        self.effects.push(Effect::SetMode(options.mode));
+        self.effects.extend(options.model.map(Effect::SetModel));
+        self.effects.extend(options.effort.map(Effect::SetEffort));
+        self.state.phase = Phase::Idle;
+        self.send_next_prompt();
+    }
+
+    fn agent_failed(&mut self, reason: String) {
+        self.clean_up();
+        self.write(None, vec![Change::LastError(Some(reason))]);
+        self.effects.push(Effect::Alert(Alert::StartFailed));
+    }
+
+    fn agent_exited(&mut self, code: Option<i32>) {
+        match self.state.phase {
+            Phase::Starting { .. } => {
+                let reason = match code {
+                    Some(code) => format!("The agent stopped with exit code {code}."),
+                    None => "The agent was stopped.".to_string(),
+                };
+                self.agent_failed(reason);
+            }
+            Phase::Stopping { .. } => self.clean_up(),
+            _ => {
+                self.clean_up();
+                self.effects.push(Effect::Alert(Alert::AgentStopped));
+            }
+        }
+    }
+
+    fn sleep_asked(&mut self) -> Result<(), Refused> {
+        if self.state.phase != Phase::Idle || self.state.is_working() {
+            return Err(Refused::NotIdle);
+        }
+        self.effects.push(Effect::CloseSession);
+        self.effects.push(Effect::CloseInput);
+        self.clean_up();
+        Ok(())
+    }
+
+    /// Leaves the chat asleep, with nothing marked as running and nothing left in its scope.
+    fn clean_up(&mut self) {
+        if let Phase::Stopping { step, .. } = self.state.phase {
+            // Written first, because the cut-short mark leaves alone a turn that has ended.
+            let close = TurnClose {
+                status: TurnStatus::Cancelled,
+                stop_reason: None,
+                error: None,
+                cancel_step: Some(step),
+            };
+            self.write(None, vec![Change::TurnClosed(close)]);
+        }
+        self.state.turn = None;
+        self.write(None, vec![Change::CutShort]);
+        self.effects.push(Effect::EndScope);
+
+        self.state.open_requests.clear();
+        self.state.tools_left_running.clear();
+        self.state.scope_busy = false;
+        self.state.last_tick = None;
+        self.state.phase = Phase::Asleep;
+        self.hold_queue();
+    }
+
+    // Prompts and turns
+
+    fn hold_queue(&mut self) {
+        if !self.state.queue.is_empty() {
+            self.state.queue_held = true;
+        }
+    }
+
+    /// Sends the first waiting prompt, if the chat is free to.
+    fn send_next_prompt(&mut self) {
+        let is_free = self.state.phase == Phase::Idle
+            && !self.state.queue_held
+            && self.state.open_requests.is_empty();
+        if !is_free || self.state.queue.is_empty() {
+            return;
+        }
+        let prompt_id = self.state.queue.remove(0);
+        self.open_turn(prompt_id.clone(), TurnKind::Prompt, None);
+        self.effects.push(Effect::SendPrompt { turn_id: prompt_id });
+    }
+
+    fn open_turn(&mut self, id: String, kind: TurnKind, line: Option<&LinePlace>) {
+        self.state.turn = Some(TurnState {
+            id,
+            kind,
+            last_update: self.now.steady,
+            tools_running: BTreeMap::new(),
+            stalled: false,
+        });
+        self.state.phase = Phase::Running;
+        self.write(line, vec![Change::TurnOpened(kind)]);
+    }
+
+    fn open_late_turn(&mut self, line: &LinePlace) {
+        self.open_turn(line.row_id(Table::Turn), TurnKind::Late, Some(line));
+    }
+
+    /// Ends the open turn, then sends the next prompt if the turn ended well.
+    fn close_turn(&mut self, close: TurnClose, line: Option<&LinePlace>, news: Vec<Change>) {
+        let status = close.status;
+        let mut changes = news;
+        changes.extend(self.cancel_open_requests());
+        changes.push(Change::TurnClosed(close));
+        self.write(line, changes);
+        if status != TurnStatus::Cancelled {
+            self.effects.push(Effect::Alert(Alert::TurnEnded(status)));
+        }
+
+        if let Some(turn) = self.state.turn.take() {
+            self.state
+                .tools_left_running
+                .extend(turn.tools_running.into_keys());
+        }
+        self.state.phase = Phase::Idle;
+        if status != TurnStatus::Ended {
+            self.hold_queue();
+        }
+        self.send_next_prompt();
+    }
+
+    fn update(&mut self, line: LinePlace, changes: Vec<Change>) {
+        if self.state.phase == Phase::Idle
+            && changes.iter().any(|change| self.opens_late_turn(change))
+        {
+            self.open_late_turn(&line);
+        }
+
+        let mut changes = changes;
+        for change in &changes {
+            if let Change::ToolCall(tool_call) = change {
+                self.follow_tool_call(tool_call);
+            }
+        }
+        changes.extend(self.note_news());
+        self.write(Some(&line), changes);
+    }
+
+    /// Whether a change that arrives with no turn open is the agent starting to work by itself.
+    /// An update to a tool call is not: it belongs to a call that an earlier turn started.
+    fn opens_late_turn(&self, change: &Change) -> bool {
+        match change {
+            Change::Message(_) => true,
+            Change::ToolCall(tool_call) => {
+                tool_call.starts_call
+                    && !self
+                        .state
+                        .tools_left_running
+                        .contains(&tool_call.agent_tool_id)
+            }
+            _ => false,
+        }
+    }
+
+    fn follow_tool_call(&mut self, tool_call: &ToolCallChange) {
+        let id = &tool_call.agent_tool_id;
+        let Some(is_running) = tool_call.is_running() else {
+            return;
+        };
+        if self.state.tools_left_running.contains(id) {
+            if !is_running {
+                self.state.tools_left_running.remove(id);
+            }
+            return;
+        }
+        let Some(turn) = &mut self.state.turn else {
+            return;
+        };
+        if is_running {
+            let run = ToolRun {
+                since: self.now.steady,
+                marked_long: false,
+            };
+            turn.tools_running.entry(id.clone()).or_insert(run);
+        } else {
+            turn.tools_running.remove(id);
+        }
+    }
+
+    /// Restarts the turn's stall timer. Gives the change that clears a stalled mark.
+    fn note_news(&mut self) -> Option<Change> {
+        let turn = self.state.turn.as_mut()?;
+        turn.last_update = self.now.steady;
+        if !turn.stalled {
+            return None;
+        }
+        turn.stalled = false;
+        Some(Change::TurnStalled(false))
+    }
+
+    fn prompt_ended(&mut self, line: LinePlace, end: PromptEnd) {
+        if self.turn_kind() != Some(TurnKind::Prompt) {
+            return;
+        }
+        let ended_well = end.stop_reason.as_deref() == Some("end_turn");
+        let status = match self.state.phase {
+            Phase::Stopping { .. } => TurnStatus::Cancelled,
+            _ if ended_well => TurnStatus::Ended,
+            _ => TurnStatus::Failed,
+        };
+
+        let mut news = Vec::new();
+        if end.tokens.is_some() {
+            news.push(Change::Usage(UsageChange {
+                tokens: end.tokens,
+                ..UsageChange::default()
+            }));
+        }
+        if !end.extra.is_empty() {
+            news.push(Change::TurnExtra(end.extra));
+        }
+        let close = TurnClose {
+            status,
+            stop_reason: end.stop_reason,
+            error: end.error,
+            cancel_step: self.cancel_step(),
+        };
+        self.close_turn(close, Some(&line), news);
+    }
+
+    /// The agent may send its mark at the end of every turn. A turn that a prompt opened waits for the prompt's reply.
+    fn late_turn_ended(&mut self) {
+        if self.turn_kind() != Some(TurnKind::Late) {
+            return;
+        }
+        let cancel_step = self.cancel_step();
+        let close = TurnClose {
+            status: match cancel_step {
+                Some(_) => TurnStatus::Cancelled,
+                None => TurnStatus::Ended,
+            },
+            stop_reason: None,
+            error: None,
+            cancel_step,
+        };
+        self.close_turn(close, None, Vec::new());
+    }
+
+    fn turn_kind(&self) -> Option<TurnKind> {
+        self.state.turn.as_ref().map(|turn| turn.kind)
+    }
+
+    fn cancel_step(&self) -> Option<CancelStep> {
+        match self.state.phase {
+            Phase::Stopping { step, .. } => Some(step),
+            _ => None,
+        }
+    }
+
+    // Requests
+
+    fn request_received(&mut self, line: LinePlace, request: NewRequest) {
+        let row_id = line.row_id(request.kind.table());
+        let kind = request.kind;
+        let request_id = request.request_id.clone();
+        let can_wait = match self.state.phase {
+            Phase::Starting { .. } | Phase::Stopping { .. } => false,
+            Phase::Idle => {
+                self.open_late_turn(&line);
+                true
+            }
+            _ => true,
+        };
+
+        if let Some(tool_call) = &request.tool_call {
+            self.follow_tool_call(tool_call);
+        }
+        let mut changes = vec![Change::RequestOpened(request)];
+        if can_wait {
+            changes.extend(self.note_news());
+            self.write(Some(&line), changes);
+            let open = OpenRequest { kind, request_id };
+            self.state.open_requests.insert(row_id, open);
+            self.effects.push(Effect::Alert(Alert::AnswerNeeded(kind)));
+            return;
+        }
+
+        self.effects.push(Effect::SendAnswer {
+            kind,
+            request_id,
+            answer: Answer::Cancelled,
+        });
+        // With no turn there is no place for the request's row.
+        if self.state.turn.is_some() {
+            changes.push(Change::RequestAnswered {
+                row_id,
+                kind,
+                answer: Answer::Cancelled,
+            });
+            self.write(Some(&line), changes);
+        }
+    }
+
+    fn request_answered(&mut self, row_id: String, answer: Answer) -> Result<(), Refused> {
+        let request = self
+            .state
+            .open_requests
+            .get(&row_id)
+            .ok_or(Refused::RequestNotOpen)?
+            .clone();
+        if !answer.fits(request.kind) {
+            return Err(Refused::AnswerDoesNotFit);
+        }
+        self.state.open_requests.remove(&row_id);
+        self.effects.push(Effect::SendAnswer {
+            kind: request.kind,
+            request_id: request.request_id,
+            answer: answer.clone(),
+        });
+        let mut changes = vec![Change::RequestAnswered {
+            row_id,
+            kind: request.kind,
+            answer,
+        }];
+        changes.extend(self.note_news());
+        self.write(None, changes);
+        Ok(())
+    }
+
+    /// Empties the open requests. Gives the changes that write each one as cancelled.
+    fn cancel_open_requests(&mut self) -> Vec<Change> {
+        std::mem::take(&mut self.state.open_requests)
+            .into_iter()
+            .map(|(row_id, request)| Change::RequestAnswered {
+                row_id,
+                kind: request.kind,
+                answer: Answer::Cancelled,
+            })
+            .collect()
+    }
+
+    // Scope and cancel
+
+    fn scope_busy_changed(&mut self, busy: bool) {
+        let has_ended = self.state.scope_busy && !busy;
+        self.state.scope_busy = busy;
+        if has_ended && self.state.phase == Phase::Idle {
+            self.effects
+                .push(Effect::Alert(Alert::BackgroundCommandEnded));
+        }
+    }
+
+    fn cancel_asked(&mut self) -> Result<(), Refused> {
+        match self.state.phase {
+            Phase::Running => {
+                for request in self.state.open_requests.values() {
+                    self.effects.push(Effect::SendAnswer {
+                        kind: request.kind,
+                        request_id: request.request_id.clone(),
+                        answer: Answer::Cancelled,
+                    });
+                }
+                let changes = self.cancel_open_requests();
+                self.write(None, changes);
+                self.effects.push(Effect::SendCancel);
+                self.stop(CancelStep::CancelSent);
+                Ok(())
+            }
+            Phase::Idle if self.state.scope_busy => {
+                self.clean_up();
+                Ok(())
+            }
+            _ => Err(Refused::NothingToCancel),
+        }
+    }
+
+    fn stop(&mut self, step: CancelStep) {
+        self.state.phase = Phase::Stopping {
+            step,
+            since: self.now.steady,
+        };
+    }
+
+    // Time
+
+    fn tick(&mut self) {
+        if self.state.phase == Phase::Asleep {
+            return;
+        }
+        let slept = self.state.last_tick.is_some_and(|last| {
+            let wall = self.now.wall.0.saturating_sub(last.wall.0);
+            let steady = self.now.steady.0.saturating_sub(last.steady.0);
+            wall.saturating_sub(steady) > SLEEP_GAP_MILLISECONDS
+        });
+        self.state.last_tick = Some(self.now);
+        if slept {
+            self.pc_slept();
+            return;
+        }
+
+        match self.state.phase {
+            Phase::Starting { since, .. } if self.has_passed(START_LIMIT, since) => {
+                let seconds = START_LIMIT.as_secs();
+                self.agent_failed(format!("The agent did not start in {seconds} seconds."));
+            }
+            Phase::Stopping {
+                step: CancelStep::CancelSent,
+                since,
+            } if self.has_passed(CANCEL_LIMIT, since) => {
+                self.effects.push(Effect::CloseInput);
+                self.stop(CancelStep::InputClosed);
+            }
+            Phase::Stopping {
+                step: CancelStep::InputClosed,
+                since,
+            } if self.has_passed(CLOSED_INPUT_LIMIT, since) => self.clean_up(),
+            Phase::Running => self.tick_turn(),
+            _ => {}
+        }
+    }
+
+    /// Restarts every timer, so that none fires for the time the PC slept. The turn goes on.
+    fn pc_slept(&mut self) {
+        let now = self.now.steady;
+        if let Phase::Starting { since, .. } | Phase::Stopping { since, .. } = &mut self.state.phase
+        {
+            *since = now;
+        }
+        if let Some(turn) = &mut self.state.turn {
+            turn.last_update = now;
+            self.write(None, vec![Change::TurnSlept]);
+        }
+    }
+
+    fn tick_turn(&mut self) {
+        let Some(turn) = &self.state.turn else {
+            return;
+        };
+        let is_waiting = turn.tools_running.is_empty() && self.state.open_requests.is_empty();
+        let ends_by_silence = turn.kind == TurnKind::Late && !self.limits.agent_marks_late_turn_end;
+
+        if is_waiting && ends_by_silence && self.has_passed(LATE_TURN_SILENCE, turn.last_update) {
+            self.late_turn_ended();
+            return;
+        }
+        if is_waiting && !turn.stalled && self.has_passed(self.limits.stall, turn.last_update) {
+            if let Some(turn) = &mut self.state.turn {
+                turn.stalled = true;
+            }
+            self.write(None, vec![Change::TurnStalled(true)]);
+            self.effects.push(Effect::Alert(Alert::TurnStalled));
+            return;
+        }
+        self.mark_long_running_tools();
+    }
+
+    fn mark_long_running_tools(&mut self) {
+        let now = self.now.steady;
+        let limit = self.limits.long_running;
+        let Some(turn) = &mut self.state.turn else {
+            return;
+        };
+        let mut changes = Vec::new();
+        for (id, run) in &mut turn.tools_running {
+            if !run.marked_long && now.since(run.since) >= limit {
+                run.marked_long = true;
+                changes.push(Change::ToolCallLongRunning {
+                    agent_tool_id: id.clone(),
+                });
+            }
+        }
+        self.write(None, changes);
+    }
+
+    fn has_passed(&self, limit: Duration, since: SteadyTime) -> bool {
+        self.now.steady.since(since) >= limit
+    }
+
+    /// Adds a write for the open turn. No changes make no write.
+    fn write(&mut self, line: Option<&LinePlace>, changes: Vec<Change>) {
+        if changes.is_empty() {
+            return;
+        }
+        self.effects.push(Effect::Write(Write {
+            turn_id: self.state.turn.as_ref().map(|turn| turn.id.clone()),
+            line: line.cloned(),
+            at: self.now.wall.0,
+            changes,
+        }));
+    }
+}

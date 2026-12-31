@@ -1,0 +1,288 @@
+//! One chat's state, and the rules that move it.
+//!
+//! `step` takes a state, an event and the time, and gives a new state and the effects to carry out. It does no input or
+//! output and reads no clock.
+
+mod rules;
+#[cfg(test)]
+mod tests;
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::time::Duration;
+
+use serde::Serialize;
+use serde_json::Value;
+
+use crate::change::{Answer, Change, NewRequest, PromptEnd, RequestKind, Write};
+use crate::line::LinePlace;
+use crate::record::{CancelStep, TurnKind, TurnStatus};
+
+pub use rules::step;
+
+/// Milliseconds on a clock that never jumps. It stands still while the PC sleeps.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+pub struct SteadyTime(pub i64);
+
+impl SteadyTime {
+    pub(crate) fn since(self, earlier: SteadyTime) -> Duration {
+        Duration::from_millis(u64::try_from(self.0.saturating_sub(earlier.0)).unwrap_or(0))
+    }
+}
+
+/// UTC milliseconds. This clock jumps when the PC wakes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+pub struct WallTime(pub i64);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct Clocks {
+    pub steady: SteadyTime,
+    pub wall: WallTime,
+}
+
+/// What the rules take from the helper's settings and from the agent.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Limits {
+    /// How long a turn may go with no news before it is marked as stalled.
+    pub stall: Duration,
+    /// How long a tool call may run before it is marked as long-running.
+    pub long_running: Duration,
+    /// Whether the agent marks the end of a turn it started by itself. If not, such a turn ends after a silence.
+    pub agent_marks_late_turn_end: bool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ChatState {
+    pub phase: Phase,
+    /// The number of the chat's newest agent process. It goes up at every start.
+    pub process: u32,
+    /// Set exactly when the phase is `Running` or `Stopping`.
+    pub turn: Option<TurnState>,
+    /// The approvals and questions that wait for an answer, by row ID.
+    pub open_requests: BTreeMap<String, OpenRequest>,
+    /// The IDs of the prompts that wait to be sent, in order.
+    pub queue: Vec<String>,
+    /// True when prompts were waiting as a turn ended badly or the agent stopped. They then wait for the user.
+    pub queue_held: bool,
+    /// True while the chat's scope holds a process that is neither the agent nor one of its MCP servers.
+    pub scope_busy: bool,
+    /// The tool calls that were still running when their turn ended, by the agent's ID.
+    pub tools_left_running: BTreeSet<String>,
+    pub last_tick: Option<Clocks>,
+}
+
+impl ChatState {
+    /// The state of a chat with no agent process. Prompts left in the queue by an earlier run wait for the user.
+    pub fn asleep(queue: Vec<String>) -> ChatState {
+        ChatState {
+            phase: Phase::Asleep,
+            process: 0,
+            turn: None,
+            open_requests: BTreeMap::new(),
+            queue_held: !queue.is_empty(),
+            queue,
+            scope_busy: false,
+            tools_left_running: BTreeSet::new(),
+            last_tick: None,
+        }
+    }
+
+    /// Whether something is under way. A working chat is never put to sleep.
+    pub fn is_working(&self) -> bool {
+        self.turn.is_some()
+            || !self.open_requests.is_empty()
+            || self.scope_busy
+            || matches!(self.phase, Phase::Starting { .. })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Phase {
+    Asleep,
+    Starting {
+        since: SteadyTime,
+        options: StartOptions,
+    },
+    Idle,
+    Running,
+    Stopping {
+        step: CancelStep,
+        since: SteadyTime,
+    },
+}
+
+/// What to set in the session after a start. Without a model or an effort, the agent's own choice stands.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct StartOptions {
+    pub mode: String,
+    pub model: Option<String>,
+    pub effort: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct TurnState {
+    pub id: String,
+    pub kind: TurnKind,
+    pub last_update: SteadyTime,
+    /// The tool calls that run now, by the agent's ID.
+    pub tools_running: BTreeMap<String, ToolRun>,
+    pub stalled: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ToolRun {
+    pub since: SteadyTime,
+    pub marked_long: bool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct OpenRequest {
+    pub kind: RequestKind,
+    /// The JSON-RPC ID the answer goes back to.
+    pub request_id: Value,
+}
+
+/// Something that happened to the chat. An event with a process number is dropped when that process is not the
+/// chat's newest one, or when the chat is asleep.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub enum Event {
+    StartAsked(StartOptions),
+    SleepAsked,
+    ScopeBusyChanged {
+        process: u32,
+        busy: bool,
+    },
+    /// Comes once a second.
+    Tick,
+
+    AgentReady {
+        process: u32,
+    },
+    AgentFailed {
+        process: u32,
+        reason: String,
+    },
+    AgentExited {
+        process: u32,
+        code: Option<i32>,
+    },
+    Update {
+        process: u32,
+        line: LinePlace,
+        changes: Vec<Change>,
+    },
+    RequestReceived {
+        process: u32,
+        line: LinePlace,
+        request: Box<NewRequest>,
+    },
+    /// The reply to a prompt.
+    TurnEnded {
+        process: u32,
+        line: LinePlace,
+        end: PromptEnd,
+    },
+    /// The agent's mark for the end of a turn it started by itself.
+    LateTurnEnded {
+        process: u32,
+        line: LinePlace,
+    },
+
+    /// Comes after the prompt is saved as a queued prompt with this ID.
+    PromptSubmitted {
+        prompt_id: String,
+    },
+    QueueReleased,
+    CancelAsked,
+    RequestAnswered {
+        row_id: String,
+        answer: Answer,
+    },
+}
+
+impl Event {
+    /// The agent process the event is about.
+    fn process(&self) -> Option<u32> {
+        match self {
+            Event::ScopeBusyChanged { process, .. }
+            | Event::AgentReady { process }
+            | Event::AgentFailed { process, .. }
+            | Event::AgentExited { process, .. }
+            | Event::Update { process, .. }
+            | Event::RequestReceived { process, .. }
+            | Event::TurnEnded { process, .. }
+            | Event::LateTurnEnded { process, .. } => Some(*process),
+            Event::StartAsked(_)
+            | Event::SleepAsked
+            | Event::Tick
+            | Event::PromptSubmitted { .. }
+            | Event::QueueReleased
+            | Event::CancelAsked
+            | Event::RequestAnswered { .. } => None,
+        }
+    }
+}
+
+/// Something to do in the outside world. Effects are carried out in order.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Effect {
+    StartAgent {
+        process: u32,
+    },
+    CloseSession,
+    CloseInput,
+    /// Ends the chat's scope, with everything still in it.
+    EndScope,
+    SetMode(String),
+    SetModel(String),
+    /// Sets the session option whose category is `thought_level`.
+    SetEffort(String),
+    /// Sends the prompt that opened this turn. The write before it saved the text as the turn's first message.
+    SendPrompt {
+        turn_id: String,
+    },
+    SendCancel,
+    SendAnswer {
+        kind: RequestKind,
+        request_id: Value,
+        answer: Answer,
+    },
+    Write(Write),
+    Alert(Alert),
+    /// The phase changed, or whether the chat is working did.
+    ReportWorking {
+        phase: Phase,
+        working: bool,
+    },
+}
+
+/// News for the user, who may not have the chat open.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Alert {
+    AnswerNeeded(RequestKind),
+    TurnEnded(TurnStatus),
+    TurnStalled,
+    StartFailed,
+    AgentStopped,
+    BackgroundCommandEnded,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Step {
+    pub state: ChatState,
+    pub effects: Vec<Effect>,
+}
+
+/// Why an event was turned down. It changed nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum Refused {
+    #[error("the chat is already awake")]
+    AlreadyAwake,
+    #[error("the chat is not idle")]
+    NotIdle,
+    #[error("the chat has nothing to cancel")]
+    NothingToCancel,
+    #[error("the request no longer waits for an answer")]
+    RequestNotOpen,
+    #[error("the answer does not fit the request")]
+    AnswerDoesNotFit,
+}
