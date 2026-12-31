@@ -220,6 +220,7 @@ pub async fn serve(config: Config) -> Result<(), HelperError> {
     ));
     let artefacts_task = tokio::spawn(artefacts.run());
     let time_task = tokio::spawn(chats.clone().keep_time());
+    tokio::spawn(windows.clone().match_registration());
     let alerts_task = tokio::spawn(windows.clone().show_alerts(news));
     let working = chats.clone();
     let awake_task = tokio::spawn(windows.keep_awake(move || working.is_working()));
