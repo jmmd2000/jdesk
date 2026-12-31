@@ -7,9 +7,9 @@ const deny = { optionId: "no", name: "No", kind: "reject_once" };
 
 test("each option is a button, with the plain yes last and the wider yes in the agent's words", () => {
   expect(answerButtons([allow, allowForSession, deny])).toEqual([
-    { optionID: "no", label: "Deny", key: "N", isPrimary: false },
-    { optionID: "session", label: "Yes, for these files", key: null, isPrimary: false },
-    { optionID: "yes", label: "Allow", key: "Y", isPrimary: true },
+    { optionID: "no", label: "Deny", key: "N", isPrimary: false, isRefusal: true },
+    { optionID: "session", label: "Yes, for these files", key: null, isPrimary: false, isRefusal: false },
+    { optionID: "yes", label: "Allow", key: "Y", isPrimary: true, isRefusal: false },
   ]);
 });
 
@@ -22,7 +22,7 @@ test("two options of one kind keep the agent's words, and one key presses only t
 });
 
 test("an option of an unknown kind gets a button and no key", () => {
-  expect(answerButtons([{ optionId: "later", name: "Ask later", kind: "postpone" }])).toEqual([{ optionID: "later", label: "Ask later", key: null, isPrimary: false }]);
+  expect(answerButtons([{ optionId: "later", name: "Ask later", kind: "postpone" }])).toEqual([{ optionID: "later", label: "Ask later", key: null, isPrimary: false, isRefusal: false }]);
 });
 
 test("a character that turns the text around is written out", () => {

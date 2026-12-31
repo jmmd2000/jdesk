@@ -7,6 +7,8 @@ export interface AnswerButton {
   /** The key that presses it. */
   key: "Y" | "N" | null;
   isPrimary: boolean;
+  /** Nothing runs because of it. An option of an unknown kind may allow something. */
+  isRefusal: boolean;
 }
 
 const buttonOrder = ["reject_always", "reject_once", "allow_always", "allow_once"];
@@ -19,7 +21,7 @@ export function answerButtons(options: ApprovalOption[]): AnswerButton[] {
   const isOnly = (option: ApprovalOption) => options.filter(other => other.kind === option.kind).length === 1;
   const isFirst = (option: ApprovalOption) => options.find(other => other.kind === option.kind) === option;
   const buttons = options.map((option): AnswerButton => {
-    const button = { optionID: option.optionId, label: option.name, key: null, isPrimary: false };
+    const button = { optionID: option.optionId, label: option.name, key: null, isPrimary: false, isRefusal: outcomes[option.kind]?.isDenied ?? false };
     if (option.kind === "allow_once") return { ...button, label: isOnly(option) ? "Allow" : option.name, key: isFirst(option) ? "Y" : null, isPrimary: isFirst(option) };
     if (option.kind === "reject_once") return { ...button, label: isOnly(option) ? "Deny" : option.name, key: isFirst(option) ? "N" : null };
     return button;

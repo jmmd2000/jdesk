@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { answerButtons, approvalOutcome, approvalSentence, showUnseen } from "$lib/chats/approvals";
+  import { answerButtons, approvalOutcome, approvalSentence, showUnseen, type AnswerButton } from "$lib/chats/approvals";
   import { agentNames, shortenPath } from "$lib/chats/labels";
   import Button from "$lib/components/Button.svelte";
   import { helper } from "$lib/helper.svelte";
@@ -7,6 +7,7 @@
   import AnsweredLine from "./AnsweredLine.svelte";
   import { AnswerGuard } from "./answerGuard.svelte";
   import { Answering } from "./answering.svelte";
+  import CommandBox from "./CommandBox.svelte";
   import RequestCard from "./RequestCard.svelte";
 
   /** `hasKeys` is for the one approval that Y and N answer. */
@@ -16,6 +17,7 @@
   // svelte-ignore state_referenced_locally
   const answering = new Answering(approval.id);
   const guard = new AnswerGuard();
+  let isRead = $state(false);
   /** These two stay the same while other rows change, so the pause starts again only when it has to. */
   const row = $derived(approval);
   const isFirst = $derived(hasKeys);
@@ -32,8 +34,14 @@
     guard.restart();
   });
 
-  function answer(optionID: string): void {
-    void answering.send(() => helper.actions.answerApproval(approval.id, optionID));
+  /** The end of a long command can change what it does, so it is allowed only once it has been shown. */
+  function canPress(button: AnswerButton): boolean {
+    return guard.isReady && (button.isRefusal || isRead);
+  }
+
+  function press(button: AnswerButton): void {
+    if (!canPress(button)) return;
+    void answering.send(() => helper.actions.answerApproval(approval.id, button.optionID));
   }
 
   function handleKey(event: KeyboardEvent): void {
@@ -45,7 +53,7 @@
     }
     if (event.defaultPrevented || !guard.allowsKey()) return;
     event.preventDefault();
-    answer(button.optionID);
+    press(button);
   }
 </script>
 
@@ -54,7 +62,7 @@
 {#if approval.answered_at === null}
   <div class={{ isOnDesk }} {@attach guard.watch}>
     <RequestCard {chat} {sentence} askedAt={approval.asked_at} {isOnDesk} problem={answering.problem}>
-      <pre>{wanted}</pre>
+      <CommandBox text={wanted} isShort={isOnDesk} bind:isRead />
       <p>{place}</p>
       {#snippet footer()}
         {#each buttons as button (button.optionID)}
@@ -62,10 +70,10 @@
             variant={button.isPrimary ? "primary" : "plain"}
             data-key={button.key}
             disabled={answering.isSending}
-            aria-disabled={!guard.isReady}
-            onclick={event => guard.allowsClick(event) && answer(button.optionID)}
+            aria-disabled={!canPress(button)}
+            onclick={event => guard.allowsClick(event) && press(button)}
           >
-            <span>{button.label}</span>{#if hasKeys && button.key}<kbd class={{ isOff: !guard.hasKeys }}>{button.key}</kbd>{/if}
+            <span>{button.label}</span>{#if hasKeys && button.key}<kbd class={{ isOff: !guard.hasKeys || !canPress(button) }}>{button.key}</kbd>{/if}
           </Button>
         {/each}
       {/snippet}
@@ -103,27 +111,6 @@
         flex-basis: 100%;
         order: -1;
       }
-    }
-  }
-
-  pre {
-    max-height: 40dvh;
-    padding: 7px 10px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-small);
-    background: var(--background-subtle);
-    overflow: hidden auto;
-    font: 500 13px/1.5 var(--mono);
-    letter-spacing: 0;
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-
-    .isOnDesk & {
-      max-height: 140px;
-    }
-
-    @media (width < 720px) {
-      font-size: 14px;
     }
   }
 

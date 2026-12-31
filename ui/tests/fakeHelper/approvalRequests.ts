@@ -11,8 +11,12 @@ export interface ApprovalRequest {
 export const trimCommand = "npm run trim-lamp -- --wick 3";
 export const bellCommand = "npm run ring-bell -- --times 2";
 
+/** The end is far below the start, so a short box shows only the harmless part. */
+export const longCommand = ["git status", ..."\n".repeat(29).split("\n"), "rm -rf ~/lighthouse/logs"].join("\n");
+
 const requests: Record<string, ApprovalRequest[]> = {
   "two commands": [{ command: trimCommand }, { command: bellCommand }],
+  "long command": [{ command: longCommand }],
   command: [{ command: trimCommand }],
 };
 

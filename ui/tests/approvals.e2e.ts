@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { bellCommand, trimCommand } from "./fakeHelper/approvalRequests";
+import { bellCommand, longCommand, trimCommand } from "./fakeHelper/approvalRequests";
 import { chatIDs } from "./fakeHelper/chats";
 import { askHelper, clickAnswer, clickAtOnce, startChat, watchProblems } from "./page";
 
@@ -173,3 +173,30 @@ test("a word typed with nothing focused doesn't answer with the Y in it, and nor
   await page.keyboard.press("y");
   await expect(card).toBeHidden();
 });
+
+for (const place of ["chat", "Desk"]) {
+  test(`in the ${place}, a long command can be denied at once and allowed only after its end was shown`, async ({ page }) => {
+    const chatID = await startChat(page, "Run the long command.");
+    if (place === "chat") await page.goto(`/chat/${chatID}`);
+    const command = page.locator("pre", { hasText: "rm -rf" }).first();
+    const card = page.locator("section").filter({ has: command }).first();
+    await expect(command).toHaveText(longCommand);
+    if (place === "chat") await page.getByLabel("Message").blur();
+    await expect(card.getByRole("button", { name: /^Deny/ })).toHaveAttribute("aria-disabled", "false");
+    await expect(card.getByText(/^\d+ more lines$/)).toBeVisible();
+    await expect(allowButton(card)).toHaveAttribute("aria-disabled", "true");
+    await clickAtOnce(allowButton(card));
+    await page.keyboard.press("y");
+    await page.waitForTimeout(200);
+    await expect(card).toBeVisible();
+
+    const more = card.getByRole("button", { name: /more line/ });
+    await expect(async () => {
+      await more.click({ timeout: 500 });
+      await expect(more).toBeHidden({ timeout: 100 });
+    }).toPass();
+    await expect(command).toBeInViewport();
+    await clickAnswer(allowButton(card));
+    await expect(card).toBeHidden();
+  });
+}
