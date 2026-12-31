@@ -8,8 +8,8 @@ function form(properties: Record<string, object>, required?: string[]) {
 }
 
 /** The check of a form with one field. */
-function check(property: object, value: FieldValue, isRequired = false) {
-  return checkAnswer(form({ field: property }, isRequired ? ["field"] : []), [value]);
+function check(property: object, value: FieldValue) {
+  return checkAnswer(form({ field: property }), [value]);
 }
 
 const calendar = { type: "string", title: "Calendar", oneOf: [{ const: "north", title: "North wall", description: "A week later." }] };
@@ -49,26 +49,29 @@ describe("an answer", () => {
     expect(checkAnswer(form({ question_0: calendar, question_0_custom: other }), ["", " "])).toMatchObject({ isValid: false });
   });
 
+  test("names each required field that was left empty", () => {
+    expect(checkAnswer(form({ question_0: calendar, question_0_custom: other }, ["question_0"]), ["", "The shed"])).toEqual({ isValid: false, problems: ["Needs an answer", null] });
+  });
+
   test("sends a number as a number, and a tick that is off as false", () => {
     expect(check({ type: "number" }, "2.5")).toEqual({ isValid: true, content: { field: 2.5 } });
     expect(check({ type: "boolean" }, false)).toEqual({ isValid: true, content: { field: false } });
   });
 
   test.each([
-    ["a required field left empty", other, "", true],
-    ["a choice that is not offered", calendar, "east", false],
-    ["text that is too short", { type: "string", minLength: 3 }, "ab", false],
-    ["text that is too long", { type: "string", maxLength: 1 }, "ab", false],
-    ["text of the wrong form", { type: "string", pattern: "^[0-9]+$" }, "ab", false],
-    ["an email address with no domain", { type: "string", format: "email" }, "keeper", false],
-    ["a day that doesn't exist", { type: "string", format: "date" }, "2027-02-30", false],
-    ["text for a number", { type: "number" }, "two", false],
-    ["part of a whole number", { type: "integer" }, "1.5", false],
-    ["a number that is too large", { type: "number", maximum: 4 }, "5", false],
-    ["too few choices", { type: "array", items: { enum: ["a", "b"] }, minItems: 2 }, ["a"], false],
-    ["too many choices", { type: "array", items: { enum: ["a", "b"] }, maxItems: 1 }, ["a", "b"], false],
-  ])("is refused with %s", (_, property, value, isRequired) => {
-    expect(check(property, value, isRequired)).toMatchObject({ isValid: false });
+    ["a choice that is not offered", calendar, "east"],
+    ["text that is too short", { type: "string", minLength: 3 }, "ab"],
+    ["text that is too long", { type: "string", maxLength: 1 }, "ab"],
+    ["text of the wrong form", { type: "string", pattern: "^[0-9]+$" }, "ab"],
+    ["an email address with no domain", { type: "string", format: "email" }, "keeper"],
+    ["a day that doesn't exist", { type: "string", format: "date" }, "2027-02-30"],
+    ["text for a number", { type: "number" }, "two"],
+    ["part of a whole number", { type: "integer" }, "1.5"],
+    ["a number that is too large", { type: "number", maximum: 4 }, "5"],
+    ["too few choices", { type: "array", items: { enum: ["a", "b"] }, minItems: 2 }, ["a"]],
+    ["too many choices", { type: "array", items: { enum: ["a", "b"] }, maxItems: 1 }, ["a", "b"]],
+  ])("is refused with %s", (_, property, value) => {
+    expect(check(property, value)).toMatchObject({ isValid: false });
   });
 
   test("counts a character outside the basic plane as one", () => {

@@ -10,7 +10,8 @@ import type { FakeRecord } from "./record.ts";
 const wordInterval = 60;
 /** The whole row of a growing reply is sent once for this many words. */
 const wordsPerSave = 3;
-const cancelDelay = 1_500;
+/** Long enough to be seen. A real agent stops in under a second. */
+const cancelDelay = 3_000;
 
 const calendarForm = {
   type: "object",
