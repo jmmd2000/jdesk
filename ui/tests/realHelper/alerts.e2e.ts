@@ -9,7 +9,7 @@ test("an alert comes for a chat once the user no longer looks at it", async ({ p
   await page.getByRole("switch", { name: "Finished" }).click();
   await startChat(page, helper.makeFolder("notes", script), "Hello");
   await expectIdle(page);
-  // Longer than the helper gathers news for one alert.
+  // Longer than the helper waits before it shows an alert.
   await page.waitForTimeout(4_500);
   expect(helper.readAlerts()).toEqual([]);
 

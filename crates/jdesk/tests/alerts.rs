@@ -19,7 +19,7 @@ use std::time::Duration;
 use agent::{Desk, ends, says, with_program};
 use serde_json::{Value, json};
 
-/// Longer than the helper gathers news for one alert.
+/// Longer than the helper waits before it shows an alert, also just after another one.
 const LONG_ENOUGH: Duration = Duration::from_millis(4500);
 
 /// The alert is written elsewhere first, so a test never reads half of one.
@@ -168,15 +168,17 @@ fn a_chat_that_ends_a_turn_gives_one_alert_unless_the_user_looks_at_it_or_stoppe
 }
 
 #[test]
-fn news_of_two_chats_becomes_one_alert() {
+fn news_of_two_chats_just_after_an_alert_becomes_one_alert() {
     let mut alerted = Alerted::open();
     alerted.desk.start_chat(&script(), "Hello");
+    assert_eq!(alerted.wait_for_alerts(1)[0]["line"], "Finished");
     alerted.desk.start_chat(&script(), "Hello");
-    alerted.wait_for_alerts(1);
+    alerted.desk.start_chat(&script(), "Hello");
+    alerted.wait_for_alerts(2);
     thread::sleep(LONG_ENOUGH);
     let alerts = alerted.alerts();
-    assert_eq!(alerts.len(), 1);
-    assert_eq!(alerts[0]["title"], "2 chats");
+    assert_eq!(alerts.len(), 2);
+    assert_eq!(alerts[1]["title"], "2 chats");
     alerted.desk.close();
 }
 

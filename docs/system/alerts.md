@@ -12,7 +12,7 @@ The helper asks two things of Windows. It shows an alert when a chat has news, a
 ```mermaid
 flowchart TD
   chat["A chat's rules give an Alert effect"] --> news["News, with the chats on screen at that moment"]
-  news --> gather[Gather for 3 seconds]
+  news --> gather["Wait 0.75 seconds, or 3 seconds more just after an alert"]
   gather --> read["Read each chat's row"]
   read --> rules["alert_text in jdesk-core"]
   rules -- nobody has to be told --> none[No alert]
@@ -20,7 +20,7 @@ flowchart TD
   script --> toast[Windows alert]
 ```
 
-`crates/jdesk-core/src/alert.rs` has the rules. They run after the 3 seconds, on the chat as it is then.
+`crates/jdesk-core/src/alert.rs` has the rules. They run after the wait, on the chat as it is then. The wait is there because a chat's new state is saved just after its news, and an agent names a new chat up to half a second after the turn has ended.
 
 | News                                         | Setting           | Line                                     |
 | -------------------------------------------- | ----------------- | ---------------------------------------- |
@@ -33,7 +33,7 @@ flowchart TD
 
 There is no alert for:
 
-- a chat that is on screen in a window with the focus, when the news came or 3 seconds later
+- a chat that is on screen in a window with the focus, when the news came or when the alert is due
 - a turn that the user cancelled
 - a chat from outside that is only read
 - a session that belongs to no chat, such as one that writes a summary, because only a chat has rules that give alerts
@@ -41,7 +41,7 @@ There is no alert for:
 
 A chat that another chat started gives an alert only when it needs an answer. The line then names the other chat. It counts as on screen while the other chat is, because its request shows there too.
 
-News of one chat in the same 3 seconds becomes one alert, about the newest. A question that still waits wins over the end of its turn. News of several chats becomes one alert that names three of them at most.
+The first news gets an alert of its own. What comes in the 3 seconds after an alert becomes one alert. For one chat it is about the newest, and for several it names three of them at most. While a question waits, the end of its turn gives no alert.
 
 **On screen.** A page sends `screen.set` with the chat that it shows while its window has the focus, and with null otherwise. It counts until the connection closes.
 
