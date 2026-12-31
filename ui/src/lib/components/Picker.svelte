@@ -33,7 +33,8 @@
   }
 </script>
 
-<svelte:window onpointerdown={closeFromOutside} />
+<!-- A press in a frame is not told to this page. It only takes the focus. -->
+<svelte:window onpointerdown={closeFromOutside} onblur={() => (isOpen = false)} />
 
 <div class={["picker", size]}>
   <button type="button" aria-haspopup="menu" aria-expanded={isOpen} aria-label={label} bind:this={button} onclick={() => (isOpen = !isOpen)}>

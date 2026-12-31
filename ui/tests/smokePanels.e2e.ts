@@ -1,5 +1,6 @@
 import { expect, type Page } from "@playwright/test";
 import { firstLayout, savedPart } from "../src/lib/shell/layout";
+import { alertPath } from "./fakeHelper/artefacts";
 import { chatIDs } from "./fakeHelper/chats";
 import { askHelper, expectNoSidewaysScroll, watchProblems, test } from "./page";
 
@@ -72,6 +73,38 @@ test.describe("on a wide screen", () => {
     await expect(page.locator("[data-dock=bottom]")).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Bottom dock" })).toHaveCount(0);
     await expect(page.getByRole("menu")).toHaveCount(0);
+    expect(problems).toEqual([]);
+  });
+
+  test("an open artefact takes the place of the right dock, as wide as the chat can give, and keeps that width", async ({ page }) => {
+    await page.goto(`/chat/${chatIDs.tideAlerts}`);
+    const widthOf = async (name: string) => (await page.locator(name).boundingBox())?.width;
+    const dock = page.getByLabel("Right dock", { exact: true }).and(page.locator("aside"));
+    const dockWidth = (await dock.boundingBox())?.width;
+    await page.locator("main").getByRole("link", { name: alertPath }).click();
+    await expect(page.getByRole("article", { name: alertPath })).toBeVisible();
+    await expect(dock).toHaveCount(0);
+
+    const edge = page.getByRole("separator", { name: "Width of the artefact" });
+    const box = await edge.boundingBox();
+    await page.mouse.move((box?.x ?? 0) + 4, 400);
+    await page.mouse.down();
+    await page.mouse.move(900, 400, { steps: 3 });
+    // The pointer goes over the page in the frame and back.
+    await page.mouse.move(1_300, 400, { steps: 3 });
+    await page.mouse.move(100, 400, { steps: 3 });
+    await page.mouse.up();
+    await expect.poll(() => widthOf("main")).toBe(380);
+    const widest = await widthOf("article");
+    await page.setViewportSize({ width: 1_100, height: 900 });
+    await expect.poll(() => widthOf("main")).toBe(380);
+    await page.setViewportSize({ width: 1_440, height: 900 });
+    await page.reload();
+    await expect.poll(() => widthOf("article")).toBe(widest);
+
+    await page.getByRole("article").getByRole("button", { name: "Close" }).click();
+    expect((await dock.boundingBox())?.width).toBe(dockWidth);
+    await expectNoSidewaysScroll(page);
     expect(problems).toEqual([]);
   });
 

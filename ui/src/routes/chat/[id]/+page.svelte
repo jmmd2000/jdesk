@@ -34,7 +34,7 @@
 </script>
 
 {#if chat && screen.isPhone && openArtefact.isWanted}
-  <ArtefactScreen {chat} />
+  <ArtefactScreen />
 {:else if chat}
   <TopBar title={chatTitle(chat)} place={chatPlace(chat, helper.rows.findProject(chat.project_id))} back={parentAddress ? { address: parentAddress, label: "Parent chat" } : undefined}>
     {#snippet controls()}

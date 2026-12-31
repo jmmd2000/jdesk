@@ -1,5 +1,5 @@
 <script lang="ts">
-  import ArtefactLine from "$lib/artefacts/ArtefactLine.svelte";
+  import ArtefactCard from "$lib/artefacts/ArtefactCard.svelte";
   import type { ThreadItem } from "$lib/chats/thread";
   import CopyButton from "$lib/components/CopyButton.svelte";
   import Notice from "$lib/components/Notice.svelte";
@@ -54,7 +54,7 @@
     {:else if item.type === "lanes"}
       <LaneList {chat} turn={item.turn} reply={item.reply} lanes={item.lanes} comparisons={item.comparisons} {wantedLaneID} wantedCallID={wantedCall?.id} />
     {:else if item.type === "artefact"}
-      <ArtefactLine artefact={item.artefact.row} version={item.version} />
+      <ArtefactCard artefact={item.artefact.row} version={item.version} />
     {:else if item.type === "runningTool"}
       <div class="box"><ToolRow toolCall={item.toolCall} writes={item.writes} /></div>
     {:else if item.type === "approval"}

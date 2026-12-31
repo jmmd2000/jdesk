@@ -22,7 +22,7 @@ It works with the helper, and shows only what that helper has. See [Parts the he
 | `lib/usage`        | The Usage panel and what it reads from a plan's figures                                                                                                                                                                                                                           |                            |
 | `lib/mcp`          | The MCP panel                                                                                                                                                                                                                                                                     |
 | `lib/changes`      | The Changes panel, the full view and the reader of diffs                                                                                                                                                                                                                          |                            |
-| `lib/artefacts`    | The Artefacts panel, the pane that shows one, its versions, the frame for HTML and the gallery                                                                                                                                                                                    |                            |
+| `lib/artefacts`    | The Artefacts panel, the card in the thread, the pane that shows one, the frame for HTML, the small pictures and the gallery                                                                                                                                                      |                            |
 | `lib/chat`         | The chat view and what it draws                                                                                                                                                                                                                                                   |                            |
 | `lib/composer`     | The message box, its pickers and lists, and the messages that wait                                                                                                                                                                                                                |                            |
 | `lib/requests`     | The cards for an approval and a question                                                                                                                                                                                                                                          |                            |
@@ -143,7 +143,7 @@ Each message is checked with its schema. A message or a row that fails is report
 - A turn that is running with no call in progress ends with "Working" and its time. One that failed, was cancelled or was cut short says so.
 - What a subagent wrote and did is in its [lane](#subagents), where the call that started it was.
 - A turn of the kind `summary`, from an older version, shows what the agent wrote and not what it was asked.
-- An artefact that the turn made or changed has a line at the end of the turn, at the last version of that turn.
+- An artefact that the turn made or changed has a card at the end of the turn, at the last version of that turn.
 - An approval or a question that waits is a card at the end of its turn. The call it is for is not drawn beside it.
 - Once answered, it is one line. The message that an answer was sent as is not drawn beside it. When the turn ends, the line of an approval that was allowed goes, because its call is with the others. A denied one stays.
 
@@ -477,12 +477,21 @@ A panel is one component that draws itself inside `Panel`. There are seven: Chat
 - A finger drags by the handle only, so the rest of a header still scrolls. Escape puts a dragged panel back.
 - A click on a panel's header folds and unfolds it, as its arrow does.
 - While a panel is dragged, every dock is open to take it.
-- The inner edge of a side dock changes its width: drag it, use the left and right keys on it, or double-click it to put the first width back. The helper keeps the width with the layout. An open artefact sets the width of its dock by itself.
+- The inner edge of a side dock or of an open artefact changes its width. See [Widths](#widths).
 - Space and a strong heading part the panels that are above each other. Those beside each other have a line between them.
 - The right and bottom docks close when they have no panel to show, and have no button in the top bar then. The left dock stays, because it holds the way to the Desk.
 - Subagents, Changes, Artefacts, Summary and MCP belong to the open chat. One with nothing to show is left out and keeps its place, and a page without a chat has none of them. `filledPanels` says which have something. A part that didn't load counts, because its panel has "Retry".
 - "Panels" lists what can be shown on the page. The summary is also in it while one can be written, and stays open until another chat is opened.
 - Under 1100 pixels the right dock lies under the main area.
+
+### Widths
+
+Drag the edge of a column beside the chat, use the left and right keys on it, or double-click it to put the first width back. The helper keeps the widths with the layout.
+
+- A column can be made as wide as the chat can give. The chat keeps at least 380 pixels.
+- `fitColumns` cuts the widths to a smaller window, and the layout keeps the ones it has. The column on the right gives way first, down to its least width, and then the left dock.
+- An open artefact starts with 54 % of the room beside the left dock.
+- A window with no room for the chat and the artefact shows the artefact over the chat.
 
 ### Order of the projects
 
@@ -560,12 +569,12 @@ sequenceDiagram
 
 An artefact is a file an agent makes to be looked at. The panel lists the open chat's, with the newest first. The gallery at `/artefacts` has those of every chat, by project.
 
-An open artefact is in the address of its chat, as `?artefact=<id>&version=<number>`. Without a version it shows the newest, also when a newer one is made. A line in the thread always names its version.
+An open artefact is in the address of its chat, as `?artefact=<id>&version=<number>`. Without a version it shows the newest, also when a newer one is made. A card in the thread always names its version.
 
-- The panel shows the open artefact in place of its list, and its dock gets wider. The other panels in that dock are folded to make room, except the chat list. This is not saved in the layout.
-- The small picture in the gallery or the panel grows into the open artefact, and the artefact shrinks back when it closes. `artefactMotion` gives both one name, and the browser's view transition does the rest. It waits for the page and not for the content. There is none with reduced motion.
+- `ArtefactColumn` shows it beside the chat at full height. The right dock makes room and comes back when the artefact closes. This is not saved in the layout. "Right dock", and a panel there that is shown from "Panels", close the artefact.
+- Its bar has the name, a menu of the versions, "Preview" and "Code" for a page and for Markdown, and a menu with "Scripts", "Open in tab" and "Copy code".
+- The small picture in the gallery, the panel or the thread grows into the open artefact, and the artefact shrinks back when it closes. `artefactMotion` gives the picture that was clicked and the open artefact one name, and the browser's view transition does the rest. It waits for the page and not for the content. There is none with reduced motion.
 - On a phone the artefact has a screen of its own.
-- An older version has a line over it that says so and leads to the newest.
 - The content is fetched when the artefact is opened.
 
 `chooseDisplay` decides how a version is shown:
@@ -591,13 +600,13 @@ sequenceDiagram
   API-->>Interface: an address that works once
   Interface->>Pages: the frame asks for the address
   Pages-->>Interface: the page, with its sandbox headers
-  Note over Interface: Allow scripts
+  Note over Interface: Scripts turned off or on
   Interface->>API: artefact.setScripts
   API-->>Interface: changed, with the artefact
   Interface->>API: artefact.open, for a new address
 ```
 
-Scripts are off until they are allowed for that artefact. The choice covers all its versions, and the pane says which it is.
+Scripts run until they are turned off for that artefact. The choice covers all its versions.
 
 | Layer                                                | Stops                                                                                                              |
 | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
@@ -612,9 +621,16 @@ Scripts are off until they are allowed for that artefact. The choice covers all 
 
 `allow-same-origin` is never used, because a page that has it could read what the browser keeps for the second port.
 
-"Open in tab" asks for an address of its own, so loading that tab again shows nothing. In a browser without `Connection-Allowlist`, a page in its own tab can still reach an outside address by a link or by moving itself. The pane says so beside the button.
+"Open in tab" asks for an address of its own, so loading that tab again shows nothing. In a browser without `Connection-Allowlist`, a page in its own tab can still reach an outside address by a link or by moving itself.
 
-[Artefacts](artefacts.md#html-pages) has the full headers. `ui/tests/sandbox.e2e.ts` opens a hostile page with scripts off, with scripts on and in its own tab, and checks that nothing gets out.
+### Small pictures of pages
+
+`PagePicture` draws the page itself, 640 pixels wide and scaled down, in a frame of the same kind. The `sandbox` of that frame is empty, so no script runs in it, also when the scripts of the artefact are on. It takes no pointer and no keys.
+
+- Only a picture in view has a page, and no more than 6 at once. `livePictures` gives the next one its turn when one leaves.
+- A page over 1 MB has none, and a plain sheet stands in its place.
+
+[Artefacts](artefacts.md#html-pages) has the full headers. `ui/tests/sandbox.e2e.ts` opens a hostile page with scripts off, with scripts on, as a small picture and in its own tab, and checks that nothing gets out.
 
 ## Look
 
@@ -705,7 +721,8 @@ It takes the token `fake` any number of times. [Operations](operations.md#develo
 
 The tool calls between two texts are one line: a strip, the words for them, and the time from the first start to the last end. A click opens the list. `workStrip.ts` makes the strip.
 
-- Each call is a block. Its colour says what it did: read, edit, run, search or something else. The rows of the list have an icon in the same colour.
+- Each call is a block. Its colour says what it did: read, edit, run, search, write an artefact or something else. The rows of the list have an icon in the same colour.
+- An edit of a file in the chat's artefacts folder counts as "made an artefact" or "changed an artefact", and not as an edited file. `findArtefactWrites` finds them.
 - A slow call is wider, by the square root of its time, up to a limit. A call that runs is striped.
 - More than 24 calls join with their neighbours of the same kind.
 - A chat from outside has no times, so its blocks are all as wide.

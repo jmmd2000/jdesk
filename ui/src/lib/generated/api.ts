@@ -1472,6 +1472,8 @@ export type PanelLayout = {
   hidden: Array<string>;
   /** The projects that the user gave a place in the chat list, in order. */
   projects: Array<string>;
+  /** How wide an open artefact is, in CSS pixels. Null for the width it starts with. */
+  artefact_width: number | null;
 };
 
 export type Docks = { left: Dock; right: Dock; bottom: Dock };

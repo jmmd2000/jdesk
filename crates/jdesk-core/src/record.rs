@@ -693,6 +693,9 @@ pub struct PanelLayout {
     /// The projects that the user gave a place in the chat list, in order.
     #[serde(default)]
     pub projects: Vec<String>,
+    /// How wide an open artefact is, in CSS pixels. Null for the width it starts with.
+    #[serde(default)]
+    pub artefact_width: Option<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]

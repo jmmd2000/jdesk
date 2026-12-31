@@ -270,6 +270,8 @@ const savedLayout = z.object({
   hidden: z.array(z.string()),
   /** The projects that were given a place in the chat list, in order. */
   projects: z.array(z.string()),
+  /** The width of an open artefact. Null for the width it starts with. */
+  artefact_width: z.number().nullable(),
 });
 export type SavedLayout = z.infer<typeof savedLayout>;
 

@@ -1,19 +1,34 @@
 import type { OnNavigate } from "@sveltejs/kit";
 import { tick } from "svelte";
+import { openArtefact } from "./openArtefact.svelte";
 
 const nameOf = (address: URL | undefined) => address?.searchParams.get("artefact") ?? null;
 
-/** The small picture is in the panel of the same chat, or in the gallery. */
+/** The small picture is in the panel or the thread of the same chat, or in the gallery. */
 function isBesidePicture({ from, to }: OnNavigate): boolean {
   return from?.url.pathname === to?.url.pathname || from?.route.id === "/artefacts" || to?.route.id === "/artefacts";
 }
 
-/** Lets the small picture of an artefact grow into the open one, and back. The browser draws it, between the page before and the page after. */
+/**
+ * Lets a small picture of an artefact grow into the open one, and back. The browser draws it, between the page before and the page after.
+ * It takes one element of each page by its name, and an artefact can have several pictures. So only the one that was clicked has the name,
+ * and only while the artefact is not open.
+ */
 class ArtefactMotion {
   private movingID = $state<string | null>(null);
+  /** The key of the picture that was clicked last. */
+  private clicked = $state<string | null>(null);
 
-  /** What the small picture and the open artefact are both called while they are one and the same. */
-  transitionName(artefactID: string): string | null {
+  startFrom(picture: string | undefined): void {
+    this.clicked = picture ?? null;
+  }
+
+  pictureName(artefactID: string, picture: string): string | null {
+    const isOpen = openArtefact.artefact?.row.id === artefactID;
+    return this.movingID === artefactID && this.clicked === picture && !isOpen ? "artefact" : null;
+  }
+
+  openName(artefactID: string): string | null {
     return this.movingID === artefactID ? "artefact" : null;
   }
 

@@ -19,12 +19,15 @@
       }
     /** On or off by itself. */
     | { type: "toggle"; label: string; isOn: boolean; toggle: () => void }
-    | { type: "action"; label: string; icon: IconName; isDisabled: boolean; run: () => void };
+    /** The same, with a switch. It leaves the menu open, so what it changes can be seen. */
+    | { type: "switch"; label: string; isOn: boolean; toggle: () => void }
+    | { type: "action"; label: string; icon?: IconName; isDisabled: boolean; run: () => void };
 </script>
 
 <script lang="ts">
   import AgentMark from "./AgentMark.svelte";
   import Icon from "./Icon.svelte";
+  import SwitchMark from "./SwitchMark.svelte";
 
   interface Props {
     label: string;
@@ -93,8 +96,12 @@
           >{#if item.isOn}<Icon name="check" />{/if}</span
         >{item.label}
       </button>
+    {:else if item.type === "switch"}
+      <button type="button" role="menuitemcheckbox" class="switch" aria-checked={item.isOn} onclick={item.toggle}>{item.label}<SwitchMark isOn={item.isOn} /></button>
     {:else}
-      <button type="button" role="menuitem" disabled={item.isDisabled} onclick={() => handleClick(item.run)}><Icon name={item.icon} />{item.label}</button>
+      <button type="button" role="menuitem" disabled={item.isDisabled} onclick={() => handleClick(item.run)}
+        >{#if item.icon}<Icon name={item.icon} />{/if}{item.label}</button
+      >
     {/if}
   {/each}
 </div>
@@ -171,6 +178,10 @@
       height: 44px;
       font-size: 15px;
     }
+  }
+
+  .switch {
+    justify-content: space-between;
   }
 
   .row {

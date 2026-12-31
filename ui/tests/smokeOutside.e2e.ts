@@ -164,7 +164,7 @@ test("an artefact is found by its name, also when the messages can't be searched
   await expect(page.getByRole("button", { name: /^Messages/ })).toHaveCount(0);
   await page.getByRole("combobox", { name: "Search" }).press("Enter");
   await expect(page).toHaveURL(/artefact=/);
-  await expect(page.getByRole("region", { name: "Artefacts" })).toContainText(alertPath);
+  await expect(page.getByRole("article", { name: alertPath })).toBeVisible();
   expect(problems).toEqual([]);
 });
 

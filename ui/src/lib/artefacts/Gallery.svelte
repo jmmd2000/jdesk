@@ -38,9 +38,9 @@
             {#each group.items as { artefact, chat } (artefact.row.id)}
               {@const version = newestVersion(artefact)}
               <li>
-                <ArtefactLink artefact={artefact.row}>
+                <ArtefactLink artefact={artefact.row} picture="gallery">
                   <span class="tile">
-                    <span class="picture" style:view-transition-name={artefactMotion.transitionName(artefact.row.id)}><ArtefactThumb artefact={artefact.row} {version} /></span>
+                    <span class="picture" style:view-transition-name={artefactMotion.pictureName(artefact.row.id, "gallery")}><ArtefactThumb artefact={artefact.row} {version} /></span>
                     <b title={showUnseen(artefact.row.path)}>{showUnseen(artefact.row.path)}</b>
                     <small>{kindNames[artefact.row.kind]} · Version {version.position} · {formatWhen(version.seen_at, clock.minute)}</small>
                     <small>{chatTitle(chat)}</small>

@@ -10,6 +10,7 @@
   import { page } from "$app/state";
   import DeleteDialog from "$lib/archive/DeleteDialog.svelte";
   import RenameDialog from "$lib/archive/RenameDialog.svelte";
+  import ArtefactColumn from "$lib/artefacts/ArtefactColumn.svelte";
   import { artefactMotion } from "$lib/artefacts/artefactMotion.svelte";
   import { helper } from "$lib/helper.svelte";
   import { screen } from "$lib/screen.svelte";
@@ -17,8 +18,8 @@
   import { showAppBadge } from "$lib/shell/appBadge";
   import { loadChatContent } from "$lib/shell/chatContent.svelte";
   import { readAskedPlace } from "$lib/shell/askedPlace";
+  import ColumnEdge from "$lib/shell/ColumnEdge.svelte";
   import Dock from "$lib/shell/Dock.svelte";
-  import DockEdge from "$lib/shell/DockEdge.svelte";
   import EmptyMain from "$lib/shell/EmptyMain.svelte";
   import { finishedTurns } from "$lib/shell/finishedTurns.svelte";
   import LeftDock from "$lib/shell/LeftDock.svelte";
@@ -28,7 +29,7 @@
   import NotConnected from "$lib/shell/NotConnected.svelte";
   import PassingMessage from "$lib/shell/PassingMessage.svelte";
   import Shortcuts from "$lib/shell/Shortcuts.svelte";
-  import { dockWidth, isDockShown, type DockSide } from "$lib/shell/layout";
+  import type { DockSide } from "$lib/shell/layout";
   import { panelDrag } from "$lib/shell/panelDrag.svelte";
   import { panelLayout } from "$lib/shell/panelLayout.svelte";
   import { helperSettings } from "$lib/settings/savedSettings.svelte";
@@ -85,7 +86,7 @@
 
   /** While a panel is being moved, every dock is open to take it. */
   function isShown(side: DockSide): boolean {
-    return panelDrag.lifted !== null || isDockShown(panelLayout.current, side);
+    return panelDrag.lifted !== null || panelLayout.isDockInView(side);
   }
 
   onMount(() => {
@@ -94,16 +95,11 @@
   });
 </script>
 
-<!-- An open artefact sets the width of its dock by itself. -->
-<div
-  class={["shell", panelLayout.wideDock && `${panelLayout.wideDock}IsWide`, { isListOnPhone }]}
-  style:--left-dock-width={panelLayout.wideDock === "left" ? null : `${dockWidth(panelLayout.current, "left")}px`}
-  style:--right-dock-width={panelLayout.wideDock === "right" ? null : `${dockWidth(panelLayout.current, "right")}px`}
->
+<div class={["shell", { isListOnPhone }]} style:--left-dock-width="{panelLayout.widths.left}px" style:--side-width="{panelLayout.widths.side}px">
   <div class={["left", { isClosed: !isShown("left") }]}>
-    <LeftDock />{#if !screen.isPhone && panelLayout.wideDock !== "left"}<DockEdge side="left" />{/if}
+    <LeftDock />{#if !screen.isPhone}<ColumnEdge column="left" />{/if}
   </div>
-  <main>
+  <main inert={panelLayout.hasArtefact && panelLayout.widths.coversChat}>
     {#if isBlocked}
       <TopBar title="Not connected" hasBack={false} />
       <EmptyMain><NotConnected status={helper.status} /></EmptyMain>
@@ -113,9 +109,15 @@
   </main>
   {#if !screen.isPhone && panelLayout.isLoaded}
     {#if isShown("bottom")}<div class="bottom"><Dock side="bottom" /></div>{/if}
-    {#if isShown("right")}<div class="right">
-        <Dock side="right" />{#if panelLayout.wideDock !== "right"}<DockEdge side="right" />{/if}
-      </div>{/if}
+    {#if panelLayout.hasArtefact}
+      <div class={["artefact", { coversChat: panelLayout.widths.coversChat }]}>
+        <ArtefactColumn />{#if !panelLayout.widths.coversChat}<ColumnEdge column="artefact" />{/if}
+      </div>
+    {:else if isShown("right")}
+      <div class="right">
+        <Dock side="right" />{#if !screen.isNarrow}<ColumnEdge column="right" />{/if}
+      </div>
+    {/if}
   {/if}
 </div>
 <LiftedPanel />
@@ -136,21 +138,31 @@
     }
   }
 
-  /* An open artefact gets most of the room, and the chat stays wide enough to read. */
-  .leftIsWide {
-    --left-dock-width: clamp(440px, 41.66vw, 840px);
-  }
-
-  .rightIsWide {
-    --right-dock-width: clamp(440px, 41.66vw, 840px);
-  }
-
   .left,
-  .right {
+  .right,
+  .artefact {
     position: relative;
     grid-row: 1 / -1;
     min-height: 0;
     display: grid;
+  }
+
+  .left {
+    grid-column: 1;
+  }
+
+  .artefact {
+    grid-column: 3;
+    width: var(--side-width);
+
+    &.coversChat {
+      z-index: 4;
+      grid-column: 2;
+    }
+  }
+
+  .bottom {
+    grid-row: 2;
   }
 
   .right {
@@ -169,6 +181,7 @@
   }
 
   main {
+    grid-row: 1;
     min-height: 0;
     container-type: inline-size;
     display: flex;
