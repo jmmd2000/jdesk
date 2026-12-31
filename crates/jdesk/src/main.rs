@@ -2,6 +2,7 @@
 
 mod acp;
 mod api;
+mod artefact_server;
 mod artefacts;
 mod backup_access;
 mod chats;

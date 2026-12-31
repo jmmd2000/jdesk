@@ -42,15 +42,17 @@ async fn page_or_file(api: &Api, request: Request) -> Result<Response, ServerErr
     };
     let path = request.uri().path().to_string();
     if path == format!("/{PAGE}") {
-        return Ok(page(folder).await);
+        return Ok(page(folder, api.pages.origin()).await);
     }
 
     let mut files = ServeDir::new(folder).append_index_html_on_directories(false);
     let found = match files.try_call(request).await {
-        Ok(found) if found.status() == StatusCode::NOT_FOUND => return Ok(page(folder).await),
+        Ok(found) if found.status() == StatusCode::NOT_FOUND => {
+            return Ok(page(folder, api.pages.origin()).await);
+        }
         Ok(found) => found,
         Err(error) if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {
-            return Ok(page(folder).await);
+            return Ok(page(folder, api.pages.origin()).await);
         }
         Err(error) => {
             let error = HelperError::io("read a file in", folder)(error);
@@ -74,22 +76,25 @@ async fn page_or_file(api: &Api, request: Request) -> Result<Response, ServerErr
 }
 
 /// The page is read each time, so a new build shows without a restart of the helper.
-async fn page(folder: &Path) -> Response {
+async fn page(folder: &Path, artefact_origin: &str) -> Response {
     let Ok(page) = tokio::fs::read_to_string(folder.join(PAGE)).await else {
         let text = "The interface is not built. Run `pnpm build`.";
         return (StatusCode::NOT_FOUND, text).into_response();
     };
     let headers = [
-        (header::CONTENT_SECURITY_POLICY, content_policy(&page)),
+        (
+            header::CONTENT_SECURITY_POLICY,
+            content_policy(&page, artefact_origin),
+        ),
         (header::CACHE_CONTROL, "no-cache".to_string()),
         (header::X_CONTENT_TYPE_OPTIONS, "nosniff".to_string()),
     ];
     (headers, Html(page)).into_response()
 }
 
-/// Everything comes from the helper itself. The page's own start script is inline, so it is allowed by its hash.
+/// Everything comes from the helper itself, and a frame only from its port for artefacts. The page's own start script is inline, so it is allowed by its hash.
 /// Styles may be inline, because Svelte's transitions and `style` attributes need it.
-fn content_policy(page: &str) -> String {
+fn content_policy(page: &str, artefact_origin: &str) -> String {
     let mut scripts = "'self'".to_string();
     for script in inline_scripts(page) {
         let hash = STANDARD.encode(Sha256::digest(script));
@@ -100,6 +105,8 @@ fn content_policy(page: &str) -> String {
         &format!("script-src {scripts}"),
         "connect-src 'self'",
         "img-src 'self'",
+        "manifest-src 'self'",
+        &format!("frame-src {artefact_origin}"),
         "style-src 'self' 'unsafe-inline'",
         "object-src 'none'",
         "base-uri 'none'",
@@ -133,7 +140,7 @@ mod tests {
     #[test]
     fn allows_an_inline_script_by_its_hash_and_no_other() {
         let page = "<head><script src=\"/one.js\"></script></head><script>alert(1)</script>";
-        let policy = content_policy(page);
+        let policy = content_policy(page, "http://127.0.0.1:4830");
         // From: printf %s 'alert(1)' | openssl dgst -sha256 -binary | base64
         let expected = "script-src 'self' 'sha256-bhHHL3z2vDgxUt0W3dWQOrprscmda2Y5pLsLg4GF+pI=';";
         assert!(policy.contains(expected), "{policy}");

@@ -14,6 +14,7 @@ use std::os::unix::fs::symlink;
 use std::path::PathBuf;
 
 use agent::{Desk, ends, rows_of};
+use browser::{HTTPReply, send};
 use serde_json::{Value, json};
 
 const PAGE: &str = "<h1>Tides</h1><script>go()</script>";
@@ -59,6 +60,27 @@ fn chat_with(desk: &mut Desk, path: &str, text: &str) -> (String, Value) {
     let reply = desk.client.result("chat.artefacts", params);
     let artefact = rows_of(&reply, "artefact")[0]["id"].clone();
     (id, artefact)
+}
+
+/// Asks for an address, and gives the port it is on and its path.
+fn open(desk: &mut Desk, artefact: &Value) -> (u16, String) {
+    let params = json!({ "artefact_id": artefact, "position": 1 });
+    let address = desk.client.result("artefact.open", params)["address"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let rest = address.strip_prefix("http://127.0.0.1:").unwrap();
+    let (port, token) = rest.split_once('/').unwrap();
+    assert_eq!(token.len(), 64);
+    (port.parse().unwrap(), format!("/{token}"))
+}
+
+fn get((port, path): &(u16, String)) -> HTTPReply {
+    send(*port, "GET", path, &[], None)
+}
+
+fn error_code(reply: &Value) -> &str {
+    reply["error"]["data"]["code"].as_str().unwrap_or("none")
 }
 
 #[test]
@@ -136,5 +158,109 @@ fn a_file_that_changed_while_no_helper_ran_is_found_at_the_next_start() {
     desk.wait_until(|desk| counts(desk, &id) == [("notes.txt".to_string(), 2)]);
     // Nobody was working then.
     assert_eq!(versions(&mut desk, &id)[0].1[1]["turn_id"], Value::Null);
+    desk.close();
+}
+
+#[test]
+fn a_page_is_shown_once_and_shut_off_from_everything() {
+    let mut desk = Desk::open();
+    let (_, artefact) = chat_with(&mut desk, "tide.html", PAGE);
+    let address = open(&mut desk, &artefact);
+    assert_ne!(address.0, desk.helper.port);
+    let shown = get(&address);
+    assert_eq!((shown.status, shown.body.as_str()), (200, PAGE));
+    let policy = |sandbox: &str, scripts: &str| {
+        format!(
+            "{sandbox}; default-src 'none'; {scripts}style-src 'unsafe-inline'; img-src data:; font-src data:; media-src data:; base-uri 'none'; form-action 'none'; frame-ancestors {}",
+            desk.helper.origin()
+        )
+    };
+    let without_scripts = policy("sandbox", "");
+    let with_scripts = policy("sandbox allow-scripts", "script-src 'unsafe-inline'; ");
+    for (name, value) in [
+        ("content-type", "text/html; charset=utf-8"),
+        ("content-security-policy", without_scripts.as_str()),
+        ("connection-allowlist", "()"),
+        ("x-content-type-options", "nosniff"),
+        ("referrer-policy", "no-referrer"),
+        ("cache-control", "no-store"),
+        ("cross-origin-resource-policy", "same-origin"),
+        ("x-dns-prefetch-control", "off"),
+        (
+            "permissions-policy",
+            "camera=(), microphone=(), geolocation=(), display-capture=(), clipboard-read=(), clipboard-write=()",
+        ),
+    ] {
+        assert_eq!(shown.header(name), Some(value), "{name}");
+    }
+    assert_eq!(get(&address).status, 404);
+
+    // An address keeps the setting of the moment it was made.
+    let made_before = open(&mut desk, &artefact);
+    let allow = json!({ "artefact_id": artefact, "allowed": true });
+    let (_, rows) = desk.client.ask_and_hear("artefact.setScripts", allow);
+    assert_eq!(rows[0]["row"]["scripts_allowed"], true);
+    let policy_at = |address| {
+        get(address)
+            .header("content-security-policy")
+            .unwrap()
+            .to_string()
+    };
+    assert_eq!(policy_at(&made_before), without_scripts);
+    assert_eq!(policy_at(&open(&mut desk, &artefact)), with_scripts);
+    desk.close();
+}
+
+#[test]
+fn the_port_for_pages_answers_nothing_else() {
+    let mut desk = Desk::open();
+    let (_, artefact) = chat_with(&mut desk, "tide.html", PAGE);
+    let address = open(&mut desk, &artefact);
+    let (port, path) = &address;
+    let localhost = format!("localhost:{port}");
+    for host in [localhost.as_str(), "example.com"] {
+        assert_eq!(
+            send(*port, "GET", path, &[("Host", host)], None).status,
+            404
+        );
+    }
+    for method in ["HEAD", "POST", "OPTIONS"] {
+        assert_eq!(send(*port, method, path, &[], None).status, 404, "{method}");
+    }
+    for other in ["/", "/api", "/health", "/../secret.txt", "/index.html"] {
+        assert_eq!(send(*port, "GET", other, &[], None).status, 404, "{other}");
+    }
+    // None of these has used the address up.
+    assert_eq!(get(&address).status, 200);
+
+    let policy = desk.helper.get("/", &[]);
+    let policy = policy.header("content-security-policy").unwrap();
+    assert!(
+        policy.contains(&format!("frame-src http://127.0.0.1:{port};")),
+        "{policy}"
+    );
+    assert!(policy.contains("manifest-src 'self'"), "{policy}");
+    desk.close();
+}
+
+#[test]
+fn only_a_page_that_is_there_can_be_opened() {
+    let mut desk = Desk::open();
+    let (_, page) = chat_with(&mut desk, "tide.html", PAGE);
+    let (_, text) = chat_with(&mut desk, "tide.txt", PAGE);
+    for (artefact, position, code) in [
+        (&page, 2, "unknown_artefact"),
+        (&page, 0, "unknown_artefact"),
+        (&json!("none"), 1, "unknown_artefact"),
+        (&text, 1, "bad_params"),
+    ] {
+        let params = json!({ "artefact_id": artefact, "position": position });
+        assert_eq!(error_code(&desk.client.ask("artefact.open", params)), code);
+    }
+    let params = json!({ "artefact_id": text, "allowed": true });
+    assert_eq!(
+        error_code(&desk.client.ask("artefact.setScripts", params)),
+        "bad_params"
+    );
     desk.close();
 }

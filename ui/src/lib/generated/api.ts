@@ -11,6 +11,8 @@ export interface Methods {
   "chat.changes": { params: ChatChangesParams; result: ChatRowsReply };
   "chat.artefacts": { params: ChatArtefactsParams; result: ChatRowsReply };
   "artefacts.list": { params: ArtefactsListParams; result: ArtefactsListReply };
+  "artefact.open": { params: ArtefactOpenParams; result: ArtefactOpenReply };
+  "artefact.setScripts": { params: ArtefactSetScriptsParams; result: Done };
   "changes.since": { params: ChangesSinceParams; result: ChangesSinceReply };
   "usage.get": { params: UsageGetParams; result: UsageGetReply };
   "layout.get": { params: LayoutGetParams; result: LayoutGetReply };
@@ -120,6 +122,24 @@ export type ArtefactsListReply = {
   /** Where the next page starts. Null on the last page. */
   next: string | null;
 };
+
+/** Asks for an address that shows one version of an HTML artefact. */
+export type ArtefactOpenParams = {
+  artefact_id: string;
+  /** The `position` of the version. */
+  position: number;
+};
+
+export type ArtefactOpenReply = {
+  /**
+   * It is on the helper's second port and works once, within a minute. Scripts run in it if the artefact allows them
+   * now.
+   */
+  address: string;
+};
+
+/** Lets the scripts of an HTML artefact run in every version of it, or stops that again. */
+export type ArtefactSetScriptsParams = { artefact_id: string; allowed: boolean };
 
 /** Asks for a page of the rows written after a change number, the oldest change first. */
 export type ChangesSinceParams = {
@@ -372,6 +392,7 @@ export type ErrorCode =
   | "folder_not_trusted"
   | "folder_changed"
   | "content_missing"
+  | "unknown_artefact"
   | "live_limit"
   | "low_memory"
   | "not_running"

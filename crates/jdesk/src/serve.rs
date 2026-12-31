@@ -9,6 +9,7 @@ use tokio::net::UnixListener;
 use tokio::signal::unix::{SignalKind, signal};
 
 use crate::api::{self, Api, SignIn};
+use crate::artefact_server::{self, ArtefactPages};
 use crate::artefacts::ArtefactWatch;
 use crate::chats::{Agents, Chats, Settings};
 use crate::clock;
@@ -92,6 +93,12 @@ pub async fn serve(config: Config) -> Result<(), HelperError> {
         .local_addr()
         .map_err(HelperError::Runtime)?
         .port();
+    let artefact_listener = api::listen(config.artefact_port).await?;
+    let artefact_port = artefact_listener
+        .local_addr()
+        .map_err(HelperError::Runtime)?
+        .port();
+    let pages = Arc::new(ArtefactPages::new(artefact_port, port));
     warn_without_interface(config.interface.as_deref(), &log);
 
     let now = clock::now_milliseconds();
@@ -131,9 +138,10 @@ pub async fn serve(config: Config) -> Result<(), HelperError> {
         run_id: random::token()?,
         readers,
         writer: writer.clone(),
-        contents,
+        contents: contents.clone(),
         chats: chats.clone(),
         sign_in,
+        pages: pages.clone(),
         interface: config.interface,
         log: log.clone(),
     });
@@ -146,10 +154,16 @@ pub async fn serve(config: Config) -> Result<(), HelperError> {
     });
     let control_task = tokio::spawn(control.serve(control_listener));
     let mut api_task = tokio::spawn(api::serve(api_listener, api));
+    let mut pages_task = tokio::spawn(artefact_server::serve(
+        artefact_listener,
+        pages,
+        contents,
+        log.clone(),
+    ));
     let artefacts_task = tokio::spawn(artefacts.run());
     let time_task = tokio::spawn(chats.clone().keep_time());
     log.info(&format!(
-        "ready: version {}, address {}, data in {}",
+        "ready: version {}, address {}, artefacts on port {artefact_port}, data in {}",
         env!("CARGO_PKG_VERSION"),
         api::address(port),
         folder.root().display()
@@ -161,13 +175,15 @@ pub async fn serve(config: Config) -> Result<(), HelperError> {
             _ = terminate.recv() => break,
             _ = interrupt.recv() => break,
             _ = upkeep_timer.tick() => writer.run_upkeep()?,
-            // Neither ends by itself. Without one of them the helper is no use, so it stops and systemd starts it again.
+            // None of these ends by itself. Without one of them the helper is no use, so it stops and systemd starts it again.
             _ = &mut writer_thread => return Err(HelperError::WriterStopped),
             ended = &mut api_task => return ended.map_err(HelperError::Task),
+            ended = &mut pages_task => return ended.map_err(HelperError::Task),
         }
     }
 
     api_task.abort();
+    pages_task.abort();
     control_task.abort();
     time_task.abort();
     artefacts_task.abort();

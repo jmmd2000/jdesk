@@ -32,7 +32,8 @@ case "$2" in
   stop) stop_helper ;;
   restart)
     stop_helper
-    JDESK_INSTANCE=daily JDESK_PORT=$(/usr/bin/cat "$ROOT/port") SHELL=/usr/bin/false PATH=/usr/bin:/bin \
+    JDESK_INSTANCE=daily JDESK_PORT=$(/usr/bin/cat "$ROOT/port") \
+      JDESK_ARTEFACT_PORT=$(/usr/bin/cat "$ROOT/artefact_port") SHELL=/usr/bin/false PATH=/usr/bin:/bin \
       "$HOME/.local/bin/jdesk" serve > /dev/null 2>&1 &
     echo $! > "$ROOT/helper.pid"
     ;;
@@ -83,10 +84,15 @@ impl Computer {
             fs::create_dir_all(computer.path(folder)).unwrap();
         }
         fs::create_dir_all(computer.path("drive_c/Users/Some One")).unwrap();
-        // The daily port is fixed, and these tests run side by side.
-        let free = TcpListener::bind("127.0.0.1:0").unwrap();
-        let port = free.local_addr().unwrap().port();
-        fs::write(computer.path("port"), port.to_string()).unwrap();
+        // The daily ports are fixed, and these tests run side by side.
+        let free = ["port", "artefact_port"].map(|name| {
+            let free = TcpListener::bind("127.0.0.1:0").unwrap();
+            let port = free.local_addr().unwrap().port();
+            fs::write(computer.path(name), port.to_string()).unwrap();
+            free
+        });
+        // Both were held until now, so they differ.
+        drop(free);
         computer.build_interface("first build");
         for (name, body) in [
             ("systemctl", SYSTEMCTL),

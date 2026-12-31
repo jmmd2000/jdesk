@@ -25,6 +25,8 @@ pub struct Config {
     pub backup: Option<PathBuf>,
     /// The port on 127.0.0.1. Zero takes any free one, for the test instance only.
     pub port: u16,
+    /// The port on 127.0.0.1 that shows the pages agents make. Zero works as for `port`.
+    pub artefact_port: u16,
     /// The folder of the built interface. With none, the helper serves the API alone.
     pub interface: Option<PathBuf>,
     /// The login shell whose environment the agents are started with.
@@ -87,10 +89,18 @@ impl Config {
         };
 
         let port = match variable("JDESK_PORT") {
-            Some(value) => port_number(instance, value)?,
+            Some(value) => port_number(instance, "JDESK_PORT", value)?,
             None => match instance {
                 Instance::Daily => 4820,
                 Instance::Dev => 4821,
+                Instance::Test => 0,
+            },
+        };
+        let artefact_port = match variable("JDESK_ARTEFACT_PORT") {
+            Some(value) => port_number(instance, "JDESK_ARTEFACT_PORT", value)?,
+            None => match instance {
+                Instance::Daily => 4830,
+                Instance::Dev => 4831,
                 Instance::Test => 0,
             },
         };
@@ -132,6 +142,7 @@ impl Config {
             data,
             backup,
             port,
+            artefact_port,
             interface,
             shell,
             live_limit,
@@ -188,14 +199,14 @@ fn home(variable: &impl Fn(&str) -> Option<String>) -> Result<PathBuf, ConfigErr
 }
 
 /// The start address and the cookie hold the port, so only a test may leave the choice to the system.
-fn port_number(instance: Instance, value: String) -> Result<u16, ConfigError> {
+fn port_number(instance: Instance, name: &'static str, value: String) -> Result<u16, ConfigError> {
     match value.parse() {
         Ok(0) if instance != Instance::Test => {}
         Ok(port) => return Ok(port),
         Err(_) => {}
     }
     Err(ConfigError::Invalid {
-        name: "JDESK_PORT",
+        name,
         value,
         expected: "a port number from 1 to 65535",
     })

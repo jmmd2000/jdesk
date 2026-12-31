@@ -1,5 +1,6 @@
 //! The HTTP server: the interface's files, the sign-in, the health route and the WebSocket.
 
+mod artefacts;
 mod chats;
 mod client;
 mod connections;
@@ -27,6 +28,7 @@ use serde::Deserialize;
 use tokio::net::TcpListener;
 
 use self::connections::{Limits, Place};
+use crate::artefact_server::ArtefactPages;
 use crate::chats::Chats;
 use crate::clock;
 use crate::error::HelperError;
@@ -56,6 +58,8 @@ pub struct Api {
     pub contents: Arc<ContentStore>,
     pub chats: Arc<Chats>,
     pub sign_in: SignIn,
+    /// The pages that the second port shows.
+    pub pages: Arc<ArtefactPages>,
     /// The folder of the built interface.
     pub interface: Option<PathBuf>,
     pub log: Arc<Log>,
@@ -85,6 +89,11 @@ pub async fn serve(listener: TcpListener, api: Arc<Api>) {
         .fallback(interface::serve)
         .layer(middleware::from_fn_with_state(api.clone(), check_headers))
         .with_state(api);
+    serve_router(listener, router, log).await;
+}
+
+/// Answers requests on one port, with the limits that every port has.
+pub async fn serve_router(listener: TcpListener, router: Router, log: Arc<Log>) {
     connections::serve(listener, router, LIMITS, log).await;
 }
 

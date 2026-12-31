@@ -5,11 +5,12 @@ use std::time::Duration;
 
 use axum::extract::ws::{CloseFrame, Message, WebSocket, close_code};
 use jdesk_core::api::{
-    API_VERSION, ArtefactsListParams, ChangesSinceParams, ChatArtefactsParams, ChatChangesParams,
-    ChatHistoryParams, ChatHistoryReply, ChatsListParams, Done, ErrorBody, ErrorCode, ErrorData,
-    ErrorMessage, HelloParams, HelloReply, HelperEvent, HelperMessage, LayoutGetParams,
-    LayoutGetReply, LayoutSetParams, Method, Protocol, ReplyMessage, RequestID, RequestMessage,
-    UsageGetParams, UsageGetReply,
+    API_VERSION, ArtefactOpenParams, ArtefactSetScriptsParams, ArtefactsListParams,
+    ChangesSinceParams, ChatArtefactsParams, ChatChangesParams, ChatHistoryParams,
+    ChatHistoryReply, ChatsListParams, Done, ErrorBody, ErrorCode, ErrorData, ErrorMessage,
+    HelloParams, HelloReply, HelperEvent, HelperMessage, LayoutGetParams, LayoutGetReply,
+    LayoutSetParams, Method, Protocol, ReplyMessage, RequestID, RequestMessage, UsageGetParams,
+    UsageGetReply,
 };
 use jdesk_core::record::{Layout, Patch, Table};
 use jdesk_store::ListPlace;
@@ -21,13 +22,14 @@ use tokio::sync::broadcast::error::{RecvError, TryRecvError};
 use tokio::time::{Instant, interval_at};
 
 use super::Api;
+use super::artefacts;
 use super::chats;
 use super::sign_in::Session;
 use crate::error::HelperError;
 
 const HEARTBEAT_EVERY: Duration = Duration::from_secs(5);
 const LARGEST_PAGE: u32 = 200;
-const USUAL_PAGE: u32 = 50;
+pub(super) const USUAL_PAGE: u32 = 50;
 
 pub(super) struct ApiError {
     code: ErrorCode,
@@ -184,24 +186,10 @@ async fn call(
             let changes = read.await.map_err(|error| failed(api, &error))?;
             result::<ChatChangesParams>(api, &changes.ok_or_else(unknown_chat)?)
         }
-        ChatArtefactsParams::NAME => {
-            let ChatArtefactsParams { chat_id } = params(request)?;
-            let read = api
-                .readers
-                .read(move |reader| reader.chat_artefacts(&chat_id));
-            let artefacts = read.await.map_err(|error| failed(api, &error))?;
-            result::<ChatArtefactsParams>(api, &artefacts.ok_or_else(unknown_chat)?)
-        }
-        ArtefactsListParams::NAME => {
-            let params: ArtefactsListParams = params(request)?;
-            let limit = page_size(params.limit, USUAL_PAGE)?;
-            let after = list_place(params.after.as_deref())?;
-            let read = api
-                .readers
-                .read(move |reader| reader.artefacts(after.as_ref(), limit));
-            let reply = read.await.map_err(|error| failed(api, &error))?;
-            result::<ArtefactsListParams>(api, &reply)
-        }
+        ChatArtefactsParams::NAME
+        | ArtefactsListParams::NAME
+        | ArtefactOpenParams::NAME
+        | ArtefactSetScriptsParams::NAME => artefacts::call(api, request).await,
         ChangesSinceParams::NAME => {
             let params: ChangesSinceParams = params(request)?;
             let limit = page_size(params.limit, LARGEST_PAGE)?;
@@ -300,7 +288,7 @@ async fn usage(api: &Api, params: UsageGetParams) -> Result<UsageGetReply, ApiEr
     })
 }
 
-fn unknown_chat() -> ApiError {
+pub(super) fn unknown_chat() -> ApiError {
     ApiError::new(ErrorCode::UnknownChat, "there is no such chat")
 }
 
@@ -317,7 +305,7 @@ pub(super) fn params<Params: DeserializeOwned>(
 }
 
 /// Reads the place that a page starts after. `None` for the first page.
-fn list_place(cursor: Option<&str>) -> Result<Option<ListPlace>, ApiError> {
+pub(super) fn list_place(cursor: Option<&str>) -> Result<Option<ListPlace>, ApiError> {
     let Some(cursor) = cursor else {
         return Ok(None);
     };
@@ -330,7 +318,7 @@ fn list_place(cursor: Option<&str>) -> Result<Option<ListPlace>, ApiError> {
     }
 }
 
-fn page_size(asked: Option<u32>, usual: u32) -> Result<u32, ApiError> {
+pub(super) fn page_size(asked: Option<u32>, usual: u32) -> Result<u32, ApiError> {
     let limit = asked.unwrap_or(usual);
     if (1..=LARGEST_PAGE).contains(&limit) {
         return Ok(limit);
@@ -401,6 +389,7 @@ fn number(code: ErrorCode) -> i32 {
         | ErrorCode::FolderNotTrusted
         | ErrorCode::FolderChanged
         | ErrorCode::ContentMissing
+        | ErrorCode::UnknownArtefact
         | ErrorCode::LiveLimit
         | ErrorCode::LowMemory
         | ErrorCode::NotRunning

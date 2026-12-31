@@ -25,6 +25,8 @@ fn main() {
     print_method::<ChatChangesParams>(&config);
     print_method::<ChatArtefactsParams>(&config);
     print_method::<ArtefactsListParams>(&config);
+    print_method::<ArtefactOpenParams>(&config);
+    print_method::<ArtefactSetScriptsParams>(&config);
     print_method::<ChangesSinceParams>(&config);
     print_method::<UsageGetParams>(&config);
     print_method::<LayoutGetParams>(&config);
@@ -55,6 +57,9 @@ fn main() {
     print_type::<ChatArtefactsParams>(&config);
     print_type::<ArtefactsListParams>(&config);
     print_type::<ArtefactsListReply>(&config);
+    print_type::<ArtefactOpenParams>(&config);
+    print_type::<ArtefactOpenReply>(&config);
+    print_type::<ArtefactSetScriptsParams>(&config);
     print_type::<ChangesSinceParams>(&config);
     print_type::<ChangesSinceReply>(&config);
     print_type::<UsageGetParams>(&config);

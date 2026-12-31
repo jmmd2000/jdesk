@@ -101,6 +101,7 @@ pub enum ErrorCode {
     FolderChanged,
     /// An attachment is not in the store. The client uploads it again.
     ContentMissing,
+    UnknownArtefact,
     /// As many chats as may be awake are working.
     LiveLimit,
     /// Too little memory is free to start an agent.
@@ -315,6 +316,40 @@ pub struct ArtefactsListReply {
 impl Method for ArtefactsListParams {
     const NAME: &'static str = "artefacts.list";
     type Reply = ArtefactsListReply;
+}
+
+/// Asks for an address that shows one version of an HTML artefact.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct ArtefactOpenParams {
+    pub artefact_id: String,
+    /// The `position` of the version.
+    pub position: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+pub struct ArtefactOpenReply {
+    /// It is on the helper's second port and works once, within a minute. Scripts run in it if the artefact allows them
+    /// now.
+    pub address: String,
+}
+
+impl Method for ArtefactOpenParams {
+    const NAME: &'static str = "artefact.open";
+    type Reply = ArtefactOpenReply;
+}
+
+/// Lets the scripts of an HTML artefact run in every version of it, or stops that again.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct ArtefactSetScriptsParams {
+    pub artefact_id: String,
+    pub allowed: bool,
+}
+
+impl Method for ArtefactSetScriptsParams {
+    const NAME: &'static str = "artefact.setScripts";
+    type Reply = Done;
 }
 
 /// Asks for a page of the rows written after a change number, the oldest change first.
