@@ -35,8 +35,12 @@ pub const ADAPTER: Adapter = Adapter {
 
 /// The command that starts the adapter. `adapters` is the folder whose `node_modules` holds it.
 pub fn command(adapters: &Path) -> AgentCommand {
-    // Codex reads `AGENTS.md` by itself. The setting is for this process only and leaves the user's file alone.
-    let config = json!({ "project_doc_fallback_filenames": ["CLAUDE.md"] });
+    // Codex reads `AGENTS.md` by itself, and by default asks questions only in its plan mode.
+    // The settings are for this process only and leave the user's file alone.
+    let config = json!({
+        "project_doc_fallback_filenames": ["CLAUDE.md"],
+        "features": { "default_mode_request_user_input": true },
+    });
     let environment = BTreeMap::from([("CODEX_CONFIG".to_string(), config.to_string())]);
     ADAPTER.command(adapters, environment)
 }

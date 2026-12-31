@@ -150,6 +150,10 @@ The method would show a page with a code, for a client that says it can show one
 
 Codex reads `AGENTS.md`. It reads `CLAUDE.md` only when a setting names it as a fallback, so the command carries that setting in `CODEX_CONFIG`. It holds for one process, and the user's own Codex settings are not changed.
 
+### Questions
+
+Codex asks questions only in its plan mode unless the feature `default_mode_request_user_input` is on. `CODEX_CONFIG` turns it on for the process. The adapter then sends a question as `elicitation/create`, and the turn waits for the answer. Codex marks the feature as under development, so a new version of the adapter can change it.
+
 ### Tool calls
 
 - **Printed text.** What a command prints comes in pieces, in `_meta.terminal_output_delta`. `CodexAgent` joins them into the call's output. Up to 4 KB, the row has each piece at once. A longer text is written when the command ends.
