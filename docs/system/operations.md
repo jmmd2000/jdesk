@@ -113,6 +113,16 @@ For a daily copy, name a file in the backup folder instead, and bring back the c
 cp -rn "<backup folder>/content/." ~/.local/share/jdesk/content/
 ```
 
+A backup and a restore were timed with a made-up record, on one disk: a database of 1.1 GB and 2.9 GB of content in 20,000 files.
+
+| Step                                                    | Time       |
+| ------------------------------------------------------- | ---------- |
+| The first backup, which copies every file               | 172 s      |
+| The next one, which copies the database and no new file | 30 to 42 s |
+| A restore of the oldest copy with its content           | 67 s       |
+
+A backup folder on a Windows drive was not timed. To time it again: `cargo test --release -p jdesk-store large_record -- --ignored --nocapture`. It writes about 10 GB, and also checks every file that the oldest copy names after a deletion.
+
 Delete `replaced` once the helper works. An open page loads everything again by itself, because the helper has a new `run_id`.
 
 ### Stopping and starting

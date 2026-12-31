@@ -126,3 +126,9 @@ Turned down:
 `jdesk install` edits `.wslconfig`, keeps a record and reverses its own changes. Rust gives those steps types, lints and tests like the rest of the helper.
 
 Turned down: a shell script. It is shorter for running commands, but the edit and its reversal would be harder to test.
+
+## A rebuilt chat is made in a database of its own
+
+`jdesk rebuild` makes the new rows in a scratch database and then puts them in the place of the old ones in one write. So a rebuild that fails changes nothing, and the live chats wait only for that one write.
+
+Turned down: deleting the rows and making them again in place. A failure half way would leave the chat with a part of its rows.

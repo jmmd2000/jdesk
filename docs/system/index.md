@@ -11,17 +11,17 @@ These docs describe the commit before the one that last changed them (2026-12-31
 
 ## Quick facts
 
-| Fact                 | Value                                                           |
-| -------------------- | --------------------------------------------------------------- |
-| Repo                 | Default branch `main`                                           |
-| Version              | `package.json` at the root, and `Cargo.toml` at the root        |
-| Language and runtime | Rust 1.97 for the helper. TypeScript on Node 26 for the tooling |
-| Frameworks           | Axum for the API. SvelteKit 2 with the static adapter, Svelte 5 |
-| Database             | SQLite, 15 migrations                                           |
-| Tests                | Rust unit tests, and tests that run the helper as a process     |
-| Error tracking       | None                                                            |
-| Where it runs        | The PC it is built on. It is not deployed                       |
-| Deploy               | None                                                            |
+| Fact                 | Value                                                                                              |
+| -------------------- | -------------------------------------------------------------------------------------------------- |
+| Repo                 | Default branch `main`                                                                              |
+| Version              | `package.json` at the root, and `Cargo.toml` at the root                                           |
+| Language and runtime | Rust 1.97 for the helper. TypeScript on Node 26 for the tooling                                    |
+| Frameworks           | Axum for the API. SvelteKit 2 with the static adapter, Svelte 5                                    |
+| Database             | SQLite, 17 migrations                                                                              |
+| Tests                | Rust unit tests, tests that run the helper as a process, and tests by hand against the real Claude |
+| Error tracking       | None                                                                                               |
+| Where it runs        | The PC it is built on. It is not deployed                                                          |
+| Deploy               | None                                                                                               |
 
 ## The whole system
 
@@ -40,14 +40,14 @@ The interface talks only to the helper. The helper uses the two libraries, and t
 - [Architecture](architecture.md): the crates and folders, and which may use which.
 - [Data model](data-model.md): the tables, how rows are written and read, and the migrations.
 - [Chat states](chat-states.md): the phases of a chat, its rules, and the way from an agent's line to a row.
-- [Agents](agents.md): what the standard agent covers, what Claude adds, and the pinned adapters.
+- [Agents](agents.md): what the standard agent covers, what each of the three adds, sign-in, modes and the pinned adapters.
 - [API](api.md): the routes, and every message on the WebSocket.
 - [Auth and security](auth-and-security.md): sign-in, the cookie, the header checks and the content policy.
 - [Artefacts](artefacts.md): the files agents make to be looked at, their versions, and the port that shows a page.
 - [Connecting](flows/connecting.md): the steps of a sign-in and of catching up.
 - [One turn](flows/one-turn.md): the steps of a prompt, its reply and an approval, and what happens when a chat wakes.
 - [Config](config.md): every environment variable, the instances and what the data folder holds.
-- [Operations](operations.md): local set-up, running the helper, installing and uninstalling, commands, the commit hooks and the tests.
+- [Operations](operations.md): local set-up, running the helper, installing and uninstalling, rebuilding a chat, updating an adapter, commands, the commit hooks and the tests.
 - [Decisions](decisions.md): why things are the way they are, and the alternatives turned down.
 
 A part of the build adds a page when it builds the thing the page describes.
@@ -62,6 +62,6 @@ A part of the build adds a page when it builds the thing the page describes.
 | `crates/jdesk-store` | The database, content files, traces and backups                                     |
 | `adapters`           | The pinned versions of the agents' adapters                                         |
 | `ui`                 | The interface                                                                       |
-| `scripts`            | Scripts the hooks and the type check run                                            |
+| `scripts`            | Scripts the hooks and the type check run, and the one that updates an adapter       |
 | `packaging`          | The systemd unit and the Windows scripts                                            |
 | `docs/system`        | These docs                                                                          |

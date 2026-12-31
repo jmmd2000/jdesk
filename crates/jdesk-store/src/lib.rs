@@ -3,6 +3,8 @@
 mod artefacts;
 mod backup;
 mod backup_content;
+#[cfg(test)]
+mod backup_size;
 mod content;
 mod database;
 mod diff;
