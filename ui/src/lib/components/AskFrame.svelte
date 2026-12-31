@@ -1,8 +1,11 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
+  import type { Agent } from "$lib/messages/rows";
 
   interface Props {
     label: string;
+    /** The agent that asks. The card has its colour. */
+    agent?: Agent | null;
     /** Without the accent, for a place where every card asks something. */
     isPlain?: boolean;
     header: Snippet;
@@ -11,10 +14,10 @@
   }
 
   /** A card that waits for an answer, with the buttons at its foot. */
-  let { label, isPlain = false, header, children, footer }: Props = $props();
+  let { label, agent = null, isPlain = false, header, children, footer }: Props = $props();
 </script>
 
-<section class={{ isPlain }} aria-label={label}>
+<section class={{ isPlain }} aria-label={label} style:--agent-colour={agent ? `var(--agent-${agent})` : null}>
   <header>
     {#if !isPlain}<i></i>{/if}{@render header()}
   </header>
@@ -24,10 +27,12 @@
 
 <style>
   section {
-    border: 1px solid var(--accent);
+    --ask-colour: var(--agent-colour, var(--accent));
+    --ask-ring: color-mix(in oklab, var(--ask-colour) 18%, transparent);
+    border: 1px solid var(--ask-colour);
     border-radius: var(--radius-large);
     background: var(--background);
-    box-shadow: 0 0 0 3px var(--accent-ring);
+    box-shadow: 0 0 0 3px var(--ask-ring);
     display: flex;
     flex-direction: column;
     overflow: hidden;
@@ -64,7 +69,7 @@
     width: 6px;
     height: 6px;
     border-radius: 50%;
-    background: var(--accent);
+    background: var(--ask-colour);
   }
 
   .body {

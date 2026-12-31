@@ -157,7 +157,7 @@
 <svelte:document onselectionchange={readCursor} />
 
 {#if problem}<p role="alert">{problem}</p>{/if}
-<div class={["box", { dragging: isDragging }]}>
+<div class={["box", { dragging: isDragging }]} style:--agent-colour={agent ? `var(--agent-${agent})` : null}>
   {#if isFocused}<Suggestions text={draft.text} {cursor} {commands} {agent} {folder} {listID} bind:activeID pick={placeSuggestion} bind:this={suggestions} />{/if}
   {#if draft.attachments.length > 0}
     <ul>
@@ -200,13 +200,10 @@
     display: grid;
     grid-template: "files files" auto "text text" auto "pickers actions" auto / minmax(0, 1fr) auto;
 
-    &:has(textarea:focus-visible):not(.dragging) {
-      border-color: var(--text-tertiary);
-    }
-
+    &:has(textarea:focus-visible),
     &.dragging {
-      border-color: var(--accent);
-      box-shadow: 0 0 0 3px var(--accent-ring);
+      border-color: var(--agent-colour, var(--accent));
+      box-shadow: 0 0 0 3px color-mix(in oklab, var(--agent-colour, var(--accent)) 18%, transparent);
     }
 
     @media (width < 720px) {
@@ -240,6 +237,7 @@
     border: 0;
     outline: 0;
     resize: none;
+    caret-color: var(--agent-colour, var(--accent));
     background: none;
 
     &::placeholder {

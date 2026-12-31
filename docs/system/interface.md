@@ -153,7 +153,7 @@ While an agent starts for a message, the message is drawn as sent, with "Startin
 
 A chat opens at its end and stays there while it grows. Scrolling near the top loads the page before, and what is on screen stays where it is.
 
-The chat list and the Desk show the marks of every agent in `chat.agents`, stacked, three at most. The current one is in front and in line with the other rows.
+The chat list, the Desk, the search page and the archive show the marks of every agent in `chat.agents`, three at most. They share the place of one mark, so every title starts at the same line. The current one is at the lower right.
 
 ## Chats from outside
 
@@ -594,6 +594,7 @@ Scripts are off until they are allowed for that artefact. The choice covers all 
 ## Look
 
 - Colours are custom properties in `tokens.css`, each with a light and a dark value in `light-dark()`. The theme follows the system until another is picked in the [settings](#settings).
+- Each agent has a colour, such as `--agent-claude`. What belongs to one agent sets `--agent-colour` once, and its parts read that: the message box of the picked agent, and the card of the agent that asks.
 - Scrollbars are thin and in the colours of the theme, from `base.css`. The page inside an HTML artefact keeps its own.
 - Inter and Geist Mono come from Fontsource packages and are built into the app. Both have the SIL Open Font License, which allows bundling.
 - Icons are drawn in `Icon.svelte`. An agent is shown by the logo of its models: Claude, GPT or Gemini. The files are in `lib/assets/agents`, and the last two come from LobeHub Icons, under the MIT licence. The logos are trademarks of their owners.

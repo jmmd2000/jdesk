@@ -1,5 +1,5 @@
 import type { StreamMessage } from "$lib/messages/notifications";
-import type { ApprovalRow, ArtefactRow, ArtefactVersionRow, ChatRow, ChildChat, LayoutRow, MessageRow } from "$lib/messages/rows";
+import type { Agent, ApprovalRow, ArtefactRow, ArtefactVersionRow, ChatRow, ChildChat, LayoutRow, MessageRow } from "$lib/messages/rows";
 import type { SummaryRow, OutsideSessionRow, ProjectRow, QuestionRow, SegmentRow, SubagentRow, TableRow, ToolCallRow, TurnRow } from "$lib/messages/rows";
 import { Listeners } from "./listeners";
 
@@ -277,6 +277,11 @@ export class RowStore {
 
   findToolCall(toolCallID: string): ToolCallRow | undefined {
     return this.toolCalls.get(toolCallID);
+  }
+
+  /** The agent that a turn runs in. A chat can be with another one by now. */
+  turnAgent(turnID: string): Agent | undefined {
+    return this.segments.get(this.turns.get(turnID)?.segment_id ?? "")?.agent;
   }
 
   /** Whether the times of a turn are known. The history of a session from outside jdesk has none, so its rows have the time of the session. */

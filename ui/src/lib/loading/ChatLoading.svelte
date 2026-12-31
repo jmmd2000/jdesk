@@ -104,7 +104,7 @@
       mark,
       words,
       colours: { text: readColour(stage, "--dots-text"), bubble: readColour(stage, "--dots-bubble"), words: readColour(stage, "--text-tertiary") },
-      hue: readColour(stage, `--dots-${agent}`),
+      hue: readColour(stage, `--agent-${agent}`),
     };
   }
 

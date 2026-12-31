@@ -14,6 +14,10 @@
   --accent-ring: light-dark(oklch(0.52 0.19 268 / 0.14), oklch(0.72 0.14 272 / 0.2));
   --primary: light-dark(oklch(0.24 0.012 270), oklch(0.93 0.004 270));
   --on-primary: light-dark(oklch(0.985 0.002 270), oklch(0.18 0.006 270));
+  /* Each is at least 3 to 1 against the background, for a border. */
+  --agent-claude: light-dark(oklch(0.66 0.14 42), oklch(0.72 0.13 42));
+  --agent-codex: var(--accent);
+  --agent-antigravity: light-dark(oklch(0.62 0.17 255), oklch(0.72 0.13 250));
   --warning: light-dark(oklch(0.66 0.15 62), oklch(0.78 0.14 72));
   --work-read: light-dark(oklch(0.62 0.13 245), oklch(0.72 0.11 245));
   --work-edit: light-dark(oklch(0.6 0.13 155), oklch(0.75 0.12 155));
@@ -26,9 +30,6 @@
   --removed-background: light-dark(oklch(0.965 0.022 25), oklch(0.27 0.045 25));
   --dots-text: light-dark(oklch(0.74 0.01 270), oklch(0.46 0.01 270));
   --dots-bubble: light-dark(oklch(0.82 0.04 270), oklch(0.4 0.045 270));
-  --dots-claude: light-dark(oklch(0.68 0.14 42), oklch(0.72 0.13 42));
-  --dots-codex: var(--accent);
-  --dots-antigravity: light-dark(oklch(0.62 0.17 255), oklch(0.72 0.13 250));
   --dots: light-dark(oklch(0.92 0.005 270), oklch(0.225 0.006 270));
 
   --shadow-small: 0 1px 2px light-dark(oklch(0.2 0.01 270 / 0.05), oklch(0 0 0 / 0.3));
