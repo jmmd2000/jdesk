@@ -1,13 +1,12 @@
 <script lang="ts">
   import { showUnseen } from "$lib/chats/approvals";
-  import { laneStatus, type Lane, type LaneSpan } from "$lib/chats/lanes";
+  import { laneStatus, type Lane } from "$lib/chats/lanes";
   import AgentMark from "$lib/components/AgentMark.svelte";
   import Icon from "$lib/components/Icon.svelte";
   import { describeLane } from "./describeLane";
-  import LaneBar from "./LaneBar.svelte";
   import LaneTime from "./LaneTime.svelte";
 
-  let { lane, span }: { lane: Lane; span: LaneSpan } = $props();
+  let { lane }: { lane: Lane } = $props();
 
   const { title, model, line } = $derived(describeLane(lane));
   const status = $derived(laneStatus(lane));
@@ -18,7 +17,6 @@
 >
 <span class="line">{showUnseen(line)}</span>
 <span class="foot"><span class="model">{model}</span><LaneTime {status} /></span>
-<LaneBar {status} {span} />
 
 <style>
   .top,
@@ -52,9 +50,5 @@
   .model {
     font-size: 12px;
     color: var(--text-tertiary);
-  }
-
-  .foot {
-    margin-bottom: 6px;
   }
 </style>

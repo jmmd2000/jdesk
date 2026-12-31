@@ -1,9 +1,8 @@
 <script lang="ts">
   import { showUnseen } from "$lib/chats/approvals";
-  import { laneStatus, type Lane, type LaneSpan } from "$lib/chats/lanes";
+  import { laneStatus, type Lane } from "$lib/chats/lanes";
   import AgentMark from "$lib/components/AgentMark.svelte";
   import Icon from "$lib/components/Icon.svelte";
-  import LaneBar from "./LaneBar.svelte";
   import LaneDetail from "./LaneDetail.svelte";
   import LaneTime from "./LaneTime.svelte";
   import { describeLane } from "./describeLane";
@@ -14,11 +13,9 @@
     isWanted: boolean;
     /** The call in it that the link is for. */
     wantedCallID?: string;
-    /** Of all lanes of the turn. Left out when there is only one. */
-    span?: LaneSpan;
   }
 
-  let { lane, isWanted, wantedCallID, span }: Props = $props();
+  let { lane, isWanted, wantedCallID }: Props = $props();
 
   let isOpen = $derived(isWanted);
   const { title, model, line } = $derived(describeLane(lane));
@@ -35,7 +32,6 @@
     >
     {#if line}<span class="line">{showUnseen(line)}</span>{/if}
   </span>
-  {#if span}<span class="bar"><LaneBar {status} {span} /></span>{/if}
   <span class="time"><LaneTime {status} /></span>
   <span class={["arrow", { isOpen }]}><Icon name="right" /></span>
 </button>
@@ -106,24 +102,8 @@
     color: var(--text-secondary);
   }
 
-  .bar {
-    flex: none;
-    width: 120px;
-
-    @container (width < 560px) {
-      display: none;
-    }
-  }
-
-  /* As wide as the longest one, so the bars are under each other. */
   .time {
     flex: none;
-    min-width: 96px;
-    display: flex;
-
-    @container (width < 560px) {
-      min-width: 0;
-    }
   }
 
   .arrow {

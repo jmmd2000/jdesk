@@ -9,7 +9,7 @@ The build is under way. The parts under In progress are not ready to use yet.
 - **Chats:** messages, a queue while the agent works, approvals, questions and a way to stop a turn, in Claude Code, Codex and Antigravity.
 - **Message box:** one picker for every agent's models, effort levels, slash commands, images, files and `@` file names.
 - **Diagrams:** a Mermaid block in a reply is drawn, and a Markdown block is shown as a document.
-- **Subagents:** a map of who started whom and when each one worked, with its prompt, its work and its answer.
+- **Subagents:** a map of who started whom, with each one's time, its prompt, its work and its answer.
 - **Handover:** a chat continues in another agent, after a look at the exact text that goes out, with secrets hidden.
 - **Notes:** an agent sums up a chat, and the next chat in the project starts with it.
 - **Search:** the text of every chat, with each result opened at its place.

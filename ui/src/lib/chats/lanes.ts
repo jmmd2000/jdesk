@@ -154,14 +154,3 @@ export function childStatus({ state, child }: ChildChat): LaneStatus {
 export function laneStatus(lane: Lane): LaneStatus {
   return lane.type === "subagent" ? subagentStatus(lane.subagent, lane.isWaiting) : childStatus(lane.chat);
 }
-
-/** From the first start to the last end, for the bars that show which lanes worked at the same time. */
-export interface LaneSpan {
-  start: number;
-  end: number;
-}
-
-export function laneSpan(lanes: Lane[], now: number): LaneSpan {
-  const statuses = lanes.map(laneStatus);
-  return { start: Math.min(...statuses.map(status => status.startedAt)), end: Math.max(...statuses.map(status => status.endedAt ?? now)) };
-}
