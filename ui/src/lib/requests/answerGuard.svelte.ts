@@ -57,7 +57,7 @@ export class AnswerGuard {
     const restart = () => this.restart();
     // A key that is held down clicks the button that has the focus again and again.
     const ignoreHeldKey = (event: KeyboardEvent) => {
-      if (event.repeat && (event.key === "Enter" || event.key === " ")) event.preventDefault();
+      if (event.target instanceof HTMLButtonElement && event.repeat && (event.key === "Enter" || event.key === " ")) event.preventDefault();
     };
     card.addEventListener("pointerdown", startPress);
     card.addEventListener("keydown", ignoreHeldKey);

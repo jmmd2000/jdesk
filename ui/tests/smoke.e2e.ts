@@ -133,7 +133,13 @@ test("a question is answered with a choice and a note", async ({ page }) => {
   await clickAnswer(page.getByRole("button", { name: "Answer" }));
   await expect(page.getByText("Needs an answer")).toBeVisible();
   await page.getByRole("radio", { name: "South wall" }).check();
-  await page.getByLabel("Other").fill("Only this year");
+  const other = page.getByLabel("Other");
+  await other.fill("Only");
+  await page.keyboard.down("Space");
+  await page.keyboard.down("Space");
+  await page.keyboard.up("Space");
+  await expect(other).toHaveValue("Only  ");
+  await other.fill("Only this year");
   await expectNoSidewaysScroll(page);
   await clickAnswer(page.getByRole("button", { name: "Answer" }));
   await expect(page.getByText("South wall, Only this year")).toBeVisible();
