@@ -1,4 +1,7 @@
-//! Who may use the API: one-time start tokens, and the sign-in cookie each one is swapped for.
+//! Who may use the API: one-time start tokens, and the sign-in each one is swapped for.
+//!
+//! A sign-in has two parts, a cookie and a page secret. A browser sends the cookie to every port of this computer.
+//! The page secret stays with the page, whose storage no other port can read.
 //!
 //! Only a hash of a token is kept. A token is 32 random bytes, so its plain SHA-256 can't be guessed from.
 
@@ -18,11 +21,30 @@ use crate::private_file;
 const START_TOKEN_LASTS_MILLISECONDS: i64 = 5 * 60 * 1000;
 const SIGN_IN_LASTS_SECONDS: i64 = 365 * 24 * 60 * 60;
 
-/// The hash of a token, and when it stops working.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-struct Token {
+struct StartToken {
     hash: String,
     expires_at: i64,
+}
+
+/// One signed-in browser: the hashes of its two parts, and when both stop working.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Session {
+    cookie_hash: String,
+    page_secret_hash: String,
+    expires_at: i64,
+}
+
+impl Session {
+    pub fn has_page_secret(&self, page_secret: &str) -> bool {
+        self.page_secret_hash == hash(page_secret)
+    }
+}
+
+/// The two parts of a new session, for the browser alone.
+#[derive(Debug, PartialEq, Eq)]
+pub struct NewSession {
+    pub cookie: String,
+    pub page_secret: String,
 }
 
 pub struct SignIn {
@@ -32,9 +54,9 @@ pub struct SignIn {
 
 struct Tokens {
     /// Kept in memory only: a start address ends with the helper that made it.
-    start: Vec<Token>,
+    start: Vec<StartToken>,
     /// Also in the file, so a restart signs nobody out.
-    sessions: Vec<Token>,
+    sessions: Vec<Session>,
 }
 
 impl SignIn {
@@ -59,15 +81,19 @@ impl SignIn {
         let token = random_token()?;
         let mut tokens = self.tokens();
         tokens.start.retain(|start| start.expires_at > now);
-        tokens.start.push(Token {
+        tokens.start.push(StartToken {
             hash: hash(&token),
             expires_at: now + START_TOKEN_LASTS_MILLISECONDS,
         });
         Ok(token)
     }
 
-    /// Swaps a start token for a new session's token. `None` when the start token is unknown, used or too old.
-    pub fn use_start_token(&self, token: &str, now: i64) -> Result<Option<String>, HelperError> {
+    /// Swaps a start token for a new session. `None` when the start token is unknown, used or too old.
+    pub fn use_start_token(
+        &self,
+        token: &str,
+        now: i64,
+    ) -> Result<Option<NewSession>, HelperError> {
         let mut tokens = self.tokens();
         let used = hash(token);
         let Some(place) = tokens.start.iter().position(|start| start.hash == used) else {
@@ -77,11 +103,15 @@ impl SignIn {
             return Ok(None);
         }
 
-        let session = random_token()?;
+        let session = NewSession {
+            cookie: random_token()?,
+            page_secret: random_token()?,
+        };
         let mut sessions = tokens.sessions.clone();
         sessions.retain(|session| session.expires_at > now);
-        sessions.push(Token {
-            hash: hash(&session),
+        sessions.push(Session {
+            cookie_hash: hash(&session.cookie),
+            page_secret_hash: hash(&session.page_secret),
             expires_at: now + SIGN_IN_LASTS_SECONDS * 1000,
         });
         let text = serde_json::to_string(&sessions)
@@ -91,13 +121,15 @@ impl SignIn {
         Ok(Some(session))
     }
 
-    /// Whether `token` is a session's.
-    pub fn knows(&self, token: &str, now: i64) -> bool {
-        let hash = hash(token);
+    /// The sessions that the cookies belong to. None means that nobody is signed in with them.
+    pub fn sessions_of(&self, cookies: &[&str], now: i64) -> Vec<Session> {
+        let hashes: Vec<String> = cookies.iter().map(|cookie| hash(cookie)).collect();
         self.tokens()
             .sessions
             .iter()
-            .any(|session| session.hash == hash && session.expires_at > now)
+            .filter(|session| hashes.contains(&session.cookie_hash) && session.expires_at > now)
+            .cloned()
+            .collect()
     }
 
     fn tokens(&self) -> MutexGuard<'_, Tokens> {
@@ -105,7 +137,7 @@ impl SignIn {
     }
 }
 
-fn read_sessions(file: &Path) -> Result<Vec<Token>, HelperError> {
+fn read_sessions(file: &Path) -> Result<Vec<Session>, HelperError> {
     match fs::read_to_string(file) {
         Ok(text) => serde_json::from_str(&text)
             .map_err(|error| HelperError::io("understand", file)(error.into())),
@@ -121,9 +153,9 @@ fn cookie_name(port: u16) -> String {
 }
 
 /// The `Set-Cookie` header of a sign-in. Scripts can't read the cookie, and other sites can't send it.
-pub fn cookie_to_set(port: u16, session: &str) -> String {
+pub fn cookie_to_set(port: u16, cookie: &str) -> String {
     let name = cookie_name(port);
-    format!("{name}={session}; Path=/; Max-Age={SIGN_IN_LASTS_SECONDS}; HttpOnly; SameSite=Strict")
+    format!("{name}={cookie}; Path=/; Max-Age={SIGN_IN_LASTS_SECONDS}; HttpOnly; SameSite=Strict")
 }
 
 /// The value of every cookie in the request that has this copy's name. A page on another local port can set one
@@ -168,6 +200,36 @@ mod tests {
         SignIn::open(&directory.join("sessions.json"), &log)
     }
 
+    fn knows(sign_in: &SignIn, session: &NewSession, now: i64) -> bool {
+        sign_in
+            .sessions_of(&[&session.cookie], now)
+            .iter()
+            .any(|known| known.has_page_secret(&session.page_secret))
+    }
+
+    #[test]
+    fn a_page_secret_fits_only_the_cookie_it_was_made_with() {
+        let directory = tempfile::tempdir().unwrap();
+        let sign_in = open(directory.path());
+        let sign_in_once = || {
+            let start = sign_in.new_start_token(NOW).unwrap();
+            sign_in.use_start_token(&start, NOW).unwrap().unwrap()
+        };
+        let (one, other) = (sign_in_once(), sign_in_once());
+
+        let known = sign_in.sessions_of(&[&one.cookie], NOW);
+        assert_eq!(known.len(), 1);
+        assert!(known[0].has_page_secret(&one.page_secret));
+        assert!(!known[0].has_page_secret(&other.page_secret));
+        assert!(!known[0].has_page_secret(&one.cookie));
+        assert_eq!(
+            sign_in
+                .sessions_of(&[&one.cookie, &other.cookie], NOW)
+                .len(),
+            2
+        );
+    }
+
     #[test]
     fn a_start_token_works_once() {
         let directory = tempfile::tempdir().unwrap();
@@ -176,8 +238,8 @@ mod tests {
 
         assert_eq!(sign_in.use_start_token("made up", NOW).unwrap(), None);
         let session = sign_in.use_start_token(&start, NOW).unwrap().unwrap();
-        assert!(sign_in.knows(&session, NOW));
-        assert!(!sign_in.knows(&start, NOW));
+        assert!(knows(&sign_in, &session, NOW));
+        assert_eq!(sign_in.sessions_of(&[&start], NOW), []);
         assert_eq!(sign_in.use_start_token(&start, NOW).unwrap(), None);
     }
 
@@ -193,8 +255,8 @@ mod tests {
         let start = sign_in.new_start_token(NOW).unwrap();
         let session = sign_in.use_start_token(&start, NOW).unwrap().unwrap();
         let last_moment = NOW + SIGN_IN_LASTS_SECONDS * 1000 - 1;
-        assert!(sign_in.knows(&session, last_moment));
-        assert!(!sign_in.knows(&session, last_moment + 1));
+        assert!(knows(&sign_in, &session, last_moment));
+        assert!(!knows(&sign_in, &session, last_moment + 1));
     }
 
     #[test]
@@ -211,9 +273,11 @@ mod tests {
         let second_run = open(directory.path());
         let text = fs::read_to_string(&file).unwrap();
         for session in &sessions {
-            assert!(second_run.knows(session, NOW));
-            assert!(!text.contains(session));
-            assert!(text.contains(&hash(session)));
+            assert!(knows(&second_run, session, NOW));
+            for part in [&session.cookie, &session.page_secret] {
+                assert!(!text.contains(part));
+                assert!(text.contains(&hash(part)));
+            }
         }
         let mode = fs::metadata(&file).unwrap().permissions().mode();
         assert_eq!(mode & 0o777, 0o600);
@@ -230,7 +294,7 @@ mod tests {
 
             let start = sign_in.new_start_token(NOW).unwrap();
             let session = sign_in.use_start_token(&start, NOW).unwrap().unwrap();
-            assert!(open(directory.path()).knows(&session, NOW));
+            assert!(knows(&open(directory.path()), &session, NOW));
             fs::remove_file(directory.path().join("helper.log")).unwrap();
         }
     }

@@ -17,6 +17,7 @@ use tokio::sync::broadcast::error::RecvError;
 use tokio::time::{Instant, interval_at};
 
 use super::Api;
+use super::sign_in::Session;
 use crate::error::HelperError;
 
 const HEARTBEAT_EVERY: Duration = Duration::from_secs(5);
@@ -37,16 +38,16 @@ impl ApiError {
     }
 }
 
-/// Serves the client until either side closes the socket.
-pub async fn talk(mut socket: WebSocket, api: Arc<Api>) {
-    let Some(mut events) = greet(&mut socket, &api).await else {
+/// Serves the client until either side closes the socket. `sessions` are the ones its cookies belong to.
+pub async fn talk(mut socket: WebSocket, api: Arc<Api>, sessions: Vec<Session>) {
+    let Some(mut events) = greet(&mut socket, &api, &sessions).await else {
         return;
     };
     let mut heartbeat = interval_at(Instant::now() + HEARTBEAT_EVERY, HEARTBEAT_EVERY);
     loop {
         let text = tokio::select! {
             received = socket.recv() => match received {
-                Some(Ok(Message::Text(text))) => answer(&api, &text).await,
+                Some(Ok(Message::Text(text))) => answer(&api, &sessions, &text).await,
                 Some(Ok(Message::Close(_)) | Err(_)) | None => return,
                 Some(Ok(Message::Binary(_) | Message::Ping(_) | Message::Pong(_))) => continue,
             },
@@ -65,7 +66,11 @@ pub async fn talk(mut socket: WebSocket, api: Arc<Api>) {
 
 /// Takes the first message, which must be a `hello` in this version. Anything else closes the socket.
 /// Returns the events that follow the change number in the reply.
-async fn greet(socket: &mut WebSocket, api: &Api) -> Option<Receiver<Arc<HelperMessage>>> {
+async fn greet(
+    socket: &mut WebSocket,
+    api: &Api,
+    sessions: &[Session],
+) -> Option<Receiver<Arc<HelperMessage>>> {
     let text = loop {
         match socket.recv().await?.ok()? {
             Message::Text(text) => break text,
@@ -83,7 +88,7 @@ async fn greet(socket: &mut WebSocket, api: &Api) -> Option<Receiver<Arc<HelperM
         Ok(request) => {
             // Before the change number is read, so no write can fall between the two.
             let events = api.writer.subscribe();
-            match call(api, &request).await {
+            match call(api, sessions, &request).await {
                 Ok(result) => {
                     let reply = reply_text(request.id, result);
                     socket.send(Message::text(reply)).await.ok()?;
@@ -103,12 +108,12 @@ async fn greet(socket: &mut WebSocket, api: &Api) -> Option<Receiver<Arc<HelperM
 }
 
 /// Carries out one request and returns the text of its reply.
-async fn answer(api: &Api, text: &str) -> String {
+async fn answer(api: &Api, sessions: &[Session], text: &str) -> String {
     let request = match read_request(text) {
         Ok(request) => request,
         Err(error) => return error_text(None, error),
     };
-    match call(api, &request).await {
+    match call(api, sessions, &request).await {
         Ok(result) => reply_text(request.id, result),
         Err(error) => error_text(Some(request.id), error),
     }
@@ -119,10 +124,14 @@ fn read_request(text: &str) -> Result<RequestMessage, ApiError> {
         .map_err(|error| ApiError::new(ErrorCode::BadRequest, error.to_string()))
 }
 
-async fn call(api: &Api, request: &RequestMessage) -> Result<Value, ApiError> {
+async fn call(
+    api: &Api,
+    sessions: &[Session],
+    request: &RequestMessage,
+) -> Result<Value, ApiError> {
     match request.method.as_str() {
         HelloParams::NAME => {
-            let reply = hello(api, params(request)?).await?;
+            let reply = hello(api, sessions, params(request)?).await?;
             result::<HelloParams>(api, &reply)
         }
         ChatsListParams::NAME => {
@@ -154,7 +163,11 @@ async fn call(api: &Api, request: &RequestMessage) -> Result<Value, ApiError> {
     }
 }
 
-async fn hello(api: &Api, params: HelloParams) -> Result<HelloReply, ApiError> {
+async fn hello(
+    api: &Api,
+    sessions: &[Session],
+    params: HelloParams,
+) -> Result<HelloReply, ApiError> {
     if params.api_version != API_VERSION {
         return Err(ApiError::new(
             ErrorCode::WrongVersion,
@@ -162,6 +175,16 @@ async fn hello(api: &Api, params: HelloParams) -> Result<HelloReply, ApiError> {
                 "this client speaks version {} of the API, and the helper speaks version {API_VERSION}",
                 params.api_version
             ),
+        ));
+    }
+    let page_secret = params.page_secret.unwrap_or_default();
+    if !sessions
+        .iter()
+        .any(|session| session.has_page_secret(&page_secret))
+    {
+        return Err(ApiError::new(
+            ErrorCode::NotSignedIn,
+            "this page is not signed in. Run `jdesk open` for a start address",
         ));
     }
     let change = api
@@ -255,6 +278,9 @@ fn number(code: ErrorCode) -> i32 {
         ErrorCode::UnknownMethod => -32601,
         ErrorCode::BadParams => -32602,
         ErrorCode::Internal => -32603,
-        ErrorCode::HelloFirst | ErrorCode::WrongVersion | ErrorCode::UnknownChat => -32000,
+        ErrorCode::HelloFirst
+        | ErrorCode::WrongVersion
+        | ErrorCode::NotSignedIn
+        | ErrorCode::UnknownChat => -32000,
     }
 }

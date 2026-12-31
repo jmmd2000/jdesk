@@ -1,6 +1,6 @@
 // Generated from the Rust types by `pnpm types`. Do not edit.
 
-export const API_VERSION = 1;
+export const API_VERSION = 2;
 
 /** Each method's parameters and the `result` of its reply. */
 export interface Methods {
@@ -13,7 +13,13 @@ export interface Methods {
 /**
  * The first message on every connection.
  */
-export type HelloParams = { api_version: number };
+export type HelloParams = {
+  api_version: number;
+  /**
+   * From the fragment of the address that `/start` redirects to.
+   */
+  page_secret?: string | null;
+};
 
 export type HelloReply = {
   api_version: number;
@@ -158,7 +164,7 @@ export type ErrorData = { code: ErrorCode };
 /**
  * The reason for an error, for code to act on.
  */
-export type ErrorCode = "bad_request" | "unknown_method" | "bad_params" | "hello_first" | "wrong_version" | "unknown_chat" | "internal";
+export type ErrorCode = "bad_request" | "unknown_method" | "bad_params" | "hello_first" | "wrong_version" | "not_signed_in" | "unknown_chat" | "internal";
 
 /**
  * A message the helper sends without being asked.

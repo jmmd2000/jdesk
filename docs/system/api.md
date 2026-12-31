@@ -5,30 +5,30 @@ tags: [ai_made, jdesk, docs]
 
 # API
 
-The helper listens on `127.0.0.1` only. One port carries the interface, the WebSocket and the routes below. [Auth and security](auth-and-security.md) covers the cookie and the header checks.
+The helper listens on `127.0.0.1` only. One port carries the interface, the WebSocket and the routes below. [Auth and security](auth-and-security.md) covers the sign-in and the header checks.
 
 ## Routes
 
-| Route                  | Needs the cookie | Answers                                                                                                 |
-| ---------------------- | ---------------- | ------------------------------------------------------------------------------------------------------- |
-| `GET /health`          | No               | `{ status, version, gitSHA, builtAt }` after `select 1`. 503 with `status: "unhealthy"` when that fails |
-| `GET /start?token=...` | No               | Swaps a one-time token for the cookie and redirects to `/`. 403 for a used or old token                 |
-| `/api`                 | Yes              | The WebSocket. 401 with no cookie                                                                       |
-| Anything else          | No               | A file of the built interface, or its page when there is no such file                                   |
+| Route                  | Needs the cookie | Answers                                                                                                                      |
+| ---------------------- | ---------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `GET /health`          | No               | `{ status, version, gitSHA, builtAt }` after `select 1`. 503 with `status: "unhealthy"` when that fails                      |
+| `GET /start?token=...` | No               | Swaps a one-time token for the cookie and the page secret, and redirects to `/#page_secret=...`. 403 for a used or old token |
+| `/api`                 | Yes              | The WebSocket. 401 with no cookie                                                                                            |
+| Anything else          | No               | A file of the built interface, or its page when there is no such file                                                        |
 
-A page can't read why a WebSocket failed. A plain `fetch("/api")` tells it: 401 means not signed in, 400 or 426 means signed in, and no answer means the helper is not there.
+A page can't read why a WebSocket failed. A plain `fetch("/api")` tells it: 401 means no good cookie, 400 or 426 means a good one, and no answer means the helper is not there.
 
 ## Messages
 
 Each message is one JSON-RPC 2.0 object in a text frame. Field names are in snake case. `ui/src/lib/generated/api.ts` has the type of every message and row.
 
-The first message must be `hello`. After an error to it, the helper closes the socket.
+The first message must be `hello`. After an error to it, the helper closes the socket. `page_secret` is the secret of the page's sign-in. See [Page secret](auth-and-security.md#page-secret).
 
 ### Methods
 
 | Method          | Parameters                                | Result                               |
 | --------------- | ----------------------------------------- | ------------------------------------ |
-| `hello`         | `api_version`                             | `api_version`, `version`, `change`   |
+| `hello`         | `api_version`, `page_secret`              | `api_version`, `version`, `change`   |
 | `chats.list`    | `before`, `limit`, both optional          | `change`, `chats`, `related`, `next` |
 | `chat.history`  | `chat_id`, and optional `before`, `limit` | `change`, `rows`, `related`, `next`  |
 | `changes.since` | `change`, and optional `limit`            | `change`, `rows`, `more`             |
@@ -59,15 +59,16 @@ A client may be 256 messages behind before it gets `behind`.
 
 An error has a JSON-RPC number, a message in words and a stable `data.code`.
 
-| `data.code`      | Number | Meaning                                                 |
-| ---------------- | ------ | ------------------------------------------------------- |
-| `bad_request`    | -32600 | Not a JSON-RPC request                                  |
-| `unknown_method` | -32601 | No such method                                          |
-| `bad_params`     | -32602 | A parameter is missing, unknown or out of range         |
-| `internal`       | -32603 | The helper failed. Its log has the reason               |
-| `hello_first`    | -32000 | The first message was not `hello`. The socket closes    |
-| `wrong_version`  | -32000 | The API versions differ. The text names both. It closes |
-| `unknown_chat`   | -32000 | No such chat                                            |
+| `data.code`      | Number | Meaning                                                                     |
+| ---------------- | ------ | --------------------------------------------------------------------------- |
+| `bad_request`    | -32600 | Not a JSON-RPC request                                                      |
+| `unknown_method` | -32601 | No such method                                                              |
+| `bad_params`     | -32602 | A parameter is missing, unknown or out of range                             |
+| `internal`       | -32603 | The helper failed. Its log has the reason                                   |
+| `hello_first`    | -32000 | The first message was not `hello`. The socket closes                        |
+| `wrong_version`  | -32000 | The API versions differ. The text names both. It closes                     |
+| `not_signed_in`  | -32000 | The page secret is missing or wrong. It closes, and the user signs in again |
+| `unknown_chat`   | -32000 | No such chat                                                                |
 
 ## Types
 

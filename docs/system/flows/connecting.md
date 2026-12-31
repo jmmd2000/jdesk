@@ -24,12 +24,13 @@ sequenceDiagram
   User->>Browser: open the address
   Browser->>Helper: GET /start?token=...
   Helper->>Helper: drop the start token, save a hash of a new session
-  Helper-->>Browser: cookie, and a redirect to /
+  Helper-->>Browser: cookie, and a redirect to /#page_secret=...
   Browser->>Helper: GET /
   Helper-->>Browser: the interface
+  Browser->>Browser: move the page secret from the address to localStorage
 ```
 
-The start token works once. The cookie works for a year and after a restart of the helper.
+The start token works once. The cookie and the page secret work for a year and after a restart of the helper. A page that gets `not_signed_in`, or 401 from `/api`, asks the user to run `jdesk open` again.
 
 ## Catching up
 
@@ -39,7 +40,7 @@ sequenceDiagram
   participant Helper
   participant Writer as Writer thread
   Client->>Helper: open /api with the cookie
-  Client->>Helper: hello
+  Client->>Helper: hello, with the page secret
   Helper->>Writer: listen to its messages
   Helper-->>Client: change 40
   Client->>Helper: chats.list

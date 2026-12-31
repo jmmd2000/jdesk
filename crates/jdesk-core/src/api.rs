@@ -9,7 +9,7 @@ use ts_rs::TS;
 use crate::record::{Chat, Row};
 
 /// Goes up when a message or a row changes in a way that breaks an older interface.
-pub const API_VERSION: u32 = 1;
+pub const API_VERSION: u32 = 2;
 
 /// The parameters of one method, which name the method and the reply it gets.
 pub trait Method {
@@ -81,6 +81,8 @@ pub enum ErrorCode {
     HelloFirst,
     /// The client speaks another version of the API. The socket closes.
     WrongVersion,
+    /// The page secret is missing or wrong. The user signs in again with `jdesk open`. The socket closes.
+    NotSignedIn,
     UnknownChat,
     /// The helper failed. Its log has the reason.
     Internal,
@@ -134,6 +136,9 @@ pub struct Gone {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 pub struct HelloParams {
     pub api_version: u32,
+    /// From the fragment of the address that `/start` redirects to.
+    #[ts(optional = nullable)]
+    pub page_secret: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]

@@ -82,7 +82,8 @@ struct StartQuery {
     token: String,
 }
 
-/// Swaps a one-time token for the sign-in cookie, then opens the interface.
+/// Swaps a one-time token for a sign-in, then opens the interface. The page secret goes in the fragment,
+/// which a browser never sends to a server.
 async fn start(
     State(api): State<Arc<Api>>,
     Query(query): Query<StartQuery>,
@@ -101,33 +102,36 @@ async fn start(
         return Ok((StatusCode::FORBIDDEN, not_kept, text).into_response());
     };
     let to_interface = [
-        (header::LOCATION, "/".to_string()),
+        (
+            header::LOCATION,
+            format!("/#page_secret={}", session.page_secret),
+        ),
         (
             header::SET_COOKIE,
-            sign_in::cookie_to_set(api.port, &session),
+            sign_in::cookie_to_set(api.port, &session.cookie),
         ),
     ];
     Ok((StatusCode::SEE_OTHER, not_kept, to_interface).into_response())
 }
 
-/// Opens the WebSocket. A signed-in client that asks for the page without one gets 400 or 426,
+/// Opens the WebSocket. The cookie opens it, and `hello` then needs the page secret.
+/// A client with a good cookie that asks for the page without one gets 400 or 426,
 /// so a page can tell a missing sign-in (401) from a helper that is not there.
 async fn connect(
     State(api): State<Arc<Api>>,
     headers: HeaderMap,
     upgrade: Result<WebSocketUpgrade, WebSocketUpgradeRejection>,
 ) -> Response {
-    let signed_in = sign_in::cookie_values(&headers, api.port)
-        .iter()
-        .any(|token| api.sign_in.knows(token, clock::now_milliseconds()));
-    if !signed_in {
+    let cookies = sign_in::cookie_values(&headers, api.port);
+    let sessions = api.sign_in.sessions_of(&cookies, clock::now_milliseconds());
+    if sessions.is_empty() {
         let text = "Not signed in. Run `jdesk open` for a start address.";
         return (StatusCode::UNAUTHORIZED, text).into_response();
     }
     match upgrade {
         Ok(upgrade) => upgrade
             .max_message_size(LARGEST_MESSAGE_BYTES)
-            .on_upgrade(move |socket| client::talk(socket, api)),
+            .on_upgrade(move |socket| client::talk(socket, api, sessions)),
         Err(rejection) => rejection.into_response(),
     }
 }

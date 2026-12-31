@@ -77,12 +77,15 @@ impl Helper {
         address.trim().strip_prefix(&own).unwrap().to_string()
     }
 
-    /// Signs in and returns the `Cookie` header's value.
-    fn sign_in(&self) -> String {
+    fn sign_in(&self) -> SignIn {
         let reply = self.get(&self.start_path(), &[]);
         assert_eq!(reply.status, 303);
         let cookie = reply.header("set-cookie").unwrap();
-        cookie.split(';').next().unwrap().to_string()
+        let location = reply.header("location").unwrap();
+        SignIn {
+            cookie: cookie.split(';').next().unwrap().to_string(),
+            page_secret: location.strip_prefix("/#page_secret=").unwrap().to_string(),
+        }
     }
 
     fn get(&self, path: &str, headers: &[(&str, &str)]) -> HTTPReply {
@@ -139,11 +142,11 @@ impl Helper {
 
     /// A signed-in client that has said hello.
     fn connect(&self) -> Client {
-        let cookie = self.sign_in();
+        let sign_in = self.sign_in();
         let mut client = self
-            .try_connect(&[("cookie", &cookie), ("origin", &self.origin())])
+            .try_connect(&[("cookie", &sign_in.cookie), ("origin", &self.origin())])
             .unwrap();
-        client.result("hello", json!({ "api_version": 1 }));
+        client.result("hello", sign_in.hello());
         client
     }
 
@@ -177,6 +180,19 @@ impl Drop for Helper {
             let _ = process.kill();
             let _ = process.wait();
         }
+    }
+}
+
+/// What a browser holds after a sign-in.
+struct SignIn {
+    /// The `Cookie` header's value.
+    cookie: String,
+    page_secret: String,
+}
+
+impl SignIn {
+    fn hello(&self) -> Value {
+        json!({ "api_version": 2, "page_secret": self.page_secret })
     }
 }
 
@@ -283,7 +299,6 @@ fn a_start_address_signs_in_once_and_the_cookie_outlives_a_restart() {
     let start = helper.start_path();
     let reply = helper.get(&start, &[]);
     assert_eq!(reply.status, 303);
-    assert_eq!(reply.header("location"), Some("/"));
     let set_cookie = reply.header("set-cookie").unwrap().to_string();
     assert!(set_cookie.starts_with(&format!("jdesk_{}=", helper.port)));
     assert!(set_cookie.contains("; HttpOnly; SameSite=Strict"));
@@ -300,9 +315,39 @@ fn a_start_address_signs_in_once_and_the_cookie_outlives_a_restart() {
 }
 
 #[test]
+fn the_cookie_alone_does_not_open_the_api() {
+    let mut helper = Helper::start();
+    let origin = helper.origin();
+    let sign_in = helper.sign_in();
+    let other_browser = helper.sign_in();
+    let hello = |helper: &Helper, params: Value| {
+        let headers = [("cookie", sign_in.cookie.as_str()), ("origin", &origin)];
+        let mut client = helper.try_connect(&headers).unwrap();
+        let reply = client.ask("hello", params);
+        if reply["error"].is_object() {
+            assert_eq!(client.next(), None);
+        }
+        reply
+    };
+
+    for page_secret in [Value::Null, json!(""), json!(other_browser.page_secret)] {
+        let reply = hello(
+            &helper,
+            json!({ "api_version": 2, "page_secret": page_secret }),
+        );
+        assert_eq!(reply["error"]["data"]["code"], "not_signed_in");
+    }
+    let reply = hello(&helper, json!({ "api_version": 2 }));
+    assert_eq!(reply["error"]["data"]["code"], "not_signed_in");
+
+    helper.restart();
+    assert!(hello(&helper, sign_in.hello())["result"].is_object());
+}
+
+#[test]
 fn a_page_on_another_local_port_can_not_use_the_api() {
     let helper = Helper::start();
-    let cookie = helper.sign_in();
+    let SignIn { cookie, .. } = helper.sign_in();
     let other_page = "http://127.0.0.1:3000";
     let localhost = format!("localhost:{}", helper.port);
 
@@ -334,7 +379,7 @@ fn a_cookie_of_the_same_name_from_another_page_does_not_block_the_sign_in() {
     let helper = Helper::start();
     let origin = helper.origin();
     let other = format!("jdesk_{}=other", helper.port);
-    let both = format!("{other}; {}", helper.sign_in());
+    let both = format!("{other}; {}", helper.sign_in().cookie);
 
     let connect = |cookie: &str| helper.try_connect(&[("cookie", cookie), ("origin", &origin)]);
     assert!(connect(&both).is_ok());
@@ -377,7 +422,7 @@ fn every_unknown_path_gets_the_page_with_its_content_policy() {
 #[test]
 fn hello_comes_first_and_in_the_right_version() {
     let helper = Helper::start();
-    let cookie = helper.sign_in();
+    let SignIn { cookie, .. } = helper.sign_in();
     let origin = helper.origin();
     let connect = || {
         helper
@@ -390,7 +435,7 @@ fn hello_comes_first_and_in_the_right_version() {
     assert_eq!(reply["error"]["data"]["code"], "wrong_version");
     let text = reply["error"]["message"].as_str().unwrap();
     assert!(
-        text.contains("version 7") && text.contains("version 1"),
+        text.contains("version 7") && text.contains("version 2"),
         "{text}"
     );
     assert_eq!(wrong_version.next(), None);
