@@ -42,7 +42,7 @@
   const note = $derived(latestNote?.id === removedNoteID ? undefined : latestNote);
 
   $effect(() => {
-    if (helper.status === "ready") void loadAgents();
+    if (helper.readyConnection > 0) void loadAgents();
   });
 
   async function loadAgents(): Promise<void> {
@@ -75,7 +75,9 @@
       return false;
     }
     const chat = { folder, agent, model, effort, mode, note_id: note?.id ?? null, ...message };
-    const chatID = await trust.run(folder, agent, () => helper.actions.startChat({ ...chat, prompt_id: draftFor(draftKey).promptID(chat) }));
+    // A first try that did arrive can change what a new chat starts with, so only what was typed and picked counts.
+    const promptID = draftFor(draftKey).promptID({ ...message, folder, picked, pickedEffort, pickedMode, note_id: chat.note_id });
+    const chatID = await trust.run(folder, agent, () => helper.actions.startChat({ ...chat, prompt_id: promptID }));
     if (chatID === null) return false;
     await goto(resolve("/chat/[id]", { id: chatID }));
     return true;
