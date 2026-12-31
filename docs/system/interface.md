@@ -17,7 +17,9 @@ The helper's side of the API is not built yet. Until it is, the interface runs a
 | `lib/data`         | The connection, the row store and what keeps them in step                                                                   | No Svelte                  |
 | `lib/chats`        | Groups, the thread, the queue, models, suggestions, attachments, approvals, question forms, times, and the Markdown cleaner | Plain functions, no Svelte |
 | `lib/components`   | Buttons, badges, icons, menus, notices and the chip of an attached file                                                     | Know nothing about chats   |
-| `lib/shell`        | The docks, the top bar, the chat list panel and the not-connected screen                                                    |                            |
+| `lib/shell`        | The docks, the rules of the layout, the top bar, the chat list panel and the not-connected screen                           |                            |
+| `lib/usage`        | The Usage panel and what it reads from a plan's figures                                                                     |                            |
+| `lib/changes`      | The Changes panel, the full view and the reader of diffs                                                                    |                            |
 | `lib/chat`         | The chat view and what it draws                                                                                             |                            |
 | `lib/composer`     | The message box, its pickers and lists, and the messages that wait                                                          |                            |
 | `lib/requests`     | The cards for an approval and a question                                                                                    |                            |
@@ -25,7 +27,7 @@ The helper's side of the API is not built yet. Until it is, the interface runs a
 | `lib/trust`        | The question about a folder that would run something                                                                        |                            |
 | `lib/desk`         | The Desk                                                                                                                    |                            |
 | `lib/styles`       | Colours, sizes and base styles                                                                                              |                            |
-| `routes`           | `/` and `/desk` for the Desk, `/new` for a new chat, and `/chat/[id]` for a chat                                            |                            |
+| `routes`           | `/` and `/desk` for the Desk, `/new` for a new chat, `/chat/[id]` for a chat and `/chat/[id]/changes` for its changes       |                            |
 
 ```mermaid
 flowchart LR
@@ -61,6 +63,7 @@ sequenceDiagram
 ```
 
 - A page holds 100 chats, 60 rows of a chat's history or 200 changes.
+- `layout.get` goes out beside `chats.list`. Later layouts arrive in `changed`, like any row. A layout that can't be read counts as none, so the chats still load.
 - With no `heartbeat` for 15 seconds the socket is closed and a new one is opened.
 - When a socket closes, a new one is tried at once. If that fails too, the interface says so and tries every 2 seconds.
 - With no chats held, the not-connected screen fills the main area and names the command that starts the helper. With chats held, they stay in view under a line that says the same.
@@ -74,6 +77,7 @@ Each message is checked with its schema. A message or a row that fails is report
 - Every row has a change number. A copy that is not newer than the one held is dropped, so rows can arrive in any order and more than once.
 - Messages and tool calls are held only for chats that have been opened. Approvals and questions are held for every chat, because `chats.list` brings the open ones for the Desk.
 - A changed row from before the loaded pages is held and stays out of the thread until its page is loaded.
+- `chat.changes` brings every tool call of a chat that changed a file, however old. The Changes panel shows them all, and the thread waits for their page.
 - `stream` adds text to a reply at an offset. Text already held is ignored. Text past the end of the copy held is dropped, and the next `changed` brings the whole row.
 - `gone` drops a chat's rows. The list is read again, and the chat too if it is open and still exists.
 
@@ -197,11 +201,81 @@ An open chat is marked as seen up to its latest change, when its turn has ended 
 - A picture is shown as its description, so nothing is fetched from another address.
 - A link opens only if it is `http` or `https`. Any other link becomes plain text.
 
-## Docks
+## Panels
 
-`docks.svelte.ts` lists the panels in the left, bottom and right docks and which docks are open. A panel is one component that draws itself inside `Panel`. The chat list is the only panel today, so the bottom and right docks are closed at the start and say "No panels".
+A panel is one component that draws itself inside `Panel`. There are three: Chats, Usage and Changes. Each one sits in the left, right or bottom dock.
 
-Under 720 pixels there is room for one thing at a time: `/` shows the left dock, and any other address fills the screen.
+| Action           | With the pointer              | With the keyboard or by touch                                               |
+| ---------------- | ----------------------------- | --------------------------------------------------------------------------- |
+| Move to a dock   | Drag the header or the handle | The handle's menu                                                           |
+| Change the order | Drag                          | "Move up" and "Move down" in the menu, or left and right in the bottom dock |
+| Fold             | The arrow                     | The arrow                                                                   |
+| Hide             | The handle's menu             | The handle's menu                                                           |
+| Show again       | "Panels" in the top bar       | "Panels" in the top bar                                                     |
+
+- A finger drags by the handle only, so the rest of a header still scrolls. Escape puts a dragged panel back.
+- While a panel is dragged, every dock is open to take it.
+- The right and bottom docks close when they have no panel to show. The left dock stays, because it holds the way to the Desk.
+- Under 1100 pixels the right dock lies under the main area.
+
+### Layout
+
+`layout.ts` holds the rules as plain functions. A panel is always in the list of one dock, also while it is hidden, so it comes back where it was.
+
+```mermaid
+sequenceDiagram
+  participant Window
+  participant Helper
+  participant Other as Another window
+  Note over Window: The panel moves at once
+  Window->>Helper: layout.set
+  Helper-->>Window: changed, with the layout row
+  Helper-->>Other: changed, with the layout row
+  Helper-->>Window: reply
+```
+
+- The helper keeps one layout for every window. The last change wins.
+- A change made with no connection stays in its window and is sent again every 5 seconds.
+- `readLayout` checks a saved layout. It drops a panel that no longer exists, and puts one that is not named in the dock it starts in.
+
+### Phone
+
+Under 720 pixels there is room for one thing at a time. `/` shows the left dock with the chat list, and any other address fills the screen. "Panels" in the top bar opens the other panels in one column.
+
+A phone uses the same layout. The column has the panels of the left dock, then the right one, then the bottom one. Folded and hidden panels are the same as on a wide screen, and which docks are open has no effect. The chat list always shows on its own screen. "Move up" past the first panel of a dock puts the panel in the dock before it, so a wide screen shows it there too.
+
+## Usage
+
+The panel asks for `usage.get` when it opens, when another chat is opened, and when a turn starts, waits or ends in any chat.
+
+- Each agent's windows are shown as the vendor reports them, with the percent used and when each resets. From 80% a window is amber.
+- A window is named by its length, such as "5 hours". When an agent has two of one length, the vendor's own labels are used.
+- A pool with no figure is shown only when it is used up.
+- When a window's reset time has passed since it was reported, its figure is left out until the vendor reports a new one.
+- "Updated" is the time of the oldest figure in the panel.
+- The open chat shows its context and its tokens by agent. Input counts what was read for the first time, and Cached what came from the cache.
+- Each agent links to the vendor's page. Antigravity has no usage page, so its link goes to the vendor's site.
+
+## Changes
+
+`groupByFile` lists the files that a chat's finished tool calls changed. A call that failed or was denied changed nothing and is left out.
+
+```mermaid
+sequenceDiagram
+  participant Interface
+  participant Helper
+  Interface->>Helper: chat.changes
+  Helper-->>Interface: the calls, with each file's path, line counts and hash
+  Note over Interface: A file is opened
+  Interface->>Helper: GET /content/hash, for each change to it
+  Helper-->>Interface: a unified diff
+```
+
+- `parseDiff` reads a unified diff. It counts the lines each part's header promises, so a changed line that looks like a header is still read as a line.
+- A long change is drawn 500 lines at a time.
+- Unseen characters in a path or a line are written out, as in an approval.
+- "Show in chat" opens the chat at the call, and loads older pages until the call is among them. A subagent's call is not drawn in the thread, so the link leads to the tool calls of its turn.
+- On a phone the list and a file are separate screens.
 
 ## Look
 
@@ -237,6 +311,8 @@ Vite is told never to put a small file inside the stylesheet, because the policy
 | None of these       | Replies and ends         |
 
 A slash command, or a message with files, gets a reply that names them. Sonnet 5.6 is offered by two agents. The chat with a script for a title also has a command and a file with one.
+
+The chat "Tide alerts" has changes to three files, one of them by a subagent, and tokens of two agents. The first turn of "Station names" has a change of 1,200 lines. The saved layout is kept until the fake helper stops.
 
 A new chat in `~/orchard` with Claude Code asks for trust first. In the chat "Fog bell" another window always answers first. The fake helper is a test tool and is not part of the build.
 
