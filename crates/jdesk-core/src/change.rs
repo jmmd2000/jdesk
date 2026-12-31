@@ -56,6 +56,9 @@ pub enum Change {
         kind: RequestKind,
         answer: Answer,
     },
+    PromptRemoved {
+        prompt_id: String,
+    },
     LastError(Option<String>),
     /// Marks every row of the chat that is still running as cut short.
     CutShort,

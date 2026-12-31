@@ -542,6 +542,10 @@ export type QueuedPrompt = {
    */
   attachments: Array<string>;
   created_at: number;
+  /**
+   * Set when the user took the prompt out of the queue. The row then has no text.
+   */
+  removed_at: number | null;
   change: number;
   extra: { [key in string]: JsonValue };
 };

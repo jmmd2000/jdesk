@@ -192,7 +192,7 @@ impl Reader {
             |row| row.get(0),
         )?;
         let queue = snapshot
-            .prepare_cached("SELECT id FROM queued_prompt WHERE chat_id = ?1 ORDER BY position")?
+            .prepare_cached("SELECT id FROM queued_prompt WHERE chat_id = ?1 AND removed_at IS NULL ORDER BY position")?
             .query_map([chat_id], |row| row.get(0))?
             .collect::<Result<Vec<String>, rusqlite::Error>>()?;
         Ok(ResumePoint {
@@ -277,7 +277,7 @@ fn state_of_chat(connection: &Connection, chat_id: &str) -> Result<Vec<Row>, Sto
     rows.extend(read_rows(
         connection,
         Table::QueuedPrompt,
-        "WHERE chat_id = ?1 ORDER BY position",
+        "WHERE chat_id = ?1 AND removed_at IS NULL ORDER BY position",
         [chat_id],
     )?);
     Ok(rows)
@@ -407,6 +407,12 @@ mod tests {
             ),
             approval("one-open", "one", "one-second", 3),
             queued_prompt("one-waiting", "one", 1),
+            queued_prompt("one-removed", "one", 2),
+            patch(
+                Table::QueuedPrompt,
+                "one-removed",
+                json!({ "removed_at": 9 }),
+            ),
         ]);
 
         let page = reader.chats(None, 10).unwrap();
@@ -424,7 +430,7 @@ mod tests {
             ]
         );
         assert_eq!(page.next, None);
-        assert_eq!(page.change, 13);
+        assert_eq!(page.change, 15);
     }
 
     #[test]
@@ -476,6 +482,8 @@ mod tests {
             tool_call("c", "one", "t2", 6),
             queued_prompt("later", "one", 2),
             queued_prompt("first", "one", 1),
+            queued_prompt("removed", "one", 3),
+            patch(Table::QueuedPrompt, "removed", json!({ "removed_at": 9 })),
         ]);
 
         let old = reader.resume_point("one", "old").unwrap();

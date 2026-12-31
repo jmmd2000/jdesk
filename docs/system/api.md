@@ -41,7 +41,7 @@ The first message must be `hello`. After an error to it, the helper closes the s
 - **`limit`** is from 1 to 200. It is 50 when left out, and 200 for `changes.since`.
 - **`next`** goes back as `before` for the next page. It is null on the last page.
 
-`chats.list` gives the chats that are not archived, the latest activity first. `related` holds what each chat's state is read from: its newest segment, its newest turn with that turn's segment, its open approvals and questions, and its prompts that wait to be sent. A waiting prompt's row goes when the prompt is sent, with no message of its own: the turn that then arrives has the prompt's ID.
+`chats.list` gives the chats that are not archived, the latest activity first. `related` holds what each chat's state is read from: its newest segment, its newest turn with that turn's segment, its open approvals and questions, and its prompts that wait to be sent. A waiting prompt's row goes when the prompt is sent, with no message of its own: the turn that then arrives has the prompt's ID. A prompt that the user took out of the queue comes as its row with `removed_at` set, and a client drops it.
 
 `chat.history` gives a chat's messages, tool calls, approvals and questions, newest first. `related` holds the turns those rows belong to, with their segments, subagents and usage. A turn that spans two pages comes with both.
 

@@ -57,6 +57,7 @@ A turn is one of two kinds. A `prompt` turn starts when a prompt is sent. A `lat
 
 - A prompt goes to the end of the queue. The first one is sent when the chat is idle and the queue is not held. Its message is saved before it goes to the agent.
 - A turn that does not end well holds the queue, and so does an agent that stops. The prompts then wait until the user releases them. Prompts left in the queue by an earlier run of the helper wait too.
+- A waiting prompt can be taken out of the queue. With none left, the queue is no longer held.
 - With no turn open, a message, a thought, a new tool call or a new subagent opens a late turn. Nothing else does. An update to a tool call belongs to a call from an earlier turn, and is written on that call's row.
 - A tool call still running when its turn ends is remembered, because a background command may end long after. It is forgotten when the scope stops being busy. After a cancel nothing is remembered: such a call is marked as cancelled.
 

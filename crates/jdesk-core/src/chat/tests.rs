@@ -491,6 +491,28 @@ fn queue_released() {
 }
 
 #[test]
+fn prompt_removed() {
+    let removed = |prompt_id: &str| Event::PromptRemoved {
+        prompt_id: prompt_id.to_string(),
+    };
+    let step = take(&with_queue(idle(), true), removed("next"), 1);
+    assert_eq!(step.state.queue, ["after"]);
+    assert!(step.state.queue_held);
+    let written = Change::PromptRemoved {
+        prompt_id: "next".to_string(),
+    };
+    assert_eq!(changes(&step), [written]);
+
+    // With nothing left to hold, the next prompt goes out as usual.
+    let step = take(&step.state, removed("after"), 2);
+    assert!(!step.state.queue_held);
+    assert_eq!(
+        refused(&step.state, removed("after")),
+        Refused::PromptNotQueued
+    );
+}
+
+#[test]
 fn update_while_running_or_stopping() {
     for mut state in [running(), stopping(CancelStep::CancelSent)] {
         turn(&mut state).stalled = true;
@@ -1145,6 +1167,7 @@ fn any_event() -> impl Strategy<Value = Event> {
         2 => Just(Event::LateTurnEnded { process, line: line() }),
         3 => "[a-z]{3}".prop_map(|prompt_id| Event::PromptSubmitted { prompt_id }),
         1 => Just(Event::QueueReleased),
+        1 => Just(Event::PromptRemoved { prompt_id: String::new() }),
         2 => prop_oneof![Just(cancel_background_work()), Just(cancel_turn(""))],
         2 => (0i64..4).prop_map(|number| answered(&LinePlace { number, ..line() }.row_id(Table::Approval))),
     ]
@@ -1160,6 +1183,9 @@ fn aimed_at(state: &ChatState, event: Event, number: u32) -> Event {
                 .as_ref()
                 .map(|turn| turn.id.clone())
                 .unwrap_or_default();
+        }
+        Event::PromptRemoved { prompt_id } => {
+            *prompt_id = state.queue.last().cloned().unwrap_or_default();
         }
         Event::ScopeBusyChanged { process, .. }
         | Event::AgentReady { process }
@@ -1206,6 +1232,7 @@ proptest! {
                 prop_assert!(!after.is_working());
                 prop_assert!(after.tools_left_running.is_empty());
             }
+            prop_assert!(!after.queue_held || !after.queue.is_empty());
             if after.phase == Phase::Idle {
                 prop_assert!(after.queue.is_empty() || after.queue_held);
             }

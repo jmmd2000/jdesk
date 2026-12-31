@@ -87,6 +87,7 @@ impl Chat<'_> {
                 self.state.queue_held = false;
                 self.send_next_prompt();
             }
+            Event::PromptRemoved { prompt_id } => self.prompt_removed(prompt_id)?,
             Event::CancelAsked(target) => self.cancel_asked(&target)?,
             Event::RequestAnswered { row_id, answer } => self.request_answered(row_id, answer)?,
         }
@@ -187,6 +188,18 @@ impl Chat<'_> {
         if !self.state.queue.is_empty() {
             self.state.queue_held = true;
         }
+    }
+
+    fn prompt_removed(&mut self, prompt_id: String) -> Result<(), Refused> {
+        if !self.state.queue.contains(&prompt_id) {
+            return Err(Refused::PromptNotQueued);
+        }
+        self.state.queue.retain(|queued| *queued != prompt_id);
+        if self.state.queue.is_empty() {
+            self.state.queue_held = false;
+        }
+        self.write(None, vec![Change::PromptRemoved { prompt_id }]);
+        Ok(())
     }
 
     /// Sends the first waiting prompt, if the chat is free to.

@@ -175,6 +175,7 @@ pub(crate) fn columns(table: Table) -> &'static [Column] {
             ("text", Text),
             ("attachments", Json),
             ("created_at", Integer),
+            ("removed_at", Integer),
             ("extra", Json),
         ],
     }

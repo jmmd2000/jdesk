@@ -142,6 +142,10 @@ impl Recorder {
                 let fields = json!({ "answer": answer.to_column(), "answered_at": context.at });
                 writes.push(row(kind.table(), row_id, fields));
             }
+            Change::PromptRemoved { prompt_id } => {
+                let fields = json!({ "removed_at": context.at, "text": "", "attachments": [] });
+                writes.push(row(Table::QueuedPrompt, prompt_id, fields));
+            }
             Change::LastError(reason) => {
                 writes.push(self.chat_row(json!({ "last_error": reason })));
             }

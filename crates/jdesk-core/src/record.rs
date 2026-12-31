@@ -391,6 +391,8 @@ pub struct QueuedPrompt {
     /// The content hashes of the images and files to send with the prompt.
     pub attachments: Vec<String>,
     pub created_at: i64,
+    /// Set when the user took the prompt out of the queue. The row then has no text.
+    pub removed_at: Option<i64>,
     pub change: i64,
     pub extra: Map<String, Value>,
 }

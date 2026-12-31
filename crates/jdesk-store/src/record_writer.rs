@@ -789,6 +789,7 @@ mod tests {
         Cancel,
         Sleep,
         Release,
+        Remove,
         Exit,
         Wait(i64),
         SaveGrowing,
@@ -845,6 +846,7 @@ mod tests {
             1 => Just(Action::Cancel),
             1 => Just(Action::Sleep),
             1 => Just(Action::Release),
+            1 => Just(Action::Remove),
             1 => Just(Action::Exit),
             2 => (0i64..1000).prop_map(Action::Wait),
             1 => Just(Action::SaveGrowing),
@@ -887,6 +889,10 @@ mod tests {
                     }
                     Action::Sleep => run.take(Event::SleepAsked),
                     Action::Release => run.take(Event::QueueReleased),
+                    Action::Remove => {
+                        let prompt_id = run.state.queue.last().cloned().unwrap_or_default();
+                        run.take(Event::PromptRemoved { prompt_id });
+                    }
                     Action::Exit => run.take(Event::AgentExited { process, code: None }),
                     Action::Wait(seconds) => {
                         run.now.steady.0 += seconds * 1000;
@@ -905,11 +911,8 @@ mod tests {
                 }
             }
 
-            let waiting: Vec<String> = run.store.rows(Table::QueuedPrompt).iter().map(|row| match row {
-                Row::QueuedPrompt(prompt) => prompt.id.clone(),
-                other => panic!("not a prompt: {other:?}"),
-            }).collect();
-            prop_assert_eq!(waiting, run.state.queue);
+            let resume = Reader::open(&run.store.folder).unwrap().resume_point("one", "s").unwrap();
+            prop_assert_eq!(resume.queue, run.state.queue);
         }
     }
 }

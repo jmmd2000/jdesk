@@ -52,20 +52,20 @@ The same lines always give the same IDs. A line's number is its number in the se
 
 ## Tables
 
-| Table           | One row for each                                                                   |
-| --------------- | ---------------------------------------------------------------------------------- |
-| `chat`          | Chat                                                                               |
-| `segment`       | Stretch of a chat in one agent session                                             |
-| `turn`          | Prompt and the work that follows it, or work the agent started by itself           |
-| `message`       | Message from the user or the agent, thought, or handover text                      |
-| `tool_call`     | Tool call                                                                          |
-| `subagent`      | Subagent a turn started                                                            |
-| `approval`      | Permission the agent asked for                                                     |
-| `question`      | Question the agent asked. It has the columns of `approval`                         |
-| `usage`         | Turn's context size, tokens and cost                                               |
-| `queued_prompt` | Prompt that waits to be sent. The row goes when it is sent                         |
-| `content`       | Content file, with its size and when it was first seen                             |
-| `meta`          | Value the helper keeps about itself: the change number, and when it last did a job |
+| Table           | One row for each                                                                                                                                     |
+| --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `chat`          | Chat                                                                                                                                                 |
+| `segment`       | Stretch of a chat in one agent session                                                                                                               |
+| `turn`          | Prompt and the work that follows it, or work the agent started by itself                                                                             |
+| `message`       | Message from the user or the agent, thought, or handover text                                                                                        |
+| `tool_call`     | Tool call                                                                                                                                            |
+| `subagent`      | Subagent a turn started                                                                                                                              |
+| `approval`      | Permission the agent asked for                                                                                                                       |
+| `question`      | Question the agent asked. It has the columns of `approval`                                                                                           |
+| `usage`         | Turn's context size, tokens and cost                                                                                                                 |
+| `queued_prompt` | Prompt that waits to be sent. The row goes when it is sent. When the user takes it out of the queue, the row stays with `removed_at` set and no text |
+| `content`       | Content file, with its size and when it was first seen                                                                                               |
+| `meta`          | Value the helper keeps about itself: the change number, and when it last did a job                                                                   |
 
 `crates/jdesk-core/src/record.rs` describes every column. `crates/jdesk-store/src/migrations/` has the SQL.
 
@@ -153,8 +153,9 @@ A page is cut at a position or at a change number, never between two rows that s
 
 `user_version` in the database counts the migrations it has had. The helper copies the database before it applies one.
 
-| Migration          | Adds                                                                         |
-| ------------------ | ---------------------------------------------------------------------------- |
-| `0001_meta.sql`    | `meta`                                                                       |
-| `0002_record.sql`  | The nine tables of the record                                                |
-| `0003_content.sql` | `content`, `queued_prompt`, `message.text_bytes` and `tool_call.attachments` |
+| Migration                  | Adds                                                                         |
+| -------------------------- | ---------------------------------------------------------------------------- |
+| `0001_meta.sql`            | `meta`                                                                       |
+| `0002_record.sql`          | The nine tables of the record                                                |
+| `0003_content.sql`         | `content`, `queued_prompt`, `message.text_bytes` and `tool_call.attachments` |
+| `0004_removed_prompts.sql` | `queued_prompt.removed_at`                                                   |

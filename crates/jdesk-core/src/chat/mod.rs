@@ -194,6 +194,9 @@ pub enum Event {
         prompt_id: String,
     },
     QueueReleased,
+    PromptRemoved {
+        prompt_id: String,
+    },
     /// Names what to cancel, because the chat may have moved on to other work by the time this comes.
     CancelAsked(CancelTarget),
     RequestAnswered {
@@ -227,6 +230,7 @@ impl Event {
             | Event::Tick
             | Event::PromptSubmitted { .. }
             | Event::QueueReleased
+            | Event::PromptRemoved { .. }
             | Event::CancelAsked(_)
             | Event::RequestAnswered { .. } => None,
         }
@@ -294,6 +298,8 @@ pub enum Refused {
     NothingToCancel,
     #[error("the request no longer waits for an answer")]
     RequestNotOpen,
+    #[error("the prompt no longer waits in the queue")]
+    PromptNotQueued,
     #[error("the answer does not fit the request")]
     AnswerDoesNotFit,
 }
