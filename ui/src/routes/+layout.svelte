@@ -5,11 +5,12 @@
   import "$lib/styles/tokens.css";
   import "$lib/styles/base.css";
   import { onMount } from "svelte";
-  import { goto } from "$app/navigation";
+  import { goto, onNavigate } from "$app/navigation";
   import { resolve } from "$app/paths";
   import { page } from "$app/state";
   import DeleteDialog from "$lib/archive/DeleteDialog.svelte";
   import RenameDialog from "$lib/archive/RenameDialog.svelte";
+  import { artefactMotion } from "$lib/artefacts/artefactMotion.svelte";
   import { helper } from "$lib/helper.svelte";
   import { screen } from "$lib/screen.svelte";
   import { waitingChats } from "$lib/chats/waiting";
@@ -79,6 +80,8 @@
     if (!asked) return;
     void goto(asked.chatID === null ? resolve("/desk") : resolve("/chat/[id]", { id: asked.chatID }), { replaceState: true });
   });
+
+  onNavigate(navigation => artefactMotion.follow(navigation));
 
   /** While a panel is being moved, every dock is open to take it. */
   function isShown(side: DockSide): boolean {

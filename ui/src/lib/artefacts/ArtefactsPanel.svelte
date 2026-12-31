@@ -9,6 +9,7 @@
   import { openChat } from "$lib/shell/openChat.svelte";
   import ArtefactLink from "./ArtefactLink.svelte";
   import ArtefactPane from "./ArtefactPane.svelte";
+  import { artefactMotion } from "./artefactMotion.svelte";
   import ArtefactThumb from "./ArtefactThumb.svelte";
   import { kindNames, newestVersion } from "./display";
   import { openArtefact } from "./openArtefact.svelte";
@@ -33,7 +34,7 @@
         <li>
           <ArtefactLink artefact={artefact.row}>
             <span class="row">
-              <span class="picture"><ArtefactThumb artefact={artefact.row} {version} /></span>
+              <span class="picture" style:view-transition-name={artefactMotion.transitionName(artefact.row.id)}><ArtefactThumb artefact={artefact.row} {version} /></span>
               <span class="words">
                 <b title={showUnseen(artefact.row.path)}>{showUnseen(artefact.row.path)}</b>
                 <small>{kindNames[artefact.row.kind]} · Version {version.position} · {formatWhen(version.seen_at, clock.minute)}</small>

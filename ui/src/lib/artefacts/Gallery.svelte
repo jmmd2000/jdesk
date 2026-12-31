@@ -9,6 +9,7 @@
   import EmptyMain from "$lib/shell/EmptyMain.svelte";
   import TopBar from "$lib/shell/TopBar.svelte";
   import ArtefactLink from "./ArtefactLink.svelte";
+  import { artefactMotion } from "./artefactMotion.svelte";
   import ArtefactThumb from "./ArtefactThumb.svelte";
   import { kindNames, newestVersion } from "./display";
   import { groupByProject } from "./gallery";
@@ -39,7 +40,7 @@
               <li>
                 <ArtefactLink artefact={artefact.row}>
                   <span class="tile">
-                    <span class="picture"><ArtefactThumb artefact={artefact.row} {version} /></span>
+                    <span class="picture" style:view-transition-name={artefactMotion.transitionName(artefact.row.id)}><ArtefactThumb artefact={artefact.row} {version} /></span>
                     <b title={showUnseen(artefact.row.path)}>{showUnseen(artefact.row.path)}</b>
                     <small>{kindNames[artefact.row.kind]} · Version {version.position} · {formatWhen(version.seen_at, clock.minute)}</small>
                     <small>{chatTitle(chat)}</small>

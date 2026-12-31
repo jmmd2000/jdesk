@@ -561,6 +561,7 @@ An artefact is a file an agent makes to be looked at. The panel lists the open c
 An open artefact is in the address of its chat, as `?artefact=<id>&version=<number>`. Without a version it shows the newest, also when a newer one is made. A line in the thread always names its version.
 
 - The panel shows the open artefact in place of its list, and its dock gets wider. The other panels in that dock are folded to make room, except the chat list. This is not saved in the layout.
+- The small picture in the gallery or the panel grows into the open artefact, and the artefact shrinks back when it closes. `artefactMotion` gives both one name, and the browser's view transition does the rest. It waits for the page and not for the content. There is none with reduced motion.
 - On a phone the artefact has a screen of its own.
 - An older version has a line over it that says so and leads to the newest.
 - The content is fetched when the artefact is opened.
