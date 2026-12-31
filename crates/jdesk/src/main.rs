@@ -3,6 +3,7 @@
 mod clock;
 mod config;
 mod crash;
+mod environment;
 mod error;
 mod lock;
 mod log;

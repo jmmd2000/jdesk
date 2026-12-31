@@ -10,11 +10,15 @@ use tokio::signal::unix::{SignalKind, signal};
 use crate::clock;
 use crate::config::Config;
 use crate::crash;
+use crate::environment::{self, Source};
 use crate::error::HelperError;
 use crate::lock::InstanceLock;
 use crate::log::Log;
 
 const LOG_LIMIT_BYTES: u64 = 5 * 1024 * 1024;
+const SHELL_LIMIT: Duration = Duration::from_secs(20);
+/// The programs the agents need. A missing one is reported, and the helper still starts.
+const PROGRAMS: [&str; 2] = ["node", "agy"];
 const UPKEEP_EVERY: Duration = Duration::from_secs(60 * 60);
 const DAY_MILLISECONDS: i64 = 24 * 60 * 60 * 1000;
 const CHECK_EVERY_MILLISECONDS: i64 = 7 * DAY_MILLISECONDS;
@@ -32,6 +36,24 @@ pub async fn serve(config: Config) -> Result<(), HelperError> {
         check_database(&database)?;
     }
     database.set_meta_time(MetaKey::RunningSince, clock::now_milliseconds())?;
+
+    let (login_environment, source) = environment::read(
+        &config.shell,
+        SHELL_LIMIT,
+        &folder.root().join("environment.json"),
+    )
+    .await;
+    match source {
+        Source::Shell => {}
+        Source::LastGood => log.warn("the login shell did not answer, so its last good environment is in use"),
+        Source::Own => log.warn("the login shell did not answer and no earlier environment is kept, so agents may not be found"),
+    }
+    for program in PROGRAMS {
+        match login_environment.find_program(program) {
+            Some(path) => log.info(&format!("found {program} at {}", path.display())),
+            None => log.warn(&format!("{program} is not on the login shell's PATH")),
+        }
+    }
 
     let backup_folder = config
         .backup

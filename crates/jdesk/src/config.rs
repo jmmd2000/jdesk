@@ -19,6 +19,8 @@ pub struct Config {
     pub data: PathBuf,
     /// Where the daily backup goes. With none set, it stays inside the data folder.
     pub backup: Option<PathBuf>,
+    /// The login shell whose environment the agents are started with.
+    pub shell: PathBuf,
 }
 
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
@@ -67,10 +69,16 @@ impl Config {
             None => None,
         };
 
+        let shell = match variable("SHELL") {
+            Some(path) => absolute_path("SHELL", path)?,
+            None => PathBuf::from("/bin/sh"),
+        };
+
         Ok(Config {
             instance,
             data,
             backup,
+            shell,
         })
     }
 }
@@ -144,6 +152,7 @@ mod tests {
             PathBuf::from("/home/someone/.local/share/jdesk")
         );
         assert_eq!(config.backup, None);
+        assert_eq!(config.shell, PathBuf::from("/bin/sh"));
     }
 
     #[test]

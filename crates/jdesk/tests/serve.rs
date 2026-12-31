@@ -15,6 +15,8 @@ fn start(data: &Path) -> Child {
         .env_clear()
         .env("JDESK_INSTANCE", "test")
         .env("JDESK_DATA", data)
+        .env("SHELL", "/bin/sh")
+        .env("PATH", "/usr/bin:/bin")
         .stderr(Stdio::null())
         .spawn()
         .unwrap()
@@ -58,6 +60,7 @@ fn starts_makes_a_backup_and_stops_cleanly() {
     assert!(status.success());
     let log = log_text(&data);
     assert!(log.contains("ready"));
+    assert!(!log.contains("the login shell did not answer"));
     assert!(log.contains("stopped"));
     assert!(!log.contains("did not stop cleanly"));
     assert_eq!(fs::read_dir(data.join("backups/daily")).unwrap().count(), 1);
