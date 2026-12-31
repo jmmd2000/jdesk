@@ -2,10 +2,12 @@
 
 jdesk is a desktop app for chatting with Claude Code, Codex and Antigravity from one window. Each agent runs through the Agent Client Protocol (ACP), signed in with its own subscription. It is built for one person on Windows with WSL.
 
-The build has just started. The helper starts with Windows and looks after its own database, and it runs no agents yet. The interface shows the chat list and chats from a fake helper with made-up data.
+The build has just started. The helper starts with Windows and looks after its own database, and it runs no agents yet. The interface works against a fake helper with made-up chats.
 
 ## Features
 
+- **Chats:** messages, a queue while the agent works, approvals, questions and a way to stop a turn.
+- **Desk:** every chat in one table, with the ones that wait for an answer first.
 - **Backups:** the helper copies its database once a day and before every change to its layout.
 - **Starts at sign-in:** a Windows task starts WSL and the helper, with no terminal open.
 - **Status:** `jdesk status` prints sizes, free space, the last backup and anything that needs attention.

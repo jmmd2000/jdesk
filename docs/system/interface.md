@@ -5,22 +5,27 @@ tags: [ai_made, jdesk, docs]
 
 # Interface
 
-The interface is a single-page app in `ui/`. It is built to static files, talks to the helper over one WebSocket and keeps nothing between visits.
+The interface is a single-page app in `ui/`. It is built to static files, talks to the helper over one WebSocket and keeps nothing between visits. A manifest lets the browser install it as an app. There is no service worker, so a new build is never served stale.
 
 The helper's side of the API is not built yet. Until it is, the interface runs against a [fake helper](#fake-helper).
 
 ## Folders
 
-| Folder in `ui/src` | Holds                                                                    | Rule                       |
-| ------------------ | ------------------------------------------------------------------------ | -------------------------- |
-| `lib/messages`     | A Zod schema for each message and row the helper sends                   | The only place they are    |
-| `lib/data`         | The connection, the row store and what keeps them in step                | No Svelte                  |
-| `lib/chats`        | Groups, the thread, tool summaries, times, and the Markdown cleaner      | Plain functions, no Svelte |
-| `lib/components`   | Buttons, badges, icons, menus and notices                                | Know nothing about chats   |
-| `lib/shell`        | The docks, the top bar, the chat list panel and the not-connected screen |                            |
-| `lib/chat`         | The chat view and what it draws                                          |                            |
-| `lib/styles`       | Colours, sizes and base styles                                           |                            |
-| `routes`           | `/` for the Desk, which is empty today, and `/chat/[id]` for a chat      |                            |
+| Folder in `ui/src` | Holds                                                                                     | Rule                       |
+| ------------------ | ----------------------------------------------------------------------------------------- | -------------------------- |
+| `lib/messages`     | A Zod schema for each message and row the helper sends                                    | The only place they are    |
+| `lib/data`         | The connection, the row store and what keeps them in step                                 | No Svelte                  |
+| `lib/chats`        | Groups, the thread, the queue, approvals, question forms, times, and the Markdown cleaner | Plain functions, no Svelte |
+| `lib/components`   | Buttons, badges, icons, menus and notices                                                 | Know nothing about chats   |
+| `lib/shell`        | The docks, the top bar, the chat list panel and the not-connected screen                  |                            |
+| `lib/chat`         | The chat view and what it draws                                                           |                            |
+| `lib/composer`     | The message box, the messages that wait and the mode picker                               |                            |
+| `lib/requests`     | The cards for an approval and a question                                                  |                            |
+| `lib/newChat`      | The new chat screen and its folder picker                                                 |                            |
+| `lib/trust`        | The question about a folder that would run something                                      |                            |
+| `lib/desk`         | The Desk                                                                                  |                            |
+| `lib/styles`       | Colours, sizes and base styles                                                            |                            |
+| `routes`           | `/` and `/desk` for the Desk, `/new` for a new chat, and `/chat/[id]` for a chat          |                            |
 
 ```mermaid
 flowchart LR
@@ -30,9 +35,11 @@ flowchart LR
   Client --> Bridge
   Bridge --> Components
   Components -- "openChat, loadOlder" --> Bridge
+  Components -- "actions" --> Actions["HelperActions: what a person asks for"]
+  Actions --> Client
 ```
 
-`helper.svelte.ts` is the one place where the data layer meets Svelte. A component that reads `helper.rows` or `helper.status` is drawn again when it changes.
+`helper.svelte.ts` is the one place where the data layer meets Svelte. A component that reads `helper.rows` or `helper.status` is drawn again when it changes. Everything a person does goes through `helper.actions`, with one function for each request. `describeProblem` puts a failed request in words.
 
 ## Connection
 
@@ -65,7 +72,7 @@ Each message is checked with its schema. A message or a row that fails is report
 ## Rows
 
 - Every row has a change number. A copy that is not newer than the one held is dropped, so rows can arrive in any order and more than once.
-- Messages and tool calls are held only for chats that have been opened.
+- Messages and tool calls are held only for chats that have been opened. Approvals and questions are held for every chat, because `chats.list` brings the open ones for the Desk.
 - A changed row from before the loaded pages is held and stays out of the thread until its page is loaded.
 - `stream` adds text to a reply at an offset. Text already held is ignored. Text past the end of the copy held is dropped, and the next `changed` brings the whole row.
 - `gone` drops a chat's rows. The list is read again, and the chat too if it is open and still exists.
@@ -79,8 +86,63 @@ Each message is checked with its schema. A message or a row that fails is report
 - A turn's finished tool calls are one line that opens to the calls. A call that is still running has its own row with a clock.
 - A turn that is running with no call in progress ends with "Working" and its time. One that failed, was cancelled or was cut short says so.
 - What a subagent wrote is counted and not drawn.
+- An approval or a question that waits is a card at the end of its turn. The call it is for is not drawn beside it.
+- Once answered, it is one line. When the turn ends, the line of an approval that was allowed goes, because its call is with the others. A denied one stays.
 
 A chat opens at its end and stays there while it grows. Scrolling near the top loads the page before, and what is on screen stays where it is.
+
+## Messages
+
+Enter sends and Shift+Enter starts a new line. On a touch screen Enter starts a new line. The text of a message box is kept while another screen is open, and lost with the page.
+
+The helper holds the queue. A message sent while a turn runs waits there and shows over the box.
+
+```mermaid
+stateDiagram-v2
+  [*] --> Waiting: sent while a turn runs
+  Waiting --> Sent: the turn ends well
+  Waiting --> Held: the turn fails, is stopped or is cut short
+  Held --> Sent: Send
+  Waiting --> [*]: Remove
+  Held --> [*]: Remove
+  Sent --> [*]
+```
+
+Stop asks the helper to cancel the turn. The chat shows "Stopping" until the turn has ended, then "Cancelled".
+
+## Approvals and questions
+
+- An approval has a button for each option the agent sent. A plain yes or no is "Allow" or "Deny" when it is the only one of its kind. Any other option keeps the agent's words, because they say how far it reaches.
+- Y and N answer the oldest approval in the chat, unless a message is being written. A key does nothing for half a second after the card appears.
+- Characters that draw nothing or turn the text around them are written out, such as `\u202e`.
+- `readForm` reads a question's JSON schema into fields, and `checkAnswer` checks what was filled in before it is sent. A schema with something the form can't hold shows only Decline.
+- The first answer wins. A window that was too late shows "in another window" beside the answer that counted.
+
+## New chat
+
+A new chat takes the folder and the agent of the newest chat until others are picked. The first message starts it.
+
+```mermaid
+sequenceDiagram
+  participant Interface
+  participant Helper
+  Interface->>Helper: chat.start
+  Helper-->>Interface: error: folder_not_trusted
+  Interface->>Helper: folder.inspect
+  Helper-->>Interface: what the folder would run
+  Note over Interface: Trust or Cancel
+  Interface->>Helper: folder.trust, with the list that was shown
+  Interface->>Helper: chat.start
+  Helper-->>Interface: the chat's ID
+```
+
+A message to a sleeping chat asks in the same way, because its folder is checked at each start.
+
+## Desk
+
+The Desk shows each chat that waits for an answer, with the oldest thing it asks, then every chat in a table. The number of waiting chats is on the Desk link, in the page's title and on the installed app's taskbar icon.
+
+An open chat is marked as seen up to its latest change, when its turn has ended or waits and the page is in view.
 
 ## Markdown
 
@@ -94,13 +156,14 @@ A chat opens at its end and stays there while it grows. Scrolling near the top l
 
 `docks.svelte.ts` lists the panels in the left, bottom and right docks and which docks are open. A panel is one component that draws itself inside `Panel`. The chat list is the only panel today, so the bottom and right docks are closed at the start and say "No panels".
 
-Under 720 pixels there is room for one thing at a time: `/` shows the left dock, and a chat fills the screen.
+Under 720 pixels there is room for one thing at a time: `/` shows the left dock, and any other address fills the screen.
 
 ## Look
 
 - Colours are custom properties in `tokens.css`, each with a light and a dark value in `light-dark()`. The theme follows the system.
 - Inter and Geist Mono come from Fontsource packages and are built into the app. Both have the SIL Open Font License, which allows bundling.
 - Icons are drawn in `Icon.svelte`. An agent is shown by the first letter of its name.
+- The app's icons are drawn from `static/icon.svg` with `pnpm --filter jdesk-ui draw:icons`.
 - `hills.png` is the dithered picture behind empty space. `pnpm --filter jdesk-ui draw:hills` draws it again. It is used as a mask, so its colour comes from the theme.
 
 ## Content policy
@@ -110,11 +173,23 @@ The build works with a policy that allows the app's own files only. The page tha
 - The start script that SvelteKit writes into `index.html`. It changes with each build, so it is worked out from the file.
 - A style attribute that SvelteKit puts on the element that reads out page titles. It needs `style-src-attr 'unsafe-hashes'` with that hash. `ui/tests/fakeHelper/server.ts` has the full policy.
 
+The policy also needs `manifest-src 'self'`.
+
 Vite is told never to put a small file inside the stylesheet, because the policy blocks `data:` addresses.
 
 ## Fake helper
 
-`ui/tests/fakeHelper` serves the API and the built interface from made-up chats, one of them with a reply that grows. It is a test tool and is not part of the build.
+`ui/tests/fakeHelper` serves the API and the built interface from made-up chats, one of them with a reply that grows. Its agents answer a message by a word in it:
+
+| Word in the message | The turn                 |
+| ------------------- | ------------------------ |
+| `command`           | Asks for approval        |
+| `choose`            | Asks a question          |
+| `wait`              | Runs until it is stopped |
+| `fail`              | Ends badly               |
+| None of these       | Replies and ends         |
+
+A new chat in `~/orchard` with Claude Code asks for trust first. In the chat "Fog bell" another window always answers first. The fake helper is a test tool and is not part of the build.
 
 ```bash
 pnpm fake-helper

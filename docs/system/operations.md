@@ -151,7 +151,7 @@ Three tiers exist.
 
 - **Unit tests** sit beside the code, in Rust and in the interface, and run in the commit hook. The backup keep rule also has a property test, which checks the rule against made-up sets of dates.
 - **Integration tests** are in `crates/jdesk/tests`. Each starts `jdesk serve` as a process on a data folder in a temporary place, then stops it. They stay out of the commit hook.
-- **The smoke test** is `ui/tests/smoke.e2e.ts`. It builds the interface, serves it from the fake helper on port 48620 and opens the chat list and every chat at 390 pixels. It fails on a page error, a break of the content policy or sideways scroll. It stays out of the commit hook, and needs Playwright's Chromium: `pnpm --filter jdesk-ui exec playwright install chromium`.
+- **The smoke test** is `ui/tests/smoke.e2e.ts`. It builds the interface, serves it from the fake helper on port 48620 and opens the chat list, the Desk and every chat at 390 pixels. It also sends a message, answers an approval and a question, stops a turn and starts a chat. It fails on a page error, a break of the content policy or sideways scroll. It stays out of the commit hook, and needs Playwright's Chromium: `pnpm --filter jdesk-ui exec playwright install chromium`.
 
 The installer's tests run it in a scratch home folder. Their `PATH` holds only fake versions of `systemctl`, `loginctl`, `wslpath` and `powershell.exe`, which record how they were called. They run the daily instance, so their data folder is named `jdesk` inside a temporary folder. The PowerShell scripts themselves have no tests.
 
