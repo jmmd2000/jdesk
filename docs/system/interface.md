@@ -1,0 +1,123 @@
+---
+title: Interface
+tags: [ai_made, jdesk, docs]
+---
+
+# Interface
+
+The interface is a single-page app in `ui/`. It is built to static files, talks to the helper over one WebSocket and keeps nothing between visits.
+
+The helper's side of the API is not built yet. Until it is, the interface runs against a [fake helper](#fake-helper).
+
+## Folders
+
+| Folder in `ui/src` | Holds                                                                    | Rule                       |
+| ------------------ | ------------------------------------------------------------------------ | -------------------------- |
+| `lib/messages`     | A Zod schema for each message and row the helper sends                   | The only place they are    |
+| `lib/data`         | The connection, the row store and what keeps them in step                | No Svelte                  |
+| `lib/chats`        | Groups, the thread, tool summaries, times, and the Markdown cleaner      | Plain functions, no Svelte |
+| `lib/components`   | Buttons, badges, icons, menus and notices                                | Know nothing about chats   |
+| `lib/shell`        | The docks, the top bar, the chat list panel and the not-connected screen |                            |
+| `lib/chat`         | The chat view and what it draws                                          |                            |
+| `lib/styles`       | Colours, sizes and base styles                                           |                            |
+| `routes`           | `/` for the Desk, which is empty today, and `/chat/[id]` for a chat      |                            |
+
+```mermaid
+flowchart LR
+  Socket["RpcSocket: one connection"] --> Client["HelperClient: what to load"]
+  Client --> Store["RowStore: the rows"]
+  Store --> Bridge["helper.svelte.ts"]
+  Client --> Bridge
+  Bridge --> Components
+  Components -- "openChat, loadOlder" --> Bridge
+```
+
+`helper.svelte.ts` is the one place where the data layer meets Svelte. A component that reads `helper.rows` or `helper.status` is drawn again when it changes.
+
+## Connection
+
+```mermaid
+sequenceDiagram
+  participant Interface
+  participant Helper
+  Interface->>Helper: hello
+  Helper-->>Interface: version and change number
+  alt first connection
+    Interface->>Helper: chats.list, page by page
+  else after a lost connection
+    Interface->>Helper: changes.since the last change held, page by page
+  end
+  Interface->>Helper: chat.history for each open chat with no page
+  loop while connected
+    Helper-->>Interface: changed, stream, gone, heartbeat
+  end
+```
+
+- A page holds 100 chats, 60 rows of a chat's history or 200 changes.
+- With no `heartbeat` for 15 seconds the socket is closed and a new one is opened.
+- When a socket closes, a new one is tried at once. If that fails too, the interface says so and tries every 2 seconds.
+- With no chats held, the not-connected screen fills the main area and names the command that starts the helper. With chats held, they stay in view under a line that says the same.
+- If the helper refuses `hello`, the page is from another version and offers a reload.
+- If the helper's change number is lower than the one held, its database was replaced, so everything is loaded again.
+
+Each message is checked with its schema. A message or a row that fails is reported to the browser's console and dropped, and the other rows in the same message are kept. Rows of a table the interface doesn't draw are skipped.
+
+## Rows
+
+- Every row has a change number. A copy that is not newer than the one held is dropped, so rows can arrive in any order and more than once.
+- Messages and tool calls are held only for chats that have been opened.
+- A changed row from before the loaded pages is held and stays out of the thread until its page is loaded.
+- `stream` adds text to a reply at an offset. Text already held is ignored. Text past the end of the copy held is dropped, and the next `changed` brings the whole row.
+- `gone` drops a chat's rows. The list is read again, and the chat too if it is open and still exists.
+
+## Thread
+
+`buildThread` turns a chat's rows into the list the chat view draws.
+
+- A line marks where the chat starts and where another agent takes over.
+- Thoughts are folded under the reply that follows them.
+- A turn's finished tool calls are one line that opens to the calls. A call that is still running has its own row with a clock.
+- A turn that is running with no call in progress ends with "Working" and its time. One that failed, was cancelled or was cut short says so.
+- What a subagent wrote is counted and not drawn.
+
+A chat opens at its end and stays there while it grows. Scrolling near the top loads the page before, and what is on screen stays where it is.
+
+## Markdown
+
+`renderMarkdown` is the only code that turns an agent's text into HTML. It draws with marked and cleans with DOMPurify, which allows a short list of tags and no attributes but a link's address and a list's first number.
+
+- HTML in a reply is shown as text.
+- A picture is shown as its description, so nothing is fetched from another address.
+- A link opens only if it is `http` or `https`. Any other link becomes plain text.
+
+## Docks
+
+`docks.svelte.ts` lists the panels in the left, bottom and right docks and which docks are open. A panel is one component that draws itself inside `Panel`. The chat list is the only panel today, so the bottom and right docks are closed at the start and say "No panels".
+
+Under 720 pixels there is room for one thing at a time: `/` shows the left dock, and a chat fills the screen.
+
+## Look
+
+- Colours are custom properties in `tokens.css`, each with a light and a dark value in `light-dark()`. The theme follows the system.
+- Inter and Geist Mono come from Fontsource packages and are built into the app. Both have the SIL Open Font License, which allows bundling.
+- Icons are drawn in `Icon.svelte`. An agent is shown by the first letter of its name.
+- `hills.png` is the dithered picture behind empty space. `pnpm --filter jdesk-ui draw:hills` draws it again. It is used as a mask, so its colour comes from the theme.
+
+## Content policy
+
+The build works with a policy that allows the app's own files only. The page that serves it needs two hashes:
+
+- The start script that SvelteKit writes into `index.html`. It changes with each build, so it is worked out from the file.
+- A style attribute that SvelteKit puts on the element that reads out page titles. It needs `style-src-attr 'unsafe-hashes'` with that hash. `ui/tests/fakeHelper/server.ts` has the full policy.
+
+Vite is told never to put a small file inside the stylesheet, because the policy blocks `data:` addresses.
+
+## Fake helper
+
+`ui/tests/fakeHelper` serves the API and the built interface from made-up chats, one of them with a reply that grows. It is a test tool and is not part of the build.
+
+```bash
+pnpm fake-helper
+```
+
+In a second terminal, `pnpm dev` starts the interface on port 48601 and passes `/api` on to it.

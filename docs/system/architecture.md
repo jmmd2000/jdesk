@@ -110,7 +110,7 @@ The daily copies kept are the three newest and one weekly copy. The weekly copy 
 
 ## Interface
 
-`ui/` is a pnpm workspace package. It is a single-page app: `src/routes/+layout.ts` turns server rendering off, and the static adapter writes a fallback page for every path. The helper has no Node server, so nothing renders on a server.
+`ui/` is a pnpm workspace package. It is a single-page app: `src/routes/+layout.ts` turns server rendering off, and the static adapter writes a fallback page for every path. The helper has no Node server, so nothing renders on a server. [Interface](interface.md) describes its parts.
 
 ## Lints
 

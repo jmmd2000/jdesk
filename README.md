@@ -2,7 +2,7 @@
 
 jdesk is a desktop app for chatting with Claude Code, Codex and Antigravity from one window. Each agent runs through the Agent Client Protocol (ACP), signed in with its own subscription. It is built for one person on Windows with WSL.
 
-The build has just started. The helper starts with Windows and looks after its own database, and it runs no agents yet.
+The build has just started. The helper starts with Windows and looks after its own database, and it runs no agents yet. The interface shows the chat list and chats from a fake helper with made-up data.
 
 ## Features
 
@@ -29,6 +29,8 @@ pnpm install
 pnpm build
 ```
 
+To look at the interface, run `pnpm fake-helper` in one terminal and `pnpm dev` in another, then open `http://localhost:48601`.
+
 ## Installing
 
 `make install` builds jdesk and installs the daily copy. It adds a user service, a Windows task and one WSL setting. Run it in a WSL terminal, and name a backup folder on a Windows drive:
@@ -46,12 +48,15 @@ Run these from the repo root. `make <name>` runs the same command. `make install
 | Command                 | Purpose                                                                  |
 | ----------------------- | ------------------------------------------------------------------------ |
 | `pnpm build`            | Builds the helper and the interface                                      |
+| `pnpm dev`              | Starts the interface's development server                                |
+| `pnpm fake-helper`      | Starts a stand-in for the helper with made-up chats                      |
 | `pnpm lint`             | Runs Clippy and ESLint                                                   |
 | `pnpm format`           | Formats every file with rustfmt and Prettier, and applies ESLint's fixes |
 | `pnpm format:check`     | Checks the formatting and runs ESLint, and changes nothing               |
 | `pnpm typecheck`        | Checks the Rust and TypeScript types                                     |
 | `pnpm test:unit`        | Runs the unit tests                                                      |
 | `pnpm test:integration` | Runs the tests that start the helper as a process                        |
+| `pnpm test:e2e`         | Runs the smoke test of the interface in a browser                        |
 | `pnpm test`             | Runs every test tier                                                     |
 | `pnpm deadcode`         | Lists unused files, exports and packages in the interface                |
 

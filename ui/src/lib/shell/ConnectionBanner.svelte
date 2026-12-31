@@ -7,7 +7,7 @@
 </script>
 
 {#if isShown}
-  <div role="status"><b>Can't reach the helper.</b> <code>{startCommand}</code></div>
+  <div role="status"><b>Can't reach the helper.</b> Start it in PowerShell: <code>{startCommand}</code></div>
 {/if}
 
 <style>

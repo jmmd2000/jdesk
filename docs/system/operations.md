@@ -87,6 +87,20 @@ A retry after a failed start keeps that same previous program. If the previous p
 
 The task starts WSL again 10 seconds after `wsl --shutdown`. Stop the task first when WSL must stay down.
 
+## Running the interface
+
+The interface runs against a [fake helper](interface.md#fake-helper) with made-up chats. Start each in its own terminal:
+
+```bash
+pnpm fake-helper
+```
+
+```bash
+pnpm dev
+```
+
+Then open `http://localhost:48601`.
+
 ## Commands
 
 Run these from the repo root. `make <name>` runs the same command. `make install` and `make uninstall` have no `pnpm` form.
@@ -94,13 +108,16 @@ Run these from the repo root. `make <name>` runs the same command. `make install
 | Command                 | What it runs                                                           |
 | ----------------------- | ---------------------------------------------------------------------- |
 | `pnpm build`            | `cargo build --release` for the workspace, then the interface's build  |
+| `pnpm dev`              | Vite's development server for the interface, on port 48601             |
+| `pnpm fake-helper`      | The fake helper, on port 48610                                         |
 | `pnpm lint`             | Clippy with warnings as errors, then ESLint                            |
 | `pnpm format`           | rustfmt, then Prettier, then ESLint's fixes                            |
 | `pnpm format:check`     | The same three, changing nothing                                       |
 | `pnpm typecheck`        | `cargo check` for the workspace, then `svelte-check` for the interface |
 | `pnpm test:unit`        | The tests beside the code                                              |
 | `pnpm test:integration` | The tests that run the helper as a process                             |
-| `pnpm test`             | Both tiers                                                             |
+| `pnpm test:e2e`         | Playwright's smoke test of the built interface                         |
+| `pnpm test`             | Every tier                                                             |
 | `pnpm deadcode`         | knip, which lists unused files, exports and packages                   |
 
 ## Commit hooks
@@ -130,10 +147,11 @@ With no list set, the check prints a line and lets the commit through.
 
 ## Tests
 
-Two tiers exist.
+Three tiers exist.
 
-- **Unit tests** sit beside the code and run in the commit hook. The backup keep rule also has a property test, which checks the rule against made-up sets of dates.
+- **Unit tests** sit beside the code, in Rust and in the interface, and run in the commit hook. The backup keep rule also has a property test, which checks the rule against made-up sets of dates.
 - **Integration tests** are in `crates/jdesk/tests`. Each starts `jdesk serve` as a process on a data folder in a temporary place, then stops it. They stay out of the commit hook.
+- **The smoke test** is `ui/tests/smoke.e2e.ts`. It builds the interface, serves it from the fake helper on port 48620 and opens the chat list and every chat at 390 pixels. It fails on a page error, a break of the content policy or sideways scroll. It stays out of the commit hook, and needs Playwright's Chromium: `pnpm --filter jdesk-ui exec playwright install chromium`.
 
 The installer's tests run it in a scratch home folder. Their `PATH` holds only fake versions of `systemctl`, `loginctl`, `wslpath` and `powershell.exe`, which record how they were called. They run the daily instance, so their data folder is named `jdesk` inside a temporary folder. The PowerShell scripts themselves have no tests.
 
