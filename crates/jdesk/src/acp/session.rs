@@ -337,9 +337,14 @@ impl Start {
         let version = self.greet(client).await?;
 
         let mut segment_id = self.segment.id.clone();
-        let resumed = match &self.segment.session_id {
-            Some(session_id) => {
-                let resumed = self.resume(client, session_id).await?;
+        let earlier = match (&self.segment.session_id, &self.segment.fork_of) {
+            (Some(own), _) => Some(("session/resume", own)),
+            (None, Some(other)) => Some(("session/fork", other)),
+            (None, None) => None,
+        };
+        let resumed = match earlier {
+            Some((method, session_id)) => {
+                let resumed = self.go_on_from(client, method, session_id).await?;
                 if resumed.is_none() {
                     segment_id = self.start_segment().await?;
                 }
@@ -397,15 +402,16 @@ impl Start {
         })
     }
 
-    /// Opens the session of an earlier process again. `None` when the agent no longer has it.
-    async fn resume(
+    /// Opens a session that the agent has, or a copy of it. `None` when the agent no longer has it.
+    async fn go_on_from(
         &self,
         client: &ConnectionTo<AgentRole>,
+        method: &str,
         session_id: &str,
     ) -> Result<Option<Value>, AgentError> {
         let mut params = self.session_params();
         params["sessionId"] = json!(session_id);
-        match ask(client, "session/resume", params).await {
+        match ask(client, method, params).await {
             Ok(session) => Ok(Some(session)),
             // An agent may take any error for a missing session. One that has stopped still has it.
             Err(error)

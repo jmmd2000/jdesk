@@ -1,4 +1,5 @@
-//! An agent for tests. It speaks ACP on its standard input and output, and does what a script file says.
+//! An agent for tests. It speaks ACP on its standard input and output, and does what a script file says. Its argument is
+//! the name of the agent that it stands for.
 //!
 //! The script is `fake-agent.json` in the working folder. With none there, it is the one in the folder that
 //! `FAKE_AGENT_HOME` names. With none there either, the agent knows no prompt. That folder also gets the file
@@ -18,7 +19,7 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
-use crate::script::{Script, Step};
+use crate::script::{Script, Session, Step};
 
 const SCRIPT_FILE: &str = "fake-agent.json";
 const INVALID_REQUEST: i64 = -32600;
@@ -38,6 +39,7 @@ fn main() -> ExitCode {
 fn run() -> Result<(), Box<dyn Error>> {
     let script = read_script()?;
     let agent = Arc::new(Agent {
+        name: std::env::args().nth(1).unwrap_or_default(),
         script,
         heard: Mutex::default(),
         news: Condvar::new(),
@@ -64,6 +66,8 @@ fn read_script() -> Result<Script, Box<dyn Error>> {
 }
 
 struct Agent {
+    /// The agent that it stands for.
+    name: String,
     script: Script,
     heard: Mutex<Heard>,
     /// Wakes a prompt that waits for something in `heard`.
@@ -103,6 +107,7 @@ impl Agent {
                     "protocolVersion": 1,
                     "agentInfo": { "name": "fake-agent", "version": env!("CARGO_PKG_VERSION") },
                     "agentCapabilities": {},
+                    "_meta": { "sessionRead": { "supported": self.reads_sessions() } },
                 }),
             ),
             "auth/status" => match &self.script.sign_in {
@@ -145,10 +150,93 @@ impl Agent {
                 self.choose("mode", &params["modeId"]);
                 reply(id, &json!({}));
             }
+            "session/list" if self.script.sessions.is_some() => self.list_sessions(id, params),
+            "_session/read" if self.reads_sessions() => self.read_session(id, params),
+            "session/load" if self.script.sessions.is_some() => self.load_session(id, params),
+            "session/fork" if self.script.sessions.is_some() => self.fork_session(id, params),
             "session/close" => reply(id, &json!({})),
             "session/cancel" => self.heard(|heard| heard.is_cancelled = true),
             "session/prompt" => self.start_prompt(id.clone(), params),
             _ => refuse(id, METHOD_NOT_FOUND, "Method not found"),
+        }
+    }
+
+    fn reads_sessions(&self) -> bool {
+        self.script.reads_sessions.contains(&self.name)
+    }
+
+    /// The sessions as they are now, because another program goes on writing them.
+    fn sessions(&self) -> Vec<Session> {
+        let script = read_script().unwrap_or_else(|_| self.script.clone());
+        let mut sessions = script.sessions.unwrap_or_default();
+        sessions.retain(|session| session.agent == self.name);
+        sessions
+    }
+
+    /// Gives one session a page.
+    fn list_sessions(&self, id: &Value, params: &Value) {
+        let page: usize = params["cursor"].as_str().map_or(0, number);
+        let sessions = self.sessions();
+        let on_page: Vec<Value> = sessions
+            .iter()
+            .skip(page)
+            .take(1)
+            .map(|session| {
+                json!({
+                    "sessionId": session.id,
+                    "cwd": session.folder,
+                    "title": session.title,
+                    "updatedAt": session.updated_at,
+                })
+            })
+            .collect();
+        let mut result = json!({ "sessions": on_page });
+        if page + 1 < sessions.len() {
+            result["nextCursor"] = json!((page + 1).to_string());
+        }
+        reply(id, &result);
+    }
+
+    /// `None` once the client is told that there is no such session.
+    fn find_session(&self, id: &Value, params: &Value) -> Option<Session> {
+        let found = self
+            .sessions()
+            .into_iter()
+            .find(|session| params["sessionId"] == session.id && !session.is_gone);
+        if found.is_none() {
+            refuse(id, RESOURCE_NOT_FOUND, "Session not found");
+        }
+        found
+    }
+
+    fn read_session(&self, id: &Value, params: &Value) {
+        let Some(session) = self.find_session(id, params) else {
+            return;
+        };
+        let from = params["replayFrom"]["cursorId"].as_str().map_or(0, number);
+        for update in session.updates.iter().skip(from) {
+            send_update(&params["sessionId"], update);
+        }
+        let cursor = session.updates.len().to_string();
+        let update = json!({ "sessionUpdate": "cursor_update", "cursorId": cursor });
+        send_update(&params["sessionId"], &update);
+        reply(id, &json!({ "cursorId": cursor }));
+    }
+
+    fn load_session(&self, id: &Value, params: &Value) {
+        if let Some(session) = self.find_session(id, params) {
+            for update in &session.updates {
+                send_update(&params["sessionId"], update);
+            }
+            reply(id, &self.options());
+        }
+    }
+
+    fn fork_session(&self, id: &Value, params: &Value) {
+        if let Some(session) = self.find_session(id, params) {
+            let mut copy = self.options();
+            copy["sessionId"] = json!(format!("copy-of-{}", session.id));
+            reply(id, &copy);
         }
     }
 
@@ -285,6 +373,10 @@ impl Agent {
         send(&json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params }));
         self.wait_for(|heard| heard.answers.remove(&id.to_string()))
     }
+}
+
+fn number(cursor: &str) -> usize {
+    cursor.parse().unwrap_or_default()
 }
 
 /// A failure shows in the test that waits for the file.

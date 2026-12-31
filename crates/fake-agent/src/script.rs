@@ -32,11 +32,33 @@ pub struct Script {
     /// Goes on after its input is closed.
     #[serde(default)]
     pub ignores_closed_input: bool,
+    /// The sessions that other programs made. With none, the agent knows no method that is about them.
+    pub sessions: Option<Vec<Session>>,
+    /// The agents that give a session's history without opening it. Any other has to load a session.
+    #[serde(default)]
+    pub reads_sessions: Vec<String>,
     /// What each prompt does, by the prompt's text.
     #[serde(default)]
     pub prompts: BTreeMap<String, Vec<Step>>,
     /// What any other prompt does. With none, it is refused.
     pub other_prompts: Option<Vec<Step>>,
+}
+
+/// A session of another program. The cursor of a read is the number of updates that it has given.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Session {
+    pub id: String,
+    /// The agent that has it.
+    pub agent: String,
+    pub folder: String,
+    pub title: Option<String>,
+    pub updated_at: String,
+    #[serde(default)]
+    pub updates: Vec<Value>,
+    /// Is listed but can't be opened or read any more.
+    #[serde(default)]
+    pub is_gone: bool,
 }
 
 /// One thing the agent does for a prompt. Steps after `end` or `fail` run with no prompt open.

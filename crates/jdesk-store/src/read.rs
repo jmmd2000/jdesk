@@ -39,19 +39,23 @@ pub struct ResumePoint {
     pub line_after_rows: i64,
 }
 
-/// Where a page of a list ended: the change number that its last row is ordered by, and the row's ID.
+/// Where a page of a list ended: what its last row is ordered by.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ListPlace {
     pub change: i64,
+    /// The time that comes after the change number in the order. Zero for a list whose order has none.
+    pub at: i64,
     pub id: String,
 }
 
 impl ListPlace {
     /// Reads what `to_cursor` gave. `None` for any other text.
     pub fn from_cursor(cursor: &str) -> Option<ListPlace> {
-        let (change, id) = cursor.split_once(' ')?;
+        let (change, rest) = cursor.split_once(' ')?;
+        let (at, id) = rest.split_once(' ')?;
         Some(ListPlace {
             change: change.parse().ok()?,
+            at: at.parse().ok()?,
             id: id.to_string(),
         })
     }
@@ -60,12 +64,13 @@ impl ListPlace {
     pub(crate) fn newest() -> ListPlace {
         ListPlace {
             change: i64::MAX,
+            at: i64::MAX,
             id: String::new(),
         }
     }
 
     pub(crate) fn to_cursor(&self) -> String {
-        format!("{} {}", self.change, self.id)
+        format!("{} {} {}", self.change, self.at, self.id)
     }
 }
 
@@ -134,7 +139,8 @@ impl Reader {
     }
 
     /// A page of the chats, archived ones included, the latest activity first, starting after `after`.
-    /// Those that work in `hidden_folder`, or in a folder inside it, are left out.
+    /// Those that work in `hidden_folder`, or in a folder inside it, are left out. The first page also has every project, and
+    /// the sessions from outside jdesk that are not hidden.
     pub fn chats(
         &mut self,
         after: Option<&ListPlace>,
@@ -143,19 +149,31 @@ impl Reader {
     ) -> Result<ChatsListReply, StoreError> {
         let snapshot = self.connection.transaction()?;
         let newest = ListPlace::newest();
-        let projects = match after {
-            None => read_rows(&snapshot, Table::Project, "ORDER BY name, id", [])?,
-            Some(_) => Vec::new(),
-        };
+        let mut beside = Vec::new();
+        if after.is_none() {
+            beside.extend(read_rows(
+                &snapshot,
+                Table::Project,
+                "ORDER BY name, id",
+                [],
+            )?);
+            beside.extend(read_rows(
+                &snapshot,
+                Table::OutsideSession,
+                "WHERE NOT hidden AND (?1 IS NULL OR substr(folder || '/', 1, length(?1) + 1) != ?1 || '/')
+                 ORDER BY updated_at DESC, id",
+                [hidden_folder],
+            )?);
+        }
         let after = after.unwrap_or(&newest);
         // One more than the page holds, to see whether another page follows.
         let mut chats: Vec<Chat> = read_rows(
             &snapshot,
             Table::Chat,
-            "WHERE (activity_change, id) < (?1, ?2)
+            "WHERE (activity_change, last_activity_at, id) < (?1, ?5, ?2)
              AND (?4 IS NULL OR substr(folder || '/', 1, length(?4) + 1) != ?4 || '/')
-             ORDER BY activity_change DESC, id DESC LIMIT ?3",
-            (after.change, &after.id, limit + 1, hidden_folder),
+             ORDER BY activity_change DESC, last_activity_at DESC, id DESC LIMIT ?3",
+            (after.change, &after.id, limit + 1, hidden_folder, after.at),
         )?
         .into_iter()
         .filter_map(|row| match row {
@@ -169,6 +187,7 @@ impl Reader {
         let next = chats.last().filter(|_| more).map(|chat| {
             let place = ListPlace {
                 change: chat.activity_change,
+                at: chat.last_activity_at,
                 id: chat.id.clone(),
             };
             place.to_cursor()
@@ -182,7 +201,7 @@ impl Reader {
             rows: chats
                 .into_iter()
                 .map(Row::Chat)
-                .chain(projects)
+                .chain(beside)
                 .chain(related)
                 .collect(),
             next,
@@ -678,6 +697,7 @@ mod tests {
             Row::Layout(row) => &row.id,
             Row::Artefact(row) => &row.id,
             Row::ArtefactVersion(row) => &row.id,
+            Row::OutsideSession(row) => &row.id,
             Row::QueuedPrompt(row) => &row.id,
         }
     }

@@ -192,7 +192,7 @@ pub(crate) fn set_change_number(connection: &Connection, change: i64) -> Result<
     Ok(())
 }
 
-fn apply(connection: &Connection, patch: &Patch, change: i64) -> Result<(), StoreError> {
+pub(crate) fn apply(connection: &Connection, patch: &Patch, change: i64) -> Result<(), StoreError> {
     let table = patch.table.name();
     let mut names = vec!["id", "change"];
     let mut values = vec![SQLValue::Text(patch.id.clone()), SQLValue::Integer(change)];
@@ -231,6 +231,9 @@ fn apply(connection: &Connection, patch: &Patch, change: i64) -> Result<(), Stor
         .prepare_cached(&update)?
         .execute(params_from_iter(&values))?;
     if updated > 0 {
+        if names.contains(&"activity_change") {
+            place_by_time(connection, &patch.id)?;
+        }
         return Ok(());
     }
 
@@ -245,6 +248,23 @@ fn apply(connection: &Connection, patch: &Patch, change: i64) -> Result<(), Stor
     connection
         .prepare_cached(&insert)?
         .execute(params_from_iter(&values))?;
+    Ok(())
+}
+
+/// Gives a chat that another program runs its place in the chat list by its time: the number of the chat before it.
+/// Any other chat keeps its place.
+pub(crate) fn place_by_time(connection: &Connection, chat_id: &str) -> Result<(), StoreError> {
+    connection
+        .prepare_cached(
+            "UPDATE chat SET activity_change = COALESCE(
+               (SELECT MAX(other.activity_change) FROM chat AS other
+                WHERE other.id != chat.id AND other.last_activity_at <= chat.last_activity_at),
+               (SELECT MIN(other.activity_change) - 1 FROM chat AS other WHERE other.id != chat.id),
+               change)
+             WHERE id = ?1
+               AND (SELECT source FROM segment WHERE chat_id = chat.id ORDER BY position DESC LIMIT 1) != 'live'",
+        )?
+        .execute([chat_id])?;
     Ok(())
 }
 

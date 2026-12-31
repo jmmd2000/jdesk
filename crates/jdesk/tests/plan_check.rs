@@ -67,7 +67,8 @@ fn antigravity_is_asked_once_when_a_client_wants_figures_and_no_other_agent_is()
     assert_eq!(prompts(home.path()), ["/usage"]);
     let list = desk.client.result("chats.list", json!({}));
     assert_eq!(list["rows"], json!([]));
-    assert_eq!(desk.processes(), Vec::<String>::new());
+    // The list has the agents asked for their sessions too.
+    desk.wait_until(|desk| desk.processes().is_empty());
     desk.close();
 }
 

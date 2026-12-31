@@ -7,6 +7,7 @@ mod compare;
 mod error;
 mod handover;
 mod offers;
+mod outside;
 mod places;
 mod plan_check;
 mod prompt;
@@ -27,7 +28,7 @@ use jdesk_core::change::{Answer, RecordWrite};
 use jdesk_core::chat::{CancelTarget, Event, Refused};
 use jdesk_core::note::note_text;
 use jdesk_core::options::{ChosenOptions, Offer, OptionKind, stored_commands};
-use jdesk_core::record::{Agent, ChatStatus, HoldReason, Patch, Table};
+use jdesk_core::record::{Agent, ChatStatus, HoldReason, Patch, SegmentSource, Table};
 use jdesk_core::standing_question::{answer_prompt_id, answer_text};
 use jdesk_store::{ContentStore, DataFolder, ResumePoint};
 use serde_json::{Value, json};
@@ -36,6 +37,7 @@ use tokio::task::JoinHandle;
 use tokio::time::MissedTickBehavior;
 
 use self::offers::Asked;
+use self::outside::Outside;
 use self::places::Places;
 use self::plan_check::PlanChecks;
 use self::prompt::Prompt;
@@ -56,6 +58,7 @@ use crate::writer::Writer;
 pub use self::agents::{Agents, InstalledAdapter};
 pub use self::error::ChatError;
 pub use self::handover::NewAgent;
+pub use self::outside::{Following, OutsideFolders};
 pub use self::places::AwakeChat;
 pub use self::prompt::NewPrompt;
 
@@ -90,6 +93,7 @@ pub struct Settings {
     pub live_limit: usize,
     pub idle: Duration,
     pub stall: Duration,
+    pub outside: OutsideFolders,
 }
 
 /// What the tasks of the chats share.
@@ -108,6 +112,7 @@ pub struct Services {
     trust: Trust,
     asked: Asked,
     plan_checks: PlanChecks,
+    outside: Outside,
     /// How many agents have been started beside the chats. Each scope needs a name of its own.
     side_agents: AtomicU32,
 }
@@ -160,6 +165,9 @@ impl Services {
     ) -> Result<(), ChatError> {
         if chat.chat.archived_at.is_some() {
             return Err(ChatError::Archived);
+        }
+        if chat.segment.source != SegmentSource::Live {
+            return Err(ChatError::NotOwn);
         }
         self.agent(to.agent)?;
         self.check_model(to.agent, to.model.as_deref()).await
@@ -247,6 +255,7 @@ impl Chats {
             )),
             asked: Asked::default(),
             plan_checks: PlanChecks::default(),
+            outside: Outside::new(settings.outside),
             side_agents: AtomicU32::new(0),
         };
         Chats {
@@ -264,6 +273,7 @@ impl Chats {
         loop {
             timer.tick().await;
             self.services.places.sleep_idle(self.idle);
+            outside::keep_time(&self.services);
             let awake = self.awake();
             let tasks = lock(&self.tasks);
             for chat in awake {
@@ -549,6 +559,31 @@ impl Chats {
     /// figures are old, is asked in the background. `quota_changed` tells every client once it has answered.
     pub fn refresh_plans(&self) {
         plan_check::when_asked(&self.services);
+    }
+
+    /// Call it when a client opens the chat list. A list of the sessions from outside that is old is made again.
+    pub fn list_outside_if_old(&self) {
+        outside::list_if_old(&self.services);
+    }
+
+    /// Asks each agent for its sessions now. Gives the agents that did not answer.
+    pub async fn refresh_outside(&self) -> Vec<Agent> {
+        outside::refresh(&self.services).await
+    }
+
+    /// Brings a session from outside in, or what is new in it. Gives the ID of its chat.
+    pub async fn read_outside(&self, session_id: &str) -> Result<String, ChatError> {
+        outside::read(&self.services, session_id).await
+    }
+
+    /// Goes on with a chat from outside in a copy of its session. The agent makes the copy when the first prompt goes out.
+    pub async fn fork_outside(&self, chat_id: &str) -> Result<(), ChatError> {
+        outside::fork(&self.services, chat_id).await
+    }
+
+    /// Keeps a chat from outside in step with its session, until the result is dropped.
+    pub fn follow_outside(&self, chat_id: String) -> Following {
+        outside::follow(&self.services, chat_id)
     }
 
     /// Every agent, with what its last session offered. One that has offered nothing yet is asked in the background, and
@@ -920,6 +955,7 @@ mod tests {
             live_limit: 1,
             idle: Duration::from_secs(60),
             stall: Duration::from_secs(60),
+            outside: OutsideFolders::default(),
         })
     }
 

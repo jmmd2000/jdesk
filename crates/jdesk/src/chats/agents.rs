@@ -107,7 +107,7 @@ fn command_of(kind: AgentKind, adapters: &Path) -> AgentCommand {
 fn fake_command(kind: AgentKind, program: &Path) -> AgentCommand {
     AgentCommand {
         program: program.display().to_string(),
-        arguments: Vec::new(),
+        arguments: vec![kind.name().to_string()],
         ..command_of(kind, Path::new(""))
     }
 }

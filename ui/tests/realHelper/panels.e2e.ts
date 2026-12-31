@@ -128,7 +128,6 @@ test("the parts that the helper doesn't have are hidden, and their addresses say
   const folder = helper.makeFolder("cellar", { prompts: { "Count the jars.": [says("Forty."), ends()] } });
   await startChat(page, folder, "Count the jars.");
   await expectIdle(page);
-  await expect(page.getByRole("button", { name: "Refresh chats from outside jdesk" })).toHaveCount(0);
   await expect(panelsIn(page, "Right dock")).toHaveText(["Usage", "Subagents", "Changes", "Artefacts", "Note"]);
   await page.getByRole("button", { name: "Panels", exact: true }).click();
   await expect(page.getByRole("menuitemcheckbox")).toHaveText(["Chats", "Usage", "Subagents", "Changes", "Artefacts", "Note"]);
@@ -137,8 +136,6 @@ test("the parts that the helper doesn't have are hidden, and their addresses say
   await expect(page.getByText("No matches")).toBeVisible();
   await page.getByRole("button", { name: "Clear" }).click();
   await expect(page.getByRole("link", { name: "Set-up" })).toHaveCount(0);
-  for (const address of ["/set-up", "/outside/none"]) {
-    await page.goto(address);
-    await expect(page.getByText("Not available yet")).toBeVisible();
-  }
+  await page.goto("/set-up");
+  await expect(page.getByText("Not available yet")).toBeVisible();
 });

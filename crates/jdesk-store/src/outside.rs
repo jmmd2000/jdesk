@@ -1,0 +1,442 @@
+//! The sessions that an agent has and jdesk did not start, and the chats that they become.
+
+use std::collections::BTreeSet;
+use std::fs;
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use jdesk_core::api::Gone;
+use jdesk_core::change::{RecordWrite, ToolKey};
+use jdesk_core::outside::HistoryPlace;
+use jdesk_core::record::{Agent, OutsideSession, Patch, Row, Table};
+use jdesk_core::recorder::EarlierRows;
+use rusqlite::{Connection, OptionalExtension};
+use serde_json::{Map, Value, json};
+
+use crate::rebuild::add_rebuilt_rows;
+use crate::tables::read_rows;
+use crate::write::{apply, change_number, place_by_time, set_change_number};
+use crate::{ContentStore, DataFolder, Database, Reader, RecordWriter, StoreError, Written};
+
+/// The sessions of an agent that a list of outside ones leaves out, by the agent's own ID.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct KnownSessions {
+    /// Those that jdesk started.
+    pub own: BTreeSet<String>,
+    /// Those whose chat was deleted.
+    pub deleted: BTreeSet<String>,
+}
+
+/// A history to put in a chat as a segment of its own.
+#[derive(Debug, Clone)]
+pub struct NewHistory {
+    /// The new chat, or what changes in one that is there.
+    pub chat: Patch,
+    pub segment: Patch,
+    pub session: Patch,
+    /// The segment that the new one takes the place of. It is hidden, unless it holds more than the new one.
+    pub replaces: Option<String>,
+}
+
+/// A history whose rows are made and wait in a database file of their own. The file goes when this is dropped.
+#[derive(Debug)]
+pub struct HistoryCopy {
+    history: NewHistory,
+    file: PathBuf,
+}
+
+impl Drop for HistoryCopy {
+    fn drop(&mut self) {
+        // One that stays is deleted at the helper's next start.
+        let _ = fs::remove_file(&self.file);
+    }
+}
+
+impl NewHistory {
+    /// Makes the rows of the history. It is slow, so call it on a blocking thread. `at` is in UTC milliseconds.
+    pub fn build(
+        self,
+        folder: &DataFolder,
+        contents: &Arc<ContentStore>,
+        writes: Vec<RecordWrite>,
+        at: i64,
+    ) -> Result<HistoryCopy, StoreError> {
+        let copy = HistoryCopy {
+            file: folder.spool().join(format!("{}.sqlite", self.segment.id)),
+            history: self,
+        };
+        let mut database = Database::open_scratch(&copy.file)?;
+        let NewHistory { chat, segment, .. } = &copy.history;
+        let only_needed =
+            json!({ "folder": "", "origin": "outside", "created_at": at, "last_activity_at": at });
+        let parent = Patch {
+            table: Table::Chat,
+            id: chat.id.clone(),
+            fields: into_fields(only_needed),
+        };
+        database.write(&[parent, segment.clone()])?;
+        RecordWriter::new(Arc::clone(contents)).apply(&mut database, writes, at)?;
+        Ok(copy)
+    }
+}
+
+impl Database {
+    /// Puts the history in its chat, all or nothing. A chat that is there already gets a higher generation.
+    pub fn add_history(&mut self, copy: &HistoryCopy) -> Result<Written, StoreError> {
+        let file = copy.file.display().to_string();
+        self.with_rebuilt(&file, |database| database.add_segment(&copy.history))
+    }
+
+    fn add_segment(&mut self, history: &NewHistory) -> Result<Written, StoreError> {
+        let NewHistory {
+            chat,
+            segment,
+            session,
+            replaces,
+        } = history;
+        let transaction = self.connection.transaction()?;
+        let change = change_number(&transaction)? + 1;
+        let is_new: bool = !transaction
+            .prepare("SELECT 1 FROM chat WHERE id = ?1")?
+            .exists([&chat.id])?;
+        for patch in [chat, segment, session] {
+            apply(&transaction, patch, change)?;
+        }
+        add_rebuilt_rows(&transaction, change)?;
+        transaction.execute(
+            "UPDATE main.segment AS new SET options = read.options, commands = read.commands, extra = read.extra
+             FROM rebuilt.segment AS read WHERE read.id = new.id AND new.id = ?1",
+            [&segment.id],
+        )?;
+        transaction.execute(
+            "UPDATE main.chat AS old SET
+               title = COALESCE(read.title, old.title),
+               activity = COALESCE(read.activity, old.activity),
+               generation = old.generation + ?2
+             FROM rebuilt.chat AS read WHERE read.id = old.id AND old.id = ?1",
+            (&chat.id, i64::from(!is_new)),
+        )?;
+        if let Some(old) = replaces
+            && length(&transaction, old)? <= length(&transaction, &segment.id)?
+        {
+            let hidden = "UPDATE segment SET hidden = 1, change = ?2 WHERE id = ?1";
+            transaction.execute(hidden, (old, change))?;
+        }
+        place_by_time(&transaction, &chat.id)?;
+        set_change_number(&transaction, change)?;
+
+        let mut rows = read_rows(&transaction, Table::Chat, "WHERE id = ?1", [&chat.id])?;
+        let gone = rows
+            .iter()
+            .filter_map(|row| match row {
+                Row::Chat(chat) if !is_new => Some(Gone {
+                    chat_id: chat.id.clone(),
+                    generation: chat.generation,
+                    change,
+                }),
+                _ => None,
+            })
+            .collect();
+        for (table, rest, id) in [
+            (Table::Segment, "WHERE chat_id = ?1", &chat.id),
+            (Table::OutsideSession, "WHERE id = ?1", &session.id),
+        ] {
+            rows.extend(read_rows(&transaction, table, rest, [id])?);
+        }
+        transaction.commit()?;
+        Ok(Written { change, rows, gone })
+    }
+}
+
+/// How many rows of the chat's thread a segment has.
+fn length(connection: &Connection, segment_id: &str) -> Result<i64, StoreError> {
+    let count = connection
+        .prepare_cached(
+            "SELECT (SELECT COUNT(*) FROM message JOIN turn ON turn.id = message.turn_id WHERE turn.segment_id = ?1)
+                  + (SELECT COUNT(*) FROM tool_call JOIN turn ON turn.id = tool_call.turn_id WHERE turn.segment_id = ?1)",
+        )?
+        .query_row([segment_id], |row| row.get(0))?;
+    Ok(count)
+}
+
+impl Reader {
+    /// Every session that the agent has listed, the one that changed last first.
+    pub fn outside_sessions(&mut self, agent: Agent) -> Result<Vec<OutsideSession>, StoreError> {
+        let rest = "WHERE agent = ?1 ORDER BY updated_at DESC, id";
+        self.sessions(rest, agent.name())
+    }
+
+    pub fn outside_session(&mut self, id: &str) -> Result<Option<OutsideSession>, StoreError> {
+        Ok(self.sessions("WHERE id = ?1", id)?.pop())
+    }
+
+    /// The session that became this chat.
+    pub fn session_of_chat(&mut self, chat_id: &str) -> Result<Option<OutsideSession>, StoreError> {
+        Ok(self.sessions("WHERE chat_id = ?1", chat_id)?.pop())
+    }
+
+    fn sessions(&mut self, rest: &str, value: &str) -> Result<Vec<OutsideSession>, StoreError> {
+        let rows = read_rows(&self.connection, Table::OutsideSession, rest, [value])?;
+        Ok(rows
+            .into_iter()
+            .filter_map(|row| match row {
+                Row::OutsideSession(session) => Some(session),
+                _ => None,
+            })
+            .collect())
+    }
+
+    pub fn known_sessions(&mut self, agent: Agent) -> Result<KnownSessions, StoreError> {
+        let read = |sql: &str| {
+            self.connection
+                .prepare_cached(sql)?
+                .query_map([agent.name()], |row| row.get(0))?
+                .collect::<Result<BTreeSet<String>, rusqlite::Error>>()
+        };
+        Ok(KnownSessions {
+            own: read(
+                "SELECT session_id FROM segment
+                 WHERE agent = ?1 AND source = 'live' AND session_id IS NOT NULL",
+            )?,
+            deleted: read("SELECT session_id FROM deleted_session WHERE agent = ?1")?,
+        })
+    }
+
+    /// Where the next read of a segment goes on. `session_id` is the agent's own ID of the session that is read.
+    pub fn history_place(
+        &mut self,
+        segment_id: &str,
+        session_id: &str,
+    ) -> Result<HistoryPlace, StoreError> {
+        let snapshot = self.connection.transaction()?;
+        let next_line: Option<i64> = snapshot
+            .query_row(
+                "SELECT next_line FROM segment WHERE id = ?1",
+                [segment_id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let turn_id: Option<String> = snapshot
+            .query_row(
+                "SELECT id FROM turn WHERE segment_id = ?1 ORDER BY position DESC LIMIT 1",
+                [segment_id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let tool_calls = snapshot
+            .prepare_cached(
+                "SELECT COALESCE(subagent.agent_session_id, ?2), tool_call.agent_tool_id, tool_call.id FROM tool_call
+                 LEFT JOIN subagent ON subagent.id = tool_call.subagent_id
+                 WHERE tool_call.turn_id = ?1 AND tool_call.ended_at IS NULL ORDER BY tool_call.position",
+            )?
+            .query_map((&turn_id, session_id), |row| {
+                let key = ToolKey {
+                    session_id: row.get(0)?,
+                    agent_tool_id: row.get(1)?,
+                };
+                Ok((key, row.get(2)?))
+            })?
+            .collect::<Result<Vec<(ToolKey, String)>, rusqlite::Error>>()?;
+        let subagents = snapshot
+            .prepare_cached(
+                "SELECT subagent.agent_session_id, subagent.id FROM subagent
+                 JOIN turn ON turn.id = subagent.turn_id
+                 WHERE turn.segment_id = ?1 AND subagent.agent_session_id IS NOT NULL",
+            )?
+            .query_map([segment_id], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .collect::<Result<Vec<(String, String)>, rusqlite::Error>>()?;
+        Ok(HistoryPlace {
+            next_line: next_line.unwrap_or_default(),
+            earlier: EarlierRows {
+                turn_id,
+                tool_calls,
+                subagents,
+            },
+        })
+    }
+}
+
+fn into_fields(value: Value) -> Map<String, Value> {
+    match value {
+        Value::Object(fields) => fields,
+        _ => Map::new(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::{chat, folder, message, patch, segment, tool_call, turn};
+
+    fn session(id: &str, chat_id: Option<&str>) -> Patch {
+        let fields = json!({
+            "agent": "claude",
+            "session_id": format!("{id}-in-claude"),
+            "folder": "/work/lists",
+            "updated_at": 5,
+            "chat_id": chat_id,
+        });
+        patch(Table::OutsideSession, id, fields)
+    }
+
+    fn read_segment(id: &str, chat_id: &str, position: i64) -> Patch {
+        let mut patch = segment(id, chat_id, position);
+        patch.fields.insert("source".to_string(), json!("read"));
+        patch
+    }
+
+    /// A history of one turn with this many messages.
+    fn writes(segment_id: &str, chat_id: &str, first: i64, count: i64) -> Vec<RecordWrite> {
+        let turn_id = format!("{segment_id}-turn");
+        let messages = (first..first + count).map(|position| {
+            let id = format!("{segment_id}-{position}");
+            let mut message = message(&id, chat_id, &turn_id, position);
+            message.fields.insert("final".to_string(), json!(true));
+            RecordWrite::Row(message)
+        });
+        let title = patch(Table::Chat, chat_id, json!({ "title": "Jars" }));
+        let turn = turn(&turn_id, segment_id, 1);
+        [title, turn]
+            .map(RecordWrite::Row)
+            .into_iter()
+            .chain(messages)
+            .collect()
+    }
+
+    fn add(
+        folder: &DataFolder,
+        database: &mut Database,
+        (segment_id, position): (&str, i64),
+        replaces: Option<&str>,
+        (first, count): (i64, i64),
+    ) -> Written {
+        let contents = Arc::new(ContentStore::new(folder));
+        let history = NewHistory {
+            chat: chat("outside", 5),
+            segment: read_segment(segment_id, "outside", position),
+            session: session("s", Some("outside")),
+            replaces: replaces.map(str::to_string),
+        };
+        let writes = writes(segment_id, "outside", first, count);
+        let copy = history.build(folder, &contents, writes, 5).unwrap();
+        database.add_history(&copy).unwrap()
+    }
+
+    fn hidden_segments(reader: &Reader) -> Vec<String> {
+        let rest = "WHERE hidden ORDER BY position";
+        read_rows(&reader.connection, Table::Segment, rest, [])
+            .unwrap()
+            .into_iter()
+            .filter_map(|row| match row {
+                Row::Segment(segment) => Some(segment.id),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_history_becomes_a_chat_whose_place_is_by_its_time() {
+        let parent = tempfile::tempdir().unwrap();
+        let folder = folder(&parent);
+        let mut database = Database::open(&folder).unwrap();
+        for (id, time) in [("old", 3), ("new", 9)] {
+            database.write(&[chat(id, time)]).unwrap();
+        }
+        let written = add(&folder, &mut database, ("one", 1), None, (1, 3));
+        assert_eq!(written.gone, []);
+        database.check().unwrap();
+
+        let mut reader = Reader::open(&folder).unwrap();
+        let mut ids = Vec::new();
+        let mut after = None;
+        loop {
+            let page = reader.chats(after.as_ref(), 1, None).unwrap();
+            ids.extend(page.rows.into_iter().filter_map(|row| match row {
+                Row::Chat(chat) => Some((chat.id, chat.title)),
+                _ => None,
+            }));
+            let Some(next) = page.next else {
+                break;
+            };
+            after = crate::ListPlace::from_cursor(&next);
+        }
+        let title = Some("Jars".to_string());
+        assert_eq!(
+            ids,
+            [
+                ("new".to_string(), None),
+                ("outside".to_string(), title),
+                ("old".to_string(), None)
+            ]
+        );
+        let found = reader.find_text("done", 10, None).unwrap();
+        assert_eq!(found.results[0].count, 3);
+        assert_eq!(fs::read_dir(folder.spool()).unwrap().count(), 0);
+    }
+
+    #[test]
+    fn a_newer_copy_hides_the_old_one_unless_it_holds_less() {
+        let parent = tempfile::tempdir().unwrap();
+        let folder = folder(&parent);
+        let mut database = Database::open(&folder).unwrap();
+        add(&folder, &mut database, ("one", 1), None, (1, 3));
+        let reader = Reader::open(&folder).unwrap();
+
+        let shorter = add(&folder, &mut database, ("two", 2), Some("one"), (4, 2));
+        assert_eq!(hidden_segments(&reader), Vec::<String>::new());
+        assert_eq!(shorter.gone.len(), 1);
+        add(&folder, &mut database, ("three", 3), Some("two"), (6, 2));
+        assert_eq!(hidden_segments(&reader), ["two"]);
+    }
+
+    #[test]
+    fn a_deleted_chat_hides_its_session() {
+        let parent = tempfile::tempdir().unwrap();
+        let folder = folder(&parent);
+        let mut database = Database::open(&folder).unwrap();
+        add(&folder, &mut database, ("one", 1), None, (1, 3));
+
+        let written = database.delete_chat("outside").unwrap();
+        let [Row::OutsideSession(session)] = written.rows.as_slice() else {
+            panic!("not one session: {:?}", written.rows);
+        };
+        assert_eq!((session.hidden, &session.chat_id), (true, &None));
+        let page = Reader::open(&folder)
+            .unwrap()
+            .chats(None, 10, None)
+            .unwrap();
+        assert_eq!(page.rows, []);
+    }
+
+    #[test]
+    fn a_later_read_starts_with_what_still_runs_in_the_last_turn() {
+        let parent = tempfile::tempdir().unwrap();
+        let folder = folder(&parent);
+        let mut database = Database::open(&folder).unwrap();
+        let ended = json!({ "ended_at": 4 });
+        let rows = [
+            chat("outside", 5),
+            read_segment("one", "outside", 1),
+            turn("first", "one", 1),
+            turn("last", "one", 2),
+            tool_call("left", "outside", "first", 1),
+            tool_call("done", "outside", "last", 2),
+            patch(Table::ToolCall, "done", ended),
+            tool_call("runs", "outside", "last", 3),
+            patch(Table::Segment, "one", json!({ "next_line": 7 })),
+        ];
+        database.write(&rows).unwrap();
+
+        let mut reader = Reader::open(&folder).unwrap();
+        let place = reader.history_place("one", "main").unwrap();
+        assert_eq!(place.next_line, 7);
+        assert_eq!(place.earlier.turn_id.as_deref(), Some("last"));
+        let calls: Vec<(&str, &str)> = place
+            .earlier
+            .tool_calls
+            .iter()
+            .map(|(key, id)| (key.session_id.as_str(), id.as_str()))
+            .collect();
+        assert_eq!(calls, [("main", "runs")]);
+    }
+}

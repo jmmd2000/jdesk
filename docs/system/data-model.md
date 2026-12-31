@@ -21,6 +21,7 @@ erDiagram
   chat ||--o{ queued_prompt : has
   chat ||--o{ note : has
   project |o--o{ chat : groups
+  chat |o--o| outside_session : "read from"
   chat ||--o{ artefact : has
   artefact ||--|{ artefact_version : has
   turn |o--o{ artefact_version : "ran at"
@@ -73,6 +74,7 @@ A chat, a segment, a project, an artefact and a version get a random UUID.
 | `approval`         | Permission the agent asked for                                                                                                 |
 | `question`         | Question the agent asked. It has the columns of `approval`                                                                     |
 | `note`             | Note that a chat's agent wrote when it was asked for one                                                                       |
+| `outside_session`  | Session that an agent lists and jdesk did not start. See [Chats from outside](flows/outside-chats.md)                          |
 | `usage`            | Turn's context size, tokens and cost                                                                                           |
 | `queued_prompt`    | Prompt that waits to be sent. The row goes when it is sent or taken out of the queue. A client reads the queue in `chat.queue` |
 | `project`          | Git repo that chats work in                                                                                                    |
@@ -93,7 +95,7 @@ A chat, a segment, a project, an artefact and a version get a random UUID.
 
 Fixed sets of values, such as a turn's `status`, are checked when a row is written. The `kind` and `status` of a tool call and the `state` of a subagent are kept as the agent sent them. The helper adds two values of its own: `cut_short`, for a call or a subagent whose agent stopped first, and `cancelled`, for a call that still ran when its turn was cancelled.
 
-Some fields of a row are read from other tables with it: `chat.agent`, `chat.queue`, `chat.turn_started_at`, `subagent_title` in `tool_call`, `approval` and `question`, and `subagent.parent_subagent_id`, `subagent.model` and `subagent.effort`, which come from the `extra` of the subagent. `position`, `prompt_start` and `answer_start` of a subagent and `prompt_start` of a turn come from the messages and calls. The recorder writes a subagent's row again when a message of it ends, so a client gets them.
+Some fields of a row are read from other tables with it: `chat.agent`, `chat.source`, `chat.queue`, `chat.turn_started_at`, `subagent_title` in `tool_call`, `approval` and `question`, and `subagent.parent_subagent_id`, `subagent.model` and `subagent.effort`, which come from the `extra` of the subagent. `position`, `prompt_start` and `answer_start` of a subagent and `prompt_start` of a turn come from the messages and calls. The recorder writes a subagent's row again when a message of it ends, so a client gets them.
 
 **Children.** A chat that another chat started names it in `parent_chat_id`, with the turn in `parent_turn_id`. `chat.child` is then what was asked and how the chat's first turn goes, and null for any other chat. While a child waits for an answer, `chat.state` of its parent says so too, and the parent's row is sent again when that changes. Nothing starts such a chat yet.
 
@@ -201,7 +203,7 @@ Lines are not saved to disk one by one, and the rows made from them are. A power
 
 Up to four read-only connections answer reads. Each read of rows is one snapshot.
 
-**Order.** Rows are in the order of a position or of a change number, never of a time. The wall clock can jump back, so a time is only for showing. The writer sets `chat.activity_change` in each write that sets `last_activity_at`, and `chats.list` goes by it. `artefacts.list` goes by the change number of each artefact's first version.
+**Order.** Rows are in the order of a position or of a change number, never of a time. The wall clock can jump back, so a time is only for showing. The writer sets `chat.activity_change` in each write that sets `last_activity_at`, and `chats.list` goes by it. A chat that another program runs may be read long after its last change, so its place is by its time instead: it gets the number of the chat before it, and `last_activity_at` orders the chats that share a number. `artefacts.list` goes by the change number of each artefact's first version.
 
 A page is cut at a position or at a change number, never between two rows that share one. No row is missed or sent twice.
 
@@ -210,6 +212,7 @@ A page is cut at a position or at a change number, never between two rows that s
 | Index                                                                                                                        | Serves                                                              |
 | ---------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
 | `<table>_by_change`                                                                                                          | `changes.since`                                                     |
+| `outside_session_by_session`, `outside_session_by_chat`                                                                      | The row of a session. The first allows one                          |
 | `<table>_by_position`                                                                                                        | `chat.history`, on the four thread tables                           |
 | `chat_by_activity`                                                                                                           | `chats.list`                                                        |
 | `chat_by_group`                                                                                                              | The chats of a comparison                                           |
@@ -252,3 +255,4 @@ A page is cut at a position or at a change number, never between two rows that s
 | `0021_note.sql`               | `note` and `segment.handover_text`                                                      |
 | `0022_message_owner.sql`      | Indexes for the messages and calls of a turn or a subagent                              |
 | `0023_group.sql`              | `chat.group_id`                                                                         |
+| `0024_outside.sql`            | `outside_session` and `segment.fork_of`. Puts the time in `chat_by_activity`            |

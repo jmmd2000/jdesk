@@ -32,7 +32,9 @@ function sessionEntry(session: OutsideSessionRow): ListEntry {
 
 /** The chats to list, the latest activity first: those not archived. A child is found in its parent. */
 export function listedChats(chats: ChatRow[]): ChatRow[] {
-  return chats.filter(chat => chat.archived_at === null && chat.child === null).toSorted((first, second) => second.activity_change - first.activity_change);
+  return chats
+    .filter(chat => chat.archived_at === null && chat.child === null)
+    .toSorted((first, second) => second.activity_change - first.activity_change || second.last_activity_at - first.last_activity_at);
 }
 
 /** The chats in their order, with each unopened session in front of the first chat that is older. A session has nothing but its time to go by. */

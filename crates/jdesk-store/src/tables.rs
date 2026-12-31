@@ -22,7 +22,7 @@ use Kind::{Boolean, Integer, Json, Real, Text};
 pub(crate) type Column = (&'static str, Kind);
 
 /// The tables whose rows go to clients.
-pub(crate) const TABLES: [Table; 14] = [
+pub(crate) const TABLES: [Table; 15] = [
     Table::Chat,
     Table::Project,
     Table::Segment,
@@ -33,6 +33,7 @@ pub(crate) const TABLES: [Table; 14] = [
     Table::Approval,
     Table::Question,
     Table::Note,
+    Table::OutsideSession,
     Table::Usage,
     Table::Layout,
     Table::Artefact,
@@ -94,6 +95,7 @@ pub(crate) fn columns(table: Table) -> &'static [Column] {
             ("handover_pending", Boolean),
             ("handover_text", Text),
             ("source", Text),
+            ("fork_of", Text),
             ("read_cursor", Text),
             ("read_short", Boolean),
             ("hidden", Boolean),
@@ -202,6 +204,18 @@ pub(crate) fn columns(table: Table) -> &'static [Column] {
             ("raw", Text),
             ("written_at", Integer),
         ],
+        Table::OutsideSession => &[
+            ("agent", Text),
+            ("session_id", Text),
+            ("project_id", Text),
+            ("folder", Text),
+            ("title", Text),
+            ("updated_at", Integer),
+            ("updated_after_load", Integer),
+            ("updated_when_read", Integer),
+            ("chat_id", Text),
+            ("hidden", Boolean),
+        ],
         Table::Usage => &[
             ("turn_id", Text),
             ("subagent_id", Text),
@@ -250,6 +264,11 @@ fn read_columns(table: Table) -> &'static [ReadColumn] {
                 "agent",
                 Text,
                 "(SELECT agent FROM segment WHERE chat_id = chat.id ORDER BY position DESC LIMIT 1)",
+            ),
+            (
+                "source",
+                Text,
+                "COALESCE((SELECT source FROM segment WHERE chat_id = chat.id ORDER BY position DESC LIMIT 1), 'live')",
             ),
             // It takes the place of the column of this name.
             (

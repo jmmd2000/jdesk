@@ -39,6 +39,10 @@ export interface Methods {
   "approval.answer": { params: ApprovalAnswerParams; result: Done };
   "question.answer": { params: QuestionAnswerParams; result: Done };
   "note.write": { params: NoteWriteParams; result: Done };
+  "outside.refresh": { params: OutsideRefreshParams; result: OutsideRefreshReply };
+  "outside.read": { params: OutsideReadParams; result: OutsideReadReply };
+  "outside.follow": { params: OutsideFollowParams; result: Done };
+  "outside.fork": { params: OutsideForkParams; result: Done };
 }
 
 /** The first message on every connection. */
@@ -490,6 +494,34 @@ export type QuestionAnswer = { action: "accept"; content: { [key in string]: Jso
  */
 export type NoteWriteParams = { chat_id: string };
 
+/**
+ * Asks each agent for the sessions that jdesk did not start. Their rows go out before the reply. The helper also does it
+ * by itself, when a client opens the chat list and the last time was over an hour ago.
+ */
+export type OutsideRefreshParams = Record<symbol, never>;
+
+export type OutsideRefreshReply = {
+  /** The agents that did not answer. */
+  failed: Array<Agent>;
+};
+
+/** Brings a session from outside in as a chat, or brings in what is new in it. */
+export type OutsideReadParams = {
+  /** The ID of the session's row. */
+  id: string;
+};
+
+export type OutsideReadReply = { chat_id: string };
+
+/** Keeps one chat from outside in step with its session until the connection closes. Each connection follows one chat. */
+export type OutsideFollowParams = {
+  /** Null follows no chat. */
+  chat_id: string | null;
+};
+
+/** Goes on with a chat from outside in a copy of its session, which jdesk runs. */
+export type OutsideForkParams = { chat_id: string };
+
 /** The protocol's own version, `"2.0"` in every message. */
 export type Protocol = "2.0";
 
@@ -540,6 +572,7 @@ export type ErrorCode =
   | "not_queued"
   | "preview_changed"
   | "turn_running"
+  | "session_gone"
   | "read_only"
   | "internal";
 
@@ -598,13 +631,14 @@ export type Row =
   | { table: "approval"; row: Approval }
   | { table: "question"; row: Question }
   | { table: "note"; row: Note }
+  | { table: "outside_session"; row: OutsideSession }
   | { table: "usage"; row: Usage }
   | { table: "layout"; row: Layout }
   | { table: "artefact"; row: Artefact }
   | { table: "artefact_version"; row: ArtefactVersion };
 
 /**
- * `agent`, `queue`, `turn_started_at` and `child` are read from other tables with the row. The store sends the chat again
+ * `agent`, `source`, `queue`, `turn_started_at` and `child` are read from other tables with the row. The store sends the chat again
  * when they change. The store sets `activity_change`.
  */
 export type Chat = {
@@ -644,6 +678,8 @@ export type Chat = {
   activity: string | null;
   /** The agent of the newest segment. Null for a chat with no segment. */
   agent: Agent | null;
+  /** The source of the newest segment, or `live` for a chat with none. A chat takes prompts only while it is `live`. */
+  source: SegmentSource;
   /** The prompts that wait to be sent, in order. */
   queue: Array<WaitingPrompt>;
   /** When the running turn started. Null with none running. */
@@ -657,7 +693,8 @@ export type Chat = {
   last_activity_at: number;
   /**
    * The change number of the write that last set `last_activity_at`. The chat list has the highest first. A time is
-   * no guide to the order, because the clock can jump back.
+   * no guide to the order, because the clock can jump back. A chat that another program runs has the number of the chat
+   * before it in time, and those with the same number are in the order of `last_activity_at`.
    */
   activity_change: number;
   change: number;
@@ -980,6 +1017,30 @@ export type Note = {
   /** The whole reply, with secrets hidden. */
   raw: string;
   written_at: number;
+  change: number;
+};
+
+/** A session that an agent lists and that jdesk did not start. */
+export type OutsideSession = {
+  id: string;
+  agent: Agent;
+  /** The agent's own ID for the session. */
+  session_id: string;
+  project_id: string | null;
+  /** The session's working folder. */
+  folder: string;
+  title: string | null;
+  /** When the session last changed, as the agent says. */
+  updated_at: number;
+  /**
+   * The same time just after jdesk loaded the session, because a load can move it. Null for an agent whose sessions are
+   * read.
+   */
+  updated_after_load: number | null;
+  /** The chat that the session became. */
+  chat_id: string | null;
+  /** True once its chat is deleted, or the agent no longer lists the session. */
+  hidden: boolean;
   change: number;
 };
 

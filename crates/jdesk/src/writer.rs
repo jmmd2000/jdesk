@@ -10,8 +10,8 @@ use jdesk_core::options::Offer;
 use jdesk_core::quota::MeterNews;
 use jdesk_core::record::{Agent, Patch};
 use jdesk_store::{
-    Applied, ContentStore, Database, FoundFile, NewIDs, RebuiltChat, RecordWriter, Repo,
-    StoreError, Written,
+    Applied, ContentStore, Database, FoundFile, HistoryCopy, NewIDs, RebuiltChat, RecordWriter,
+    Repo, StoreError, Written,
 };
 use tokio::sync::{broadcast, oneshot};
 use tokio::task::JoinHandle;
@@ -68,6 +68,10 @@ enum Command {
     },
     ReplaceChat {
         rebuilt: RebuiltChat,
+        reply: oneshot::Sender<Result<(), StoreError>>,
+    },
+    AddHistory {
+        copy: HistoryCopy,
         reply: oneshot::Sender<Result<(), StoreError>>,
     },
     DeleteChat {
@@ -218,6 +222,14 @@ impl Writer {
         Ok(())
     }
 
+    /// Puts a history from outside jdesk in its chat.
+    pub async fn add_history(&self, copy: HistoryCopy) -> Result<(), HelperError> {
+        let (reply, added) = oneshot::channel();
+        self.send(Command::AddHistory { copy, reply })?;
+        added.await.map_err(|_| HelperError::WriterStopped)??;
+        Ok(())
+    }
+
     /// Deletes the rows of a chat and of the chats that its turns started.
     pub async fn delete_chat(&self, chat_id: String) -> Result<(), HelperError> {
         let (reply, deleted) = oneshot::channel();
@@ -233,6 +245,11 @@ impl Writer {
     /// Everything the writer tells clients from now on, in the order it happened.
     pub fn subscribe(&self) -> broadcast::Receiver<Arc<HelperMessage>> {
         self.events.subscribe()
+    }
+
+    /// Whether a client is connected.
+    pub fn has_clients(&self) -> bool {
+        self.events.receiver_count() > 0
     }
 
     fn send(&self, command: Command) -> Result<(), HelperError> {
@@ -355,6 +372,10 @@ impl Work {
             Command::ReplaceChat { rebuilt, reply } => {
                 let replaced = self.database.replace_chat(&rebuilt);
                 let _ = reply.send(replaced.map(|written| self.announce(written)));
+            }
+            Command::AddHistory { copy, reply } => {
+                let added = self.database.add_history(&copy);
+                let _ = reply.send(added.map(|written| self.announce(written)));
             }
             Command::DeleteChat { chat_id, reply } => {
                 let deleted = self.database.delete_chat(&chat_id);

@@ -14,7 +14,7 @@ use jdesk_core::handover::{LONGEST_HANDOVER, Reason, handover_text};
 use jdesk_core::line::LinePlace;
 use jdesk_core::note::NOTE_PROMPT;
 use jdesk_core::options::OptionKind;
-use jdesk_core::record::{Chat, Patch, Table};
+use jdesk_core::record::{Chat, Patch, SegmentSource, Table};
 use jdesk_core::recorder::Recorder;
 use jdesk_core::replay::OwnEvent;
 use jdesk_store::{ResumePoint, Trace, TraceFiles, mark_trace_lost};
@@ -458,6 +458,9 @@ impl ChatTask {
         if chat.archived_at.is_some() {
             return Err(ChatError::Archived);
         }
+        if segment.source != SegmentSource::Live {
+            return Err(ChatError::NotOwn);
+        }
         let agent = self.services.agent(segment.agent)?;
         let folder = Path::new(&chat.folder);
         if !self.services.trust.allows(agent, folder).await? {
@@ -574,7 +577,11 @@ impl ChatTask {
     /// Saves an option for the next start, if the chat's last session offered it.
     /// Nothing is known of a chat whose agent has never started.
     async fn save_offered_option(&self, option: OptionKind, value: &str) -> Result<(), ChatError> {
-        let offered = self.resume_point().await?.segment.options;
+        let segment = self.resume_point().await?.segment;
+        if segment.source != SegmentSource::Live {
+            return Err(ChatError::NotOwn);
+        }
+        let offered = segment.options;
         let is_offered = offered.is_none_or(|offered| {
             offered
                 .choices(option)

@@ -22,7 +22,7 @@ pub trait Method {
 }
 
 /// Every method that the helper answers. One that is not in the list is an unknown one.
-pub const METHODS: [&str; 34] = [
+pub const METHODS: [&str; 38] = [
     HelloParams::NAME,
     ChatsListParams::NAME,
     ChatHistoryParams::NAME,
@@ -57,6 +57,10 @@ pub const METHODS: [&str; 34] = [
     QuestionAnswerParams::NAME,
     NoteWriteParams::NAME,
     SearchFindParams::NAME,
+    OutsideRefreshParams::NAME,
+    OutsideReadParams::NAME,
+    OutsideFollowParams::NAME,
+    OutsideForkParams::NAME,
 ];
 
 /// The protocol's own version, `"2.0"` in every message.
@@ -154,7 +158,9 @@ pub enum ErrorCode {
     PreviewChanged,
     /// The chat works or waits for an answer, so it can't be archived or deleted now.
     TurnRunning,
-    /// The chat is archived, so it takes no prompt.
+    /// The agent no longer has the session from outside jdesk.
+    SessionGone,
+    /// The chat is archived or another program runs it, so it takes no prompt.
     ReadOnly,
     /// The helper failed. Its log has the reason.
     Internal,
@@ -967,5 +973,65 @@ pub enum QuestionAnswer {
 
 impl Method for QuestionAnswerParams {
     const NAME: &'static str = "question.answer";
+    type Reply = Done;
+}
+
+/// Asks each agent for the sessions that jdesk did not start. Their rows go out before the reply. The helper also does it
+/// by itself, when a client opens the chat list and the last time was over an hour ago.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct OutsideRefreshParams {}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+pub struct OutsideRefreshReply {
+    /// The agents that did not answer.
+    pub failed: Vec<Agent>,
+}
+
+impl Method for OutsideRefreshParams {
+    const NAME: &'static str = "outside.refresh";
+    type Reply = OutsideRefreshReply;
+}
+
+/// Brings a session from outside in as a chat, or brings in what is new in it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct OutsideReadParams {
+    /// The ID of the session's row.
+    pub id: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+pub struct OutsideReadReply {
+    pub chat_id: String,
+}
+
+impl Method for OutsideReadParams {
+    const NAME: &'static str = "outside.read";
+    type Reply = OutsideReadReply;
+}
+
+/// Keeps one chat from outside in step with its session until the connection closes. Each connection follows one chat.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct OutsideFollowParams {
+    /// Null follows no chat.
+    pub chat_id: Option<String>,
+}
+
+impl Method for OutsideFollowParams {
+    const NAME: &'static str = "outside.follow";
+    type Reply = Done;
+}
+
+/// Goes on with a chat from outside in a copy of its session, which jdesk runs.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct OutsideForkParams {
+    pub chat_id: String,
+}
+
+impl Method for OutsideForkParams {
+    const NAME: &'static str = "outside.fork";
     type Reply = Done;
 }

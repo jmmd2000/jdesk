@@ -60,8 +60,6 @@ flowchart LR
 - `methods.ts` ties each method to its parameters and to the schema of its reply. `HelperClient.request` takes both from there.
 - `contract.ts` compares each schema with the generated type. A column, a reply or a message that the helper sends in another shape is an error in `pnpm typecheck`, which names it.
 
-`contract.ts` also lists the columns and tables that the interface has and the helper doesn't send yet. A schema gives such a column a value when it is left out. Once the helper sends it, the type check fails until it is off the list.
-
 ## Parts the helper may not have
 
 The reply to `hello` names every method that the helper answers. `lib/data/features.ts` ties each part of the interface to one method. `helper.offers` tells whether the helper has it.
@@ -76,7 +74,7 @@ The reply to `hello` names every method that the helper answers. `lib/data/featu
 | Set-up    | `setup.get`            | No link                                                          |
 | Subagents | `chat.subagents`       | No Subagents panel. The lanes in the thread come with the thread |
 
-The addresses `/archive`, `/set-up` and `/outside/[id]` then say "Not available yet". A panel that is left out keeps its place in the layout.
+The addresses `/archive`, `/set-up` and `/outside/[id]` say "Not available yet". A panel that is left out keeps its place in the layout.
 
 ## Connection
 
@@ -97,8 +95,8 @@ sequenceDiagram
   end
 ```
 
-- `chats.list` brings the chats with their projects, newest segments and turns, and open approvals and questions. A helper that has the archive and the chats from outside also brings the archived chats and the sessions that are not hidden.
-- The chats are in the order of `activity_change`, the highest first. A time is only shown, because a clock can jump back. An unopened session has nothing but its time, so it goes in front of the first chat that is older.
+- `chats.list` brings the chats with their projects, newest segments and turns, and open approvals and questions. It brings the archived chats too, and the sessions from outside that are not hidden.
+- The chats are in the order of `activity_change`, the highest first, and of `last_activity_at` where that is the same. A time is only shown, because a clock can jump back. An unopened session has nothing but its time, so it goes in front of the first chat that is older.
 - A page holds 100 chats, 60 rows of a chat's history or 200 changes.
 - `layout.get` goes out beside `chats.list`. Later layouts arrive in `changed`, like any row. A layout that can't be read counts as none, so the chats still load.
 - `behind` means that the helper left messages out. The interface asks for `changes.since` the last change it holds. The messages that come meanwhile are held back and taken after it, as they are during the first load and after a lost connection.

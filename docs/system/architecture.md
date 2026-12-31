@@ -123,7 +123,7 @@ The chats of a comparison take their places together. When there is too little r
 
 A chat that has been idle for `JDESK_IDLE_MINUTES` goes to sleep too.
 
-An agent that works beside the chats, such as one that is asked for its models or its plan, takes a place too. It takes only a free one, and no chat goes to sleep for it. A chat that needs the place meanwhile waits until the agent is done.
+An agent that works beside the chats, such as one that is asked for its models or its plan, takes a place too. It takes only a free one, and no chat goes to sleep for it. A chat that needs the place meanwhile waits until the agent is done. The one exception is a session from outside that the user opens: an idle chat goes to sleep for that.
 
 ## Modules
 

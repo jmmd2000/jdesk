@@ -41,9 +41,8 @@ const segmentSource = z.enum(["live", "read", "load"]);
  * - `turn_started_at`: when the running turn started.
  * - `child`: where a chat that another chat started comes from, and null for any other chat.
  *
- * A helper that knows only chats of its own leaves out `source`.
- *
- * `activity_change` puts the chats in order. A time can't, because a clock can jump back.
+ * `activity_change` puts the chats in order. A time can't, because a clock can jump back. Chats that another program runs can share a
+ * number, and then `last_activity_at` puts them in order.
  * `generation` is in the table. It goes up when the chat is rebuilt or deleted, and the rows held of the chat are then out of date.
  */
 const chatRow = rowColumns.extend({
@@ -62,7 +61,7 @@ const chatRow = rowColumns.extend({
   mode: z.string().nullable(),
   state: z.enum(["approval", "question", "working", "stopping", "idle"]),
   agent: agent.nullable(),
-  source: segmentSource.default("live"),
+  source: segmentSource,
   queue: z.array(queuedPrompt),
   queue_held: z.boolean(),
   activity: z.string().nullable(),

@@ -52,7 +52,8 @@ fn an_agent_with_no_chat_tells_what_it_offers_once_and_leaves_nothing_behind() {
 
     let list = desk.client.result("chats.list", json!({}));
     assert_eq!(list["rows"], json!([]));
-    assert_eq!(desk.processes(), Vec::<String>::new());
+    // The list has the agents asked for their sessions too.
+    desk.wait_until(|desk| desk.processes().is_empty());
     assert_eq!(desk.times_logged(ASKED), 3);
 
     // The log starts again with each run.

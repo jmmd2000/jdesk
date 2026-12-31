@@ -39,6 +39,8 @@ pub struct Config {
     pub adapters: Option<PathBuf>,
     /// The folder of the tests against a real agent, for the daily instance only. Its chats are not listed.
     pub hidden_folder: Option<String>,
+    /// The only folder whose chats from outside jdesk are listed. `None` for every folder.
+    pub outside_folder: Option<String>,
     /// The login shell whose environment the agents are started with.
     pub shell: PathBuf,
     /// How many chats may have an agent running at once.
@@ -127,10 +129,15 @@ impl Config {
             (None, Instance::Dev | Instance::Test) => None,
         };
 
-        let hidden_folder = match (variable("JDESK_SCRATCH"), instance) {
-            (_, Instance::Dev | Instance::Test) => None,
-            (Some(path), Instance::Daily) => Some(absolute_path("JDESK_SCRATCH", path)?),
-            (None, Instance::Daily) => Some(home(&variable)?.join(SCRATCH_FOLDER)),
+        let scratch = match (variable("JDESK_SCRATCH"), instance) {
+            (_, Instance::Test) => None,
+            (Some(path), _) => Some(absolute_path("JDESK_SCRATCH", path)?),
+            (None, _) => Some(home(&variable)?.join(SCRATCH_FOLDER)),
+        };
+        let scratch = scratch.map(|folder| folder.display().to_string());
+        let (hidden_folder, outside_folder) = match instance {
+            Instance::Dev => (None, scratch),
+            Instance::Daily | Instance::Test => (scratch, None),
         };
 
         let shell = match variable("SHELL") {
@@ -167,7 +174,8 @@ impl Config {
             artefact_port,
             interface,
             adapters,
-            hidden_folder: hidden_folder.map(|folder| folder.display().to_string()),
+            hidden_folder,
+            outside_folder,
             shell,
             live_limit,
             idle,

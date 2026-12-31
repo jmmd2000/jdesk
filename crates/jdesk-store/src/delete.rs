@@ -4,8 +4,10 @@ use std::fs;
 use std::io::ErrorKind;
 
 use jdesk_core::api::Gone;
+use jdesk_core::record::Table;
 use rusqlite::{Connection, OptionalExtension};
 
+use crate::tables::read_rows;
 use crate::write::{change_number, set_change_number};
 use crate::{DataFolder, Database, Reader, StoreError, Written};
 
@@ -59,7 +61,8 @@ fn family(connection: &Connection, chat_id: &str) -> Result<Vec<String>, StoreEr
 
 impl Database {
     /// Deletes the rows of a chat and of every chat that its turns started, all or none. The chats must be asleep.
-    /// Their content files go with the next sweep, unless another row names them.
+    /// Their content files go with the next sweep, unless another row names them. A session from outside that was one of
+    /// them is hidden, because its agent goes on listing it.
     pub fn delete_chat(&mut self, chat_id: &str) -> Result<Written, StoreError> {
         let transaction = self.connection.transaction()?;
         let change = change_number(&transaction)? + 1;
@@ -77,6 +80,10 @@ impl Database {
                  SELECT agent, session_id FROM segment WHERE chat_id = ?1 AND session_id IS NOT NULL",
                 [&id],
             )?;
+            transaction.execute(
+                "UPDATE outside_session SET chat_id = NULL, hidden = 1, change = ?2 WHERE chat_id = ?1",
+                (&id, change),
+            )?;
             for (table, rows) in CHAT_TABLES {
                 transaction.execute(&format!("DELETE FROM {table} WHERE {rows}"), [&id])?;
             }
@@ -91,12 +98,14 @@ impl Database {
             });
         }
         set_change_number(&transaction, change)?;
+        let rows = read_rows(
+            &transaction,
+            Table::OutsideSession,
+            "WHERE change = ?1",
+            [change],
+        )?;
         transaction.commit()?;
-        Ok(Written {
-            change,
-            rows: Vec::new(),
-            gone,
-        })
+        Ok(Written { change, rows, gone })
     }
 
     /// Deletes the files of every deleted chat that a stop of the helper left.
@@ -149,7 +158,6 @@ pub(crate) fn deleted_between(
 
 #[cfg(test)]
 mod tests {
-    use jdesk_core::record::Table;
     use serde_json::json;
 
     use super::*;

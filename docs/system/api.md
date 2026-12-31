@@ -68,6 +68,10 @@ The first message must be `hello`. After an error to it, the helper closes the s
 | `approval.answer`      | `id`, `option_id`                                                                                        | Nothing                                                 |
 | `question.answer`      | `id`, `answer`                                                                                           | Nothing                                                 |
 | `note.write`           | `chat_id`                                                                                                | Nothing                                                 |
+| `outside.refresh`      | Nothing                                                                                                  | `failed`                                                |
+| `outside.read`         | `id`                                                                                                     | `chat_id`                                               |
+| `outside.follow`       | `chat_id` or null                                                                                        | Nothing                                                 |
+| `outside.fork`         | `chat_id`                                                                                                | Nothing                                                 |
 
 - **Rows** come as `{ "table": "message", "row": { ... } }`. [Data model](data-model.md) lists the tables.
 - **`change`** in `chats.list` and `chat.history` is the change number of the snapshot the page was read from. A client keeps the copy of a row with the higher change number.
@@ -77,7 +81,7 @@ The first message must be `hello`. After an error to it, the helper closes the s
 - **`next`** goes back as `after` for the next page, and `before` goes back as `before`. Each is null on the last page.
 - **Order.** The `changed` of what a request wrote comes before the reply to it. The requests of one client run side by side, 32 at most, so a later one can be answered first. A client that needs one request to come after another waits for the reply to the first.
 
-`chats.list` gives the chats, archived ones too, the latest activity first. That is the highest `activity_change`, a change number, and a client that sorts the chats goes by it too. After them in `rows` come every project, on the first page only, and what each chat's state is read from: its newest segment, its newest turn with that turn's segment, its newest note, and its open approvals and questions.
+`chats.list` gives the chats, archived ones too, the latest activity first. That is the highest `activity_change`, a change number, and a client that sorts the chats goes by it too. Chats with the same number go by `last_activity_at`. After them in `rows` come every project and every session from outside that is not hidden, on the first page only, and what each chat's state is read from: its newest segment, its newest turn with that turn's segment, its newest note, and its open approvals and questions.
 
 `chat.history` gives a chat's messages, tool calls, approvals and questions, newest first. After them in `rows` come the turns they belong to, with their segments, subagents and usage. A turn that spans two pages comes with both.
 
@@ -153,6 +157,17 @@ A folder is a full path, or one that starts with `~`.
 
 `usage.get` gives the newest figure of each meter of each plan, and what one chat has used. An agent that tells of its plan only when it is asked is asked in the background when its figures are old, and `quota_changed` follows. See [Agents](agents.md#quota-1). `context_used` and `context_size` are of the chat's newest turn that has them. `tokens` adds up every turn, by agent. `input` counts what was read for the first time, also what was then written to the cache. `cached` counts what came from the cache.
 
+### Chats from outside
+
+A session that jdesk did not start is an `outside_session` row. Its `chat_id` is null until it is a chat. [Chats from outside](flows/outside-chats.md) has the steps.
+
+- **`outside.refresh`** asks each agent for its sessions. `failed` names the agents that did not answer.
+- **`outside.read`** brings a session in as a chat, or brings in what is new in it. `id` is that of the session's row.
+- **`outside.follow`** keeps one chat in step with its session, for as long as the connection is open. Each connection follows one chat, and null ends that.
+- **`outside.fork`** goes on with a chat in a copy of its session. `chat.source` is `live` from then on, and the chat takes prompts. It fails with `bad_params` for a chat that jdesk runs already.
+
+A chat whose `source` is `read` or `load` refuses a prompt, a note, a handover and a new option with `read_only`. `outside.read` and `outside.fork` fail with `folder_not_trusted` as `chat.start` does, but a session that can be read without opening it needs no trust.
+
 ### Search
 
 `search.find` looks for messages of the user and of the agents that have every word of the text, in any order. The last word may be the start of a longer one. See [Search](data-model.md#search) for what a word is. Titles are not searched, because a client has them all.
@@ -224,7 +239,8 @@ An error has a JSON-RPC number, a message in words and a stable `data.code`.
 | `not_queued`         | -32000 | The prompt has left the queue                                               |
 | `preview_changed`    | -32000 | The text of the handover is not the one that was shown                      |
 | `turn_running`       | -32000 | The chat works or waits for an answer                                       |
-| `read_only`          | -32000 | The chat is archived, so it takes no prompt                                 |
+| `session_gone`       | -32000 | The agent no longer has the session from outside                            |
+| `read_only`          | -32000 | The chat is archived or another program runs it, so it takes no prompt      |
 
 ## Types
 

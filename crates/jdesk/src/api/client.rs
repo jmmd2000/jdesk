@@ -1,6 +1,6 @@
 //! One client on the WebSocket: its first `hello`, its requests, and the helper's own messages to it.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use axum::extract::ws::{CloseFrame, Message, WebSocket, close_code};
@@ -9,8 +9,8 @@ use jdesk_core::api::{
     ChangesSinceParams, ChatArtefactsParams, ChatChangesParams, ChatHistoryParams,
     ChatHistoryReply, ChatSubagentsParams, ChatsListParams, Done, ErrorBody, ErrorCode, ErrorData,
     ErrorMessage, HelloParams, HelloReply, HelperEvent, HelperMessage, LayoutGetParams,
-    LayoutGetReply, LayoutSetParams, METHODS, Method, Protocol, ReplyMessage, RequestID,
-    RequestMessage, SearchFindParams, UsageGetParams, UsageGetReply,
+    LayoutGetReply, LayoutSetParams, METHODS, Method, OutsideFollowParams, Protocol, ReplyMessage,
+    RequestID, RequestMessage, SearchFindParams, UsageGetParams, UsageGetReply,
 };
 use jdesk_core::record::{Layout, Patch, Table};
 use jdesk_store::ListPlace;
@@ -26,7 +26,24 @@ use super::Api;
 use super::artefacts;
 use super::chats;
 use super::sign_in::Session;
+use crate::chats::Following;
 use crate::error::HelperError;
+
+/// What the requests of one client share.
+struct Client {
+    /// The sign-ins that its cookies belong to.
+    sessions: Vec<Session>,
+    followed: Mutex<Followed>,
+}
+
+/// The chat from outside that the client has on screen.
+#[derive(Default)]
+struct Followed {
+    /// The number of the request that chose it. Requests run at the same time, so an older one may come later.
+    request: u64,
+    /// Dropping it ends it.
+    _following: Option<Following>,
+}
 
 const HEARTBEAT_EVERY: Duration = Duration::from_secs(5);
 /// How many requests of one client run at the same time. One more waits.
@@ -55,7 +72,11 @@ pub async fn talk(mut socket: WebSocket, api: Arc<Api>, sessions: Vec<Session>) 
     let Some(mut events) = greet(&mut socket, &api, &sessions).await else {
         return;
     };
-    let sessions = Arc::new(sessions);
+    let client = Arc::new(Client {
+        sessions,
+        followed: Mutex::default(),
+    });
+    let mut request_number = 0;
     let mut requests = JoinSet::new();
     let mut heartbeat = interval_at(Instant::now() + HEARTBEAT_EVERY, HEARTBEAT_EVERY);
     loop {
@@ -63,8 +84,9 @@ pub async fn talk(mut socket: WebSocket, api: Arc<Api>, sessions: Vec<Session>) 
         let text = tokio::select! {
             received = socket.recv(), if has_room => match received {
                 Some(Ok(Message::Text(text))) => {
-                    let (api, sessions) = (Arc::clone(&api), Arc::clone(&sessions));
-                    requests.spawn(async move { answer(&api, &sessions, &text).await });
+                    let (api, client) = (Arc::clone(&api), Arc::clone(&client));
+                    request_number += 1;
+                    requests.spawn(async move { answer(&api, &client, request_number, &text).await });
                     continue;
                 }
                 Some(Ok(Message::Close(_)) | Err(_)) | None => break,
@@ -156,15 +178,40 @@ async fn greet(
 }
 
 /// Carries out one request and returns the text of its reply.
-async fn answer(api: &Api, sessions: &[Session], text: &str) -> String {
+async fn answer(api: &Api, client: &Client, number: u64, text: &str) -> String {
     let request = match read_request(text) {
         Ok(request) => request,
         Err(error) => return error_text(None, error),
     };
-    match call(api, sessions, &request).await {
+    let answered = match request.method.as_str() {
+        OutsideFollowParams::NAME => follow(api, client, number, &request),
+        _ => call(api, &client.sessions, &request).await,
+    };
+    match answered {
         Ok(result) => reply_text(request.id, result),
         Err(error) => error_text(Some(request.id), error),
     }
+}
+
+/// Follows another chat, or none, unless a later request has said so already.
+fn follow(
+    api: &Api,
+    client: &Client,
+    number: u64,
+    request: &RequestMessage,
+) -> Result<Value, ApiError> {
+    let OutsideFollowParams { chat_id } = params(request)?;
+    let mut followed = client
+        .followed
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    if number > followed.request {
+        *followed = Followed {
+            request: number,
+            _following: chat_id.map(|id| api.chats.follow_outside(id)),
+        };
+    }
+    result::<OutsideFollowParams>(api, &Done {})
 }
 
 fn read_request(text: &str) -> Result<RequestMessage, ApiError> {
@@ -189,6 +236,9 @@ async fn call(
             let params: ChatsListParams = params(request)?;
             let limit = page_size(params.limit, USUAL_PAGE)?;
             let after = list_place(params.after.as_deref())?;
+            if after.is_none() {
+                api.chats.list_outside_if_old();
+            }
             let hidden_folder = api.hidden_folder.clone();
             let read = api
                 .readers
@@ -446,6 +496,7 @@ fn number(code: ErrorCode) -> i32 {
         | ErrorCode::NotQueued
         | ErrorCode::PreviewChanged
         | ErrorCode::TurnRunning
+        | ErrorCode::SessionGone
         | ErrorCode::ReadOnly => -32000,
     }
 }

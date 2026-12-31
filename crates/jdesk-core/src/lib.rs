@@ -14,6 +14,7 @@ pub mod handover;
 pub mod line;
 pub mod note;
 pub mod options;
+pub mod outside;
 pub mod project;
 pub mod quota;
 pub mod record;

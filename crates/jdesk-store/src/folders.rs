@@ -4,6 +4,10 @@ use std::path::{Path, PathBuf};
 
 use crate::StoreError;
 
+const DATABASE: &str = "jdesk.sqlite";
+/// Has a folder for each session that belongs to no chat.
+const EMPTY: &str = "empty";
+
 /// Which kind of data a folder holds. The folder's name decides it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tier {
@@ -86,7 +90,7 @@ impl DataFolder {
     }
 
     pub fn database_file(&self) -> PathBuf {
-        self.root.join("jdesk.sqlite")
+        self.root.join(DATABASE)
     }
 
     /// The index of the search. It can be made again from the database.
@@ -135,7 +139,7 @@ impl DataFolder {
 
     /// Makes a folder with nothing in it, for a session that belongs to no chat, and gives its path.
     pub fn open_empty_folder(&self, name: &str) -> Result<PathBuf, StoreError> {
-        let parent = self.root.join("empty");
+        let parent = self.root.join(EMPTY);
         create_private_folder(&parent)?;
         let folder = parent.join(name);
         if folder.exists() {
@@ -143,6 +147,14 @@ impl DataFolder {
         }
         create_private_folder(&folder)?;
         Ok(folder)
+    }
+
+    /// Whether the path is inside the data folder of any copy of jdesk, wherever that one is. The path itself may be gone.
+    pub fn holds(path: &Path) -> bool {
+        path.ancestors().any(|ancestor| {
+            Tier::of_folder(ancestor).is_some()
+                && (ancestor.join(DATABASE).exists() || path.starts_with(ancestor.join(EMPTY)))
+        })
     }
 
     /// Deletes the folder and everything in it. Refuses the daily folder.

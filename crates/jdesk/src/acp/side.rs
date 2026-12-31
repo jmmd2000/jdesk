@@ -45,6 +45,8 @@ pub struct SideAgent {
     scope: String,
     heard: Arc<Heard>,
     client: ConnectionTo<AgentRole>,
+    /// The agent's reply to `initialize`.
+    pub initialized: Value,
     /// The agent's input stays open until this is dropped.
     keep_open: oneshot::Sender<()>,
 }
@@ -90,19 +92,20 @@ impl SideAgent {
 
         let greeted = timeout(ANSWER_LIMIT, async {
             let client = client.await.map_err(|_| AgentError::Closed)?;
-            greet(agent.as_ref(), &client).await?;
-            Ok(client)
+            let initialized = greet(agent.as_ref(), &client).await?;
+            Ok((client, initialized))
         });
         match greeted
             .await
             .unwrap_or(Err(AgentError::TooSlow(ANSWER_LIMIT)))
         {
-            Ok(client) => Ok(SideAgent {
+            Ok((client, initialized)) => Ok(SideAgent {
                 agent,
                 process,
                 scope,
                 heard,
                 client,
+                initialized,
                 keep_open,
             }),
             Err(error) => {

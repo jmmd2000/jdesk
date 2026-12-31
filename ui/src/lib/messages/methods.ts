@@ -28,10 +28,6 @@ import {
  * names them in its reply to `hello`.
  */
 export interface PlannedParams {
-  "outside.refresh": Record<never, never>;
-  "outside.read": { id: string };
-  "outside.follow": { chat_id: string | null };
-  "outside.fork": { chat_id: string };
   "setup.get": Record<never, never>;
 }
 

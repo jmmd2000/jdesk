@@ -11,7 +11,6 @@ import { handOver, holdText, previewHandover } from "./handover.ts";
 import { FakeOutside } from "./outside.ts";
 import type { FakeRecord } from "./record.ts";
 import { findText } from "./search.ts";
-import { asHelperRows } from "./sentRows.ts";
 import { agentSetups } from "./setup.ts";
 import type { FakeTurns } from "./turns.ts";
 import { readUsage } from "./usage.ts";
@@ -20,7 +19,20 @@ type ResultOf<Name extends MethodName> = Name extends keyof Methods ? Methods[Na
 type Handlers<Name extends MethodName> = { [Method in Name]: (params: ParamsOf<Method>) => ResultOf<Method> | Promise<ResultOf<Method>> };
 
 /** The methods of the parts beside a chat's turns. */
-type PartMethod = keyof PlannedParams | "chat.rename" | "chat.archive" | "chat.delete" | "note.write" | "search.find" | "chat.subagents" | "chat.previewHandover" | "chat.handover";
+type PartMethod =
+  | keyof PlannedParams
+  | "outside.refresh"
+  | "outside.read"
+  | "outside.follow"
+  | "outside.fork"
+  | "chat.rename"
+  | "chat.archive"
+  | "chat.delete"
+  | "note.write"
+  | "search.find"
+  | "chat.subagents"
+  | "chat.previewHandover"
+  | "chat.handover";
 
 const done = {};
 const runID = randomUUID();
@@ -93,7 +105,7 @@ function startChat(record: FakeRecord, turns: FakeTurns, params: ParamsOf<"chat.
 /** What each method of the helper does. */
 function builtMethods(record: FakeRecord, turns: FakeTurns, artefactServer: ArtefactServer): Omit<Handlers<keyof Methods>, "hello" | PartMethod> {
   /** Reads the number before the rows, as one snapshot. */
-  const rowsAt = (rows: ReturnType<FakeRecord["listChats"]>) => ({ change: record.change, rows: asHelperRows(rows) });
+  const rowsAt = (rows: ReturnType<FakeRecord["listChats"]>) => ({ change: record.change, rows });
   return {
     "chats.list": ({ limit }) => {
       checkLimit(limit);
@@ -120,7 +132,7 @@ function builtMethods(record: FakeRecord, turns: FakeTurns, artefactServer: Arte
     },
     "changes.since": ({ change, limit }) => {
       const page = record.changedSince(change, checkLimit(limit, largestPage));
-      return { ...page, rows: asHelperRows(page.rows) };
+      return page;
     },
     "usage.get": ({ chat_id: chatID }) => readUsage(chatID ?? null, Date.now()),
     "layout.get": () => ({ layout: record.list("layout")[0] ?? null }),
@@ -181,7 +193,7 @@ function builtMethods(record: FakeRecord, turns: FakeTurns, artefactServer: Arte
 function partMethods(record: FakeRecord, turns: FakeTurns, tellGone: (chatID: string) => void): Handlers<PartMethod> {
   const outside = new FakeOutside(record, checkTrust);
   return {
-    "chat.subagents": ({ chat_id: chatID }) => ({ change: record.change, rows: asHelperRows(record.listSubagents(record.findChat(chatID).id)) }),
+    "chat.subagents": ({ chat_id: chatID }) => ({ change: record.change, rows: record.listSubagents(record.findChat(chatID).id) }),
     "chat.previewHandover": ({ chat_id: chatID }) => previewHandover(record, chatID),
     "chat.handover": ({ chat_id: chatID, agent, model, preview_id: previewID }) => {
       handOver(record, chatID, { agent, model, previewID });

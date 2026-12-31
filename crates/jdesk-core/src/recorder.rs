@@ -29,6 +29,17 @@ pub struct NextPositions {
     pub turn: i64,
 }
 
+/// What a segment has that the lines to come may still be about.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct EarlierRows {
+    /// The last turn.
+    pub turn_id: Option<String>,
+    /// The row IDs of the tool calls that have not ended.
+    pub tool_calls: Vec<(ToolKey, String)>,
+    /// The session ID and the row ID of each subagent.
+    pub subagents: Vec<(String, String)>,
+}
+
 #[derive(Debug)]
 pub struct Recorder {
     chat_id: String,
@@ -127,6 +138,24 @@ impl Recorder {
         &self.chat_id
     }
 
+    /// Goes on with rows that another recorder has made.
+    pub fn with_earlier(mut self, rows: EarlierRows) -> Recorder {
+        for (key, id) in rows.tool_calls {
+            let call = ToolCallRow {
+                id,
+                has_ended: false,
+                kind: "other".to_string(),
+                title: "Tool call".to_string(),
+                command: None,
+                locations: Vec::new(),
+            };
+            self.tool_calls.insert(key, call);
+        }
+        self.subagents.extend(rows.subagents);
+        self.last_turn_id = rows.turn_id;
+        self
+    }
+
     /// Goes on with a new process in the same segment. Nothing of the one before is open any more.
     pub fn wake(&mut self) {
         *self = Recorder::new(self.chat_id.clone(), self.segment_id.clone(), self.next);
@@ -192,6 +221,7 @@ impl Recorder {
             }
             Change::Handover(text) => self.handover = Some(text.clone()),
             Change::TurnOpened(kind) => self.turn_opened(context, *kind, writes),
+            Change::PastTurnOpened(kind) => self.turn_row_opened(context, *kind, writes),
             Change::NoteWritten => {
                 if let Some(turn_id) = context.turn_id {
                     let turn_id = turn_id.to_string();
@@ -249,6 +279,22 @@ impl Recorder {
         let Some(turn_id) = context.turn_id else {
             return;
         };
+        self.turn_row_opened(context, kind, writes);
+        if kind != TurnKind::Late {
+            self.prompt_sent(turn_id, kind, writes);
+        }
+        writes.push(self.chat_row(json!({ "last_activity_at": context.at })));
+    }
+
+    fn turn_row_opened(
+        &mut self,
+        context: &Context,
+        kind: TurnKind,
+        writes: &mut Vec<RecordWrite>,
+    ) {
+        let Some(turn_id) = context.turn_id else {
+            return;
+        };
         let position = self.next.turn;
         self.next.turn += 1;
         self.last_turn_id = Some(turn_id.to_string());
@@ -264,28 +310,28 @@ impl Recorder {
                 "started_at": context.at,
             }),
         ));
-        if kind != TurnKind::Late {
-            if let Some(text) = self.handover.take() {
-                self.handover_message(turn_id, &text, writes);
-            }
-            let fields = json!({
-                "turn_id": turn_id,
-                "chat_id": self.chat_id,
-                "position": self.take_position(),
-                "role": Role::User,
-                "final": true,
-            });
-            let mut message = patch(Table::Message, &format!("{turn_id}-message"), fields);
-            if kind == TurnKind::Note {
-                let text = json!(NOTE_PROMPT);
-                message.fields.insert("text".to_string(), text);
-                writes.push(RecordWrite::Row(message));
-            } else {
-                let prompt_id = turn_id.to_string();
-                writes.push(RecordWrite::TakePrompt { prompt_id, message });
-            }
+    }
+
+    fn prompt_sent(&mut self, turn_id: &str, kind: TurnKind, writes: &mut Vec<RecordWrite>) {
+        if let Some(text) = self.handover.take() {
+            self.handover_message(turn_id, &text, writes);
         }
-        writes.push(self.chat_row(json!({ "last_activity_at": context.at })));
+        let fields = json!({
+            "turn_id": turn_id,
+            "chat_id": self.chat_id,
+            "position": self.take_position(),
+            "role": Role::User,
+            "final": true,
+        });
+        let mut message = patch(Table::Message, &format!("{turn_id}-message"), fields);
+        if kind == TurnKind::Note {
+            let text = json!(NOTE_PROMPT);
+            message.fields.insert("text".to_string(), text);
+            writes.push(RecordWrite::Row(message));
+        } else {
+            let prompt_id = turn_id.to_string();
+            writes.push(RecordWrite::TakePrompt { prompt_id, message });
+        }
     }
 
     fn handover_message(&mut self, turn_id: &str, text: &str, writes: &mut Vec<RecordWrite>) {

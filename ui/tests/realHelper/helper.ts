@@ -116,6 +116,13 @@ export class RealHelper {
     return writeFolder(this.home, name, script);
   }
 
+  /** A folder with no script of its own. */
+  makePlainFolder(name: string): string {
+    const folder = path.join(this.home, name);
+    mkdirSync(folder, { recursive: true });
+    return folder;
+  }
+
   /** What an agent does in a folder with no script of its own. */
   writeUsualScript(script: Script): void {
     writeFolder(this.parent, "home", script);

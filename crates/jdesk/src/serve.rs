@@ -12,7 +12,7 @@ use tokio::task::JoinError;
 use crate::api::{self, Api, SignIn};
 use crate::artefact_server::{self, ArtefactPages};
 use crate::artefacts::ArtefactWatch;
-use crate::chats::{Agents, Chats, Settings};
+use crate::chats::{Agents, Chats, OutsideFolders, Settings};
 use crate::clock;
 use crate::config::Config;
 use crate::control;
@@ -147,6 +147,10 @@ pub async fn serve(config: Config) -> Result<(), HelperError> {
         live_limit: config.live_limit,
         idle: config.idle,
         stall: config.stall,
+        outside: OutsideFolders {
+            hidden: config.hidden_folder.clone(),
+            only: config.outside_folder,
+        },
     }));
     chats.end_agents_left_running().await;
     if let Err(error) = chats.mark_stored_commands().await {

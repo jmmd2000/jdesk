@@ -164,6 +164,7 @@ impl Reader {
             "WITH found AS (
                SELECT message.rowid AS number, message.id, message.chat_id, message.position, message.role,
                  message.subagent_id, segment.agent, turn.started_at, chat.activity_change,
+                 chat.last_activity_at,
                  ROW_NUMBER() OVER (PARTITION BY message.chat_id ORDER BY message.position DESC) AS place,
                  COUNT(*) OVER (PARTITION BY message.chat_id) AS count
                FROM message_search
@@ -175,7 +176,8 @@ impl Reader {
                  AND NOT (turn.kind = 'note' AND message.role = 'user')
                  AND (?2 IS NULL OR substr(chat.folder || '/', 1, length(?2) + 1) != ?2 || '/')
              )
-             SELECT * FROM found WHERE place <= ?3 ORDER BY activity_change DESC, chat_id DESC, place",
+             SELECT * FROM found WHERE place <= ?3 
+             ORDER BY activity_change DESC, last_activity_at DESC, chat_id DESC, place",
         )?;
         let mut rows = statement.query((&wanted, hidden_folder, HITS_PER_CHAT))?;
         while let Some(row) = rows.next()? {
