@@ -1,10 +1,11 @@
 import type { OpenRequest } from "$lib/data/rowStore";
 import type { ChatRow } from "$lib/messages/rows";
-import { isWaitingForAnswer, listedChats } from "./groups";
+import { isWaitingForAnswer } from "./groups";
+import { listedChats } from "./listEntries";
 
 /** The chats that need an answer, newest first. An archived chat doesn't count. */
 export function waitingChats(chats: ChatRow[]): ChatRow[] {
-  return listedChats(chats, "").filter(isWaitingForAnswer);
+  return listedChats(chats).filter(isWaitingForAnswer);
 }
 
 /** The page's title, with the number of waiting chats in front, as in "(2) Desk · jdesk". */

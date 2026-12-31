@@ -29,10 +29,13 @@ const turnStatus = z.enum(["running", "ended", "cancelled", "cut_short", "failed
  */
 const childOrigin = z.object({ parent_chat_id: z.string(), parent_turn_id: z.string(), prompt: z.string(), status: turnStatus, started_at: z.number(), ended_at: z.number().nullable() });
 
+/** `live` for a session that jdesk runs. A chat from outside jdesk is `read`, or `load` for an agent that can only load one. */
+const segmentSource = z.enum(["live", "read", "load"]);
+
 /**
  * The helper works out some columns that are not in its table:
  * - `state`: what the chat is doing. A chat whose child waits for an answer waits too.
- * - `agent`: the agent of its newest segment.
+ * - `agent` and `source`: those of its newest segment. A chat takes messages only while its source is `live`.
  * - `queue`: the messages that wait, in order. `queue_held` means they stay until they are sent by hand.
  * - `activity`: one line on what the chat is doing or did last.
  * - `turn_started_at`: when the running turn started.
@@ -53,6 +56,7 @@ const chatRow = rowBase.extend({
   mode: z.string().nullable(),
   state: z.enum(["approval", "question", "working", "stopping", "idle"]),
   agent: agent.nullable(),
+  source: segmentSource,
   queue: z.array(queuedPrompt),
   queue_held: z.boolean(),
   activity: z.string().nullable(),
@@ -78,17 +82,38 @@ export type SessionOptions = z.infer<typeof sessionOptions>;
 export const slashCommand = z.object({ name: z.string(), description: z.string(), input: z.object({ hint: z.string() }).nullish() });
 export type SlashCommand = z.infer<typeof slashCommand>;
 
-/** `options` and `commands` are null until the agent's session is open. */
+/** `options` and `commands` are null until the agent's session is open. `read_short` is true when the agent gave a history without its first message. */
 const segmentRow = rowBase.extend({
   chat_id: z.string(),
   position: z.number().int(),
   agent,
+  source: segmentSource,
+  read_short: z.boolean(),
   hidden: z.boolean(),
   options: sessionOptions.nullable(),
   commands: z.array(slashCommand).nullable(),
   started_at: z.number(),
 });
 export type SegmentRow = z.infer<typeof segmentRow>;
+
+/**
+ * A session that an agent lists and jdesk did not start.
+ * - `updated_at`: when it last changed, as the agent says. `updated_after_load` is the same time just after jdesk loaded it, and null for an
+ *   agent whose sessions are read.
+ * - `chat_id`: the chat it became, and null until it is opened.
+ * - `hidden`: true once its chat is deleted or the agent no longer lists it.
+ */
+const outsideSessionRow = rowBase.extend({
+  agent,
+  project_id: z.string().nullable(),
+  folder: z.string(),
+  title: z.string().nullable(),
+  updated_at: z.number(),
+  updated_after_load: z.number().nullable(),
+  chat_id: z.string().nullable(),
+  hidden: z.boolean(),
+});
+export type OutsideSessionRow = z.infer<typeof outsideSessionRow>;
 
 /** `kind` is `prompt` for a message, `late` for a turn the agent started by itself, and `note` for one that writes the chat's note. */
 const turnRow = rowBase.extend({
@@ -236,6 +261,7 @@ export type ArtefactVersionRow = z.infer<typeof artefactVersionRow>;
 export const tableRow = z.discriminatedUnion("table", [
   z.object({ table: z.literal("chat"), row: chatRow }),
   z.object({ table: z.literal("project"), row: projectRow }),
+  z.object({ table: z.literal("outside_session"), row: outsideSessionRow }),
   z.object({ table: z.literal("segment"), row: segmentRow }),
   z.object({ table: z.literal("turn"), row: turnRow }),
   z.object({ table: z.literal("message"), row: messageRow }),
@@ -251,7 +277,7 @@ export const tableRow = z.discriminatedUnion("table", [
 export type TableRow = z.infer<typeof tableRow>;
 
 export const drawnTables: ReadonlySet<string> = new Set<TableRow["table"]>([
-  ...(["chat", "project", "segment", "turn", "message", "tool_call", "subagent", "note"] as const),
+  ...(["chat", "project", "outside_session", "segment", "turn", "message", "tool_call", "subagent", "note"] as const),
   ...(["approval", "question", "layout", "artefact", "artefact_version"] as const),
 ]);
 

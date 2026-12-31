@@ -22,7 +22,7 @@ function rowsWithTurns(...turns: Partial<TurnRow>[]): ChatRows {
     ...columns,
   }));
   return {
-    segments: [{ id: "segment", change: 1, chat_id: "chat-1", position: 0, agent: "codex", hidden: false, options: null, commands: null, started_at: 0 }],
+    segments: [{ id: "segment", change: 1, chat_id: "chat-1", position: 0, agent: "codex", source: "live", read_short: false, hidden: false, options: null, commands: null, started_at: 0 }],
     turns: new Map(rows.map(turn => [turn.id, turn])),
     ...{ messages: [], toolCalls: [], subagents: [], children: [], approvals: [], questions: [], artefacts: [] },
   };

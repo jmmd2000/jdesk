@@ -8,6 +8,7 @@
   import { chatPlace, chatTitle } from "$lib/chats/labels";
   import Button from "$lib/components/Button.svelte";
   import { helper } from "$lib/helper.svelte";
+  import NewerCopy from "$lib/outside/NewerCopy.svelte";
   import { screen } from "$lib/screen.svelte";
   import ChatNotFound from "$lib/shell/ChatNotFound.svelte";
   import TopBar from "$lib/shell/TopBar.svelte";
@@ -31,6 +32,7 @@
       {#if parentAddress}<Button onclick={() => goto(parentAddress)}>Parent chat</Button>{/if}
     {/snippet}
   </TopBar>
+  {#if chat.source !== "live"}<NewerCopy {chat} />{/if}
   {#key chat.id}<ChatView {chat} wantedCallID={page.url.searchParams.get("call")} wantedSubagentID={page.url.searchParams.get("subagent")} />{/key}
 {:else}
   <ChatNotFound />

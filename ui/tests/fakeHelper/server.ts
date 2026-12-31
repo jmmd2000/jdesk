@@ -13,6 +13,7 @@ import { hasContent, readBytes, serveContent, storeContent } from "./content.ts"
 import { listFiles } from "./files.ts";
 import { handOver, holdText, previewHandover } from "./handover.ts";
 import { fillNotes } from "./notes.ts";
+import { FakeOutside } from "./outside.ts";
 import { FakeRecord } from "./record.ts";
 import { FakeTurns } from "./turns.ts";
 import { readUsage } from "./usage.ts";
@@ -122,12 +123,15 @@ function startChat(record: FakeRecord, turns: FakeTurns, { folder = "", agent = 
   checkAttachments(attachments);
   const id = turns.newID("chat");
   const project = record.list("project").find(row => row.path === path);
-  record.save({ table: "segment", row: { id: `${id}-segment`, chat_id: id, position: 0, agent, hidden: false, options: sessionOptions(agent), commands: commands[agent], started_at: Date.now() } });
+  record.save({
+    table: "segment",
+    row: { id: `${id}-segment`, chat_id: id, position: 0, agent, source: "live", read_short: false, hidden: false, options: sessionOptions(agent), commands: commands[agent], started_at: Date.now() },
+  });
   record.save({
     table: "chat",
     row: {
       ...{ id, project_id: project?.id ?? null, folder: path, title: text.slice(0, 60), title_by_user: null, origin: "jdesk", archived_at: null, last_error: null },
-      ...{ last_activity_at: Date.now(), seen_change: 0, state: "idle", agent, queue: [], queue_held: false, activity: null, turn_started_at: null, child: null },
+      ...{ last_activity_at: Date.now(), seen_change: 0, state: "idle", agent, source: "live", queue: [], queue_held: false, activity: null, turn_started_at: null, child: null },
       ...{ model: params.model ?? first.model, effort: params.effort ?? first.effort, mode: params.mode ?? first.mode },
     },
   });
@@ -209,16 +213,28 @@ export function startFakeHelper(port: number): Server {
   record.onSave = row => broadcast("changed", { rows: [row] });
   const turns = new FakeTurns(record, message => broadcast("stream", message));
 
+  const outside = new FakeOutside(record, checkTrust);
+  const special: Record<string, (params: Request["params"]) => object | Promise<object>> = {
+    "artefact.open": params => openArtefact(record, artefactServer, params),
+    "outside.refresh": () => outside.refresh(),
+    "outside.read": ({ id = "" }) => outside.read(id),
+    "outside.follow": ({ chat_id }) => outside.follow(chat_id ?? null),
+    "outside.fork": ({ chat_id = "" }) => outside.fork(chat_id),
+  };
+
+  async function answer({ id, method, params }: Request): Promise<object> {
+    try {
+      const result = await (special[method]?.(params) ?? reads[method]?.(record, params) ?? act(record, turns, { id, method, params }));
+      return { id, result };
+    } catch (error) {
+      const code = error instanceof ApiError ? { data: { code: error.code } } : {};
+      return { id, error: { code: -32000, message: String(error), ...code } };
+    }
+  }
+
   sockets.on("connection", socket => {
     socket.on("message", data => {
-      const request: Request = JSON.parse(String(data));
-      try {
-        const answer = () => reads[request.method]?.(record, request.params) ?? act(record, turns, request);
-        send(socket, { id: request.id, result: request.method === "artefact.open" ? openArtefact(record, artefactServer, request.params) : answer() });
-      } catch (error) {
-        const code = error instanceof ApiError ? { data: { code: error.code } } : {};
-        send(socket, { id: request.id, error: { code: -32000, message: String(error), ...code } });
-      }
+      void answer(JSON.parse(String(data))).then(message => send(socket, message));
     });
   });
   // The turn stays running when the text is all there.

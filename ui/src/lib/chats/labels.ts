@@ -13,7 +13,7 @@ export const vendorNames: Record<Agent, string> = {
   antigravity: "Google",
 };
 
-export function chatTitle(chat: ChatRow): string {
+export function chatTitle(chat: Pick<ChatRow, "title" | "title_by_user">): string {
   return chat.title_by_user || chat.title || "New chat";
 }
 
@@ -23,6 +23,6 @@ export function shortenPath(path: string): string {
 }
 
 /** The project's name, or the folder with the home folder shortened to `~`. */
-export function chatPlace(chat: ChatRow, project: ProjectRow | undefined): string {
+export function chatPlace(chat: Pick<ChatRow, "folder">, project: ProjectRow | undefined): string {
   return project?.name ?? shortenPath(chat.folder);
 }

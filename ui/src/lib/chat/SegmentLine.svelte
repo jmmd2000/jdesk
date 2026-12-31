@@ -3,15 +3,22 @@
   import { formatClockTime, formatWhen, isToday } from "$lib/chats/times";
   import { clock } from "$lib/clock.svelte";
   import AgentMark from "$lib/components/AgentMark.svelte";
+  import type { SegmentStart } from "$lib/chats/thread";
   import type { Agent } from "$lib/messages/rows";
 
-  let { agent, isContinued, startedAt }: { agent: Agent; isContinued: boolean; startedAt: number } = $props();
+  let { agent, start, startedAt }: { agent: Agent; start: SegmentStart; startedAt: number } = $props();
 
+  const labels = $derived<Record<SegmentStart, string>>({
+    new: agentNames[agent],
+    outside: `${agentNames[agent]}, outside jdesk`,
+    copied: "Continued in a copy",
+    handed_over: `Continued in ${agentNames[agent]}`,
+  });
   const minute = $derived(clock.minute);
   const time = $derived(isToday(startedAt, minute) ? formatClockTime(startedAt) : `${formatWhen(startedAt, minute)} ${formatClockTime(startedAt)}`);
 </script>
 
-<div><span><AgentMark {agent} />{isContinued ? `Continued in ${agentNames[agent]}` : agentNames[agent]} · {time}</span></div>
+<div><span><AgentMark {agent} />{labels[start]} · {time}</span></div>
 
 <style>
   div {

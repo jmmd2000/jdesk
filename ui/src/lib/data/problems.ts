@@ -9,6 +9,7 @@ const problems: Record<string, string> = {
   live_limit: "Too many chats are awake",
   not_running: "The turn has ended",
   preview_changed: "The chat changed. Read the new text",
+  session_gone: "The agent no longer has this chat",
   turn_running: "A turn is still running",
 };
 

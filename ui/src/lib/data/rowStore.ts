@@ -1,6 +1,6 @@
 import type { StreamMessage } from "$lib/messages/notifications";
 import type { ApprovalRow, ArtefactRow, ArtefactVersionRow, ChatRow, ChildChat, LayoutRow, MessageRow } from "$lib/messages/rows";
-import type { NoteRow, ProjectRow, QuestionRow, SegmentRow, SubagentRow, TableRow, ToolCallRow, TurnRow } from "$lib/messages/rows";
+import type { NoteRow, OutsideSessionRow, ProjectRow, QuestionRow, SegmentRow, SubagentRow, TableRow, ToolCallRow, TurnRow } from "$lib/messages/rows";
 import { Listeners } from "./listeners";
 
 /** How much of one chat's history is held. */
@@ -59,6 +59,7 @@ function removeRows<Row>(table: Map<string, Row>, isRemoved: (row: Row) => boole
 export class RowStore {
   private readonly chats = new Map<string, ChatRow>();
   private readonly projects = new Map<string, ProjectRow>();
+  private readonly outsideSessions = new Map<string, OutsideSessionRow>();
   private readonly segments = new Map<string, SegmentRow>();
   private readonly turns = new Map<string, TurnRow>();
   private readonly messages = new Map<string, MessageRow>();
@@ -85,6 +86,20 @@ export class RowStore {
 
   findChat(chatID: string): ChatRow | undefined {
     return this.chats.get(chatID);
+  }
+
+  /** The sessions from outside jdesk that are not chats yet. */
+  listUnopenedSessions(): OutsideSessionRow[] {
+    return [...this.outsideSessions.values()].filter(session => session.chat_id === null && !session.hidden);
+  }
+
+  findOutsideSession(sessionID: string): OutsideSessionRow | undefined {
+    return this.outsideSessions.get(sessionID);
+  }
+
+  /** The session that a chat was brought in from. */
+  findSessionOf(chatID: string): OutsideSessionRow | undefined {
+    return [...this.outsideSessions.values()].find(session => session.chat_id === chatID);
   }
 
   listProjects(): ProjectRow[] {
@@ -157,6 +172,8 @@ export class RowStore {
         return keepNewer(this.chats, entry.row);
       case "project":
         return keepNewer(this.projects, entry.row);
+      case "outside_session":
+        return keepNewer(this.outsideSessions, entry.row);
       case "segment":
         return keepNewer(this.segments, entry.row);
       case "turn":
@@ -303,7 +320,7 @@ export class RowStore {
 
   clear(): void {
     for (const table of [this.chats, this.projects, this.segments, this.turns, this.messages, this.toolCalls, this.subagents, this.notes]) table.clear();
-    for (const table of [this.approvals, this.questions, this.artefacts, this.artefactVersions, this.histories]) table.clear();
+    for (const table of [this.outsideSessions, this.approvals, this.questions, this.artefacts, this.artefactVersions, this.histories]) table.clear();
     for (const part of chatParts) this.partStatuses[part].clear();
     this.currentGalleryStatus = undefined;
     this.savedLayout = undefined;

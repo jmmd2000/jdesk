@@ -1,4 +1,4 @@
-import type { ApprovalRow, ArtefactRow, ArtefactVersionRow, ChatRow, LayoutRow, MessageRow, NoteRow } from "../../src/lib/messages/rows.ts";
+import type { ApprovalRow, ArtefactRow, ArtefactVersionRow, ChatRow, LayoutRow, MessageRow, NoteRow, OutsideSessionRow } from "../../src/lib/messages/rows.ts";
 import type { ProjectRow, QuestionRow, SegmentRow, SubagentRow, TableRow, ToolCallRow, TurnRow } from "../../src/lib/messages/rows.ts";
 
 type PositionedRow = Extract<TableRow, { table: "message" | "tool_call" | "approval" | "question" }>;
@@ -28,6 +28,7 @@ export class FakeRecord {
     entry:
       | { table: "chat"; row: Columns<ChatRow> }
       | { table: "project"; row: Columns<ProjectRow> }
+      | { table: "outside_session"; row: Columns<OutsideSessionRow> }
       | { table: "segment"; row: Columns<SegmentRow> }
       | { table: "turn"; row: Columns<TurnRow> }
       | { table: "message"; row: Columns<MessageRow> }
@@ -81,13 +82,13 @@ export class FakeRecord {
     return this.positionedRows(chatID).reduce((last, entry) => Math.max(last, entry.row.position), 0) + 1;
   }
 
-  /** The chats and projects, each chat's newest note, and what the chats wait for. */
+  /** The chats, the projects and the sessions from outside, each chat's newest note, and what the chats wait for. */
   listChats(): TableRow[] {
     const newestNotes = new Map(this.list("note").map(note => [note.chat_id, note.id]));
     return [...this.rows.values()].filter(entry => {
       if (entry.table === "approval" || entry.table === "question") return entry.row.answered_at === null;
       if (entry.table === "note") return newestNotes.get(entry.row.chat_id) === entry.row.id;
-      return entry.table === "chat" || entry.table === "project";
+      return entry.table === "chat" || entry.table === "project" || entry.table === "outside_session";
     });
   }
 

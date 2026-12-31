@@ -42,7 +42,7 @@
 
 <Panel panel="note" note={note ? `${agentNames[note.agent]} · ${formatWhen(note.written_at, clock.minute)}` : undefined}>
   {#snippet controls()}
-    {#if chat?.agent && !noteTurn}<span><Button isSmall disabled={chat.state !== "idle"} onclick={() => write(chat)}>Write</Button></span>{/if}
+    {#if chat?.agent && chat.source === "live" && !noteTurn}<span><Button isSmall disabled={chat.state !== "idle"} onclick={() => write(chat)}>Write</Button></span>{/if}
   {/snippet}
 
   <div class="content">

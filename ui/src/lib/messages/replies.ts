@@ -5,7 +5,7 @@ import { agent, layoutRow, sessionOptions, slashCommand, uncheckedRow } from "./
 
 export const helloReply = z.object({ version: z.string(), change: z.number().int() });
 
-/** A page of `chat` and `project` rows, with the newest note of each chat and the approvals and questions that wait for an answer. `next` is the cursor of the next page, and null on the last one. */
+/** A page of `chat` and `project` rows, archived chats included, with the newest note of each chat, the approvals and questions that wait for an answer, and the sessions from outside jdesk. `next` is the cursor of the next page, and null on the last one. */
 export const chatsListReply = z.object({
   change: z.number().int(),
   rows: z.array(uncheckedRow),
@@ -83,6 +83,12 @@ export const doneReply = z.object({});
  */
 export const previewHandoverReply = z.object({ text: z.string(), hidden_count: z.number().int().nonnegative(), preview_id: z.string() });
 export type HandoverPreview = z.infer<typeof previewHandoverReply>;
+
+/** The agents that could not be asked for their sessions. */
+export const outsideRefreshReply = z.object({ failed: z.array(agent) });
+
+/** The chat that a session from outside jdesk became. Its rows go out before the reply. */
+export const outsideReadReply = z.object({ chat_id: z.string() });
 
 export const startReply = z.object({ chat_id: z.string() });
 

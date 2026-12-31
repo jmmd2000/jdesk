@@ -1,32 +1,41 @@
 <script lang="ts">
   import { resolve } from "$app/paths";
   import { page } from "$app/state";
-  import { chatPlace, chatTitle } from "$lib/chats/labels";
+  import { chatPlace } from "$lib/chats/labels";
+  import type { ListEntry } from "$lib/chats/listEntries";
   import { formatWhen } from "$lib/chats/times";
   import AgentMark from "$lib/components/AgentMark.svelte";
   import Badge from "$lib/components/Badge.svelte";
+  import Icon from "$lib/components/Icon.svelte";
   import { helper } from "$lib/helper.svelte";
-  import type { ChatRow } from "$lib/messages/rows";
 
   /** With two lines, the second names the project, and the state is left to the group. */
-  let { chat, now, hasTwoLines }: { chat: ChatRow; now: number; hasTwoLines: boolean } = $props();
+  let { entry, now, hasTwoLines }: { entry: ListEntry; now: number; hasTwoLines: boolean } = $props();
+
+  const address = $derived(entry.mark === "unopened" ? resolve("/outside/[id]", { id: entry.id }) : resolve("/chat/[id]", { id: entry.id }));
 </script>
 
-<a href={resolve("/chat/[id]", { id: chat.id })} aria-current={page.params.id === chat.id ? "page" : undefined} class={{ outside: chat.origin === "outside", hasTwoLines }}>
+<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- the address is resolved above -->
+<a href={address} aria-current={page.params.id === entry.id ? "page" : undefined} class={{ outside: entry.mark !== null, hasTwoLines }}>
   <span class="mark"
-    >{#if chat.agent}<AgentMark agent={chat.agent} />{/if}</span
+    >{#if entry.agent}<AgentMark agent={entry.agent} />{/if}</span
   >
-  <span class="title">{chatTitle(chat)}</span>
-  {#if hasTwoLines || chat.state === "idle"}
-    <time datetime={new Date(chat.last_activity_at).toISOString()}>{formatWhen(chat.last_activity_at, now)}</time>
-  {:else if chat.state === "approval"}
-    <Badge needsAnswer>Approve</Badge>
-  {:else if chat.state === "question"}
-    <Badge needsAnswer>Answer</Badge>
-  {:else}
-    <Badge>{chat.state === "stopping" ? "Stopping" : "Working"}</Badge>
-  {/if}
-  {#if hasTwoLines}<small>{chatPlace(chat, helper.rows.findProject(chat.project_id))}</small>{/if}
+  <span class="title">{entry.title}</span>
+  <span class="end">
+    {#if entry.mark}<abbr title="Started outside jdesk"><Icon name="outside" size={14} /></abbr>{/if}
+    {#if entry.mark === "unopened" && !hasTwoLines}
+      Not opened
+    {:else if hasTwoLines || entry.state === "idle"}
+      <time datetime={new Date(entry.lastActivityAt).toISOString()}>{formatWhen(entry.lastActivityAt, now)}</time>
+    {:else if entry.state === "approval"}
+      <Badge needsAnswer>Approve</Badge>
+    {:else if entry.state === "question"}
+      <Badge needsAnswer>Answer</Badge>
+    {:else}
+      <Badge>{entry.state === "stopping" ? "Stopping" : "Working"}</Badge>
+    {/if}
+  </span>
+  {#if hasTwoLines}<small>{chatPlace(entry, helper.rows.findProject(entry.projectID))}{entry.mark === "unopened" ? " · Not opened" : ""}</small>{/if}
 </a>
 
 <style>
@@ -97,16 +106,23 @@
     color: var(--text-tertiary);
   }
 
-  time {
+  .end {
+    display: flex;
+    align-items: center;
+    gap: 6px;
     font-size: 12px;
     font-weight: 400;
     font-variant-numeric: tabular-nums;
     color: var(--text-tertiary);
   }
 
+  abbr {
+    display: grid;
+  }
+
   @media (width < 720px) {
     small,
-    time {
+    .end {
       font-size: 13px;
     }
   }

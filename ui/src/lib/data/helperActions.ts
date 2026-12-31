@@ -4,6 +4,8 @@ import {
   doneReply,
   folderFilesReply,
   folderInspectReply,
+  outsideReadReply,
+  outsideRefreshReply,
   previewHandoverReply,
   startReply,
   usageGetReply,
@@ -81,6 +83,28 @@ export class HelperActions {
   /** Asks the chat's agent for a note. It arrives as a row when the agent has written it. */
   async writeNote(chatID: string): Promise<void> {
     await this.client.request("note.write", { chat_id: chatID }, doneReply);
+  }
+
+  /** Asks every agent for its sessions again. Returns the agents that didn't answer. */
+  async refreshOutside(): Promise<Agent[]> {
+    const reply = await this.client.request("outside.refresh", {}, outsideRefreshReply);
+    return reply.failed;
+  }
+
+  /** Brings a session from outside in, or brings it in again when it changed. Returns the ID of its chat. */
+  async readOutside(sessionID: string): Promise<string> {
+    const reply = await this.client.request("outside.read", { id: sessionID }, outsideReadReply);
+    return reply.chat_id;
+  }
+
+  /** Keeps the one chat that is on screen in step with its session outside. Null stops it. */
+  async followOutside(chatID: string | null): Promise<void> {
+    await this.client.request("outside.follow", { chat_id: chatID }, doneReply);
+  }
+
+  /** Continues a chat from outside in a copy that jdesk runs. */
+  async forkOutside(chatID: string): Promise<void> {
+    await this.client.request("outside.fork", { chat_id: chatID }, doneReply);
   }
 
   async markSeen(chatID: string, change: number): Promise<void> {

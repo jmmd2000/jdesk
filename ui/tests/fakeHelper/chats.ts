@@ -1,7 +1,8 @@
-import type { Agent, ApprovalRow, ChatRow, QuestionRow, ToolCallRow, TurnRow } from "../../src/lib/messages/rows.ts";
+import type { Agent, ApprovalRow, ChatRow, QuestionRow, SegmentRow, ToolCallRow, TurnRow } from "../../src/lib/messages/rows.ts";
 import { approvalOptions, commands, firstChoices, homeFolder, sessionOptions } from "./agents.ts";
 import { hostileFile } from "./files.ts";
 import { diffs, fileDiff } from "./diffs.ts";
+import { outsideChatIDs, outsideChats } from "./outsideChats.ts";
 import type { FakeRecord } from "./record.ts";
 import { explorer, subagentChatIDs, subagentChats } from "./subagentChats.ts";
 
@@ -51,6 +52,16 @@ interface FakeTurn {
   error?: string;
 }
 
+export interface FakeSegment {
+  agent: Agent;
+  age: number;
+  /** `live` when it is left out. */
+  source?: SegmentRow["source"];
+  /** The history starts after the first message. */
+  isShort?: boolean;
+  turns: FakeTurn[];
+}
+
 export interface FakeChat {
   id: string;
   title: string;
@@ -65,7 +76,7 @@ export interface FakeChat {
   model?: string;
   /** The first turn of another chat started this one. */
   child?: { parentID: string; status: TurnRow["status"]; seconds: number | null };
-  segments: { agent: Agent; age: number; turns: FakeTurn[] }[];
+  segments: FakeSegment[];
 }
 
 /** Another window answers the approval of this chat first. */
@@ -74,6 +85,7 @@ export const chatIDs = {
   ...{ tideAlerts: "tide-alerts", liveTurn: "chart-export", long: "station-names", planLimit: "harvest-totals" },
   ...{ pruning: "pruning-dates", guide: "keeper-guide", hostile: "hostile", handedOver: "log-service", bait: baitChatID },
   ...subagentChatIDs,
+  ...outsideChatIDs,
 };
 /** HTML that would run a script, as a title from an agent. */
 export const hostileTitle = `<img src="x" onerror="document.title='run'"><script>document.title='run'</script>`;
@@ -103,6 +115,7 @@ const tester: FakeSubagent = {
 
 const chats: FakeChat[] = [
   ...subagentChats,
+  ...outsideChats,
   {
     id: chatIDs.tideAlerts,
     title: "Tide alerts",
@@ -298,7 +311,12 @@ const chats: FakeChat[] = [
     age: 4 * day,
     origin: "outside",
     segments: [
-      { agent: "claude", age: 4 * day, turns: [{ prompt: "Why does the folding test fail now and then?", steps: [{ reply: "Two boats share one sheet, so the order of the tests matters." }] }] },
+      {
+        agent: "claude",
+        age: 4 * day,
+        source: "read",
+        turns: [{ prompt: "Why does the folding test fail now and then?", steps: [{ reply: "Two boats share one sheet, so the order of the tests matters." }] }],
+      },
     ],
   },
   {
@@ -507,30 +525,35 @@ function childOrigin({ child, segments }: FakeChat, now: number): ChatRow["child
   };
 }
 
-function saveChat(record: FakeRecord, chat: FakeChat, now: number): void {
-  const folder = `${homeFolder}/${chat.project ?? "notes"}`;
-  let position = 1;
+/** Saves a segment with its turns, from a position in the chat. Returns the position after them. */
+export function saveSegment(record: FakeRecord, chat: Pick<FakeChat, "id" | "project">, segment: FakeSegment, place: { index: number; position: number; now: number }): number {
+  const segmentID = `${chat.id}-segment-${place.index}`;
   const extraCommands = chat.id === chatIDs.hostile ? [{ name: "fold", description: hostileDescription }] : [];
-  chat.segments.forEach((segment, segmentIndex) => {
-    const segmentID = `${chat.id}-segment-${segmentIndex}`;
-    record.save({
-      table: "segment",
-      row: {
-        id: segmentID,
-        chat_id: chat.id,
-        position: segmentIndex,
-        agent: segment.agent,
-        hidden: false,
-        options: sessionOptions(segment.agent),
-        commands: [...commands[segment.agent], ...extraCommands],
-        started_at: now - segment.age,
-      },
-    });
-    segment.turns.forEach((turn, turnIndex) => {
-      // A running turn started a moment ago, so its clock shows a short time.
-      const startedAt = turn.status === "running" ? now - 42_000 : now - segment.age + turnIndex * minute;
-      position = saveTurn(record, { chatID: chat.id, agent: segment.agent, segmentID, turnID: `${segmentID}-turn-${turnIndex}`, position, startedAt, folder }, turn);
-    });
+  record.save({
+    table: "segment",
+    row: {
+      ...{ id: segmentID, chat_id: chat.id, position: place.index, agent: segment.agent, source: segment.source ?? "live", read_short: segment.isShort ?? false, hidden: false },
+      ...{ options: sessionOptions(segment.agent), commands: [...commands[segment.agent], ...extraCommands], started_at: place.now - segment.age },
+    },
+  });
+  let { position } = place;
+  segment.turns.forEach((turn, turnIndex) => {
+    // A running turn started a moment ago, so its clock shows a short time.
+    const startedAt = turn.status === "running" ? place.now - 42_000 : place.now - segment.age + turnIndex * minute;
+    const turnPlace = { chatID: chat.id, agent: segment.agent, segmentID, turnID: `${segmentID}-turn-${turnIndex}`, position, startedAt, folder: chatFolder(chat) };
+    position = saveTurn(record, turnPlace, turn);
+  });
+  return position;
+}
+
+export function chatFolder({ project }: Pick<FakeChat, "project">): string {
+  return `${homeFolder}/${project ?? "notes"}`;
+}
+
+export function saveChat(record: FakeRecord, chat: FakeChat, now: number): void {
+  let position = 1;
+  chat.segments.forEach((segment, index) => {
+    position = saveSegment(record, chat, segment, { index, position, now });
   });
   const agent = chat.segments.at(-1)?.agent ?? null;
   const isIdle = chat.state === undefined;
@@ -538,10 +561,11 @@ function saveChat(record: FakeRecord, chat: FakeChat, now: number): void {
   record.save({
     table: "chat",
     row: {
-      ...{ id: chat.id, project_id: chat.project, folder, title: chat.title, title_by_user: null },
+      ...{ id: chat.id, project_id: chat.project, folder: chatFolder(chat), title: chat.title, title_by_user: null },
       ...{ origin: chat.origin ?? "jdesk", archived_at: null, last_error: null, last_activity_at: now - chat.age, seen_change: 0 },
       ...{ state: chat.state ?? "idle", agent, ...firstChoices(agent ?? "claude"), ...(chat.model && { model: chat.model }) },
       ...{ queue, queue_held: isIdle && queue.length > 0, activity: chat.activity ?? null, turn_started_at: isIdle ? null : now - 42_000 },
+      source: chat.segments.at(-1)?.source ?? "live",
       child: childOrigin(chat, now),
     },
   });

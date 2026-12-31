@@ -1,0 +1,24 @@
+import { expect, test } from "vitest";
+import { chatRow, childChat, outsideSession } from "$lib/messages/testRows";
+import { listEntries } from "./listEntries";
+
+test("marks a chat from outside until jdesk continues it, and a session until it is opened", () => {
+  const chats = [
+    chatRow({ id: "own", last_activity_at: 5 }),
+    chatRow({ id: "read", origin: "outside", source: "read", last_activity_at: 4 }),
+    chatRow({ id: "loaded", origin: "outside", source: "load", last_activity_at: 2 }),
+    chatRow({ id: "continued", origin: "outside", source: "live", last_activity_at: 1 }),
+  ];
+  const marks = listEntries(chats, [outsideSession({ id: "listed", updated_at: 3 })]).map(entry => [entry.id, entry.mark]);
+  expect(marks).toEqual([
+    ["own", null],
+    ["read", "outside"],
+    ["listed", "unopened"],
+    ["loaded", "outside"],
+    ["continued", null],
+  ]);
+});
+
+test("leaves out an archived chat and a child", () => {
+  expect(listEntries([chatRow({ archived_at: 1 }), childChat("child")], [])).toEqual([]);
+});

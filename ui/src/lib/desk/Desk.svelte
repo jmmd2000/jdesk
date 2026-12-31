@@ -33,7 +33,7 @@
         {/each}
       </div>
     {/if}
-    {#if chats.length > 0}
+    {#if chats.length > 0 || helper.rows.listUnopenedSessions().length > 0}
       <h2>Chats</h2>
       <ChatTable />
     {:else if helper.status === "ready"}

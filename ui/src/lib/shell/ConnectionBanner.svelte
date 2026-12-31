@@ -1,5 +1,6 @@
 <script lang="ts">
   import { helper } from "$lib/helper.svelte";
+  import StatusLine from "$lib/components/StatusLine.svelte";
   import { startCommand } from "./startCommand";
 
   /** With no chats held there is nothing to look at meanwhile, and the main area says it instead. */
@@ -7,29 +8,10 @@
 </script>
 
 {#if isShown}
-  <div role="status"><b>Can't reach the helper.</b> Start it in PowerShell: <code>{startCommand}</code></div>
+  <StatusLine title="Can't reach the helper.">Start it in PowerShell: <code>{startCommand}</code></StatusLine>
 {/if}
 
 <style>
-  div {
-    flex: none;
-    min-height: 40px;
-    padding: 8px 24px;
-    border-bottom: 1px solid var(--border);
-    background: var(--background-subtle);
-    font-size: 13px;
-    color: var(--text-secondary);
-
-    @media (width < 720px) {
-      padding: 8px 16px;
-    }
-  }
-
-  b {
-    font-weight: 500;
-    color: var(--text);
-  }
-
   code {
     display: inline-block;
     font: 500 12.5px var(--mono);

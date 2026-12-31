@@ -39,7 +39,9 @@
 {#each items as item (item.key)}
   <div class={item.type} data-wanted={item.key === wantedKey ? "" : undefined}>
     {#if item.type === "segment"}
-      <SegmentLine agent={item.agent} isContinued={item.isContinued} startedAt={item.startedAt} />
+      <SegmentLine agent={item.agent} start={item.start} startedAt={item.startedAt} />
+    {:else if item.type === "shortened"}
+      <TurnStatus label="The history starts part-way" />
     {:else if item.type === "prompt" || item.type === "handover" || item.type === "reply" || item.type === "thoughts"}
       <MessageView {item} handoverLabel={hasNote && item.key === firstHandover ? "Note" : "Handover"} />
     {:else if item.type === "tools"}
@@ -70,6 +72,7 @@
     margin-top: 20px;
   }
 
+  .shortened,
   .reply,
   .ending,
   .working {

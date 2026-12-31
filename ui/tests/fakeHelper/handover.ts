@@ -48,7 +48,17 @@ export function handOver(record: FakeRecord, chatID: string, picked: { agent: Ag
   waitingTexts.set(chatID, preview.text);
   record.save({
     table: "segment",
-    row: { ...previous, id: `${chatID}-segment-${previous.position + 1}`, position: previous.position + 1, agent, options: sessionOptions(agent), commands: null, started_at: Date.now() },
+    row: {
+      ...previous,
+      id: `${chatID}-segment-${previous.position + 1}`,
+      position: previous.position + 1,
+      agent,
+      options: sessionOptions(agent),
+      commands: null,
+      source: "live",
+      read_short: false,
+      started_at: Date.now(),
+    },
   });
   record.updateChat(chatID, { agent, ...first, model: picked.model ?? first.model });
 }

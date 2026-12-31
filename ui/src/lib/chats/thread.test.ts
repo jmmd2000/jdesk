@@ -5,7 +5,7 @@ import { childChat } from "$lib/messages/testRows";
 import { buildThread } from "./thread";
 
 function segment(id: string, position: number, agent: Agent, columns: Partial<SegmentRow> = {}): SegmentRow {
-  return { id, change: 1, chat_id: "chat", position, agent, hidden: false, options: null, commands: null, started_at: 0, ...columns };
+  return { id, change: 1, chat_id: "chat", position, agent, source: "live", read_short: false, hidden: false, options: null, commands: null, started_at: 0, ...columns };
 }
 
 function turn(id: string, segmentID: string, columns: Partial<TurnRow> = {}): TurnRow {
@@ -70,6 +70,12 @@ describe("the segment line", () => {
     expect(outline(rows(handedBack))).toEqual(["segment second", "reply b"]);
     const carriedOn = { ...handedBack, turns: [turns[1], turn("four", "fourth")], messages: [messages[1], message("d", "four", 4)] };
     expect(outline(rows(carriedOn))).toEqual(["segment second", "reply b", "reply d"]);
+  });
+
+  test("shows where jdesk continues a chat from outside in the same agent, and where its history starts part-way", () => {
+    const outside = [segment("first", 0, "claude", { source: "read", read_short: true }), segment("second", 1, "claude"), segment("third", 2, "claude")];
+    const items = buildThread(rows({ segments: outside, turns, messages }), false);
+    expect(items.map(item => (item.type === "segment" ? `${item.key} ${item.start}` : item.key))).toEqual(["first outside", "first-shortened", "a", "second copied", "b", "c"]);
   });
 
   test("waits at the top while the segment may start further up", () => {

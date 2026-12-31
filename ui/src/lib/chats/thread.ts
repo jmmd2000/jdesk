@@ -4,9 +4,20 @@ import { approvalOutcome } from "./approvals";
 import { groupByPrompt, laneStatus, turnLanes, type Lane } from "./lanes";
 import { messageItems, type MessageItem } from "./messageItems";
 
+/**
+ * How a segment came to be:
+ * - `new`: jdesk started the chat with it.
+ * - `outside`: another program did, and jdesk shows a copy.
+ * - `copied`: jdesk continues what was started outside.
+ * - `handed_over`: another agent takes over.
+ */
+export type SegmentStart = "new" | "outside" | "copied" | "handed_over";
+
 /** One thing the thread draws. `key` stays the same while the thing grows. */
 export type ThreadItem =
-  | { type: "segment"; key: string; agent: Agent; isContinued: boolean; startedAt: number }
+  | { type: "segment"; key: string; agent: Agent; start: SegmentStart; startedAt: number }
+  /** The history of the segment above starts part-way. */
+  | { type: "shortened"; key: string }
   | MessageItem
   | { type: "tools"; key: string; toolCalls: ToolCallRow[]; subagentCount: number }
   /** The subagents and child chats of the turn. `comparisons` are the children that share a prompt. */
@@ -137,10 +148,19 @@ function turnItems(loaded: LoadedTurn, rows: ChatRows, { isStopping, keptIDs }: 
   return items;
 }
 
-/** The line where another agent takes over, or where the chat starts. */
-function segmentItem(segment: SegmentRow, previous: SegmentRow | undefined): ThreadItem[] {
-  if (previous?.agent === segment.agent) return [];
-  return [{ type: "segment", key: segment.id, agent: segment.agent, isContinued: previous !== undefined, startedAt: segment.started_at }];
+function segmentStart(segment: SegmentRow, previous: SegmentRow | undefined): SegmentStart {
+  if (segment.source !== "live") return "outside";
+  if (!previous) return "new";
+  return previous.source === "live" ? "handed_over" : "copied";
+}
+
+/** The line where the chat starts, where another agent takes over, or where jdesk continues a chat from outside. */
+function segmentItems(segment: SegmentRow, previous: SegmentRow | undefined): ThreadItem[] {
+  const start = segmentStart(segment, previous);
+  if (start === "handed_over" && previous?.agent === segment.agent) return [];
+  const items: ThreadItem[] = [{ type: "segment", key: segment.id, agent: segment.agent, start, startedAt: segment.started_at }];
+  if (segment.read_short) items.push({ type: "shortened", key: `${segment.id}-shortened` });
+  return items;
 }
 
 interface ThreadOptions {
@@ -166,13 +186,13 @@ export function buildThread(rows: ChatRows, hasOlder: boolean, options: ThreadOp
     const segment = segments.find(candidate => candidate.id === segmentID);
     if (segment && segment !== current) {
       const mayStartFurtherUp = hasOlder && index === 0;
-      if (!mayStartFurtherUp) items.push(...segmentItem(segment, current ?? segments[segments.indexOf(segment) - 1]));
+      if (!mayStartFurtherUp) items.push(...segmentItems(segment, current ?? segments[segments.indexOf(segment) - 1]));
       current = segment;
     }
     if (loaded.turn?.kind === "note") items.push(...noteTurnItems(loaded, loaded.turn, options));
     else items.push(...turnItems(loaded, rows, options));
   });
   const newest = segments.at(-1);
-  if (current && newest && newest !== current) items.push(...segmentItem(newest, current));
+  if (current && newest && newest !== current) items.push(...segmentItems(newest, current));
   return items;
 }

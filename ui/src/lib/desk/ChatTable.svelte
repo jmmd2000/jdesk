@@ -1,14 +1,14 @@
 <script lang="ts">
   import { resolve } from "$app/paths";
-  import { listedChats } from "$lib/chats/groups";
-  import { chatTitle } from "$lib/chats/labels";
+  import { listEntries } from "$lib/chats/listEntries";
   import { formatDuration, formatWhen } from "$lib/chats/times";
   import { describeActivity } from "$lib/chats/waiting";
   import { clock } from "$lib/clock.svelte";
   import AgentMark from "$lib/components/AgentMark.svelte";
+  import Icon from "$lib/components/Icon.svelte";
   import { helper } from "$lib/helper.svelte";
 
-  const chats = $derived(listedChats(helper.rows.listChats(), ""));
+  const entries = $derived(listEntries(helper.rows.listChats(), helper.rows.listUnopenedSessions()));
 </script>
 
 <table>
@@ -16,25 +16,26 @@
     <tr><th class="chat">Chat</th><th class="project">Project</th><th class="now">Now</th><th class="last">Last</th></tr>
   </thead>
   <tbody>
-    {#each chats as chat (chat.id)}
-      {@const activity = describeActivity(chat, helper.rows.openRequests(chat.id)[0])}
-      <tr class={{ outside: chat.origin === "outside" }}>
+    {#each entries as { id, title, agent, projectID, mark, state, lastActivityAt, chat } (id)}
+      {@const activity = chat ? describeActivity(chat, helper.rows.openRequests(id)[0]) : { state: null, detail: "Not opened" }}
+      <tr class={{ outside: mark !== null }}>
         <td class="chat">
           <span class="name">
-            {#if chat.agent}<AgentMark agent={chat.agent} />{/if}
-            <a href={resolve("/chat/[id]", { id: chat.id })}>{chatTitle(chat)}</a>
+            {#if agent}<AgentMark {agent} />{/if}
+            <a href={chat ? resolve("/chat/[id]", { id }) : resolve("/outside/[id]", { id })}>{title}</a>
+            {#if mark}<abbr title="Started outside jdesk"><Icon name="outside" size={14} /></abbr>{/if}
           </span>
         </td>
-        <td class="project">{helper.rows.findProject(chat.project_id)?.name ?? "Unfiled"}</td>
+        <td class="project">{helper.rows.findProject(projectID)?.name ?? "Unfiled"}</td>
         <td class="now">
           {#if activity.state}<b>{activity.state}</b>{/if}
           {activity.detail}
         </td>
         <td class="last">
-          {#if chat.state === "working" && chat.turn_started_at !== null}
+          {#if state === "working" && chat && chat.turn_started_at !== null}
             {formatDuration(clock.now - chat.turn_started_at)}
           {:else}
-            <time datetime={new Date(chat.last_activity_at).toISOString()}>{formatWhen(chat.last_activity_at, clock.minute)}</time>
+            <time datetime={new Date(lastActivityAt).toISOString()}>{formatWhen(lastActivityAt, clock.minute)}</time>
           {/if}
         </td>
       </tr>
@@ -121,6 +122,11 @@
     display: flex;
     align-items: center;
     gap: 10px;
+  }
+
+  abbr {
+    display: grid;
+    color: var(--text-tertiary);
   }
 
   a {
