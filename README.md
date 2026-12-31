@@ -12,6 +12,10 @@ The build has just started. The helper starts with Windows and looks after its o
 - **Notes:** an agent sums up a chat, and the next chat in the project starts with it.
 - **Subagents:** what each one did, also in another agent, with answers to one prompt side by side.
 - **Desk:** every chat in one table, with the ones that wait for an answer first.
+- **Chats from outside:** what was started in a terminal is in the list, can be read as it grows, and continues in a copy.
+- **Search:** the text of every chat, with each result opened at its place.
+- **Archive:** a chat is kept until it is archived or deleted by hand.
+- **Set-up check:** the instructions, skills, MCP servers and push guard of each agent, side by side.
 - **Backups:** the helper copies its database once a day and before every change to its layout.
 - **Starts at sign-in:** a Windows task starts WSL and the helper, with no terminal open.
 - **Status:** `jdesk status` prints sizes, free space, the last backup and anything that needs attention.
