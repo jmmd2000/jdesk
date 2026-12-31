@@ -128,6 +128,8 @@
   }
 
   function handleScroll(): void {
+    // The browser can report a scroll just after another page has taken the chat's place.
+    if (!scroller) return;
     checkFollowing();
     loadOlderNearTop();
   }

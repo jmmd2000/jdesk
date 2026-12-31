@@ -21,6 +21,8 @@
   let linesLeft = $state(0);
 
   function measure(): void {
+    // The browser can report a scroll just after the box has gone.
+    if (!box) return;
     const { lineHeight, paddingBottom } = getComputedStyle(box);
     const hiddenHeight = box.scrollHeight - box.scrollTop - box.clientHeight - parseFloat(paddingBottom);
     linesLeft = Math.max(0, Math.ceil(hiddenHeight / parseFloat(lineHeight)));
