@@ -198,13 +198,15 @@ fn a_chat_on_screen_grows_with_its_session_and_an_unwatched_one_does_not() {
     let updates = pond["updates"].as_array_mut().unwrap();
     updates.extend([done, answers("4", "Still two metres.")]);
     home.write(std::slice::from_ref(&pond));
-    desk.wait_until(|desk| desk.messages(&id).len() == 4);
+    // The row goes out before its text.
+    let last = "agent: Still two metres.";
+    desk.wait_until(|desk| desk.messages(&id).last().is_some_and(|text| text == last));
 
     let calls = desk.rows(&id, "tool_call");
     assert_eq!(calls.len(), 1);
     assert_eq!(calls[0]["status"], "completed");
     assert_eq!(desk.statuses(&id), ["ended", "ended"]);
-    assert_eq!(desk.messages(&id)[3], "agent: Still two metres.");
+    assert_eq!(desk.messages(&id).len(), 4);
 
     follow(&mut desk, Value::Null);
     let updates = pond["updates"].as_array_mut().unwrap();
