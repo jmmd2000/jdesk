@@ -1,30 +1,41 @@
 //! Copies of the database: one before each risky change, and one a day.
 
-use std::fs;
+use std::fs::{self, File};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
-use rusqlite::Connection;
-use rusqlite::backup::Backup;
+use rusqlite::backup::{Backup, StepResult};
+use rusqlite::{Connection, Transaction, TransactionBehavior};
 use time::{Date, Month};
 
 use crate::backup_content::{copy_new_files, delete_old_files, forget_files};
 use crate::database::check_connection;
-use crate::{ContentStore, DataFolder, Database, StoreError};
+use crate::{ContentStore, DataFolder, Database, StopSign, StoreError};
 
 const COPIES_BEFORE_CHANGE: usize = 3;
 const DAILY_COPIES: usize = 3;
+/// How much of the database is copied at once, in pages of 4 KB.
+const PAGES_AT_ONCE: i32 = 256;
 
 /// Copies the open database to `target` with SQLite's online backup, then checks the copy.
-/// `target` appears only once the copy is whole.
-fn copy_database(source: &Connection, target: &Path) -> Result<(), StoreError> {
+/// `target` appears only once the copy is whole. Other connections can write meanwhile.
+fn copy_database(source: &Connection, target: &Path, stop: &StopSign) -> Result<(), StoreError> {
     let partial = target.with_extension("partial");
     if partial.exists() {
         fs::remove_file(&partial).map_err(StoreError::io("delete", &partial))?;
     }
 
     let mut copy = Connection::open(&partial)?;
-    Backup::new(source, &mut copy)?.run_to_completion(256, Duration::from_millis(5), None)?;
+    stop.watch(&mut copy)?;
+    // SQLite starts the copy again after each write of another connection, unless the source holds on to one snapshot.
+    // A snapshot begins with its first read.
+    let snapshot = Transaction::new_unchecked(source, TransactionBehavior::Deferred)?;
+    snapshot.query_row("SELECT COUNT(*) FROM sqlite_schema", [], |_| Ok(()))?;
+    let backup = Backup::new(&snapshot, &mut copy)?;
+    while backup.step(PAGES_AT_ONCE)? != StepResult::Done {
+        stop.pause()?;
+    }
+    drop(backup);
+    drop(snapshot);
     check_connection(&copy)?;
     drop(copy);
 
@@ -44,7 +55,7 @@ pub(crate) fn copy_before_change(
     let mut numbers = numbered_copies(&directory)?;
     let next = numbers.last().map_or(1, |(number, _)| number + 1);
     let target = directory.join(format!("{next:06}-{reason}.sqlite"));
-    copy_database(source, &target)?;
+    copy_database(source, &target, &StopSign::default())?;
     numbers.push((next, target.clone()));
 
     let surplus = numbers.len().saturating_sub(COPIES_BEFORE_CHANGE);
@@ -89,12 +100,15 @@ pub struct DailyBackup {
 ///
 /// The copy is made and checked inside the data folder first, because `target` may be on a Windows drive,
 /// where SQLite's own file locking can't be trusted.
+///
+/// Other connections can write meanwhile. Once the sign is given it fails, and the next backup starts again.
 pub fn run_daily_backup(
     database: &mut Database,
     contents: &ContentStore,
     folder: &DataFolder,
     target: &Path,
     today: Date,
+    stop: &StopSign,
 ) -> Result<DailyBackup, StoreError> {
     fs::create_dir_all(target).map_err(StoreError::io("create", target))?;
     if daily_copies(target)?.is_empty() {
@@ -102,12 +116,17 @@ pub fn run_daily_backup(
     }
 
     let staging = folder.backups().join("staging.sqlite");
-    copy_database(&database.connection, &staging)?;
-    let missing = copy_new_files(database, contents, &staging, target, today)?;
+    copy_database(&database.connection, &staging, stop)?;
+    let missing = copy_new_files(database, contents, &staging, target, today, stop)?;
 
     let copy = target.join(format!("{today}.sqlite"));
     let partial = copy.with_extension("partial");
-    fs::copy(&staging, &partial).map_err(StoreError::io("copy to", &partial))?;
+    let mut whole = File::open(&staging).map_err(StoreError::io("open", &staging))?;
+    if let Err(error) = stop.copy_file(&mut whole, &partial) {
+        // The next backup may have another date, and would leave it.
+        let _ = fs::remove_file(&partial);
+        return Err(error);
+    }
     fs::rename(&partial, &copy).map_err(StoreError::io("rename", &partial))?;
     fs::remove_file(&staging).map_err(StoreError::io("delete", &staging))?;
 
@@ -116,7 +135,7 @@ pub fn run_daily_backup(
         fs::remove_file(&old).map_err(StoreError::io("delete", &old))?;
     }
     if let Some(oldest) = daily_copies(target)?.into_iter().min() {
-        delete_old_files(database, target, oldest)?;
+        delete_old_files(database, target, oldest, stop)?;
     }
     Ok(DailyBackup { copy, missing })
 }
@@ -190,8 +209,9 @@ fn copies_to_delete(mut dates: Vec<Date>) -> Vec<Date> {
 mod tests {
     use proptest::prelude::*;
 
-    use std::fs::File;
-    use std::time::SystemTime;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::thread;
+    use std::time::{Duration, SystemTime};
 
     use jdesk_core::record::Table;
     use serde_json::json;
@@ -320,6 +340,7 @@ mod tests {
             &folder,
             &target,
             date("2026-12-31"),
+            &StopSign::default(),
         )
         .unwrap();
 
@@ -350,6 +371,7 @@ mod tests {
             &folder,
             &target,
             date("2026-12-31"),
+            &StopSign::default(),
         )
         .unwrap();
         run_daily_backup(
@@ -358,6 +380,7 @@ mod tests {
             &folder,
             &target,
             date("2026-12-31"),
+            &StopSign::default(),
         )
         .unwrap();
         assert_eq!(fs::read_dir(&target).unwrap().count(), 1);
@@ -381,7 +404,15 @@ mod tests {
             "2026-12-30",
             "2026-12-31",
         ] {
-            run_daily_backup(&mut database, &contents, &folder, &target, date(day)).unwrap();
+            run_daily_backup(
+                &mut database,
+                &contents,
+                &folder,
+                &target,
+                date(day),
+                &StopSign::default(),
+            )
+            .unwrap();
         }
 
         let mut names: Vec<String> = fs::read_dir(&target)
@@ -450,6 +481,7 @@ mod tests {
                 folder,
                 &self.target,
                 date(day),
+                &StopSign::default(),
             )
             .unwrap()
         }
@@ -526,6 +558,55 @@ mod tests {
         // It is copied if it comes back.
         days.say("lost");
         assert_eq!(days.back_up("2026-12-31").missing, Vec::<String>::new());
+        days.assert_every_copy_restores();
+    }
+
+    #[test]
+    fn a_backup_and_a_chat_write_at_the_same_time() {
+        let mut days = Days::new();
+        // Several times what one step of the backup copies.
+        let text = "a".repeat(200 * 1024);
+        for number in 0..40 {
+            let row = patch(
+                Table::Chat,
+                &format!("large-{number}"),
+                json!({ "folder": text, "origin": "jdesk", "created_at": 1, "last_activity_at": 1 }),
+            );
+            days.database.write(&[row]).unwrap();
+        }
+        for number in 0..60 {
+            days.contents
+                .save(&days.database, format!("{number}").as_bytes(), 1)
+                .unwrap();
+        }
+        days.say("named");
+
+        let stop = StopSign::default();
+        let mut upkeep = Database::open_for_upkeep(&days.folder, &stop).unwrap();
+        let is_over = AtomicBool::new(false);
+        let (contents, folder, target) = (&days.contents, &days.folder, &days.target);
+        let live = &mut days.database;
+        thread::scope(|scope| {
+            scope.spawn(|| {
+                while !is_over.load(Ordering::Relaxed) {
+                    live.write(&[chat("one", 2)]).unwrap();
+                    thread::sleep(Duration::from_millis(2));
+                }
+            });
+            let backup = run_daily_backup(
+                &mut upkeep,
+                contents,
+                folder,
+                target,
+                date("2026-12-31"),
+                &stop,
+            );
+            let later = SystemTime::now() + Duration::from_secs(2 * 60 * 60);
+            let swept = contents.sweep(&mut upkeep, later, &stop);
+            is_over.store(true, Ordering::Relaxed);
+            backup.unwrap();
+            assert_eq!(swept.unwrap(), 60);
+        });
         days.assert_every_copy_restores();
     }
 

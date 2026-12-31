@@ -1,4 +1,4 @@
-//! The one thread that writes to the database, and the news it sends to every client.
+//! The thread that writes the record, and the news it sends to every client.
 
 use std::sync::Arc;
 use std::sync::mpsc::{self, RecvTimeoutError};
@@ -7,14 +7,16 @@ use std::time::{Duration, Instant};
 use jdesk_core::api::{Changed, HelperEvent, HelperMessage};
 use jdesk_core::change::RecordWrite;
 use jdesk_core::record::{Agent, Patch};
-use jdesk_store::{Applied, Database, FoundFile, NewIDs, RecordWriter, Repo, StoreError, Written};
+use jdesk_store::{
+    Applied, ContentStore, Database, FoundFile, NewIDs, RecordWriter, Repo, StoreError, Written,
+};
 use tokio::sync::{broadcast, oneshot};
 use tokio::task::JoinHandle;
 
 use crate::clock;
 use crate::error::HelperError;
+use crate::log::Log;
 use crate::random;
-use crate::upkeep::Upkeep;
 
 /// How many messages a client may be behind before it has to catch up with `changes.since`.
 const BROADCAST_ROOM: usize = 256;
@@ -51,7 +53,6 @@ enum Command {
         ids: NewIDs,
         reply: oneshot::Sender<Result<(), StoreError>>,
     },
-    Upkeep,
     Stop,
 }
 
@@ -59,7 +60,8 @@ enum Command {
 struct Work {
     database: Database,
     record: RecordWriter,
-    upkeep: Upkeep,
+    contents: Arc<ContentStore>,
+    log: Arc<Log>,
     events: broadcast::Sender<Arc<HelperMessage>>,
 }
 
@@ -75,14 +77,16 @@ impl Writer {
     pub fn start(
         database: Database,
         record: RecordWriter,
-        upkeep: Upkeep,
+        contents: Arc<ContentStore>,
+        log: Arc<Log>,
     ) -> (Writer, JoinHandle<Database>) {
         let (commands, received) = mpsc::channel();
         let (events, _) = broadcast::channel(BROADCAST_ROOM);
         let work = Work {
             database,
             record,
-            upkeep,
+            contents,
+            log,
             events: events.clone(),
         };
         let thread = tokio::task::spawn_blocking(move || work.run(&received));
@@ -157,11 +161,6 @@ impl Writer {
         Ok(())
     }
 
-    /// Asks for the background jobs that are due.
-    pub fn run_upkeep(&self) -> Result<(), HelperError> {
-        self.send(Command::Upkeep)
-    }
-
     pub fn stop(&self) -> Result<(), HelperError> {
         self.send(Command::Stop)
     }
@@ -233,9 +232,9 @@ impl Work {
                 let _ = reply.send(result);
             }
             Command::SaveUpload { bytes, reply } => {
-                let contents = &self.upkeep.contents;
                 let at = clock::now_milliseconds();
-                let _ = reply.send(contents.save_upload(&self.database, &bytes, at));
+                let saved = self.contents.save_upload(&self.database, &bytes, at);
+                let _ = reply.send(saved);
             }
             Command::TrustFolder {
                 folder,
@@ -258,14 +257,12 @@ impl Work {
                 }));
             }
             Command::KeepVersion { file, ids, reply } => {
-                let contents = &self.upkeep.contents;
                 let at = clock::now_milliseconds();
-                let kept = self.database.keep_version(contents, &file, ids, at);
+                let kept = self.database.keep_version(&self.contents, &file, ids, at);
                 let _ = reply.send(kept.map(|written| {
                     written.into_iter().for_each(|one| self.announce(one));
                 }));
             }
-            Command::Upkeep => self.upkeep.run(&mut self.database),
             Command::Stop => {}
         }
     }
@@ -274,8 +271,8 @@ impl Work {
         match self.record.save_growing(&mut self.database) {
             Ok(written) => written.into_iter().for_each(|one| self.announce(one)),
             Err(error) => {
-                let log = &self.upkeep.log;
-                log.error(&format!("could not save the text of a message: {error}"));
+                self.log
+                    .error(&format!("could not save the text of a message: {error}"));
             }
         }
     }

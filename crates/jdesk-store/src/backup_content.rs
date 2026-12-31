@@ -10,11 +10,11 @@ use rusqlite::Connection;
 use time::Date;
 
 use crate::content::{NAMED_HASHES, hashes, path_of_hash};
-use crate::{ContentStore, Database, StoreError};
+use crate::{ContentStore, Database, StopSign, StoreError};
 
 /// The folder for content inside the backup folder.
 const FOLDER: &str = "content";
-/// How many files are copied before the table takes note of them. A backup that stops goes on from there.
+/// How many files the table takes note of in one write. A backup that stops goes on from there.
 const FILES_AT_ONCE: usize = 100;
 
 /// Copies each file that the database copy at `copy` names and that the backup folder does not have.
@@ -25,6 +25,7 @@ pub(crate) fn copy_new_files(
     copy: &Path,
     target: &Path,
     today: Date,
+    stop: &StopSign,
 ) -> Result<Vec<String>, StoreError> {
     let named = hashes(&Connection::open(copy)?, NAMED_HASHES, [])?;
     let folder = target.display().to_string();
@@ -43,16 +44,20 @@ pub(crate) fn copy_new_files(
             if copy_file(
                 &contents.path(hash),
                 &path_of_hash(&target.join(FOLDER), hash),
+                stop,
             )? {
                 copied.push(hash.as_str());
             } else {
                 missing.push(hash.to_string());
             }
         }
-        note_named(database, &folder, copied, today)?;
+        note_named(database, &folder, &copied, today)?;
     }
-    let old = named.intersection(&there).map(String::as_str);
-    note_named(database, &folder, old, today)?;
+    let old: Vec<&str> = named.intersection(&there).map(String::as_str).collect();
+    for some in old.chunks(FILES_AT_ONCE) {
+        stop.pause()?;
+        note_named(database, &folder, some, today)?;
+    }
     Ok(missing)
 }
 
@@ -61,6 +66,7 @@ pub(crate) fn delete_old_files(
     database: &Database,
     target: &Path,
     oldest_copy: Date,
+    stop: &StopSign,
 ) -> Result<(), StoreError> {
     let folder = target.display().to_string();
     let oldest_copy = oldest_copy.to_string();
@@ -70,6 +76,7 @@ pub(crate) fn delete_old_files(
         [&folder, &oldest_copy],
     )?;
     for hash in old {
+        stop.pause()?;
         // The row goes first. A crash after it leaves a file too many, and never a row for a file that is gone.
         database.connection.execute(
             "DELETE FROM backup_file WHERE folder = ?1 AND hash = ?2",
@@ -109,10 +116,10 @@ pub fn is_backup_content(path: &Path) -> bool {
         && fs::read_dir(path).is_ok_and(|mut entries| entries.all(is_prefix))
 }
 
-fn note_named<'a>(
+fn note_named(
     database: &mut Database,
     folder: &str,
-    hashes: impl IntoIterator<Item = &'a str>,
+    hashes: &[&str],
     today: Date,
 ) -> Result<(), StoreError> {
     let today = today.to_string();
@@ -131,23 +138,17 @@ fn note_named<'a>(
 
 /// Copies one file, so that it is there under its own name only once it is whole and saved to disk.
 /// Gives false when there is nothing to copy.
-fn copy_file(from: &Path, to: &Path) -> Result<bool, StoreError> {
+fn copy_file(from: &Path, to: &Path, stop: &StopSign) -> Result<bool, StoreError> {
     let partial: PathBuf = to.with_extension("partial");
     if let Some(folder) = to.parent() {
         fs::create_dir_all(folder).map_err(StoreError::io("create", folder))?;
     }
-    match fs::copy(from, &partial) {
-        Ok(_) => {}
-        Err(error) if error.kind() == io::ErrorKind::NotFound && !from.exists() => {
-            return Ok(false);
-        }
-        Err(error) => return Err(StoreError::io("copy to", &partial)(error)),
-    }
-    File::options()
-        .append(true)
-        .open(&partial)
-        .and_then(|file| file.sync_all())
-        .map_err(StoreError::io("save", &partial))?;
+    let mut file = match File::open(from) {
+        Ok(file) => file,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
+        Err(error) => return Err(StoreError::io("open", from)(error)),
+    };
+    stop.copy_file(&mut file, &partial)?;
     fs::rename(&partial, to).map_err(StoreError::io("rename", &partial))?;
     Ok(true)
 }

@@ -70,13 +70,17 @@ flowchart LR
   watch[Artefact watcher] -- "new versions" --> writer
   chat <--> connection["Connection to the agent (acp)"]
   chat -- "writes" --> writer[Writer thread]
-  upkeep[Hourly timer] -- "sweep, backup, check" --> writer
+  upkeep[Upkeep thread] -- "sweep, backup, check" --> database
   writer -- "changed, stream, gone" --> client
   readers --> database[(jdesk.sqlite)]
   writer --> database
 ```
 
-One thread owns the only connection that writes. It takes one command at a time, so each write has its own change number, and every client is told of the writes in that order. A backup and the weekly check run there too, and a write waits until they end.
+The writer thread writes the record. It takes one command at a time, so each write has its own change number, and every client is told of the writes in that order.
+
+The sweep, the backup and the weekly check run on a thread of their own, which starts each hour and ends when they are done. It has a second connection that writes. SQLite lets one connection write at a time, so the upkeep writes in small steps with a pause between them, and copies the database from one snapshot. A chat never waits for a backup. The sweep looks for unused content files first. It then checks each one again, under the lock, before it deletes it.
+
+A stop of the helper asks the upkeep to stop between two steps, and waits 5 seconds at most. A backup that was stopped is made at the next start.
 
 A chat gets its task when it is first asked for something after a start of the helper, and keeps it while it sleeps. The task owns the chat's state. It takes one event at a time and carries out the effects in order. Requests come in on one queue and the agent's events on another. An agent with 256 events waiting is held up until the chat has caught up.
 
@@ -112,7 +116,7 @@ A chat that has been idle for `JDESK_IDLE_MINUTES` goes to sleep too.
 | `log`             | The helper's log file, with a size limit                                                                  |
 | `crash`           | Writes a record of each panic                                                                             |
 | `serve`           | Start-up and the clean stop                                                                               |
-| `upkeep`          | The hourly sweep, the daily backup and the weekly check                                                   |
+| `upkeep`          | The hourly sweep, the daily backup and the weekly check, on a thread of their own                         |
 | `writer`          | The writer thread, and the messages it sends to every client                                              |
 | `chats`           | The supervisor: the task of each chat, the places for chats that are awake, and the tick                  |
 | `acp`             | One connection to one agent: starts the process, opens the session, traces each line and gives its events |
@@ -170,6 +174,7 @@ A chat that has been idle for `JDESK_IDLE_MINUTES` goes to sleep too.
 | `trace`                 | The raw lines of each segment                                        |
 | `read`                  | The read-only connection: pages of rows, and table sizes             |
 | `sizes`                 | Folder sizes and free space                                          |
+| `stop`                  | The sign that asks slow work to stop                                 |
 
 ## What starts the helper
 

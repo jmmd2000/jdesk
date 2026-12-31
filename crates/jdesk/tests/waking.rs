@@ -11,11 +11,13 @@ mod common;
 
 use std::fs;
 use std::path::PathBuf;
+use std::process::Command;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant, SystemTime};
 
 use agent::{Desk, ends, says};
 use serde_json::{Value, json};
+use time::OffsetDateTime;
 
 /// A helper that puts a chat to sleep after two seconds.
 fn sleepy_desk() -> Desk {
@@ -193,6 +195,29 @@ fn a_stop_of_the_helper_ends_the_agents_and_saves_their_turns_as_cut_short() {
     desk.helper.run();
     desk.client = desk.helper.connect();
     assert_eq!(desk.statuses(&id), ["cut_short"]);
+    desk.close();
+}
+
+/// The backup opens a pipe that nobody reads, so it waits for ever.
+#[test]
+fn a_backup_that_hangs_holds_up_no_chat_and_no_stop() {
+    let backup = tempfile::tempdir().unwrap();
+    let day = Duration::from_secs(24 * 60 * 60);
+    for time in [SystemTime::now(), SystemTime::now() + day] {
+        let date = OffsetDateTime::from(time).date();
+        let pipe = backup.path().join(format!("{date}.partial"));
+        assert!(Command::new("mkfifo").arg(pipe).status().unwrap().success());
+    }
+    let folder = backup.path().display().to_string();
+    let mut desk = Desk::open_with(vec![("JDESK_BACKUP", folder)]);
+    let staging = desk.helper.data().join("backups/staging.sqlite");
+    desk.wait_until(|_| staging.exists());
+
+    let id = desk.start_chat(&json!({ "prompts": two_prompts() }), "First");
+    desk.wait_for_state(&id, "idle");
+    let asked_at = Instant::now();
+    desk.helper.stop();
+    assert!(asked_at.elapsed() < Duration::from_secs(15));
     desk.close();
 }
 

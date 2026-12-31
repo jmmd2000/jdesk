@@ -4,7 +4,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use jdesk_store::{ContentStore, DataFolder, Database, MetaKey, RecordWriter};
+use jdesk_store::{ContentStore, DataFolder, Database, MetaKey, RecordWriter, StopSign};
 use tokio::net::UnixListener;
 use tokio::signal::unix::{SignalKind, signal};
 
@@ -26,7 +26,7 @@ use crate::random;
 use crate::readers::Readers;
 use crate::scope::Scopes;
 use crate::status::Program;
-use crate::upkeep::{Upkeep, check_database};
+use crate::upkeep::{Jobs, Upkeep, check_database};
 use crate::writer::Writer;
 
 const LOG_LIMIT_BYTES: u64 = 5 * 1024 * 1024;
@@ -106,13 +106,15 @@ pub async fn serve(config: Config) -> Result<(), HelperError> {
     let contents = Arc::new(ContentStore::new(&folder));
     let mut record = RecordWriter::new(contents.clone());
     record.cut_short_all(&mut database, now)?;
-    let upkeep = Upkeep {
+    let mut upkeep = Upkeep::new(Jobs {
         folder: folder.clone(),
         backup_folder: backup_folder.clone(),
         contents: contents.clone(),
         log: log.clone(),
-    };
-    let (writer, mut writer_thread) = Writer::start(database, record, upkeep);
+        stop: StopSign::default(),
+    });
+    let (writer, mut writer_thread) =
+        Writer::start(database, record, contents.clone(), log.clone());
     let readers = Arc::new(Readers::new(folder.clone()));
     let runtime_folder = std::env::var("XDG_RUNTIME_DIR").unwrap_or_default();
     let chats = Arc::new(Chats::new(Settings {
@@ -174,7 +176,7 @@ pub async fn serve(config: Config) -> Result<(), HelperError> {
         tokio::select! {
             _ = terminate.recv() => break,
             _ = interrupt.recv() => break,
-            _ = upkeep_timer.tick() => writer.run_upkeep()?,
+            _ = upkeep_timer.tick() => upkeep.start_due_jobs(),
             // None of these ends by itself. Without one of them the helper is no use, so it stops and systemd starts it again.
             _ = &mut writer_thread => return Err(HelperError::WriterStopped),
             ended = &mut api_task => return ended.map_err(HelperError::Task),
@@ -188,6 +190,7 @@ pub async fn serve(config: Config) -> Result<(), HelperError> {
     time_task.abort();
     artefacts_task.abort();
     chats.stop().await;
+    upkeep.stop().await;
     writer.stop()?;
     let database = writer_thread.await.map_err(HelperError::Task)?;
     database.clear_meta(MetaKey::RunningSince)?;

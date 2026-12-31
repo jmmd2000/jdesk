@@ -14,6 +14,7 @@ mod projects;
 mod read;
 mod record_writer;
 mod sizes;
+mod stop;
 mod tables;
 #[cfg(test)]
 mod testing;
@@ -32,6 +33,7 @@ pub use projects::Repo;
 pub use read::{ListPlace, OpenRequest, Reader, ResumePoint, TableSize};
 pub use record_writer::{Applied, RecordWriter};
 pub use sizes::{folder_bytes, free_bytes};
+pub use stop::StopSign;
 pub use time::Date;
 pub use trace::{Direction, StoredLine, Trace, TraceFiles, TraceLine, mark_trace_lost};
 pub use write::{LARGEST_WRITE, Written};

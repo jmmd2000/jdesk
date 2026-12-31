@@ -45,6 +45,9 @@ pub enum StoreError {
         source: serde_json::Error,
     },
 
+    #[error("it was asked to stop")]
+    Stopped,
+
     #[error("database: {0}")]
     Database(#[from] rusqlite::Error),
 

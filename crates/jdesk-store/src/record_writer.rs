@@ -437,7 +437,7 @@ mod tests {
     use super::*;
     use crate::content::LARGEST_MESSAGE;
     use crate::testing::{chat, folder, message, queued_prompt, segment, tool_call, turn};
-    use crate::{DataFolder, Reader};
+    use crate::{DataFolder, Reader, StopSign};
 
     struct Store {
         _parent: tempfile::TempDir,
@@ -603,7 +603,10 @@ mod tests {
         assert_eq!((row.content_hash, row.r#final), (None, false));
         // A sweep leaves a text that is still being written.
         let later = SystemTime::now() + Duration::from_secs(9999);
-        store.contents.sweep(&store.database, later).unwrap();
+        store
+            .contents
+            .sweep(&mut store.database, later, &StopSign::default())
+            .unwrap();
 
         store.finish();
         let row = store.message();

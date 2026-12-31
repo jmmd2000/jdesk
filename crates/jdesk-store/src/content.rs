@@ -10,12 +10,14 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime};
 
-use jdesk_core::record::Row;
-use rusqlite::{Connection, Params};
+use jdesk_core::record::{Row, Table};
+use rusqlite::{Connection, Params, Transaction, TransactionBehavior};
 use sha2::{Digest, Sha256};
 
 use crate::folders::create_private_folder;
-use crate::{DataFolder, Database, StoreError};
+use crate::tables::read_rows;
+use crate::write::change_number;
+use crate::{DataFolder, Database, StopSign, StoreError};
 
 /// The most bytes of a tool call's input or output that its row holds. It is also the length of a preview.
 pub(crate) const LARGEST_FIELD: usize = 4 * 1024;
@@ -40,7 +42,16 @@ pub(crate) const NAMED_HASHES: &str = "
     UNION SELECT content_hash FROM artefact_version
     UNION SELECT value ->> 'hash' FROM queued_prompt, json_each(queued_prompt.attachments)";
 
-/// The hashes of the content files that a row names. A new column of hashes goes here and in `NAMED_HASHES`.
+/// The tables whose rows name content files.
+const NAMING_TABLES: [Table; 4] = [
+    Table::Message,
+    Table::ToolCall,
+    Table::ArtefactVersion,
+    Table::QueuedPrompt,
+];
+
+/// The hashes of the content files that a row names. A new column of hashes goes here and in `NAMED_HASHES`, and a new
+/// table goes in `NAMING_TABLES`.
 pub(crate) fn named_hashes(row: &Row) -> Vec<&str> {
     let mut hashes: Vec<&String> = Vec::new();
     match row {
@@ -75,6 +86,13 @@ pub(crate) fn named_hashes(row: &Row) -> Vec<&str> {
 /// The start of a text, as long as a preview may be.
 pub(crate) fn preview(text: &str) -> &str {
     &text[..text.floor_char_boundary(LARGEST_FIELD)]
+}
+
+/// The files that no row named at one moment, which a sweep may delete.
+struct Unused {
+    files: Vec<PathBuf>,
+    /// The number of the last write before that moment.
+    change: i64,
 }
 
 /// The content files of one data folder. Threads share it, because its lock keeps a sweep and a save apart.
@@ -163,39 +181,76 @@ impl ContentStore {
 
     /// Deletes each content file that no row names and that was last saved over an hour before `now`,
     /// or uploaded over a day before it. Gives the number deleted.
-    pub fn sweep(&self, database: &Database, now: SystemTime) -> Result<usize, StoreError> {
-        let _guard = self.lock();
-        let mut in_use = hashes(&database.connection, NAMED_HASHES, [])?;
-        let since_1970 = now
-            .duration_since(SystemTime::UNIX_EPOCH)
-            .unwrap_or_default();
-        let now_milliseconds = i64::try_from(since_1970.as_millis()).unwrap_or(i64::MAX);
-        in_use.extend(hashes(
-            &database.connection,
-            "SELECT hash FROM content WHERE uploaded_at >= ?1",
-            [now_milliseconds - YOUNG_UPLOAD_MILLISECONDS],
-        )?);
-
+    ///
+    /// Chats go on meanwhile. The locks are held for one file at a time.
+    pub fn sweep(
+        &self,
+        database: &mut Database,
+        now: SystemTime,
+        stop: &StopSign,
+    ) -> Result<usize, StoreError> {
+        let unused = self.find_unused(database, now)?;
         let mut deleted = 0;
-        for file in files_under(&self.content)? {
-            let hash = file_name(&file);
-            if in_use.contains(hash) || is_young(&file, now)? {
-                continue;
+        for file in &unused.files {
+            stop.pause()?;
+            if self.delete_unused(database, file, unused.change, now)? {
+                deleted += 1;
             }
-            // The row goes first. A crash after it leaves a file that the next sweep finds.
-            database
-                .connection
-                .execute("DELETE FROM content WHERE hash = ?1", [hash])?;
-            fs::remove_file(&file).map_err(StoreError::io("delete", &file))?;
-            deleted += 1;
         }
 
         for file in files_under(&self.spool)? {
+            let _guard = self.lock();
             if file_name(&file).ends_with(".partial") && !is_young(&file, now)? {
                 fs::remove_file(&file).map_err(StoreError::io("delete", &file))?;
             }
         }
         Ok(deleted)
+    }
+
+    fn find_unused(&self, database: &Database, now: SystemTime) -> Result<Unused, StoreError> {
+        let since_1970 = now
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .unwrap_or_default();
+        let now_milliseconds = i64::try_from(since_1970.as_millis()).unwrap_or(i64::MAX);
+        let snapshot =
+            Transaction::new_unchecked(&database.connection, TransactionBehavior::Deferred)?;
+        let change = change_number(&snapshot)?;
+        let mut in_use = hashes(&snapshot, NAMED_HASHES, [])?;
+        in_use.extend(hashes(
+            &snapshot,
+            "SELECT hash FROM content WHERE uploaded_at >= ?1",
+            [now_milliseconds - YOUNG_UPLOAD_MILLISECONDS],
+        )?);
+        drop(snapshot);
+
+        let mut files = Vec::new();
+        for file in files_under(&self.content)? {
+            if !in_use.contains(file_name(&file)) && !is_young(&file, now)? {
+                files.push(file);
+            }
+        }
+        Ok(Unused { files, change })
+    }
+
+    /// Deletes a file that no row named at the write `change`. Gives false when it has been saved or named since.
+    fn delete_unused(
+        &self,
+        database: &mut Database,
+        file: &Path,
+        change: i64,
+        now: SystemTime,
+    ) -> Result<bool, StoreError> {
+        let _guard = self.lock();
+        let transaction = database.connection.transaction()?;
+        let hash = file_name(file);
+        if is_young(file, now)? || is_named_since(&transaction, hash, change)? {
+            return Ok(false);
+        }
+        // The row goes first. A crash after it leaves a file that the next sweep finds.
+        transaction.execute("DELETE FROM content WHERE hash = ?1", [hash])?;
+        transaction.commit()?;
+        fs::remove_file(file).map_err(StoreError::io("delete", file))?;
+        Ok(true)
     }
 
     /// Where the text of a long message goes while it is still being written.
@@ -261,6 +316,17 @@ pub(crate) fn hashes(
     Ok(hashes)
 }
 
+/// Whether a write after `change` has left a row that names the hash.
+fn is_named_since(connection: &Connection, hash: &str, change: i64) -> Result<bool, StoreError> {
+    for table in NAMING_TABLES {
+        let rows = read_rows(connection, table, "WHERE change > ?1", [change])?;
+        if rows.iter().any(|row| named_hashes(row).contains(&hash)) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 fn add_row(database: &Database, hash: &str, size: u64, at: i64) -> Result<(), StoreError> {
     database.connection.execute(
         "INSERT INTO content (hash, size, first_seen) VALUES (?1, ?2, ?3) ON CONFLICT (hash) DO NOTHING",
@@ -283,9 +349,12 @@ fn refresh(file: &Path) -> Result<bool, StoreError> {
 }
 
 fn is_young(file: &Path, now: SystemTime) -> Result<bool, StoreError> {
-    let modified = fs::metadata(file)
-        .and_then(|metadata| metadata.modified())
-        .map_err(StoreError::io("read the time of", file))?;
+    let modified = match fs::metadata(file).and_then(|metadata| metadata.modified()) {
+        Ok(modified) => modified,
+        // It has just been moved to where it belongs.
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(true),
+        Err(error) => return Err(StoreError::io("read the time of", file)(error)),
+    };
     // A time after `now` gives an error, and such a file is young.
     let age = now.duration_since(modified).unwrap_or_default();
     Ok(age <= YOUNG)
@@ -404,11 +473,21 @@ mod tests {
         let later = SystemTime::now() + HOURS;
 
         database.write(&[name_output("a", None)]).unwrap();
-        assert_eq!(contents.sweep(&database, later).unwrap(), 0);
+        assert_eq!(
+            contents
+                .sweep(&mut database, later, &StopSign::default())
+                .unwrap(),
+            0
+        );
         assert_eq!(contents.read(&first).unwrap(), b"the same output");
 
         database.write(&[name_output("b", None)]).unwrap();
-        assert_eq!(contents.sweep(&database, later).unwrap(), 1);
+        assert_eq!(
+            contents
+                .sweep(&mut database, later, &StopSign::default())
+                .unwrap(),
+            1
+        );
         assert!(matches!(
             contents.read(&first),
             Err(StoreError::ContentMissing(_))
@@ -419,7 +498,7 @@ mod tests {
     #[test]
     fn a_file_whose_row_was_never_saved_goes_after_an_hour() {
         let parent = tempfile::tempdir().unwrap();
-        let (database, contents) = store(&parent);
+        let (mut database, contents) = store(&parent);
         // As a crash leaves it: one file with its content row, one without, and one half written.
         contents.save(&database, b"with a row", 1).unwrap();
         contents.save(&database, b"without a row", 1).unwrap();
@@ -429,10 +508,20 @@ mod tests {
             .unwrap();
         fs::write(contents.spool.join("abc.partial"), "hal").unwrap();
 
-        assert_eq!(contents.sweep(&database, SystemTime::now()).unwrap(), 0);
+        assert_eq!(
+            contents
+                .sweep(&mut database, SystemTime::now(), &StopSign::default())
+                .unwrap(),
+            0
+        );
         assert_eq!(files_under(&contents.content).unwrap().len(), 2);
         let later = SystemTime::now() + HOURS;
-        assert_eq!(contents.sweep(&database, later).unwrap(), 2);
+        assert_eq!(
+            contents
+                .sweep(&mut database, later, &StopSign::default())
+                .unwrap(),
+            2
+        );
         assert!(files_under(&contents.content).unwrap().is_empty());
         assert!(files_under(&contents.spool).unwrap().is_empty());
         assert_eq!(content_rows(&database), 0);
@@ -441,7 +530,7 @@ mod tests {
     #[test]
     fn a_file_that_is_used_again_counts_as_young() {
         let parent = tempfile::tempdir().unwrap();
-        let (database, contents) = store(&parent);
+        let (mut database, contents) = store(&parent);
         let hash = contents.save(&database, b"old", 1).unwrap();
         let file = File::options()
             .append(true)
@@ -450,7 +539,37 @@ mod tests {
         file.set_modified(SystemTime::now() - HOURS).unwrap();
 
         contents.save(&database, b"old", 2).unwrap();
-        assert_eq!(contents.sweep(&database, SystemTime::now()).unwrap(), 0);
+        assert_eq!(
+            contents
+                .sweep(&mut database, SystemTime::now(), &StopSign::default())
+                .unwrap(),
+            0
+        );
+    }
+
+    #[test]
+    fn a_file_that_is_named_or_saved_during_a_sweep_stays() {
+        let parent = tempfile::tempdir().unwrap();
+        let (mut database, contents) = store(&parent);
+        let hashes = ["unused", "named", "saved"].map(|text| {
+            let hash = contents.save(&database, text.as_bytes(), 1).unwrap();
+            let file = File::options().append(true).open(contents.path(&hash));
+            let long_ago = SystemTime::now() - HOURS;
+            file.unwrap().set_modified(long_ago).unwrap();
+            hash
+        });
+        let now = SystemTime::now();
+        let unused = contents.find_unused(&database, now).unwrap();
+        assert_eq!(unused.files.len(), 3);
+
+        database.write(&[name_place(8, &hashes[1])]).unwrap();
+        contents.save(&database, b"saved", 2).unwrap();
+        let mut deleted = |hash: &str| {
+            let file = contents.path(hash);
+            let deleted = contents.delete_unused(&mut database, &file, unused.change, now);
+            deleted.unwrap()
+        };
+        assert_eq!(hashes.map(|hash| deleted(&hash)), [true, false, false]);
     }
 
     #[test]
@@ -459,7 +578,11 @@ mod tests {
         let (mut database, contents) = store(&parent);
         let hash = contents.save(&database, b"swept", 1).unwrap();
         contents
-            .sweep(&database, SystemTime::now() + HOURS)
+            .sweep(
+                &mut database,
+                SystemTime::now() + HOURS,
+                &StopSign::default(),
+            )
             .unwrap();
         let result = database.write(&[name_output("a", Some(&hash))]);
         assert!(matches!(result, Err(StoreError::ContentMissing(_))));
@@ -501,7 +624,7 @@ mod tests {
     #[test]
     fn an_upload_that_no_row_names_stays_for_a_day() {
         let parent = tempfile::tempdir().unwrap();
-        let (database, contents) = store(&parent);
+        let (mut database, contents) = store(&parent);
         let now = SystemTime::now();
         let at = now
             .duration_since(SystemTime::UNIX_EPOCH)
@@ -511,8 +634,18 @@ mod tests {
         contents.save(&database, b"notes", at).unwrap();
         contents.save_upload(&database, b"notes", at).unwrap();
         let hour = Duration::from_secs(60 * 60);
-        assert_eq!(contents.sweep(&database, now + 23 * hour).unwrap(), 0);
-        assert_eq!(contents.sweep(&database, now + 25 * hour).unwrap(), 1);
+        assert_eq!(
+            contents
+                .sweep(&mut database, now + 23 * hour, &StopSign::default())
+                .unwrap(),
+            0
+        );
+        assert_eq!(
+            contents
+                .sweep(&mut database, now + 25 * hour, &StopSign::default())
+                .unwrap(),
+            1
+        );
     }
 
     /// The places that can name a file. Each index is one place.
@@ -589,10 +722,10 @@ mod tests {
                         contents.save(&database, &[content], 1).unwrap();
                     }
                     Action::SweepNow => {
-                        prop_assert_eq!(contents.sweep(&database, SystemTime::now()).unwrap(), 0);
+                        prop_assert_eq!(contents.sweep(&mut database, SystemTime::now(), &StopSign::default()).unwrap(), 0);
                     }
                     Action::SweepLater => {
-                        contents.sweep(&database, SystemTime::now() + HOURS).unwrap();
+                        contents.sweep(&mut database, SystemTime::now() + HOURS, &StopSign::default()).unwrap();
                         let left = files_under(&contents.content).unwrap().len();
                         let named: HashSet<u8> = named_now.iter().flatten().copied().collect();
                         prop_assert_eq!(left, named.len());

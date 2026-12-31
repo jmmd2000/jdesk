@@ -1,8 +1,8 @@
 use std::time::Duration;
 
-use rusqlite::{Connection, OptionalExtension};
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior};
 
-use crate::{DataFolder, StoreError, backup};
+use crate::{DataFolder, StopSign, StoreError, backup};
 
 /// Each entry takes the schema from one version to the next. Never change or remove one: add another.
 const MIGRATIONS: &[&str] = &[
@@ -50,7 +50,9 @@ impl MetaKey {
     }
 }
 
-/// The open database, on the one connection that writes.
+/// The open database, on a connection that writes.
+///
+/// The writer has one and the upkeep has another. SQLite lets one of them write at a time, and the other waits.
 pub struct Database {
     pub(crate) connection: Connection,
 }
@@ -62,11 +64,21 @@ impl Database {
         Database::open_with(folder, MIGRATIONS)
     }
 
+    /// Opens another connection to a database that `open` has brought up to date. It is for slow work: once the sign
+    /// is given, every query on it fails.
+    pub fn open_for_upkeep(folder: &DataFolder, stop: &StopSign) -> Result<Database, StoreError> {
+        let mut database = Database::open(folder)?;
+        stop.watch(&mut database.connection)?;
+        Ok(database)
+    }
+
     fn open_with(folder: &DataFolder, migrations: &[&str]) -> Result<Database, StoreError> {
-        let connection = Connection::open(folder.database_file())?;
+        let mut connection = Connection::open(folder.database_file())?;
         connection.pragma_update(None, "journal_mode", "WAL")?;
         connection.pragma_update(None, "foreign_keys", true)?;
         connection.busy_timeout(Duration::from_secs(5))?;
+        // A transaction that reads first and then writes fails at once if the other connection wrote in between.
+        connection.set_transaction_behavior(TransactionBehavior::Immediate);
 
         let mut database = Database { connection };
         database.migrate(folder, migrations)?;
