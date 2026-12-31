@@ -62,7 +62,7 @@ An alert about several chats opens the Desk. The script looks for the window's l
 
 ## Staying awake
 
-While a chat works and "Keep the PC awake" is on, one copy of `keep-awake.ps1` runs. [Chat states](chat-states.md#phases) says when a chat works, and a chat that waits for an answer does too. The script tells Windows that the system is in use, so the PC does not go to sleep by itself. The screen may still turn off. A sleep that the user asks for goes ahead.
+While a chat works and "Keep the PC awake" is on, one copy of `keep-awake.ps1` runs. [Chat states](chat-states.md#phases) says when a chat works. A chat that only waits for an answer does not count here, so the PC may go to sleep before the user is back. The script tells Windows that the system is in use, so the PC does not go to sleep by itself. The screen may still turn off. A sleep that the user asks for goes ahead.
 
 The helper looks once a second. The script ends when:
 

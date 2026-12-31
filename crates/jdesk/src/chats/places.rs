@@ -31,6 +31,7 @@ pub struct Places {
 
 struct Awake {
     is_working: bool,
+    is_waiting: bool,
     used_at: Instant,
     is_asked_to_sleep: bool,
 }
@@ -112,6 +113,7 @@ impl Places {
         }
         let place = Awake {
             is_working: true,
+            is_waiting: false,
             used_at: Instant::now(),
             // It ends by itself soon, as a chat does that is on its way to sleep.
             is_asked_to_sleep: true,
@@ -144,6 +146,7 @@ impl Places {
         if has_place && self.has_memory() {
             let place = Awake {
                 is_working: true,
+                is_waiting: false,
                 used_at: Instant::now(),
                 is_asked_to_sleep: false,
             };
@@ -190,17 +193,18 @@ impl Places {
             self.give_back(chat_id);
             return;
         }
-        self.stays_awake(chat_id, report.is_working);
+        self.stays_awake(chat_id, report.is_working, report.is_waiting);
     }
 
     /// The chat was asked to sleep and has something to do after all.
     pub fn refuses_to_sleep(&self, chat_id: &str, is_working: bool) {
-        self.stays_awake(chat_id, is_working);
+        self.stays_awake(chat_id, is_working, false);
     }
 
-    fn stays_awake(&self, chat_id: &str, is_working: bool) {
+    fn stays_awake(&self, chat_id: &str, is_working: bool, is_waiting: bool) {
         if let Some(chat) = self.lock().get_mut(chat_id) {
             chat.is_working = is_working;
+            chat.is_waiting = is_waiting;
             chat.used_at = Instant::now();
             chat.is_asked_to_sleep = false;
         }
@@ -245,12 +249,13 @@ impl Places {
         chats
     }
 
-    /// Whether a chat works now. An agent beside the chats doesn't count.
+    /// Whether a chat gets on with something now. One that waits for the user doesn't count, and neither does an agent
+    /// beside the chats.
     pub fn is_chat_working(&self) -> bool {
         let awake = self.lock();
         awake
             .values()
-            .any(|chat| chat.is_working && !chat.is_asked_to_sleep)
+            .any(|chat| chat.is_working && !chat.is_waiting && !chat.is_asked_to_sleep)
     }
 
     fn lock(&self) -> MutexGuard<'_, HashMap<String, Awake>> {
@@ -281,6 +286,7 @@ mod tests {
         Report {
             is_asleep,
             is_working,
+            is_waiting: false,
             status: ChatStatus::Idle,
             queue_held: None,
         }
@@ -369,5 +375,19 @@ mod tests {
             Err(ChatError::LowMemory)
         ));
         assert!(places.awake().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_chat_that_waits_for_an_answer_gets_on_with_nothing() {
+        let (places, _) = places(|| None);
+        places.take("one").await.unwrap();
+        assert!(places.is_chat_working());
+        let waiting = Report {
+            is_waiting: true,
+            ..report(false, true)
+        };
+        places.report("one", waiting);
+        assert!(!places.is_chat_working());
+        assert!(places.awake()[0].is_working);
     }
 }

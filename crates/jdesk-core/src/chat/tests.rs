@@ -844,6 +844,7 @@ fn a_prompt_that_comes_during_a_cancel_waits_with_a_reason() {
     let report = Report {
         is_asleep: false,
         is_working: false,
+        is_waiting: false,
         status: ChatStatus::Idle,
         queue_held: Some(HoldReason::Cancelled),
     };
