@@ -279,9 +279,9 @@ function partMethods(record: FakeRecord, turns: FakeTurns, news: News): Handlers
       summaries.updateProject(projectID);
       return done;
     },
-    "chat.prompt": ({ chat_id: chatID, prompt_id: promptID, text, attachments }) => {
+    "chat.prompt": ({ chat_id: chatID, prompt_id: promptID, text, attachments, into_turn: intoTurn }) => {
       outside.goOn(chatID);
-      turns.submit(chatID, { promptID, text, attachments: checkAttachments(attachments) });
+      turns.submit(chatID, { promptID, text, attachments: checkAttachments(attachments), intoTurn });
       return done;
     },
     "outside.refresh": () => outside.refresh(),

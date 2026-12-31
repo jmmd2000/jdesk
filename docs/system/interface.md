@@ -241,11 +241,14 @@ Enter sends and Shift+Enter starts a new line. On a touch screen Enter starts a 
 
 Each message has an ID, a UUID made in the interface. It goes as `prompt_id` with `chat.prompt` and `chat.start`, and is the same when the message is sent again. A message that was changed, or that is sent after one that arrived, gets a new one. For a new chat only what was typed and picked counts, because the defaults can change between two tries. The helper leaves out a repeat: `chat.prompt` answers as it did before, and `chat.start` answers with the chat that the first try started. When the connection is lost before the answer, the box keeps the message and says that it may not have been sent.
 
-The helper holds the queue. A message sent while a turn runs waits there and shows over the box.
+The helper holds the queue. A message sent while a turn runs shows over the box until it is in the thread. By the setting "While an agent works" it goes into the turn or waits for its end, and Alt+Enter does the other. The browser keeps the setting, in `lib/preferences.svelte.ts`. An agent that takes no message in a turn gets each one after it. [Chat states](chat-states.md#a-message-for-the-turn-that-runs) has the rules.
 
 ```mermaid
 stateDiagram-v2
-  [*] --> Waiting: sent while a turn runs
+  [*] --> GoesIn: sent into the turn
+  [*] --> Waiting: sent for after the turn
+  GoesIn --> Sent: the agent starts its next step
+  GoesIn --> Waiting: the agent didn't take it
   Waiting --> Sent: the turn ends well
   Waiting --> Held: the turn fails, is stopped or is cut short
   Held --> Sent: Send

@@ -10,6 +10,8 @@ import type { FakeRecord } from "./record.ts";
 // "command" asks for approval, "choose" asks a question, "wait" runs until it is stopped, and "fail" ends badly. A slash command and the files of a message are named in the reply.
 
 const wordInterval = 60;
+/** How long an agent takes to start its next step. */
+const stepDelay = 1_500;
 /** The whole row of a growing reply is sent once for this many words. */
 const wordsPerSave = 3;
 /** Long enough to be seen. A real agent stops in under a second. */
@@ -60,14 +62,27 @@ export class FakeTurns {
   }
 
   /** Puts a message in the queue. One that comes again with the same ID is left out. */
-  submit(chatID: string, prompt: { promptID?: string | null; text: string; attachments: Attachment[] }): void {
+  submit(chatID: string, prompt: { promptID?: string | null; text: string; attachments: Attachment[]; intoTurn?: boolean | null }): void {
     const { text, attachments } = prompt;
     const promptID = prompt.promptID ?? this.newID("prompt");
     if (this.submitted.has(promptID)) return;
     this.submitted.set(promptID, chatID);
-    const { queue } = this.record.findChat(chatID);
-    this.record.updateChat(chatID, { queue: [...queue, { id: promptID, text, attachments, goes_in: false }], last_activity_at: Date.now() });
+    const { queue, state } = this.record.findChat(chatID);
+    const goesIn = prompt.intoTurn === true && state !== "idle" && state !== "stopping" && !text.startsWith("/");
+    this.record.updateChat(chatID, { queue: [...queue, { id: promptID, text, attachments, goes_in: goesIn }], last_activity_at: Date.now() });
+    if (goesIn) setTimeout(() => this.takeMessages(chatID), stepDelay);
     this.sendNext(chatID);
+  }
+
+  /** The agent starts its next step, and puts what it was given before that in the thread. */
+  private takeMessages(chatID: string): void {
+    const turnID = this.record.findRunningTurn(chatID)?.id;
+    if (turnID === undefined) return;
+    const { queue } = this.record.findChat(chatID);
+    const taken = queue.filter(prompt => prompt.goes_in);
+    if (taken.length === 0) return;
+    this.record.updateChat(chatID, { queue: queue.filter(prompt => !prompt.goes_in) });
+    for (const { id, text, attachments } of taken) this.saveMessage(chatID, turnID, { id, role: "user", text, attachments });
   }
 
   removePrompt(chatID: string, promptID: string): void {
@@ -83,8 +98,9 @@ export class FakeTurns {
   }
 
   /** Puts a whole message at the end of a chat. */
-  private saveMessage(chatID: string, turnID: string, { role, text, attachments = [] }: Pick<MessageRow, "role" | "text"> & { attachments?: Attachment[] }): void {
-    const row = { id: `${turnID}-${role}`, turn_id: turnID, chat_id: chatID, position: this.record.nextPosition(chatID), role, subagent_id: null, text, attachments, final: true };
+  private saveMessage(chatID: string, turnID: string, message: Pick<MessageRow, "role" | "text"> & { id?: string; attachments?: Attachment[] }): void {
+    const { id = turnID, role, text, attachments = [] } = message;
+    const row = { id: `${id}-${role}`, turn_id: turnID, chat_id: chatID, position: this.record.nextPosition(chatID), role, subagent_id: null, text, attachments, final: true };
     this.record.save({ table: "message", row });
   }
 
@@ -232,10 +248,11 @@ export class FakeTurns {
   private closeTurn(chatID: string, ending: { status: TurnRow["status"]; error?: string }): void {
     const turn = this.record.findRunningTurn(chatID);
     if (!turn) return;
+    if (ending.status === "ended") this.takeMessages(chatID);
     this.endCalls(turn.id);
     this.record.save({ table: "turn", row: { ...turn, status: ending.status, error: ending.error ?? null } });
-    const { queue } = this.record.findChat(chatID);
-    this.record.updateChat(chatID, { state: "idle", turn_started_at: null, last_activity_at: Date.now(), queue_held: ending.status !== "ended" && queue.length > 0 });
+    const queue = this.record.findChat(chatID).queue.map(prompt => ({ ...prompt, goes_in: false }));
+    this.record.updateChat(chatID, { queue, state: "idle", turn_started_at: null, last_activity_at: Date.now(), queue_held: ending.status !== "ended" && queue.length > 0 });
     this.sendNext(chatID);
   }
 }

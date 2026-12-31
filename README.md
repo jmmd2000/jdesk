@@ -6,7 +6,7 @@ The build is under way. The parts under In progress are not ready to use yet.
 
 ## Features
 
-- **Chats:** messages, a queue while the agent works, approvals, questions and a way to stop a turn, in Claude Code, Codex and Antigravity.
+- **Chats:** messages, a message into the turn that runs or after it, approvals, questions and a way to stop a turn, in Claude Code, Codex and Antigravity.
 - **Message box:** one picker for every agent's models, effort levels, slash commands, images, files and `@` file names.
 - **Diagrams:** a Mermaid block in a reply is drawn, and a Markdown block is shown as a document.
 - **Subagents:** a map of who started whom, with each one's time, its prompt, its work and its answer.

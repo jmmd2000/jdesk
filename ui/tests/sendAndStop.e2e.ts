@@ -14,6 +14,7 @@ async function startTurn(page: Page): Promise<void> {
 }
 
 test("a second click on Send doesn't stop the turn, and Stop still does", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("whileWorking", "wait"));
   await startTurn(page);
   await page.getByLabel("Message", { exact: true }).fill("Then ring the bell.");
   await page.waitForTimeout(pause);
@@ -28,6 +29,27 @@ test("a second click on Send doesn't stop the turn, and Stop still does", async 
   await page.mouse.click(place.x, place.y);
   await expect(page.getByRole("button", { name: "Stopping" })).toBeVisible();
   await page.getByRole("button", { name: "Remove" }).click();
+  await expect(page.getByRole("button", { name: "Stopping" })).toHaveCount(0);
+});
+
+test("a message goes into the turn that runs, and Alt Enter lets it wait", async ({ page }) => {
+  await startTurn(page);
+  const box = page.getByLabel("Message", { exact: true });
+  const waiting = page.getByRole("region", { name: "Waiting to send" });
+  await box.fill("Ring the bell too.");
+  await page.keyboard.press("Enter");
+  await expect(waiting).toContainText(/Goes in at the next step:\s*Ring the bell too\./);
+  await expect(waiting.getByRole("button", { name: "Remove" })).toHaveCount(0);
+  await expect(page.locator("main .prompt").last()).toContainText("Ring the bell too.");
+
+  await box.fill("Then sweep the stairs.");
+  await page.keyboard.press("Alt+Enter");
+  await expect(waiting).toContainText(/Waiting to send:\s*Then sweep the stairs\./);
+  await waiting.getByRole("button", { name: "Remove" }).click();
+  await page.waitForTimeout(pause);
+  await page.getByRole("button", { name: "Stop", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Stopping" })).toBeVisible();
+  // The next test finds the chat with nothing running.
   await expect(page.getByRole("button", { name: "Stopping" })).toHaveCount(0);
 });
 

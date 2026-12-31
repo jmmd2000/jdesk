@@ -1,9 +1,10 @@
 <script lang="ts">
+  import { whileWorking } from "$lib/preferences.svelte";
   import { shortcutLabel, shortcutRows } from "$lib/shortcuts";
 </script>
 
 <dl>
-  {#each shortcutRows as { label, names } (label)}
+  {#each shortcutRows(whileWorking.current === "now") as { label, names } (label)}
     <div>
       <dt>{label}</dt>
       {#each names as name (name)}<dd><kbd>{shortcutLabel(name)}</kbd></dd>{/each}

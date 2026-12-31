@@ -41,7 +41,7 @@
 </script>
 
 {#each items as item (item.key)}
-  <div class={item.type} data-wanted={item.key === (wantedKey ?? wantedMessageKey) ? "" : undefined}>
+  <div class={[item.type, { isInTurn: item.type === "prompt" && item.isInTurn }]} data-wanted={item.key === (wantedKey ?? wantedMessageKey) ? "" : undefined}>
     {#if item.type === "segment"}
       <SegmentLine agent={item.agent} before={item.before} start={item.start} startedAt={item.startedAt} />
     {:else if item.type === "shortened"}
@@ -75,6 +75,11 @@
   .segment,
   .prompt {
     margin-top: 72px;
+  }
+
+  /* A message that went into a turn starts no new one. */
+  .prompt.isInTurn {
+    margin-top: 32px;
   }
 
   /* The line of the chat's start belongs to the prompt under it. */

@@ -168,7 +168,7 @@ test("messages held after a failed turn are removed or sent, and a turn is stopp
   await page.getByRole("button", { name: "Send" }).click();
   await expect(page.getByText("watch-tide --station 4")).toBeVisible();
   await page.getByLabel("Message").fill("Then ring the bell.");
-  await page.getByRole("button", { name: "Send" }).click();
+  await page.keyboard.press("Alt+Enter");
   await expect(page.getByRole("region", { name: "Waiting to send" })).toBeVisible();
   await page.getByRole("button", { name: "Stop" }).click();
   await expect(page.locator("main").getByText("Stopping")).toBeVisible();

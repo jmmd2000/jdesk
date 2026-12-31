@@ -132,7 +132,8 @@ export class HelperActions {
     return reply.chat_id;
   }
 
-  async sendPrompt(chatID: string, message: SentMessage): Promise<void> {
+  /** With `into_turn` it goes into the turn that runs, if the agent takes it. */
+  async sendPrompt(chatID: string, message: SentMessage & { into_turn: boolean }): Promise<void> {
     await this.client.request("chat.prompt", { chat_id: chatID, ...message });
   }
 

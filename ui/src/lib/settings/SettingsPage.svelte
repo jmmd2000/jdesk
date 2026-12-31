@@ -6,6 +6,7 @@
   import { agentList } from "$lib/composer/agentList.svelte";
   import { helper } from "$lib/helper.svelte";
   import { loadingChoice, type LoadingChoice } from "$lib/loading/loadingChoice.svelte";
+  import { whileWorking } from "$lib/preferences.svelte";
   import { screen } from "$lib/screen.svelte";
   import SetUpSection from "$lib/setUp/SetUpSection.svelte";
   import TopBar from "$lib/shell/TopBar.svelte";
@@ -26,6 +27,11 @@
     { value: "system", name: "System" },
     { value: "light", name: "Light" },
     { value: "dark", name: "Dark" },
+  ];
+
+  const waysWhileWorking: { value: "now" | "wait"; name: string }[] = [
+    { value: "now", name: "Send now" },
+    { value: "wait", name: "Wait for the turn" },
   ];
 
   const loadingChoices: { value: LoadingChoice; name: string }[] = [
@@ -63,6 +69,7 @@
       <AgentsSection hasSubagents={saved.settings.subagents_in_other_agents ?? true} />
       <AlertsSection chosen={saved.settings.alerts} />
       <SettingsSection title="Chats">
+        <SettingRow label="While an agent works"><Segments label="While an agent works" options={waysWhileWorking} value={whileWorking.current} onpick={way => whileWorking.pick(way)} /></SettingRow>
         <LimitField label="Sleep after" unit="minutes" limit={saved.idle_minutes} most={minutesInWeek} change={idle_minutes => void helperSettings.change({ idle_minutes })} />
         <LimitField label="Awake at once" unit="chats" limit={saved.live_limit} most={20} change={live_limit => void helperSettings.change({ live_limit })} />
         <SettingRow label="Read older chats">

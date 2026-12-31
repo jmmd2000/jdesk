@@ -145,6 +145,12 @@ function workInOrder(messages: MessageRow[], toolCalls: ToolCallRow[], writes: A
   return items;
 }
 
+/** Marks each prompt after the first one of a turn, which went into it while it ran. */
+function markPromptsInTurn(items: ThreadItem[]): ThreadItem[] {
+  const first = items.find(item => item.type === "prompt");
+  return items.map(item => (item.type === "prompt" && item !== first ? { ...item, isInTurn: true } : item));
+}
+
 function turnItems(loaded: LoadedTurn, rows: ChatRows, { isStopping, keptIDs }: ThreadOptions): ThreadItem[] {
   const { id, turn, messages, toolCalls, approvals, questions } = loaded;
   // A subagent can outlive its turn. What it does then is in a later one.
@@ -177,11 +183,13 @@ function turnItems(loaded: LoadedTurn, rows: ChatRows, { isStopping, keptIDs }: 
   }
   // What an answer was sent as is on the line of its question already. What a turn of the kind `summary` was asked is not the user's.
   const isUnneeded = (message: MessageRow) => (turn?.kind === "answer" || turn?.kind === "summary") && message.role === "user";
-  const items = workInOrder(
-    messages.filter(message => message.subagent_id === null && !isUnneeded(message)),
-    finished,
-    writes,
-    placed
+  const items = markPromptsInTurn(
+    workInOrder(
+      messages.filter(message => message.subagent_id === null && !isUnneeded(message)),
+      finished,
+      writes,
+      placed
+    )
   );
   items.push(...artefactItems(id, rows.artefacts));
   for (const toolCall of running) items.push({ type: "runningTool", key: toolCall.id, toolCall, writes });

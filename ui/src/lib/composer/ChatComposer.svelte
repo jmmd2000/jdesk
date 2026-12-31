@@ -11,6 +11,7 @@
   import { Handover } from "$lib/handover/handover.svelte";
   import HandoverCard from "$lib/handover/HandoverCard.svelte";
   import type { ChatRow } from "$lib/messages/rows";
+  import { whileWorking } from "$lib/preferences.svelte";
   import { chatCopies } from "$lib/outside/chatCopies.svelte";
   import OpenElsewhere from "$lib/outside/OpenElsewhere.svelte";
   import { FolderTrust } from "$lib/trust/folderTrust.svelte";
@@ -84,10 +85,11 @@
   }
 
   /** The message stays in the box while another program has the chat open. */
-  async function send(message: NewMessage): Promise<boolean> {
+  async function send(message: NewMessage, isOtherWay: boolean): Promise<boolean> {
     isRefused = false;
+    const into_turn = (whileWorking.current === "now") !== isOtherWay;
     try {
-      return await startTurn(() => helper.actions.sendPrompt(chat.id, { ...message, prompt_id: draftFor(chat.id).promptID(message) }));
+      return await startTurn(() => helper.actions.sendPrompt(chat.id, { ...message, prompt_id: draftFor(chat.id).promptID(message), into_turn }));
     } catch (error) {
       if (!hasCode(error, "open_elsewhere")) throw error;
       isRefused = true;

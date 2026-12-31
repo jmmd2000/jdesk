@@ -17,13 +17,16 @@ const shortcuts = {
   commands: { key: "/" },
   lastMessage: { key: "ArrowUp" },
   dropLastMessage: { key: "ArrowDown" },
+  send: { key: "Enter" },
+  sendOtherWay: { key: "Enter", hasAlt: true },
   leaveBox: { key: "Escape" },
   list: { key: "?" },
 } satisfies Record<string, Shortcut>;
 
 export type ShortcutName = keyof typeof shortcuts;
 
-export const shortcutRows: { label: string; names: ShortcutName[] }[] = [
+/** `isSentNow` says what a message does that is sent while an agent works. Another key sends it the other way. */
+export const shortcutRows = (isSentNow: boolean): { label: string; names: ShortcutName[] }[] => [
   { label: "Search", names: ["search"] },
   { label: "Next chat", names: ["nextChat"] },
   { label: "Previous chat", names: ["previousChat"] },
@@ -31,6 +34,8 @@ export const shortcutRows: { label: string; names: ShortcutName[] }[] = [
   { label: "Allow, deny", names: ["allow", "deny"] },
   { label: "Files, commands", names: ["files", "commands"] },
   { label: "Last message, empty box", names: ["lastMessage", "dropLastMessage"] },
+  { label: "Send", names: ["send"] },
+  { label: isSentNow ? "Send after the turn" : "Send into the turn", names: ["sendOtherWay"] },
   { label: "Leave the message box", names: ["leaveBox"] },
   { label: "Shortcuts", names: ["list"] },
 ];
@@ -44,7 +49,7 @@ export function isShortcut(event: PressedKeys, name: ShortcutName): boolean {
   return (event.ctrlKey || event.metaKey) === hasControl && event.altKey === hasAlt && !(hasAlt && event.shiftKey);
 }
 
-const keyNames: Record<string, string> = { ArrowDown: "↓", ArrowUp: "↑", Escape: "Esc" };
+const keyNames: Record<string, string> = { ArrowDown: "↓", ArrowUp: "↑", Enter: "Enter", Escape: "Esc" };
 
 /** The keys as they are shown, such as "Ctrl K". */
 export function shortcutLabel(name: ShortcutName): string {
