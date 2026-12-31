@@ -15,6 +15,8 @@ const shortcuts = {
   deny: { key: "n" },
   files: { key: "@" },
   commands: { key: "/" },
+  lastMessage: { key: "ArrowUp" },
+  dropLastMessage: { key: "ArrowDown" },
   leaveBox: { key: "Escape" },
   list: { key: "?" },
 } satisfies Record<string, Shortcut>;
@@ -28,6 +30,7 @@ export const shortcutRows: { label: string; names: ShortcutName[] }[] = [
   { label: "Next chat that needs you", names: ["nextWaitingChat"] },
   { label: "Allow, deny", names: ["allow", "deny"] },
   { label: "Files, commands", names: ["files", "commands"] },
+  { label: "Last message, empty box", names: ["lastMessage", "dropLastMessage"] },
   { label: "Leave the message box", names: ["leaveBox"] },
   { label: "Shortcuts", names: ["list"] },
 ];

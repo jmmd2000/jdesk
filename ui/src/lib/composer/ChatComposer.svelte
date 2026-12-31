@@ -1,5 +1,6 @@
 <script lang="ts">
   import { agentNames } from "$lib/chats/labels";
+  import { lastMessage } from "$lib/chats/lastMessage";
   import { modeOptions } from "$lib/chats/modes";
   import { withSession, type PickedModel } from "$lib/chats/models";
   import { isOpenElsewhere, waitingMessages } from "$lib/chats/queue";
@@ -145,6 +146,7 @@
       agent={chat.agent}
       folder={chat.folder}
       {hasFocus}
+      lastMessage={lastMessage(chat, rows)}
       {send}
       bind:problem
       bind:this={composer}

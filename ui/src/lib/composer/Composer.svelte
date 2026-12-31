@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, tick, type Snippet } from "svelte";
+  import { canDropRecalled, recallMessage } from "$lib/chats/lastMessage";
   import Button from "$lib/components/Button.svelte";
   import Icon from "$lib/components/Icon.svelte";
   import AttachmentChip from "$lib/components/AttachmentChip.svelte";
@@ -21,6 +22,8 @@
     folder: string;
     /** The box is ready to type in when it appears. A touch screen is left out, because its keyboard would cover the chat. */
     hasFocus: boolean;
+    /** What the up arrow puts in the empty box. */
+    lastMessage?: string | null;
     /** What went wrong with something other than sending. */
     problem?: string | null;
     /** Returns false when the message was not sent and there is nothing to say about it. */
@@ -29,7 +32,7 @@
     actions?: Snippet;
   }
 
-  let { draftKey, placeholder, commands, agent, folder, hasFocus, problem = $bindable(null), send, pickers, actions }: Props = $props();
+  let { draftKey, placeholder, commands, agent, folder, hasFocus, lastMessage = null, problem = $bindable(null), send, pickers, actions }: Props = $props();
 
   // A box belongs to one chat for as long as it exists.
   // svelte-ignore state_referenced_locally
@@ -42,6 +45,8 @@
   let fileField: HTMLInputElement;
   let suggestions = $state<Suggestions>();
   let isDragging = $state(false);
+  /** The last message, once it was put in the box. */
+  let recalled = $state<string | null>(null);
   const listID = $props.id();
   const isTouch = matchMedia("(pointer: coarse)").matches;
 
@@ -67,6 +72,7 @@
       const isSent = await send({ text, attachments });
       if (!isSent) return;
       draft.forgetPromptID();
+      recalled = null;
       // What was typed or added while the message was on its way stays.
       if (draft.text.trim() === text) draft.text = "";
       draft.remove(attachments);
@@ -127,15 +133,34 @@
 
   function handleInput(): void {
     readCursor();
+    if (draft.text === "") recalled = null;
     // The same words typed again in an empty box are a new message.
     if (draft.text === "" && draft.attachments.length === 0) draft.forgetPromptID();
   }
 
-  async function placeSuggestion(newText: string, newCursor: number): Promise<void> {
+  async function placeText(newText: string, newCursor: number): Promise<void> {
     draft.text = newText;
     await tick();
     box.setSelectionRange(newCursor, newCursor);
     readCursor();
+  }
+
+  /** The up arrow brings the last message back, and the down arrow takes it out again. Returns true when the key did one of them. */
+  function handleRecallKey(event: KeyboardEvent): boolean {
+    if (event.shiftKey || event.isComposing) return false;
+    const state = { text: draft.text, hasFiles: draft.attachments.length > 0 || draft.isAdding, isCursorAtEnd: box.selectionStart === draft.text.length, recalled };
+    if (isShortcut(event, "lastMessage")) {
+      const text = recallMessage(state, lastMessage);
+      if (text === null) return false;
+      recalled = text;
+      void placeText(text, text.length);
+      return true;
+    }
+    if (!isShortcut(event, "dropLastMessage") || !canDropRecalled(state)) return false;
+    recalled = null;
+    draft.forgetPromptID();
+    void placeText("", 0);
+    return true;
   }
 
   /**
@@ -143,7 +168,7 @@
    * Escape leaves the box, so the keys of an approval work.
    */
   function handleKey(event: KeyboardEvent): void {
-    if (suggestions?.handleKey(event)) {
+    if (suggestions?.handleKey(event) || handleRecallKey(event)) {
       event.preventDefault();
       return;
     }
@@ -159,7 +184,8 @@
 
 {#if problem}<p role="alert">{problem}</p>{/if}
 <div class={["box", { dragging: isDragging }]} style:--agent-colour={agent ? `var(--agent-${agent})` : null}>
-  {#if isFocused}<Suggestions text={draft.text} {cursor} {commands} {agent} {folder} {listID} bind:activeID pick={placeSuggestion} bind:this={suggestions} />{/if}
+  <!-- A message that came back is whole, so nothing in it is suggested for. -->
+  {#if isFocused && draft.text !== recalled}<Suggestions text={draft.text} {cursor} {commands} {agent} {folder} {listID} bind:activeID pick={placeText} bind:this={suggestions} />{/if}
   {#if draft.attachments.length > 0}
     <ul>
       {#each draft.attachments as attachment (attachment)}

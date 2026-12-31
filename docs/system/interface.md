@@ -191,6 +191,7 @@ A chat's menu in the top bar archives, restores or deletes it. A chat that works
 
 - An archived chat is out of the chat list and the Desk. It can be read and takes no messages until it is restored.
 - A right click on a chat in the list opens the same menu as the three dots beside its title: rename it, copy its folder's path, archive it or delete it. A title that is typed stays until it is emptied, and the agent's own title then comes back.
+- "Archived" with "Undo" shows for 6 seconds after a chat was archived, and longer while it is pointed at or has the focus. Chats that are archived meanwhile join it, and "Undo" brings them all back. `passingMessages` shows one such message at a time, in a place that a screen reader follows.
 - "Archive" in the left dock lists the archived chats, the last one first.
 - Deleting asks first. The helper then sends `gone` for the chat and for each chat that its turns started. The session of a chat from outside gets `hidden`, so it is not listed again.
 
@@ -229,7 +230,7 @@ A message leads to `/chat/[id]?message=<id>&position=<number>`. The chat loads o
 
 ## Messages
 
-Enter sends and Shift+Enter starts a new line. On a touch screen Enter starts a new line. Escape leaves the box. The text and the files of a message box are kept while another screen is open, and lost with the page.
+Enter sends and Shift+Enter starts a new line. On a touch screen Enter starts a new line. Escape leaves the box. In an empty box the up arrow brings back the last message that is loaded, to change and send as a new one. The down arrow empties the box again while that text is unchanged. The text and the files of a message box are kept while another screen is open, and lost with the page.
 
 Each message has an ID, a UUID made in the interface. It goes as `prompt_id` with `chat.prompt` and `chat.start`, and is the same when the message is sent again. A message that was changed, or that is sent after one that arrived, gets a new one. For a new chat only what was typed and picked counts, because the defaults can change between two tries. The helper leaves out a repeat: `chat.prompt` answers as it did before, and `chat.start` answers with the chat that the first try started. When the connection is lost before the answer, the box keeps the message and says that it may not have been sent.
 
