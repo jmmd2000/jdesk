@@ -68,7 +68,7 @@ test("a word is searched for, and a result opens at its place far above the load
   await page.getByLabel("Find").fill("Found 3 callers");
   await page.getByRole("region", { name: "Messages" }).getByRole("link").click();
   await expect(page.getByText("Found 3 callers:")).toBeVisible();
-  await expect(page.getByRole("button", { name: /^Find callers/ })).toBeInViewport();
+  await expect(page.getByRole("button", { name: /Find callers/ })).toBeInViewport();
   expect(problems).toEqual([]);
 });
 

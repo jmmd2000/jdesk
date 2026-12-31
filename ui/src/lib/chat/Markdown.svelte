@@ -1,12 +1,24 @@
 <script lang="ts">
   import { renderMarkdown } from "$lib/chats/markdown";
+  import Diagram from "./Diagram.svelte";
+  import MarkdownDocument from "./MarkdownDocument.svelte";
 
   /** A document has larger headings than a reply. */
   let { text, isDocument = false }: { text: string; isDocument?: boolean } = $props();
 </script>
 
-<!-- eslint-disable-next-line svelte/no-at-html-tags -- renderMarkdown cleans the HTML -->
-<div class={{ isDocument }}>{@html renderMarkdown(text)}</div>
+<div class={{ isDocument }}>
+  {#each renderMarkdown(text) as part, index (index)}
+    {#if part.type === "html"}
+      <!-- eslint-disable-next-line svelte/no-at-html-tags -- renderMarkdown cleans the HTML -->
+      {@html part.html}
+    {:else if part.type === "diagram"}
+      <Diagram source={part.source} />
+    {:else}
+      <MarkdownDocument source={part.source} />
+    {/if}
+  {/each}
+</div>
 
 <style>
   div {

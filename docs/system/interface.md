@@ -126,7 +126,7 @@ Each message is checked with its schema. A message or a row that fails is report
 - Messages, tool calls and subagents are held only for chats that have been opened. Approvals and questions are held for every chat, because `chats.list` brings the open ones for the Desk. Artefacts are too, for the gallery. So are notes: `chats.list` brings the newest note of each chat.
 - A changed row from before the loaded pages is held and stays out of the thread until its page is loaded.
 - `chat.changes` brings every tool call of a chat that changed a file, however old. The Changes panel shows them all, and the thread waits for their page.
-- `chat.subagents` brings every subagent of a chat, however old, with its place and last lines and without its messages and calls. `chat.history` brings the subagents of the turns in its page.
+- `chat.subagents` brings every subagent of a chat, however old, with its place and without its messages and calls. `chat.history` brings the subagents of the turns in its page.
 - `chat.artefacts` brings a chat's artefacts with all their versions, and `artefacts.list` those of every chat, page by page. Neither has a file's content.
 - `stream` adds text to a reply at an offset. Text already held is ignored. Text past the end of the copy held is dropped, and the next `changed` brings the whole row.
 - A chat's `generation` goes up when the chat is rebuilt or deleted. `gone` says so, or `changes.since` in the row of a rebuilt chat and in `gone` for a deleted one, which is acted on after the last page. The chat's rows are dropped except its own, which holds the messages that wait. Then `chat.history` is asked for again, and after it `chats.list`, for older open approvals and the note. `unknown_chat` means that the chat was deleted, and its own row goes too.
@@ -271,16 +271,16 @@ A new chat in a project shows the project's newest note over the message box, fr
 
 ## Subagents
 
-A lane holds the work of one subagent. It has the subagent's title, kind, state and time, and opens to its messages and calls in the order they came. The call that started it, which has the same `agent_tool_id`, is not drawn beside it.
+A lane holds the work of one subagent. Closed, it has the subagent's title, model, state and time, and one line: what it does now, or the first line of its answer. With several lanes in a turn, a bar in each shows when it worked. Open, it has the prompt, the work in the order it came, and the answer. A subagent without a title is named by the first line of its prompt. The call that started it, which has the same `agent_tool_id`, is not drawn beside it.
 
-| Agent       | What it reports                       | What the lane holds                  |
-| ----------- | ------------------------------------- | ------------------------------------ |
-| Claude Code | A child session, started by a call    | The prompt, the calls and the answer |
-| Codex       | A child session, with no call named   | The prompt, the calls and the answer |
-| Antigravity | The subagent's calls, and no messages | The calls                            |
+| Agent       | What it reports                        | What the lane holds                  |
+| ----------- | -------------------------------------- | ------------------------------------ |
+| Claude Code | A child session, started by a call     | The prompt, the calls and the answer |
+| Codex       | A child session, with no call named    | The prompt, the calls and the answer |
+| Antigravity | The prompt and the calls, and no reply | The prompt and the calls             |
 
 - An approval or a question of a subagent is a card in the chat, with the subagent's title on it.
-- The Subagents panel lists every subagent of the open chat with its last three lines. A link leads to the lane, and loads older pages until its turn is in.
+- The Subagents panel lists every subagent of the open chat, with the same line as its lane. Of one from before the loaded pages it has no line. A link leads to the lane, and loads older pages until its turn is in.
 
 ### Children in other agents
 
@@ -372,7 +372,18 @@ An open chat is marked as seen up to its latest change, when its turn has ended 
 
 ## Markdown
 
-`renderMarkdown` is the only code that turns an agent's text into HTML. It draws with marked and cleans with DOMPurify, which allows a short list of tags and no attributes but a link's address and a list's first number.
+`renderMarkdown` is the only code that turns an agent's text into HTML. It splits the text into parts, because two kinds of code block are drawn by a component of their own:
+
+| Block                        | Drawn as                                   |
+| ---------------------------- | ------------------------------------------ |
+| ` ```mermaid `               | A Mermaid diagram                          |
+| ` ```markdown ` or ` ```md ` | The Markdown in it, as a document in a box |
+
+Each has a button that shows its source. A block is drawn once its closing fence is there, so one that still arrives shows as code. A diagram with a fault shows the fault and its source.
+
+Mermaid is loaded with the first diagram. It draws SVG without a DOM, in `drawDiagram`, and DOMPurify then takes out links, pictures, styles, classes and IDs. The colours are CSS properties, so a diagram follows the theme.
+
+The rest `renderMarkdown` draws with marked and cleans with DOMPurify, which allows a short list of tags and no attributes but a link's address and a list's first number.
 
 - HTML in a reply is shown as text.
 - A reply that can't be drawn, such as one nested too deep, is shown whole as plain text.

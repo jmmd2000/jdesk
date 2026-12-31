@@ -228,18 +228,33 @@ test("the clouds stand still when the PC asks for less motion", async ({ page })
   await expect.poll(read).not.toBe(drawn);
 });
 
+test("a diagram and a document in a reply are drawn, and a diagram's own scripts and addresses do nothing", async ({ page }) => {
+  await page.goto(`/chat/${chatIDs.diagrams}`);
+  const diagrams = page.getByRole("img", { name: "Diagram" });
+  await expect(diagrams).toHaveCount(4);
+  await expect(page.locator("figure").getByRole("heading", { name: "When an alert fails" })).toBeVisible();
+  await expect(page.getByText(/^The diagram has a fault/)).toHaveCount(1);
+  await expect(page.locator("figure a, figure img, figure image, figure foreignObject")).toHaveCount(0);
+  expect(await diagrams.evaluateAll(drawn => drawn.some(diagram => /url\(|example\.com/.test(diagram.outerHTML)))).toBe(false);
+  await expectNoSidewaysScroll(page);
+
+  await page.getByRole("button", { name: "Source" }).last().click();
+  await expect(page.getByText("# When an alert fails")).toBeVisible();
+  expect(problems).toEqual([]);
+});
+
 test("a favourite model is at the top of the picker, also after a reload", async ({ page }) => {
   await page.goto(`/chat/${chatIDs.guide}`);
   const names = page.getByRole("menuitemradio");
   await page.getByRole("button", { name: /^Model:/ }).click();
-  await expect(names.first()).not.toHaveText("Haiku 5.5");
-  await page.getByRole("menuitemradio", { name: "Haiku 5.5" }).focus();
+  await expect(names.first()).not.toHaveText("GPT-5 Codex");
+  await page.getByRole("menuitemradio", { name: "GPT-5 Codex" }).focus();
   await page.keyboard.press("f");
-  await expect(names.first()).toContainText("Haiku 5.5");
+  await expect(names.first()).toContainText("GPT-5 Codex");
   await page.reload();
   await page.getByRole("button", { name: /^Model:/ }).click();
-  await expect(names.first()).toContainText("Haiku 5.5");
-  await page.getByRole("menuitemcheckbox", { name: "Favourite Haiku 5.5" }).click({ force: true });
+  await expect(names.first()).toContainText("GPT-5 Codex");
+  await page.getByRole("menuitemcheckbox", { name: "Favourite GPT-5 Codex" }).click({ force: true });
   await expect(page.getByText("Favourites")).toBeHidden();
   expect(problems).toEqual([]);
 });
@@ -328,7 +343,7 @@ test("a subagent's lane is opened from the panel, and a child's from the thread"
     .getByRole("region", { name: "Subagents" })
     .getByRole("link", { name: /Find callers/ })
     .click();
-  await expect(page.getByRole("button", { name: /^Find callers/ })).toBeInViewport();
+  await expect(page.getByRole("button", { name: /Find callers/ })).toBeInViewport();
   await expect(page.getByText("Search sendAlert in src/")).toBeVisible();
   await expectNoSidewaysScroll(page);
 

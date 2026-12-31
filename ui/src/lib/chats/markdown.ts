@@ -1,5 +1,5 @@
 import DOMPurify, { type Config } from "dompurify";
-import { Marked } from "marked";
+import { Marked, type Token, type Tokens } from "marked";
 
 const allowedTags = [
   ...["p", "br", "hr", "h1", "h2", "h3", "h4", "h5", "h6", "blockquote", "ul", "ol", "li", "pre", "code"],
@@ -45,18 +45,58 @@ function checkLinks(fragment: DocumentFragment): void {
   }
 }
 
-function drawMarkdown(source: string): string {
+function drawTokens(tokens: Token[]): string {
   const template = document.createElement("template");
-  template.innerHTML = DOMPurify.sanitize(markdown.parse(source, { async: false }), cleaning);
+  template.innerHTML = DOMPurify.sanitize(markdown.parser(tokens), cleaning);
   checkLinks(template.content);
   return template.innerHTML;
 }
 
-/** Draws an agent's Markdown as HTML that is safe to put in the page. Text that can't be drawn, such as when it is nested too deep, is shown as it is. */
-export function renderMarkdown(source: string): string {
+/** A piece of an agent's text: HTML that is safe to put in the page, the source of a Mermaid diagram, or a Markdown document of its own. */
+export type MarkdownPart = { type: "html"; html: string } | { type: "diagram" | "document"; source: string };
+
+const drawnLanguages: Record<string, "diagram" | "document"> = { mermaid: "diagram", markdown: "document", md: "document" };
+
+/** Whether the last line of a code block is its closing fence. The one of a reply that still arrives is missing. */
+function isClosed({ raw }: Tokens.Code): boolean {
+  const fence = /^ {0,3}(`{3,}|~{3,})/.exec(raw)?.[1];
+  const lines = raw.trimEnd().split("\n");
+  const last = lines[lines.length - 1].trim();
+  return fence !== undefined && lines.length > 1 && last.startsWith(fence) && last.replaceAll(fence[0], "") === "";
+}
+
+function readPart(token: Token): Exclude<MarkdownPart, { type: "html" }> | null {
+  if (token.type !== "code") return null;
+  const code = token as Tokens.Code;
+  const type = drawnLanguages[code.lang?.trim().toLowerCase() ?? ""];
+  return type && isClosed(code) ? { type, source: code.text } : null;
+}
+
+function splitMarkdown(source: string): MarkdownPart[] {
+  const parts: MarkdownPart[] = [];
+  let run: Token[] = [];
+  const endRun = () => {
+    if (run.length > 0) parts.push({ type: "html", html: drawTokens(run) });
+    run = [];
+  };
+  for (const token of markdown.lexer(source)) {
+    const part = readPart(token);
+    if (part) {
+      endRun();
+      parts.push(part);
+    } else {
+      run.push(token);
+    }
+  }
+  endRun();
+  return parts;
+}
+
+/** Draws an agent's Markdown. Text that can't be drawn, such as when it is nested too deep, is shown as it is. */
+export function renderMarkdown(source: string): MarkdownPart[] {
   try {
-    return drawMarkdown(source);
+    return splitMarkdown(source);
   } catch {
-    return `<p>${escapeHTML(source).replaceAll("\n", "<br>")}</p>`;
+    return [{ type: "html", html: `<p>${escapeHTML(source).replaceAll("\n", "<br>")}</p>` }];
   }
 }

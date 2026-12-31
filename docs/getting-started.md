@@ -146,5 +146,6 @@ Read docs/getting-started.md and set up jdesk for me. Follow its section "For an
 3. **Propose the changes.** Say which skills to link, which instructions file to share and which MCP servers are missing from an agent. Point out a skill that names one agent's own tools, and an instructions file with `@file` lines.
 4. **Make the changes** the user said yes to, one at a time.
 5. **Build and start jdesk** as in [Trying it without installing](#trying-it-without-installing). Give the user the start address. Don't open it yourself, because it works only once.
-6. **Check the result.** `JDESK_INSTANCE=dev cargo run -p jdesk -- status` lists the programs and adapters it found. Ask the user to start a chat with each agent and type `/`, to see that the skills are there.
-7. **Report** what changed, how to undo each change, and what is left for the user, such as a sign-in.
+6. **Tell the agents what a chat can draw,** if the user wants it: a line in the shared instructions file that says replies are drawn as Markdown, and a ` ```mermaid ` block as a diagram.
+7. **Check the result.** `JDESK_INSTANCE=dev cargo run -p jdesk -- status` lists the programs and adapters it found. Ask the user to start a chat with each agent and type `/`, to see that the skills are there.
+8. **Report** what changed, how to undo each change, and what is left for the user, such as a sign-in.

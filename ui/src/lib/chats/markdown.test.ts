@@ -4,7 +4,9 @@ import { renderMarkdown } from "./markdown";
 
 function draw(source: string): HTMLElement {
   const holder = document.createElement("div");
-  holder.innerHTML = renderMarkdown(source);
+  holder.innerHTML = renderMarkdown(source)
+    .map(part => (part.type === "html" ? part.html : ""))
+    .join("");
   return holder;
 }
 
@@ -50,5 +52,30 @@ describe("renderMarkdown", () => {
     const link = draw(`[label](${address})`).querySelector("a");
     expect(link?.getAttribute("href") === address).toBe(opens);
     expect(draw(`[label](${address})`).textContent.trim()).toBe("label");
+  });
+});
+
+describe("the parts of a text", () => {
+  const types = (source: string) => renderMarkdown(source).map(part => part.type);
+
+  test("a diagram and a document are parts of their own, with the text around them", () => {
+    const parts = renderMarkdown("Before\n\n```mermaid\npie\n```\n\nBetween\n\n````md\n# Plan\n\n```js\n1\n```\n````");
+    expect(parts.map(part => (part.type === "html" ? part.html.trim() : [part.type, part.source]))).toEqual([
+      "<p>Before</p>",
+      ["diagram", "pie"],
+      "<p>Between</p>",
+      ["document", "# Plan\n\n```js\n1\n```"],
+    ]);
+  });
+
+  test("a block that still arrives, or is in another language, stays code", () => {
+    expect(types("```mermaid\nflowchart LR\n  A --> B")).toEqual(["html"]);
+    expect(types("````md\n```js\n1\n```")).toEqual(["html"]);
+    expect(types("```js\n1\n```")).toEqual(["html"]);
+  });
+
+  test("a link in one part finds its address in another", () => {
+    const [first] = renderMarkdown("[Guide][1]\n\n```mermaid\npie\n```\n\n[1]: https://example.com/guide");
+    expect(first).toMatchObject({ html: expect.stringContaining('href="https://example.com/guide"') as string });
   });
 });
