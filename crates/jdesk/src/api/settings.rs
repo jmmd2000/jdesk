@@ -46,6 +46,7 @@ pub async fn call(api: &Api, request: &RequestMessage) -> Result<Value, ApiError
             api.chats
                 .set_limits(idle, place.limits.live_limit(&settings));
             api.chats.read_older_chats(settings.reads_older_chats());
+            api.windows.choose(settings);
             api.writer.tell(HelperEvent::SettingsChanged);
             result::<SettingsSetParams>(api, &Done {})
         }

@@ -51,6 +51,7 @@ The interface talks only to the helper. The helper uses the two libraries, and t
 - [One turn](flows/one-turn.md): the steps of a prompt, its reply and an approval, and what happens when a chat wakes.
 - [Handover](flows/handover.md): how a chat goes on with another agent, and the text that goes with it.
 - [Chats from outside](flows/outside-chats.md): how a chat from a terminal is listed, read, followed and continued in a copy.
+- [Alerts and staying awake](alerts.md): which news becomes a Windows alert, where a click leads, and what keeps the PC awake.
 - [The window](window.md): how the Windows window finds the helper, signs in and treats links.
 - [Config](config.md): every environment variable, the instances and what the data folder holds.
 - [Operations](operations.md): local set-up, running the helper, installing and uninstalling, rebuilding a chat, updating an adapter, commands, the commit hooks and the tests.

@@ -197,6 +197,10 @@ const newChatSettings = z.object({
 });
 export type NewChatSettings = z.infer<typeof newChatSettings>;
 
+/** The news of a chat that becomes a Windows alert. */
+const alertSettings = z.object({ needs_answer: z.boolean(), finished: z.boolean(), failed: z.boolean() });
+export type AlertSettings = z.infer<typeof alertSettings>;
+
 /**
  * - `is_on`: false when no summary is written, shown or sent.
  * - `model`: writes them, so the text of a chat goes to it.
@@ -205,7 +209,7 @@ export type NewChatSettings = z.infer<typeof newChatSettings>;
 const summarySettings = z.object({ is_on: z.boolean(), model: z.object({ agent, model: z.string().nullable() }), is_automatic: z.boolean() });
 export type SummarySettings = z.infer<typeof summarySettings>;
 
-/** `read_older_chats` is null until the user has turned it on or off, and it counts as on then. */
+/** `keep_awake` keeps the PC awake while a chat works. `read_older_chats` is null until the user has turned it on or off, and it counts as on then. */
 const settings = z.object({
   new_chat: newChatSettings,
   summaries: summarySettings,
@@ -213,6 +217,8 @@ const settings = z.object({
   idle_minutes: z.number().nullable(),
   live_limit: z.number().nullable(),
   read_older_chats: z.boolean().nullable(),
+  keep_awake: z.boolean(),
+  alerts: alertSettings,
 });
 export type Settings = z.infer<typeof settings>;
 

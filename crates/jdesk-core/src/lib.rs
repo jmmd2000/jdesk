@@ -2,6 +2,7 @@
 
 pub mod adapter;
 pub mod agent;
+pub mod alert;
 pub mod antigravity;
 pub mod api;
 pub mod artefact;

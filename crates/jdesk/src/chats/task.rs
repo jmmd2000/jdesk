@@ -1164,8 +1164,7 @@ impl ChatTask {
                     self.services.writer.record(writes, write.at).await?;
                 }
             }
-            // Nothing shows an alert yet.
-            Effect::Alert(_) => {}
+            Effect::Alert(alert) => self.services.windows.tell(&self.id, alert),
             Effect::Report(report) => self.report(report).await?,
         }
         Ok(())

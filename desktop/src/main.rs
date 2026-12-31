@@ -6,18 +6,39 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, PoisonError};
 use std::thread;
 
-use jdesk_window::{Destination, Problem, Windows, connect, destination};
+use jdesk_window::{
+    Destination, Place, Problem, Windows, connect, destination, is_interface, waiting_count,
+};
+use tauri::image::Image;
 use tauri::webview::NewWindowResponse;
-use tauri::{AppHandle, Manager, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri::{
+    AppHandle, Manager, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, include_image,
+};
+use tauri_plugin_deep_link::DeepLinkExt;
 use tauri_plugin_window_state::StateFlags;
 
 const WINDOW: &str = "main";
+/// The pictures for the taskbar icon, for one chat that waits up to ten and more.
+const COUNTS: [Image<'_>; 10] = [
+    include_image!("icons/count-1.png"),
+    include_image!("icons/count-2.png"),
+    include_image!("icons/count-3.png"),
+    include_image!("icons/count-4.png"),
+    include_image!("icons/count-5.png"),
+    include_image!("icons/count-6.png"),
+    include_image!("icons/count-7.png"),
+    include_image!("icons/count-8.png"),
+    include_image!("icons/count-9.png"),
+    include_image!("icons/count-more.png"),
+];
 
 /// What the window knows of the helper.
 #[derive(Default)]
 struct Helper {
     /// The port the window is signed in to. The token is not kept.
     port: Mutex<Option<u16>>,
+    /// The page to open once the window is signed in.
+    place: Mutex<Option<Place>>,
     is_connecting: AtomicBool,
 }
 
@@ -29,12 +50,22 @@ impl Helper {
     fn set_port(&self, port: u16) {
         *self.port.lock().unwrap_or_else(PoisonError::into_inner) = Some(port);
     }
+
+    fn set_place(&self, place: Place) {
+        *self.place.lock().unwrap_or_else(PoisonError::into_inner) = Some(place);
+    }
+
+    fn take_place(&self) -> Option<Place> {
+        let mut place = self.place.lock().unwrap_or_else(PoisonError::into_inner);
+        place.take()
+    }
 }
 
 fn main() -> tauri::Result<()> {
     let size_and_place = StateFlags::SIZE | StateFlags::POSITION | StateFlags::MAXIMIZED;
     tauri::Builder::default()
-        // It has to be the first plugin, so that a second start ends before anything else runs.
+        // It has to be the first plugin, so that a second start ends before anything else runs. It passes the link of
+        // that start on to the plugin for links.
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
             if let Err(error) = bring_to_front(app) {
                 eprintln!("could not bring the window to the front: {error}");
@@ -45,9 +76,19 @@ fn main() -> tauri::Result<()> {
                 .with_state_flags(size_and_place)
                 .build(),
         )
+        .plugin(tauri_plugin_deep_link::init())
         .manage(Helper::default())
         .setup(|app| {
             open_window(app.handle())?;
+            if let Some(place) = app.deep_link().get_current()?.and_then(first_place) {
+                app.state::<Helper>().set_place(place);
+            }
+            let for_links = app.handle().clone();
+            app.deep_link().on_open_url(move |event| {
+                if let Some(place) = first_place(event.urls()) {
+                    start_opening(&for_links, place);
+                }
+            });
             start_connecting(app.handle());
             Ok(())
         })
@@ -77,9 +118,46 @@ fn open_window(app: &AppHandle) -> tauri::Result<()> {
             if let Err(error) = window.set_title(&title) {
                 eprintln!("could not change the title: {error}");
             }
+            if let Err(error) = window.set_overlay_icon(count_picture(waiting_count(&title))) {
+                eprintln!("could not change the taskbar icon: {error}");
+            }
         })
         .build()?;
     window.show()
+}
+
+/// `None` takes the picture off.
+fn count_picture(count: usize) -> Option<Image<'static>> {
+    let last = COUNTS.len() - 1;
+    let index = count.checked_sub(1)?;
+    COUNTS.into_iter().nth(index.min(last))
+}
+
+fn first_place(links: Vec<Url>) -> Option<Place> {
+    links.iter().find_map(|link| Place::read(link.as_str()))
+}
+
+/// Opens a page on a thread of its own, because the window's address is asked of the thread that calls this.
+fn start_opening(app: &AppHandle, place: Place) {
+    let app = app.clone();
+    thread::spawn(move || {
+        if let Err(error) = open_place(&app, place) {
+            eprintln!("could not open the page of an alert: {error}");
+        }
+    });
+}
+
+fn open_place(app: &AppHandle, place: Place) -> tauri::Result<()> {
+    let Some(window) = app.get_webview_window(WINDOW) else {
+        return Ok(());
+    };
+    let page = window.url()?;
+    if is_interface(&page, app.state::<Helper>().port()) {
+        return window.navigate(place.asked_of(&page));
+    }
+    app.state::<Helper>().set_place(place);
+    start_connecting(app);
+    Ok(())
 }
 
 fn bring_to_front(app: &AppHandle) -> tauri::Result<()> {
@@ -142,7 +220,8 @@ fn show_helper(app: &AppHandle) -> tauri::Result<()> {
     match connect(&Windows) {
         Ok(address) => {
             app.state::<Helper>().set_port(address.port());
-            window.navigate(address.url().clone())
+            let place = app.state::<Helper>().take_place();
+            window.navigate(address.url_to(place.as_ref()))
         }
         Err(problem) => show_problem(&window, &problem),
     }

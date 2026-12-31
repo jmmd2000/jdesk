@@ -81,6 +81,7 @@ export const replySchemas = {
   "backup.setFolder": backupSetFolderReply,
   "backup.run": doneReply,
   "backup.access": backupAccessReply,
+  "screen.set": doneReply,
   "agents.check": doneReply,
   "outside.refresh": outsideRefreshReply,
   "outside.read": outsideReadReply,

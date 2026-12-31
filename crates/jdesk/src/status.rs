@@ -44,6 +44,9 @@ pub struct Status {
     /// The chats whose agent is running. An older helper says nothing of them.
     #[serde(default)]
     pub chats: Vec<LiveChat>,
+    /// Why alerts can't be sent. An older helper sends none.
+    #[serde(default)]
+    pub alerts_problem: Option<String>,
 }
 
 fn yes() -> bool {
@@ -69,10 +72,11 @@ pub struct Program {
     pub path: Option<String>,
 }
 
-/// What the helper found on the PC when it started.
+/// What the helper found on the PC.
 pub struct Found {
     pub programs: Vec<Program>,
     pub adapters: Vec<InstalledAdapter>,
+    pub alerts_problem: Option<String>,
 }
 
 impl Status {
@@ -128,6 +132,7 @@ impl Status {
             programs: found.programs,
             adapters: found.adapters,
             chats,
+            alerts_problem: found.alerts_problem,
         })
     }
 
@@ -166,6 +171,9 @@ impl Status {
             if adapter.version.is_none() {
                 warnings.push(format!("{} is not installed.", adapter.package));
             }
+        }
+        if let Some(problem) = &self.alerts_problem {
+            warnings.push(format!("Alerts can't be sent: {problem}."));
         }
         warnings
     }
@@ -344,6 +352,7 @@ mod tests {
                 path: Some("/usr/bin/node".to_string()),
             }],
             chats: Vec::new(),
+            alerts_problem: None,
         }
     }
 

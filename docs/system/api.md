@@ -11,14 +11,14 @@ At most 128 connections are open at once, WebSockets included. One more waits un
 
 ## Routes
 
-| Route                  | Needs the cookie                            | Answers                                                                                                                      |
-| ---------------------- | ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| `GET /health`          | No                                          | `{ status, version, gitSHA, builtAt }` after `select 1`. 503 with `status: "unhealthy"` when that fails                      |
-| `GET /start?token=...` | No                                          | Swaps a one-time token for the cookie and the page secret, and redirects to `/#page_secret=...`. 403 for a used or old token |
-| `POST /content`        | Yes, and the page secret in `X-Page-Secret` | Keeps the bytes for a prompt and answers `{ hash }`. See [Attachments](#attachments)                                         |
-| `GET /content/<hash>`  | Yes                                         | One content file. An image has its own type, and anything else is `application/octet-stream`. 404 for an unknown hash        |
-| `/api`                 | Yes                                         | The WebSocket. 401 with no cookie                                                                                            |
-| Anything else          | No                                          | A file of the built interface, or its page when there is no such file                                                        |
+| Route                  | Needs the cookie                            | Answers                                                                                                                                                                                                                  |
+| ---------------------- | ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `GET /health`          | No                                          | `{ status, version, gitSHA, builtAt }` after `select 1`. 503 with `status: "unhealthy"` when that fails                                                                                                                  |
+| `GET /start?token=...` | No                                          | Swaps a one-time token for the cookie and the page secret, and redirects to `/#page_secret=...`. `&to=` names the Desk or a chat to open instead of `/`, and any other place is passed over. 403 for a used or old token |
+| `POST /content`        | Yes, and the page secret in `X-Page-Secret` | Keeps the bytes for a prompt and answers `{ hash }`. See [Attachments](#attachments)                                                                                                                                     |
+| `GET /content/<hash>`  | Yes                                         | One content file. An image has its own type, and anything else is `application/octet-stream`. 404 for an unknown hash                                                                                                    |
+| `/api`                 | Yes                                         | The WebSocket. 401 with no cookie                                                                                                                                                                                        |
+| Anything else          | No                                          | A file of the built interface, or its page when there is no such file                                                                                                                                                    |
 
 A second port shows the pages that agents make. See [Artefacts](artefacts.md#html-pages).
 
@@ -84,6 +84,7 @@ The first message must be `hello`. After an error to it, the helper closes the s
 | `backup.setFolder`      | `folder`                                                                                                    | `old_folder`                                                      |
 | `backup.run`            | None                                                                                                        | Nothing                                                           |
 | `backup.access`         | None                                                                                                        | `others`                                                          |
+| `screen.set`            | `chat_id` or null                                                                                           | Nothing                                                           |
 | `agents.check`          | `agent`                                                                                                     | Nothing                                                           |
 | `setup.get`             | Nothing                                                                                                     | `agents`                                                          |
 | `outside.archive`       | `id`                                                                                                        | Nothing                                                           |
@@ -178,7 +179,8 @@ A folder is a full path, or one that starts with `~`.
 What the user has chosen for every window.
 
 - **`settings.get`** gives `settings` as they were saved, and the two limits that count now. A limit names the environment variable that sets it, and that variable wins over the settings. `backup` has the folder of the daily backup, how much is in it, its free space, when the last one was made and why it failed. `older_chats` says how many of the chats from outside are read, and is null until the agents have been asked for them. `older_chats` has how many of the chats from outside are read, and is null until the agents have been asked for them.
-- **`settings.set`** replaces them all and counts at once, also for the chats that are awake. A limit out of range gets `bad_params`. `settings.new_chat` is for the client: it puts it in `chat.start`, and the helper adds nothing to a chat by itself.
+- **`settings.set`** replaces them all and counts at once, also for the chats that are awake. A limit out of range gets `bad_params`. `settings.new_chat` is for the client: it puts it in `chat.start`, and the helper adds nothing to a chat by itself. `settings.alerts` has a switch for each kind of [alert](alerts.md), and `settings.keep_awake` is for staying awake. All are on until they are turned off.
+- **`screen.set`** names the chat that the user looks at: on screen, in a window with the focus. No alert comes for it. Null means none. It counts until the connection closes.
 - **`backup.setFolder`** has the backups go to another folder, once it has passed the checks. `folder` is a Linux path or a Windows one, and null is the one inside the data folder. A folder that can't be used gets `backup_folder_refused`, with the reason in words.
 - **`backup.run`** makes a backup, also with the daily one off. The reply comes at once. `is_running` in `settings.get` says how it goes, and `settings_changed` that it has started or ended.
 - **`backup.access`** gives the other Windows accounts that can open the folder. It is null when that can't be told.

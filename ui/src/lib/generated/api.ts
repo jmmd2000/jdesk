@@ -56,6 +56,7 @@ export interface Methods {
   "backup.setFolder": { params: BackupSetFolderParams; result: BackupSetFolderReply };
   "backup.run": { params: BackupRunParams; result: Done };
   "backup.access": { params: BackupAccessParams; result: BackupAccessReply };
+  "screen.set": { params: ScreenSetParams; result: Done };
   "agents.check": { params: AgentsCheckParams; result: Done };
   "setup.get": { params: SetupGetParams; result: SetupGetReply };
 }
@@ -719,6 +720,17 @@ export type Settings = {
   live_limit: number | null;
   /** Whether the messages of the chats from outside are read in the background. They are when it is null. */
   read_older_chats: boolean | null;
+  /** Whether the PC stays awake while a chat works. */
+  keep_awake: boolean;
+  alerts: AlertSettings;
+};
+
+/** Which news of a chat becomes a Windows alert. */
+export type AlertSettings = {
+  needs_answer: boolean;
+  finished: boolean;
+  /** Also for a turn that has stalled. */
+  failed: boolean;
 };
 
 /** What a new chat starts with. A client puts it in `chat.start`. */
@@ -779,6 +791,12 @@ export type ChosenModel = {
 
 /** What an agent may do without asking, under one name for every agent. */
 export type SharedMode = "ask" | "edits" | "auto" | "full" | "plan";
+
+/** Says which chat the user is looking at, so no alert comes for it. It counts until the connection closes. */
+export type ScreenSetParams = {
+  /** Null when no chat is on screen, and when the window does not have the focus. */
+  chat_id: string | null;
+};
 
 /** Has an agent open a session with no prompt, to see whether its sign-in works. `agents.list` then has the answer. */
 export type AgentsCheckParams = { agent: Agent };

@@ -17,4 +17,6 @@ test("a chat counts once while it waits for an answer, and not when it is archiv
 test("the page's title has a number only when a chat waits", () => {
   expect(pageTitle("Desk", 0)).toBe("Desk · jdesk");
   expect(pageTitle("Desk", 2)).toBe("(2) Desk · jdesk");
+  expect(pageTitle("(3) sheds", 0)).not.toMatch(/^\(/);
+  expect(pageTitle("(3) sheds", 1)).toBe("(1) (3) sheds · jdesk");
 });

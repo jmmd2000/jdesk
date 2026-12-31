@@ -120,6 +120,11 @@ impl ChatState {
             || matches!(self.phase, Phase::Starting { .. })
     }
 
+    /// Whether everything waits for an answer of the user's.
+    fn is_waiting(&self) -> bool {
+        !self.open_requests.is_empty() && !self.has_background_work()
+    }
+
     /// Whether a command or a subagent runs that needs no turn to be open.
     fn has_background_work(&self) -> bool {
         self.scope_busy || !self.subagents_running.is_empty()
@@ -129,6 +134,7 @@ impl ChatState {
         Report {
             is_asleep: self.phase == Phase::Asleep,
             is_working: self.is_working() || self.look == Look::Wanted,
+            is_waiting: self.is_waiting(),
             status: self.status(),
             queue_held: self.queue_held,
         }
@@ -381,6 +387,8 @@ pub enum Effect {
 pub struct Report {
     pub is_asleep: bool,
     pub is_working: bool,
+    /// A working chat that does nothing until the user answers.
+    pub is_waiting: bool,
     pub status: ChatStatus,
     pub queue_held: Option<HoldReason>,
 }

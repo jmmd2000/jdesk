@@ -9,6 +9,7 @@ const backupTime = 2_500;
 let settings: Settings = {
   ...{ new_chat: { model: null, effort: null, mode: "ask" }, summaries: { is_on: true, model: { agent: "claude", model: "haiku" }, is_automatic: false } },
   ...{ backup: { is_on: true }, idle_minutes: null, live_limit: null, read_older_chats: null },
+  ...{ keep_awake: true, alerts: { needs_answer: true, finished: true, failed: true } },
 };
 
 let backup: BackupState = {

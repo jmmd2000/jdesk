@@ -29,7 +29,7 @@ use jdesk_core::api::{
     ProjectSummaryReply, ProjectUpdateCostReply, SummaryWorkReply,
 };
 use jdesk_core::change::{Answer, RecordWrite};
-use jdesk_core::chat::{CancelTarget, Event, Refused};
+use jdesk_core::chat::{Alert, CancelTarget, Event, Refused};
 use jdesk_core::mcp_use::{ChatServer, chat_servers};
 use jdesk_core::options::{ChosenOptions, Offer, OptionKind, SessionOptions, stored_commands};
 use jdesk_core::project_summary::project_text;
@@ -61,6 +61,7 @@ use crate::servers::Servers;
 use crate::setup;
 use crate::skills;
 use crate::trust::{Inspection, Trust};
+use crate::windows::Windows;
 use crate::writer::Writer;
 
 pub use self::agents::{Agents, InstalledAdapter};
@@ -103,6 +104,7 @@ pub struct Settings {
     pub idle: Duration,
     pub stall: Duration,
     pub outside: OutsideFolders,
+    pub windows: Arc<Windows>,
 }
 
 /// What the tasks of the chats share.
@@ -124,6 +126,7 @@ pub struct Services {
     plan_checks: PlanChecks,
     summaries: Summaries,
     outside: Outside,
+    windows: Arc<Windows>,
     /// How many agents have been started beside the chats. Each scope needs a name of its own.
     side_agents: AtomicU32,
 }
@@ -267,6 +270,7 @@ impl Chats {
             plan_checks: PlanChecks::default(),
             summaries: Summaries::default(),
             outside: Outside::new(settings.outside),
+            windows: settings.windows,
             side_agents: AtomicU32::new(0),
         };
         Chats {
@@ -305,6 +309,11 @@ impl Chats {
 
     pub fn awake(&self) -> Vec<AwakeChat> {
         self.services.places.awake()
+    }
+
+    /// Whether a chat works now.
+    pub fn is_working(&self) -> bool {
+        self.services.places.is_chat_working()
     }
 
     /// The full path of a folder that a client named.
@@ -1000,6 +1009,7 @@ async fn watch(services: Arc<Services>, tasks: Tasks, chat_id: String, running: 
     }
     lock(&tasks).remove(&chat_id);
     services.places.give_back(&chat_id);
+    services.windows.tell(&chat_id, Alert::AgentStopped);
 }
 
 /// Marks what the chat was doing as cut short, and says why on the chat.
@@ -1059,6 +1069,7 @@ mod tests {
     use super::*;
     use crate::config::Instance;
     use crate::environment;
+    use crate::windows::{Links, PowerShell};
 
     /// A supervisor with one saved chat that has a turn open and a prompt waiting.
     async fn chats(parent: &Path) -> Chats {
@@ -1095,8 +1106,22 @@ mod tests {
         let limit = Duration::from_secs(5);
         let (environment, _) = environment::read(no_shell, limit, &parent.join("none")).await;
         let servers = Servers::new(&data, None, writer.clone(), log.clone());
+        let readers = Arc::new(Readers::new(data.clone()));
+        let power_shell = PowerShell::new(
+            Instance::Test,
+            None,
+            environment.clone(),
+            parent.join("none"),
+        );
+        let (windows, _) = Windows::new(
+            Arc::clone(&readers),
+            Arc::clone(&log),
+            power_shell,
+            Links::new(Instance::Test, String::new()),
+            jdesk_core::settings::Settings::default(),
+        );
         Chats::new(Settings {
-            readers: Arc::new(Readers::new(data.clone())),
+            readers,
             writer,
             log,
             contents,
@@ -1113,6 +1138,7 @@ mod tests {
             idle: Duration::from_secs(60),
             stall: Duration::from_secs(60),
             outside: OutsideFolders::default(),
+            windows: Arc::new(windows),
         })
     }
 

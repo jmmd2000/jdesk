@@ -82,6 +82,16 @@ fn a_start_address_signs_in_once_and_the_cookie_outlives_a_restart() {
 }
 
 #[test]
+fn a_start_address_leads_to_the_chat_it_names_and_nowhere_else() {
+    let helper = Helper::start();
+    for (to, place) in [("/chat/a-1", "/chat/a-1"), ("//example.com", "/")] {
+        let reply = helper.get(&format!("{}&to={to}", helper.start_path()), &[]);
+        let location = reply.header("location").unwrap();
+        assert!(location.starts_with(&format!("{place}#page_secret=")));
+    }
+}
+
+#[test]
 fn the_cookie_alone_does_not_open_the_api() {
     let mut helper = Helper::start();
     let origin = helper.origin();

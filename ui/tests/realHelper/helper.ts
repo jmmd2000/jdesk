@@ -14,6 +14,13 @@ const programs = path.join(repo, "target/debug");
 const builtInterface = path.join(repo, "ui/build");
 const startLimit = 30_000;
 const usualPath = "/usr/bin:/bin";
+/** Stands in for powershell.exe. It keeps each alert that it is given in a file, and the script that keeps the PC awake waits for its end. */
+const powerShell = `#!/bin/sh
+case "$*" in
+  *ToastNotification*) cat >> "$0.alerts"; echo >> "$0.alerts" ;;
+  *) cat > /dev/null ;;
+esac
+`;
 
 /** Builds the helper and its fake agent. It takes a moment when nothing changed. */
 export function buildHelper(): void {
@@ -59,7 +66,7 @@ export class RealHelper {
     const { XDG_RUNTIME_DIR: runtimeFolder } = process.env;
     this.environment = {
       ...{ JDESK_INSTANCE: "test", JDESK_DATA: this.data, JDESK_PORT: String(port), JDESK_ARTEFACT_PORT: String(artefactPort) },
-      ...{ JDESK_INTERFACE: builtInterface, JDESK_FAKE_AGENT: path.join(programs, "fake-agent") },
+      ...{ JDESK_INTERFACE: builtInterface, JDESK_FAKE_AGENT: path.join(programs, "fake-agent"), JDESK_FAKE_POWERSHELL: this.powerShell },
       ...{ HOME: path.join(parent, "home"), FAKE_AGENT_HOME: path.join(parent, "home"), SHELL: path.join(parent, "programs/shell"), PATH: usualPath },
       // systemd's own instance for the user is found through it.
       ...(runtimeFolder && { XDG_RUNTIME_DIR: runtimeFolder }),
@@ -70,6 +77,7 @@ export class RealHelper {
     const parent = realpathSync(mkdtempSync(path.join(tmpdir(), "jdesk-")));
     mkdirSync(path.join(parent, "home"));
     writePrograms(parent);
+    writeFileSync(path.join(parent, "powershell"), powerShell, { mode: 0o755 });
     const helper = new RealHelper(parent, await findFreePort(), await findFreePort());
     helper.setOpenSessions([]);
     await helper.run();
@@ -78,6 +86,10 @@ export class RealHelper {
 
   get data(): string {
     return path.join(this.parent, "jdesk_test");
+  }
+
+  private get powerShell(): string {
+    return path.join(this.parent, "powershell");
   }
 
   /** The folder in which the test's own chats work. */
@@ -155,6 +167,16 @@ export class RealHelper {
       return lines.filter(line => line === sessionID).length;
     } catch {
       return 0;
+    }
+  }
+
+  /** The alerts that the helper sent, as the script for Windows gets them. */
+  readAlerts(): unknown[] {
+    try {
+      const lines = readFileSync(`${this.powerShell}.alerts`, "utf8").split("\n");
+      return lines.filter(line => line !== "").map(line => JSON.parse(line) as unknown);
+    } catch {
+      return [];
     }
   }
 

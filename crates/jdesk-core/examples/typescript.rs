@@ -74,6 +74,7 @@ fn main() {
     print_method::<BackupSetFolderParams>(&config);
     print_method::<BackupRunParams>(&config);
     print_method::<BackupAccessParams>(&config);
+    print_method::<ScreenSetParams>(&config);
     print_method::<AgentsCheckParams>(&config);
     print_method::<SetupGetParams>(&config);
     println!("}}\n");
@@ -176,6 +177,7 @@ fn main() {
     print_type::<BackupState>(&config);
     print_type::<SettingsSetParams>(&config);
     print_type::<Settings>(&config);
+    print_type::<AlertSettings>(&config);
     print_type::<NewChatSettings>(&config);
     print_type::<SummarySettings>(&config);
     print_type::<BackupSettings>(&config);
@@ -186,6 +188,7 @@ fn main() {
     print_type::<BackupAccessReply>(&config);
     print_type::<ChosenModel>(&config);
     print_type::<SharedMode>(&config);
+    print_type::<ScreenSetParams>(&config);
     print_type::<AgentsCheckParams>(&config);
     print_type::<SetupGetParams>(&config);
     print_type::<SetupGetReply>(&config);

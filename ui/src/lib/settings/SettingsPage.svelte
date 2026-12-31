@@ -8,6 +8,7 @@
   import TopBar from "$lib/shell/TopBar.svelte";
   import { themeChoice, type Theme } from "$lib/theme.svelte";
   import AgentsSection from "./AgentsSection.svelte";
+  import AlertsSection from "./AlertsSection.svelte";
   import BackupsSection from "./BackupsSection.svelte";
   import LimitField from "./LimitField.svelte";
   import NewChatSection from "./NewChatSection.svelte";
@@ -57,6 +58,7 @@
         <SettingRow label="Loading a chat"><Segments label="Loading a chat" options={loadingChoices} value={loadingChoice.current} onpick={choice => loadingChoice.pick(choice)} /></SettingRow>
       </SettingsSection>
       <AgentsSection />
+      <AlertsSection chosen={saved.settings.alerts} />
       <SettingsSection title="Chats">
         <LimitField label="Sleep after" unit="minutes" limit={saved.idle_minutes} most={minutesInWeek} change={idle_minutes => void helperSettings.change({ idle_minutes })} />
         <LimitField label="Awake at once" unit="chats" limit={saved.live_limit} most={20} change={live_limit => void helperSettings.change({ live_limit })} />
@@ -64,6 +66,9 @@
           {#if saved.older_chats}<span class="progress">{saved.older_chats.done} of {saved.older_chats.total}</span>{/if}
           <Switch label="Read older chats" isOn={readsOlder} toggle={() => void helperSettings.change({ read_older_chats: !readsOlder })} />
         </SettingRow>
+        <SettingRow label="Keep the PC awake"
+          ><Switch label="Keep the PC awake" isOn={saved.settings.keep_awake} toggle={() => void helperSettings.change({ keep_awake: !saved.settings.keep_awake })} /></SettingRow
+        >
       </SettingsSection>
       <SummariesSection chosen={saved.settings.summaries} />
       <BackupsSection chosen={saved.settings.backup} backup={saved.backup} />

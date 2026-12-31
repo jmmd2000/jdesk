@@ -5,6 +5,8 @@
   import "$lib/styles/tokens.css";
   import "$lib/styles/base.css";
   import { onMount } from "svelte";
+  import { goto } from "$app/navigation";
+  import { resolve } from "$app/paths";
   import { page } from "$app/state";
   import DeleteDialog from "$lib/archive/DeleteDialog.svelte";
   import RenameDialog from "$lib/archive/RenameDialog.svelte";
@@ -13,11 +15,13 @@
   import { waitingChats } from "$lib/chats/waiting";
   import { showAppBadge } from "$lib/shell/appBadge";
   import { loadChatContent } from "$lib/shell/chatContent.svelte";
+  import { readAskedPlace } from "$lib/shell/askedPlace";
   import Dock from "$lib/shell/Dock.svelte";
   import DockEdge from "$lib/shell/DockEdge.svelte";
   import EmptyMain from "$lib/shell/EmptyMain.svelte";
   import LeftDock from "$lib/shell/LeftDock.svelte";
   import LiftedPanel from "$lib/shell/LiftedPanel.svelte";
+  import { lookedAt } from "$lib/shell/lookedAt.svelte";
   import NotConnected from "$lib/shell/NotConnected.svelte";
   import { dockWidth, isDockShown, type DockSide } from "$lib/shell/layout";
   import { panelDrag } from "$lib/shell/panelDrag.svelte";
@@ -48,6 +52,20 @@
 
   $effect(() => {
     if (helper.summariesVersion > 0 && helper.offers("summaries")) void summaryWork.load();
+  });
+
+  const lookedAtID = $derived(lookedAt.chatID);
+
+  $effect(() => {
+    if (helper.readyConnection === 0 || !helper.offers("alerts")) return;
+    // A connection that is lost has nothing on screen, and the next one is told again.
+    helper.actions.tellLookedAt(lookedAtID).catch(() => undefined);
+  });
+
+  $effect(() => {
+    const asked = readAskedPlace(page.url.hash);
+    if (!asked) return;
+    void goto(asked.chatID === null ? resolve("/desk") : resolve("/chat/[id]", { id: asked.chatID }), { replaceState: true });
   });
 
   /** While a panel is being moved, every dock is open to take it. */

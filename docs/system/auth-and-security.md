@@ -20,6 +20,7 @@ jdesk has one user. A browser signs in with a start address from the command lin
 | A folder that makes an agent run something                 | The user is asked first. See [Trusted folders](#trusted-folders)                                             |
 | An agent that asks for a start address by mistake          | The helper refuses a caller inside a chat's scope                                                            |
 | A page in the window that calls Windows                    | No page gets a command. See [The window](#the-window)                                                        |
+| A chat's text that ends up in a Windows command            | It goes to a fixed script as JSON on standard input. See [Alerts](alerts.md#alerts)                          |
 | A copy of the data folder                                  | The folder is private to its owner, and holds only hashes of the tokens of a sign-in                         |
 | A token of an MCP server that ends up in a chat's record   | It is hidden in every line first. See [MCP servers](mcp-servers.md#secrets)                                  |
 | A secret in a chat that is summed up                       | It is hidden in the text before the text goes to the summary model, when its shape or its name gives it away |
@@ -48,7 +49,7 @@ A page on another port can set a cookie of the same name. A request is signed in
 
 The cookie alone does not open the API. A web server that was sent the cookie can connect to `/api` itself, with any `Host` and `Origin` it likes. It does not have the page secret.
 
-1. `/start` redirects to `/#page_secret=<secret>`. A browser keeps the part after `#` to itself and sends it to no server.
+1. `/start` redirects to `/#page_secret=<secret>`. A browser keeps the part after `#` to itself and sends it to no server. With `&to=`, it leads to the Desk or to a chat instead, and to no other place.
 2. The page moves the secret to its `localStorage`, which a browser keeps apart for each port, and takes it out of the address.
 3. The page sends it in `hello`. A secret that is missing, or that belongs to another cookie, gets `not_signed_in`.
 
@@ -117,6 +118,8 @@ So the interface has the same reach in the window as in a browser.
 - **Sign-in.** The window runs `jdesk open` through `wsl.exe` at each start, with an argument list and no shell. It takes only `http://127.0.0.1:<port>/start?token=<64 hexadecimal digits>`, and passes it to the web view. It keeps the port and not the token, and shows neither on a failure of the address.
 - **Sessions.** The web view keeps the cookie and the page secret in a profile of its own, under `%LOCALAPPDATA%\dev.jdesk.desktop`. The next sign-in ends the session of the last one.
 - **The window's page.** It can be the helper's address or the window's own pages. A web address that is anything else opens in the default browser, and an address that is not of the web is not opened. This also holds for the port for artefacts. It can only be a frame, with its sandbox as in a browser.
+- **Links to a chat.** Any program can open a `jdesk:` link, and so can a web page once the browser has asked. The window takes only the Desk or a chat's ID, of letters, digits and dashes. All it does is show that page.
+- **The number on the taskbar icon.** The window reads it from the page's title, so the page needs no command for it.
 - **The window's own pages.** Two small pages show the wait and a problem. They have a policy with scripts and styles of their own only. "Try again" is a link that the window sees, because they have no command to call either.
 
 ## Start addresses and chat scopes

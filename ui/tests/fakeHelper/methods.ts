@@ -51,6 +51,7 @@ type PartMethod =
   | "backup.setFolder"
   | "backup.run"
   | "backup.access"
+  | "screen.set"
   | "agents.check";
 
 const done = {};
@@ -322,6 +323,7 @@ function partMethods(record: FakeRecord, turns: FakeTurns, news: News): Handlers
       news.settingsChanged();
       return done;
     },
+    "screen.set": () => done,
     "agents.check": ({ agent }) => {
       const choice = agentChoices.find(candidate => candidate.agent === agent);
       if (choice) choice.is_signed_in = true;
