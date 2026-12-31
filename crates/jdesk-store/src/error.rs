@@ -22,6 +22,32 @@ pub enum StoreError {
     #[error("the database failed its check: {0}")]
     CheckFailed(String),
 
+    #[error("a write must touch between 1 and 200 rows, and this one touches {0}")]
+    WriteSize(usize),
+
+    #[error("the {table} table has no field {field:?} that takes this value")]
+    BadField { table: &'static str, field: String },
+
+    #[error("a row does not fit its type: {0}")]
+    BadRow(#[source] serde_json::Error),
+
+    #[error("a row names the content file {0}, which the store does not have")]
+    ContentMissing(String),
+
+    #[error("the prompt {0} is not in the queue")]
+    PromptMissing(String),
+
+    #[error("line {line} of the trace {path} can't be read: {source}")]
+    BadTrace {
+        path: PathBuf,
+        line: usize,
+        #[source]
+        source: serde_json::Error,
+    },
+
+    #[error("it was asked to stop")]
+    Stopped,
+
     #[error("database: {0}")]
     Database(#[from] rusqlite::Error),
 

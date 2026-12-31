@@ -1,0 +1,306 @@
+//! An agent for tests. It speaks ACP on its standard input and output, and does what a script file says.
+//!
+//! The script is `fake-agent.json` in the working folder.
+
+mod script;
+
+use std::collections::HashMap;
+use std::error::Error;
+use std::fs;
+use std::io::{self, BufRead, Write};
+use std::path::Path;
+use std::process::{Command, ExitCode};
+use std::sync::{Arc, Condvar, Mutex, PoisonError};
+use std::thread;
+use std::time::Duration;
+
+use serde_json::{Value, json};
+
+use crate::script::{Script, Step};
+
+const SCRIPT_FILE: &str = "fake-agent.json";
+const METHOD_NOT_FOUND: i64 = -32601;
+const RESOURCE_NOT_FOUND: i64 = -32002;
+
+fn main() -> ExitCode {
+    match run() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("fake-agent: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run() -> Result<(), Box<dyn Error>> {
+    let script: Script = serde_json::from_str(&fs::read_to_string(SCRIPT_FILE)?)?;
+    let agent = Arc::new(Agent {
+        script,
+        heard: Mutex::default(),
+        news: Condvar::new(),
+    });
+    for line in io::stdin().lock().lines() {
+        agent.hear(&serde_json::from_str(&line?)?);
+    }
+    if agent.script.ignores_closed_input {
+        loop {
+            thread::sleep(Duration::from_secs(60));
+        }
+    }
+    Ok(())
+}
+
+struct Agent {
+    script: Script,
+    heard: Mutex<Heard>,
+    /// Wakes a prompt that waits for something in `heard`.
+    news: Condvar,
+}
+
+/// What the client has said that a prompt may wait for.
+#[derive(Default)]
+struct Heard {
+    is_cancelled: bool,
+    /// The answers to the agent's own requests, by ID.
+    answers: HashMap<String, Value>,
+    last_request: u64,
+    /// What the client chose, by the option's ID.
+    chosen: HashMap<String, Value>,
+}
+
+impl Agent {
+    fn hear(self: &Arc<Self>, message: &Value) {
+        let id = &message["id"];
+        let params = &message["params"];
+        let Some(method) = message["method"].as_str() else {
+            self.heard(|heard| {
+                heard
+                    .answers
+                    .insert(id.to_string(), message["result"].clone());
+            });
+            return;
+        };
+        if let Some(code) = self.script.exit_at_start {
+            std::process::exit(code);
+        }
+        match method {
+            "initialize" => reply(
+                id,
+                &json!({
+                    "protocolVersion": 1,
+                    "agentInfo": { "name": "fake-agent", "version": env!("CARGO_PKG_VERSION") },
+                    "agentCapabilities": {},
+                }),
+            ),
+            "auth/status" => match &self.script.sign_in {
+                Some(state) => reply(id, &json!({ "state": state })),
+                None => refuse(id, METHOD_NOT_FOUND, "Method not found"),
+            },
+            "session/resume" if self.script.forgets_sessions => {
+                refuse(id, RESOURCE_NOT_FOUND, "Session not found");
+            }
+            "session/new" => {
+                let mut session = self.options();
+                session["sessionId"] = json!(format!("session-{}", std::process::id()));
+                reply(id, &session);
+                self.send_commands(&session["sessionId"]);
+            }
+            "session/set_mode" if self.script.refuses_mode => {
+                refuse(id, -32602, "There is no such mode");
+            }
+            "session/resume" => {
+                reply(id, &self.options());
+                self.send_commands(&params["sessionId"]);
+            }
+            "session/set_config_option" if self.script.ignores_options => {}
+            "session/set_config_option" => {
+                let option = params["configId"].as_str().unwrap_or_default();
+                let value = &params["value"];
+                if !self.offers(option, value) {
+                    refuse(id, -32602, "There is no such choice");
+                    return;
+                }
+                self.choose(option, value);
+                reply(id, &self.options());
+            }
+            "session/set_mode" => {
+                self.choose("mode", &params["modeId"]);
+                reply(id, &json!({}));
+            }
+            "session/close" => reply(id, &json!({})),
+            "session/cancel" => self.heard(|heard| heard.is_cancelled = true),
+            "session/prompt" => self.start_prompt(id.clone(), params),
+            _ => refuse(id, METHOD_NOT_FOUND, "Method not found"),
+        }
+    }
+
+    fn choose(&self, option: &str, value: &Value) {
+        self.heard(|heard| {
+            heard.chosen.insert(option.to_string(), value.clone());
+        });
+    }
+
+    /// The session's options with what is chosen now. The model `tiny` has no effort levels.
+    fn options(&self) -> Value {
+        let mut chosen = HashMap::new();
+        self.heard(|heard| chosen.clone_from(&heard.chosen));
+        let option = |id: &str, category: &str, values: &[&str]| {
+            let choices: Vec<Value> = values
+                .iter()
+                .map(|value| json!({ "value": value, "name": value.to_uppercase() }))
+                .collect();
+            json!({
+                "id": id,
+                "name": id,
+                "category": category,
+                "type": "select",
+                "currentValue": chosen.get(id).cloned().unwrap_or_else(|| json!(values[0])),
+                "options": choices,
+            })
+        };
+        let mut options = vec![option("model", "model", &["small", "large", "tiny"])];
+        if options[0]["currentValue"] != "tiny" {
+            options.push(option(
+                "reasoning_effort",
+                "thought_level",
+                &["low", "high"],
+            ));
+        }
+        options.push(option("mode", "mode", &["free", "default", "plan"]));
+        json!({ "configOptions": options })
+    }
+
+    fn offers(&self, id: &str, value: &Value) -> bool {
+        let options = self.options();
+        let options = options["configOptions"].as_array().into_iter().flatten();
+        options
+            .filter(|option| option["id"] == id)
+            .flat_map(|option| option["options"].as_array().into_iter().flatten())
+            .any(|choice| choice["value"] == *value)
+    }
+
+    fn send_commands(&self, session_id: &Value) {
+        if let Some(commands) = &self.script.commands {
+            let update = json!({ "sessionUpdate": "available_commands_update", "availableCommands": commands });
+            send_update(session_id, &update);
+        }
+    }
+
+    fn heard(&self, note: impl FnOnce(&mut Heard)) {
+        note(&mut self.heard.lock().unwrap_or_else(PoisonError::into_inner));
+        self.news.notify_all();
+    }
+
+    /// Waits until `find` gives something.
+    fn wait_for<Found>(&self, find: impl Fn(&mut Heard) -> Option<Found>) -> Found {
+        let mut heard = self.heard.lock().unwrap_or_else(PoisonError::into_inner);
+        loop {
+            if let Some(found) = find(&mut heard) {
+                return found;
+            }
+            heard = self
+                .news
+                .wait(heard)
+                .unwrap_or_else(PoisonError::into_inner);
+        }
+    }
+
+    /// Runs the prompt's steps on a thread, so that a cancel or an answer is heard while they run.
+    fn start_prompt(self: &Arc<Self>, id: Value, params: &Value) {
+        let text = params["prompt"][0]["text"].as_str().unwrap_or_default();
+        let Some(steps) = self.script.prompts.get(text).cloned() else {
+            refuse(&id, -32602, "The script has no such prompt");
+            return;
+        };
+        self.heard(|heard| heard.is_cancelled = false);
+        let agent = Arc::clone(self);
+        let session_id = params["sessionId"].clone();
+        thread::spawn(move || {
+            for step in &steps {
+                agent.take(step, &id, &session_id);
+            }
+        });
+    }
+
+    fn take(&self, step: &Step, prompt_id: &Value, session_id: &Value) {
+        match step {
+            Step::Update(update) => send_update(session_id, update),
+            Step::Notify { method, params } => {
+                send(&json!({ "jsonrpc": "2.0", "method": method, "params": params }));
+            }
+            Step::Ask { method, params } => {
+                let answer = self.ask(method, params, session_id);
+                let text = format!("The answer is {answer}.");
+                let content = json!({ "type": "text", "text": text });
+                let update = json!({ "sessionUpdate": "agent_message_chunk", "content": content });
+                send_update(session_id, &update);
+            }
+            Step::WriteArtefact { path, text } => write_artefact(path, text),
+            Step::Wait(milliseconds) => thread::sleep(Duration::from_millis(*milliseconds)),
+            Step::WaitForCancel => self.wait_for(|heard| heard.is_cancelled.then_some(())),
+            Step::LeaveRunning(seconds) => leave_running(*seconds),
+            Step::End(result) => reply(prompt_id, result),
+            Step::Fail(error) => {
+                send(&json!({ "jsonrpc": "2.0", "id": prompt_id, "error": error }));
+            }
+            Step::Exit(code) => std::process::exit(*code),
+        }
+    }
+
+    fn ask(&self, method: &str, params: &Value, session_id: &Value) -> Value {
+        let mut params = params.clone();
+        params["sessionId"] = session_id.clone();
+        let mut id = json!(null);
+        self.heard(|heard| {
+            heard.last_request += 1;
+            id = json!(heard.last_request);
+        });
+        send(&json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params }));
+        self.wait_for(|heard| heard.answers.remove(&id.to_string()))
+    }
+}
+
+/// A failure shows in the test that waits for the file.
+fn write_artefact(path: &str, text: &str) {
+    let folder = std::env::var_os("JDESK_ARTEFACTS").unwrap_or_default();
+    let file = Path::new(&folder).join(path);
+    let written = match file.parent() {
+        Some(parent) => fs::create_dir_all(parent).and_then(|()| fs::write(&file, text)),
+        None => fs::write(&file, text),
+    };
+    if let Err(error) = written {
+        eprintln!("fake-agent: could not write {}: {error}", file.display());
+    }
+}
+
+fn leave_running(seconds: u64) {
+    // It must not hold the agent's own output open.
+    let started = Command::new("sleep")
+        .arg(seconds.to_string())
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn();
+    if let Ok(mut child) = started {
+        thread::spawn(move || child.wait());
+    }
+}
+
+fn send_update(session_id: &Value, update: &Value) {
+    let params = json!({ "sessionId": session_id, "update": update });
+    send(&json!({ "jsonrpc": "2.0", "method": "session/update", "params": params }));
+}
+
+fn reply(id: &Value, result: &Value) {
+    send(&json!({ "jsonrpc": "2.0", "id": id, "result": result }));
+}
+
+fn refuse(id: &Value, code: i64, message: &str) {
+    let error = json!({ "code": code, "message": message });
+    send(&json!({ "jsonrpc": "2.0", "id": id, "error": error }));
+}
+
+/// Fails only when the client has gone, and then there is nobody left to tell.
+fn send(message: &Value) {
+    let _ = writeln!(io::stdout().lock(), "{message}");
+}

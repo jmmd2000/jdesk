@@ -1,0 +1,832 @@
+// Generated from the Rust types by `pnpm types`. Do not edit.
+/* eslint-disable max-lines -- it has every type of the API */
+
+export const API_VERSION = 3;
+
+/** Each method's parameters and the `result` of its reply. */
+export interface Methods {
+  hello: { params: HelloParams; result: HelloReply };
+  "chats.list": { params: ChatsListParams; result: ChatsListReply };
+  "chat.history": { params: ChatHistoryParams; result: ChatHistoryReply };
+  "chat.changes": { params: ChatChangesParams; result: ChatRowsReply };
+  "chat.artefacts": { params: ChatArtefactsParams; result: ChatRowsReply };
+  "artefacts.list": { params: ArtefactsListParams; result: ArtefactsListReply };
+  "artefact.open": { params: ArtefactOpenParams; result: ArtefactOpenReply };
+  "artefact.setScripts": { params: ArtefactSetScriptsParams; result: Done };
+  "changes.since": { params: ChangesSinceParams; result: ChangesSinceReply };
+  "usage.get": { params: UsageGetParams; result: UsageGetReply };
+  "layout.get": { params: LayoutGetParams; result: LayoutGetReply };
+  "layout.set": { params: LayoutSetParams; result: Done };
+  "agents.list": { params: AgentsListParams; result: AgentsListReply };
+  "folder.inspect": { params: FolderInspectParams; result: FolderInspectReply };
+  "folder.trust": { params: FolderTrustParams; result: Done };
+  "folder.files": { params: FolderFilesParams; result: FolderFilesReply };
+  "chat.start": { params: ChatStartParams; result: ChatStartReply };
+  "chat.prompt": { params: ChatPromptParams; result: Done };
+  "chat.removePrompt": { params: ChatRemovePromptParams; result: Done };
+  "chat.releaseQueue": { params: ChatReleaseQueueParams; result: Done };
+  "chat.cancel": { params: ChatCancelParams; result: Done };
+  "chat.setOption": { params: ChatSetOptionParams; result: Done };
+  "chat.seen": { params: ChatSeenParams; result: Done };
+  "approval.answer": { params: ApprovalAnswerParams; result: Done };
+  "question.answer": { params: QuestionAnswerParams; result: Done };
+}
+
+/** The first message on every connection. */
+export type HelloParams = {
+  api_version: number;
+  /** From the fragment of the address that `/start` redirects to. */
+  page_secret?: string | null;
+};
+
+export type HelloReply = {
+  api_version: number;
+  /** The helper's own version. */
+  version: string;
+  /**
+   * New each time the helper starts. A client that held rows from another run drops them all and loads again,
+   * because the database may be an older one that was put back.
+   */
+  run_id: string;
+  /** The change number now. Every later write reaches this client as a `changed` message. */
+  change: number;
+};
+
+/** Asks for a page of the chats that are not archived, the latest activity first. */
+export type ChatsListParams = {
+  /** The `next` of the page before. Leave it out for the first page. */
+  after?: string | null;
+  /** From 1 to 200. 50 when left out. */
+  limit?: number | null;
+};
+
+export type ChatsListReply = {
+  /** The change number of the snapshot the page was read from. */
+  change: number;
+  /**
+   * The chats in order. After them come every project, on the first page only, and each chat's newest segment, its newest turn with that turn's segment,
+   * and its approvals and questions that wait for an answer.
+   */
+  rows: Array<Row>;
+  /** Where the next page starts. Null on the last page. */
+  next: string | null;
+};
+
+/** Asks for a page of one chat's thread, newest first. */
+export type ChatHistoryParams = {
+  chat_id: string;
+  /** The `before` of the page before: only rows at a lower position. Leave it out for the newest page. */
+  before?: number | null;
+  /** From 1 to 200. 50 when left out. */
+  limit?: number | null;
+};
+
+export type ChatHistoryReply = {
+  /** The change number of the snapshot the page was read from. */
+  change: number;
+  /**
+   * Messages, tool calls, approvals and questions, by position with the newest first. After them come the turns
+   * they belong to, with their segments, subagents and usage. A turn that spans two pages comes with both.
+   */
+  rows: Array<Row>;
+  /** Where the next page starts. Null once the start of the chat is reached. */
+  before: number | null;
+};
+
+/** Asks for every change that a chat's tool calls made to a file. */
+export type ChatChangesParams = { chat_id: string };
+
+/** One part of a chat, whole. */
+export type ChatRowsReply = {
+  /** The change number of the snapshot the rows were read from. */
+  change: number;
+  rows: Array<Row>;
+};
+
+/** Asks for every artefact of a chat, with all its versions. */
+export type ChatArtefactsParams = { chat_id: string };
+
+/** Asks for a page of the artefacts of every chat, the newest first. */
+export type ArtefactsListParams = {
+  /** The `next` of the page before. Leave it out for the first page. */
+  after?: string | null;
+  /** From 1 to 200. 50 when left out. */
+  limit?: number | null;
+};
+
+export type ArtefactsListReply = {
+  /** The change number of the snapshot the page was read from. */
+  change: number;
+  /** The artefacts in order, and then every version of each. */
+  rows: Array<Row>;
+  /** Where the next page starts. Null on the last page. */
+  next: string | null;
+};
+
+/** Asks for an address that shows one version of an HTML artefact. */
+export type ArtefactOpenParams = {
+  artefact_id: string;
+  /** The `position` of the version. */
+  position: number;
+};
+
+export type ArtefactOpenReply = {
+  /**
+   * It is on the helper's second port and works once, within a minute. Scripts run in it if the artefact allows them
+   * now.
+   */
+  address: string;
+};
+
+/** Lets the scripts of an HTML artefact run in every version of it, or stops that again. */
+export type ArtefactSetScriptsParams = { artefact_id: string; allowed: boolean };
+
+/** Asks for a page of the rows written after a change number, the oldest change first. */
+export type ChangesSinceParams = {
+  change: number;
+  /** From 1 to 200. 200 when left out. A page can hold more, because one write is never split. */
+  limit?: number | null;
+};
+
+export type ChangesSinceReply = {
+  /** The change number to ask from next time. The client now has everything up to it. */
+  change: number;
+  rows: Array<Row>;
+  /** True when there are later changes to ask for now. */
+  more: boolean;
+};
+
+/** Asks for the figures of every plan, and for what one chat has used. */
+export type UsageGetParams = { chat_id?: string | null };
+
+export type UsageGetReply = {
+  quota: Array<QuotaMeter>;
+  /** Null when no chat was asked for. */
+  chat: ChatUsage | null;
+};
+
+/** One meter of a plan. A pool with no meter, such as one of credits, has one with an empty `meter`. */
+export type QuotaMeter = {
+  agent: Agent;
+  /** When the agent reported it. */
+  seen_at: number;
+  pool: string;
+  meter: string;
+  label: string;
+  /** How long the meter runs, as an ISO 8601 duration such as `PT5H`. */
+  window: string | null;
+  used_percent: number | null;
+  resets_at: number | null;
+  /** The state of the pool, as sent, such as `available`, `exhausted` or `unavailable`. */
+  state: string | null;
+};
+
+/** What a chat has used. The context figures are of its newest turn that has them. */
+export type ChatUsage = {
+  context_used: number | null;
+  context_size: number | null;
+  /** One for each agent the chat has had, in order. */
+  tokens: Array<AgentTokens>;
+};
+
+/** The tokens of one agent over a whole chat. */
+export type AgentTokens = {
+  agent: Agent;
+  /** What was read for the first time, with what was then written to the cache. */
+  input: number;
+  /** What came from the cache. */
+  cached: number;
+  output: number;
+};
+
+/** Asks for the saved layout of the panels. */
+export type LayoutGetParams = Record<symbol, never>;
+
+export type LayoutGetReply = {
+  /** Null until one is saved. */
+  layout: Layout | null;
+};
+
+/** Saves the layout of the panels, for every client. */
+export type LayoutSetParams = { layout: PanelLayout };
+
+/** The reply of a method that has nothing to tell. */
+export type Done = Record<symbol, never>;
+
+/** Asks which agents there are and what each one offers. */
+export type AgentsListParams = Record<symbol, never>;
+
+export type AgentsListReply = { agents: Array<AgentChoice> };
+
+/** One agent. `options` and `commands` are those of its last session, and empty before the first one. */
+export type AgentChoice = {
+  agent: Agent;
+  /** False when the agent can't be started on this PC. */
+  is_available: boolean;
+  options: SessionOptions;
+  commands: Array<SlashCommand>;
+  /** The model of its last session, to offer for a new chat. Null before the first one, like `effort`. */
+  model: string | null;
+  effort: string | null;
+  /** The mode in which the agent asks before it acts. Null for an agent that is not available. */
+  mode: string | null;
+};
+
+/** Asks what a folder would make an agent run without asking. */
+export type FolderInspectParams = {
+  /** A full path, or one that starts with `~`. */
+  folder: string;
+  agent: Agent;
+};
+
+export type FolderInspectReply = {
+  /** The full path. */
+  folder: string;
+  /** A chat can start with nothing more to ask when there are none. */
+  runs: Array<FolderRun>;
+  /** Stands for exactly this list, and goes back in `folder.trust`. */
+  listed: string;
+};
+
+/** One thing that a folder makes an agent run. */
+export type FolderRun = {
+  kind: RunKind;
+  /** The command, or the address of a server that is not a program. */
+  runs: string;
+  /** The file that says so, as a path from the folder. */
+  file: string;
+};
+
+export type RunKind = "hook" | "mcp_server";
+
+/** Allows what a folder makes an agent run. It fails with `folder_changed` when the list is another one by now. */
+export type FolderTrustParams = {
+  folder: string;
+  agent: Agent;
+  /** The `listed` that `folder.inspect` gave. */
+  listed: string;
+};
+
+/** Asks for the files in a folder, for the list that opens when `@` is typed. */
+export type FolderFilesParams = { folder: string };
+
+export type FolderFilesReply = {
+  /** Paths from the folder, with `/` between their parts. A git repo leaves out the files it ignores. */
+  files: Array<string>;
+  /** True when the folder has too many files to list them all. */
+  more: boolean;
+};
+
+/** Makes a chat and sends its first prompt. */
+export type ChatStartParams = {
+  /** The working folder: a full path, or one that starts with `~`. */
+  folder: string;
+  agent: Agent;
+  /** The agent's own choice when left out, like `effort`. */
+  model?: string | null;
+  effort?: string | null;
+  /** The mode in which the agent asks before it acts when left out. */
+  mode?: string | null;
+  text: string;
+  attachments?: Array<Attachment> | null;
+};
+
+/** The chat's rows have gone out in a `changed` before this. */
+export type ChatStartReply = { chat_id: string };
+
+/** Sends a prompt. It waits in the queue while a turn runs, and it wakes a chat that sleeps. */
+export type ChatPromptParams = {
+  chat_id: string;
+  /** It may be empty for a prompt with an attachment. */
+  text: string;
+  /** Files that `POST /content` took. The helper reads their type and size from the bytes. */
+  attachments?: Array<Attachment> | null;
+};
+
+/** The reply to `POST /content`. */
+export type ContentReply = {
+  /** The SHA-256 of the bytes, which names them from now on. */
+  hash: string;
+};
+
+/** Takes a waiting prompt out of the queue. With none left, the queue is no longer held. */
+export type ChatRemovePromptParams = { chat_id: string; prompt_id: string };
+
+/** Sends the prompts that are held. */
+export type ChatReleaseQueueParams = { chat_id: string };
+
+/** Cancels a turn. Naming it keeps a late cancel from hitting the turn that follows. */
+export type ChatCancelParams = {
+  chat_id: string;
+  /** The turn to cancel. Null cancels what a turn left running in the background. */
+  turn_id: string | null;
+};
+
+/** Sets a chat's model, effort level or mode. A chat that sleeps gets it at its next start. */
+export type ChatSetOptionParams = {
+  chat_id: string;
+  option: OptionKind;
+  /** The `value` of one of the choices that the chat's segment lists. */
+  value: string;
+};
+
+/** Records that the user has seen the chat up to a change number. A lower number than before changes nothing. */
+export type ChatSeenParams = { chat_id: string; change: number };
+
+/** Answers an approval. The first answer wins, and a later one gets `already_answered`. */
+export type ApprovalAnswerParams = {
+  /** The ID of the approval's row. */
+  id: string;
+  /** The `optionId` of one of its options. */
+  option_id: string;
+};
+
+/** Answers a question, in the same way. */
+export type QuestionAnswerParams = {
+  /** The ID of the question's row. */
+  id: string;
+  answer: QuestionAnswer;
+};
+
+export type QuestionAnswer = { action: "accept"; content: { [key in string]: JsonValue } } | { action: "decline" };
+
+/** The protocol's own version, `"2.0"` in every message. */
+export type Protocol = "2.0";
+
+/** Chosen by the client, and sent back with the reply. */
+export type RequestID = number | string;
+
+export type RequestMessage = { jsonrpc: Protocol; id: RequestID; method: string; params: JsonValue };
+
+export type ReplyMessage = { jsonrpc: Protocol; id: RequestID; result: JsonValue };
+
+export type ErrorMessage = {
+  jsonrpc: Protocol;
+  /** Null when the request was too broken to read its ID. */
+  id: RequestID | null;
+  error: ErrorBody;
+};
+
+export type ErrorBody = {
+  /** The JSON-RPC number. */
+  code: number;
+  message: string;
+  data: ErrorData;
+};
+
+export type ErrorData = { code: ErrorCode };
+
+/** The reason for an error, for code to act on. */
+export type ErrorCode =
+  | "bad_request"
+  | "unknown_method"
+  | "bad_params"
+  | "hello_first"
+  | "wrong_version"
+  | "not_signed_in"
+  | "unknown_chat"
+  | "unknown_request"
+  | "agent_unavailable"
+  | "option_refused"
+  | "folder_missing"
+  | "folder_not_trusted"
+  | "folder_changed"
+  | "content_missing"
+  | "unknown_artefact"
+  | "live_limit"
+  | "low_memory"
+  | "not_running"
+  | "already_answered"
+  | "not_queued"
+  | "internal";
+
+/** A message the helper sends without being asked. */
+export type HelperMessage = { jsonrpc: Protocol } & (
+  { method: "changed"; params: Changed } | { method: "stream"; params: Stream } | { method: "gone"; params: Gone } | { method: "behind" } | { method: "heartbeat" }
+);
+
+export type HelperEvent = { method: "changed"; params: Changed } | { method: "stream"; params: Stream } | { method: "gone"; params: Gone } | { method: "behind" } | { method: "heartbeat" };
+
+/** The rows of one write, each as it is after the write. */
+export type Changed = { change: number; rows: Array<Row> };
+
+/**
+ * New text at the end of a message that is still being written. The message's row comes first, in a `changed`,
+ * and its text is saved about four times a second. A client adds the text when `offset` is the length of the text
+ * it holds, and otherwise waits for the next `changed`.
+ */
+export type Stream = {
+  /** The message's ID. */
+  id: string;
+  /** Where the text starts, in UTF-16 units, as JavaScript counts the length of a string. */
+  offset: number;
+  text: string;
+};
+
+/**
+ * A chat was rebuilt or deleted. The client drops the rows it holds of the chat, except the chat's own row,
+ * and then asks for `chat.history` again. It does the same when `changes.since`
+ * brings a chat's row with a new `generation`, once it has the last page.
+ */
+export type Gone = { chat_id: string; generation: number; change: number };
+
+/** One row of any table, with the table's name beside it. */
+export type Row =
+  | { table: "chat"; row: Chat }
+  | { table: "project"; row: Project }
+  | { table: "segment"; row: Segment }
+  | { table: "turn"; row: Turn }
+  | { table: "message"; row: Message }
+  | { table: "tool_call"; row: ToolCall }
+  | { table: "subagent"; row: Subagent }
+  | { table: "approval"; row: Approval }
+  | { table: "question"; row: Question }
+  | { table: "usage"; row: Usage }
+  | { table: "layout"; row: Layout }
+  | { table: "artefact"; row: Artefact }
+  | { table: "artefact_version"; row: ArtefactVersion };
+
+/**
+ * `agent`, `queue` and `turn_started_at` are read from other tables with the row. The store sends the chat again
+ * when they change. The store sets `activity_change`.
+ */
+export type Chat = {
+  id: string;
+  /** Null for a chat in a folder outside any repo. */
+  project_id: string | null;
+  /** The working folder. */
+  folder: string;
+  /** The agent's title for the chat. */
+  title: string | null;
+  /** The title the user typed. It wins over `title`. */
+  title_by_user: string | null;
+  origin: Origin;
+  /** Set for a chat that another chat started. */
+  parent_chat_id: string | null;
+  parent_turn_id: string | null;
+  /** False once any part of the chat's trace is gone. */
+  trace_whole: boolean;
+  mode: string | null;
+  model: string | null;
+  effort: string | null;
+  archived_at: number | null;
+  /** The change number the user has seen this chat up to. */
+  seen_change: number;
+  /** Why the last start failed. */
+  last_error: string | null;
+  state: ChatStatus;
+  /** True while the waiting prompts stay in the queue until the user sends them. */
+  queue_held: boolean;
+  queue_held_reason: HoldReason | null;
+  /** One line on what the chat does now, or did last. */
+  activity: string | null;
+  /** The agent of the newest segment. Null for a chat with no segment. */
+  agent: Agent | null;
+  /** The prompts that wait to be sent, in order. */
+  queue: Array<WaitingPrompt>;
+  /** When the running turn started. Null with none running. */
+  turn_started_at: number | null;
+  /**
+   * Goes up when the chat is rebuilt or deleted. A client then drops what it holds of the chat and asks
+   * for its history again.
+   */
+  generation: number;
+  created_at: number;
+  last_activity_at: number;
+  /**
+   * The change number of the write that last set `last_activity_at`. The chat list has the highest first. A time is
+   * no guide to the order, because the clock can jump back.
+   */
+  activity_change: number;
+  change: number;
+  extra: { [key in string]: JsonValue };
+};
+
+/** A git repo, which its chats are grouped under. */
+export type Project = {
+  id: string;
+  name: string;
+  /**
+   * The address of the repo's remote, such as `example.com/team/lists`, whether it is reached by SSH or HTTPS.
+   * Null for a repo with no remote, which is known by its path.
+   */
+  remote: string | null;
+  /** Where the repo was when it was first found. */
+  path: string | null;
+  change: number;
+  extra: { [key in string]: JsonValue };
+};
+
+/** A prompt in a chat's queue. Its ID becomes the ID of the turn it starts. */
+export type WaitingPrompt = { id: string; text: string; attachments: Array<Attachment> };
+
+/** What the chat does now. `approval` and `question` are a turn that waits for the user. */
+export type ChatStatus = "idle" | "working" | "stopping" | "approval" | "question";
+
+/** Why the waiting prompts are held. */
+export type HoldReason = "turn_failed" | "cancelled" | "start_failed" | "agent_stopped";
+
+export type Origin = "jdesk" | "outside";
+
+/** One stretch of a chat in one agent session. */
+export type Segment = {
+  id: string;
+  chat_id: string;
+  /** The segment's place among its chat's segments. */
+  position: number;
+  agent: Agent;
+  /** The agent's own ID for the session. */
+  session_id: string | null;
+  adapter_version: string | null;
+  engine_version: string | null;
+  /** What the session lets the user choose. Null until it is open. */
+  options: SessionOptions | null;
+  /** The slash commands the session offers. Null until the agent has sent them. */
+  commands: Array<SlashCommand> | null;
+  /** The number the next line from the agent gets. Row IDs are built from it. */
+  next_line: number;
+  /** True until the handover text has gone out. */
+  handover_pending: boolean;
+  source: SegmentSource;
+  read_cursor: string | null;
+  /** True when a read did not reach the chat's first message. */
+  read_short: boolean;
+  hidden: boolean;
+  started_at: number;
+  ended_at: number | null;
+  change: number;
+  extra: { [key in string]: JsonValue };
+};
+
+export type OptionKind = "model" | "effort" | "mode";
+
+export type SessionOptions = {
+  models: Array<OptionChoice>;
+  efforts: Array<OptionChoice>;
+  /** The permission modes. */
+  modes: Array<OptionChoice>;
+};
+
+export type OptionChoice = { value: string; name: string };
+
+/** A command that is typed with a `/` in front. */
+export type SlashCommand = {
+  name: string;
+  description: string;
+  /** Null for a command that takes no text after its name. */
+  input: CommandInput | null;
+};
+
+export type CommandInput = { hint: string };
+
+export type Agent = "claude" | "codex" | "antigravity";
+
+/** How a segment's rows arrived: from a session jdesk ran, or from one it read or loaded. */
+export type SegmentSource = "live" | "read" | "load";
+
+export type Turn = {
+  id: string;
+  segment_id: string;
+  /** The turn's place among its segment's turns. */
+  position: number;
+  kind: TurnKind;
+  status: TurnStatus;
+  /** The turn has had no news for a while. It is still running. */
+  stalled: boolean;
+  /** The PC slept while the turn was running. */
+  slept: boolean;
+  /** As the agent gave it. */
+  stop_reason: string | null;
+  error: string | null;
+  cancel_step: CancelStep | null;
+  /** The agent's plan entries. */
+  plan: JsonValue | null;
+  started_at: number;
+  ended_at: number | null;
+  change: number;
+  extra: { [key in string]: JsonValue };
+};
+
+/** `late` is a turn the agent started with no prompt open. */
+export type TurnKind = "prompt" | "late";
+
+export type TurnStatus = "running" | "ended" | "cancelled" | "cut_short" | "failed";
+
+/** The step of a cancel that ended the turn. */
+export type CancelStep = "cancel_sent" | "input_closed";
+
+export type Message = {
+  id: string;
+  turn_id: string;
+  chat_id: string;
+  /** The message's place in the chat's thread, which it shares with tool calls, approvals and questions. */
+  position: number;
+  role: Role;
+  /** Set when a subagent wrote the message. */
+  subagent_id: string | null;
+  /** Groups the pieces of one reply. */
+  agent_message_id: string | null;
+  /** The whole text, or its start when `text_bytes` is set. */
+  text: string;
+  /** The length of the whole text in bytes of UTF-8. Set when the text is too long for the row. */
+  text_bytes: number | null;
+  /** Set when the text is in a content file. A long message has none while it is still being written. */
+  content_hash: string | null;
+  /** The images and files that go with the message. */
+  attachments: Array<Attachment>;
+  /** False while the message is still being written. */
+  final: boolean;
+  change: number;
+  extra: { [key in string]: JsonValue };
+};
+
+/** A content file with the name it has for the user. */
+export type Attachment = {
+  /** The SHA-256 of the bytes, as 64 lowercase hexadecimal digits. */
+  hash: string;
+  name: string;
+  mime_type: string;
+  size: number;
+};
+
+/** `handover` is the text jdesk sends to start a segment. */
+export type Role = "user" | "agent" | "thought" | "handover";
+
+export type ToolCall = {
+  id: string;
+  turn_id: string;
+  chat_id: string;
+  /** The call's place in the chat's thread. */
+  position: number;
+  /** The agent's own ID for the call. */
+  agent_tool_id: string;
+  /** Set when a subagent made the call. */
+  subagent_id: string | null;
+  subagent_title: string | null;
+  /** As the agent gave it, like `status`. A value jdesk does not know is kept. */
+  kind: string;
+  title: string;
+  status: string;
+  /** The paths the call touched. */
+  locations: Array<string>;
+  input_preview: string | null;
+  input_hash: string | null;
+  output_preview: string | null;
+  output_hash: string | null;
+  /** They count as changes only when `status` is `completed`. */
+  diffs: Array<FileDiff>;
+  /** The content hashes of the images in the output. */
+  attachments: Array<string>;
+  long_running: boolean;
+  started_at: number;
+  ended_at: number | null;
+  change: number;
+  extra: { [key in string]: JsonValue };
+};
+
+/** One change that a tool call made to a file. An agent may send the change of one file in several parts. */
+export type FileDiff = {
+  path: string;
+  /** How many lines the change adds. */
+  added: number;
+  removed: number;
+  /** The content file with the change as a unified diff. It has the changed parts and no file names. */
+  diff_hash: string;
+};
+
+export type Subagent = {
+  id: string;
+  chat_id: string;
+  turn_id: string;
+  agent_session_id: string | null;
+  /** The ID of the tool call that started the subagent. */
+  agent_tool_id: string | null;
+  title: string | null;
+  kind: string | null;
+  /** As the agent gave it, such as `running` or `idle`. */
+  state: string;
+  stop_reason: string | null;
+  started_at: number;
+  ended_at: number | null;
+  change: number;
+  extra: { [key in string]: JsonValue };
+};
+
+/**
+ * Permission the agent asks for. `kind`, `title`, `command` and `locations` are those of the tool call it is for,
+ * as they were when the agent asked.
+ */
+export type Approval = {
+  id: string;
+  turn_id: string;
+  chat_id: string;
+  /** The approval's place in the chat's thread. */
+  position: number;
+  /** The tool call that asked. */
+  tool_call_id: string | null;
+  /** The JSON-RPC ID the answer goes back to. */
+  request_id: JsonValue;
+  /** Set when a subagent asked. */
+  subagent_id: string | null;
+  subagent_title: string | null;
+  /** As the agent gave it. */
+  kind: string;
+  title: string;
+  /** The whole command, for a call that runs one and says which. */
+  command: string | null;
+  locations: Array<string>;
+  /** The choices, as ACP gives them: `{ "optionId", "name", "kind" }`. */
+  options: JsonValue;
+  asked_at: number;
+  answered_at: number | null;
+  /** The ID of the chosen option. `"cancelled"` when the turn ended first. */
+  answer: JsonValue | null;
+  change: number;
+  extra: { [key in string]: JsonValue };
+};
+
+/** A question the agent asks, as a form. */
+export type Question = {
+  id: string;
+  turn_id: string;
+  chat_id: string;
+  /** The question's place in the chat's thread. */
+  position: number;
+  /** The tool call that asked. */
+  tool_call_id: string | null;
+  /** The JSON-RPC ID the answer goes back to. */
+  request_id: JsonValue;
+  /** Set when a subagent asked. */
+  subagent_id: string | null;
+  subagent_title: string | null;
+  message: string;
+  /** The form's JSON schema. Its properties keep the agent's order. */
+  options: JsonValue;
+  asked_at: number;
+  answered_at: number | null;
+  /** `{ "action": "accept", "content": { ... } }` or `{ "action": "decline" }`. `"cancelled"` when the turn ended first. */
+  answer: JsonValue | null;
+  change: number;
+  extra: { [key in string]: JsonValue };
+};
+
+export type Usage = {
+  id: string;
+  turn_id: string;
+  subagent_id: string | null;
+  context_used: number | null;
+  context_size: number | null;
+  /** Token counts by model, with those of the whole turn under `total`. */
+  tokens: JsonValue | null;
+  /** What the session has cost up to this turn, in the currency that `extra` names. */
+  cost: number | null;
+  change: number;
+  extra: { [key in string]: JsonValue };
+};
+
+/** A file in a chat's artefacts folder. Each content it has had is an `ArtefactVersion`. */
+export type Artefact = {
+  id: string;
+  chat_id: string;
+  /** The path from the chat's artefacts folder. */
+  path: string;
+  kind: ArtefactKind;
+  /** Whether the user lets the scripts of an HTML artefact run, in every version of it. */
+  scripts_allowed: boolean;
+  created_at: number;
+  change: number;
+  extra: { [key in string]: JsonValue };
+};
+
+export type ArtefactKind = "markdown" | "image" | "text" | "html" | "other";
+
+export type ArtefactVersion = {
+  id: string;
+  artefact_id: string;
+  /** The turn that ran when the file changed. Null when none did. */
+  turn_id: string | null;
+  /** The version's place among those of its artefact, from 1. */
+  position: number;
+  content_hash: string;
+  size: number;
+  /** When the file changed. */
+  seen_at: number;
+  change: number;
+  extra: { [key in string]: JsonValue };
+};
+
+/** Where the interface's panels are. There is one row, with the ID `layout`. */
+export type Layout = { id: string; layout: PanelLayout; change: number };
+
+/** The names are the interface's own, and the helper does not check them. */
+export type PanelLayout = { docks: Docks; folded: Array<string>; hidden: Array<string> };
+
+export type Docks = { left: Dock; right: Dock; bottom: Dock };
+
+export type Dock = {
+  is_open: boolean;
+  /** In the order they are shown. */
+  panels: Array<string>;
+};
+
+export type JsonValue = number | string | boolean | Array<JsonValue> | { [key in string]: JsonValue } | null;

@@ -1,0 +1,698 @@
+//! The messages of the API: JSON-RPC 2.0 over one WebSocket.
+//!
+//! These types are the source of the interface's TypeScript types. `pnpm types` writes them.
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+use ts_rs::TS;
+
+use crate::attachment::Attachment;
+use crate::options::{OptionKind, SessionOptions, SlashCommand};
+use crate::quota::QuotaMeter;
+use crate::record::{Agent, Layout, PanelLayout, Row};
+use crate::trust::FolderRun;
+
+/// Goes up when a message or a row changes in a way that breaks an older interface.
+pub const API_VERSION: u32 = 3;
+
+/// The parameters of one method, which name the method and the reply it gets.
+pub trait Method {
+    const NAME: &'static str;
+    type Reply;
+}
+
+/// The protocol's own version, `"2.0"` in every message.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub enum Protocol {
+    #[serde(rename = "2.0")]
+    JSONRPC2,
+}
+
+/// Chosen by the client, and sent back with the reply.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(untagged)]
+pub enum RequestID {
+    Number(i64),
+    Text(String),
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+pub struct RequestMessage {
+    pub jsonrpc: Protocol,
+    pub id: RequestID,
+    pub method: String,
+    #[serde(default)]
+    pub params: Value,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+pub struct ReplyMessage {
+    pub jsonrpc: Protocol,
+    pub id: RequestID,
+    pub result: Value,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+pub struct ErrorMessage {
+    pub jsonrpc: Protocol,
+    /// Null when the request was too broken to read its ID.
+    pub id: Option<RequestID>,
+    pub error: ErrorBody,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+pub struct ErrorBody {
+    /// The JSON-RPC number.
+    pub code: i32,
+    pub message: String,
+    pub data: ErrorData,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+pub struct ErrorData {
+    pub code: ErrorCode,
+}
+
+/// The reason for an error, for code to act on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum ErrorCode {
+    /// The message is not a JSON-RPC request.
+    BadRequest,
+    UnknownMethod,
+    BadParams,
+    /// The first message was not `hello`. The socket closes.
+    HelloFirst,
+    /// The client speaks another version of the API. The socket closes.
+    WrongVersion,
+    /// The page secret is missing or wrong. The user signs in again with `jdesk open`. The socket closes.
+    NotSignedIn,
+    UnknownChat,
+    /// There is no such approval or question.
+    UnknownRequest,
+    /// The agent can't be started on this PC.
+    AgentUnavailable,
+    /// The agent did not take the model, the effort level or the mode.
+    OptionRefused,
+    FolderMissing,
+    /// The folder would make the agent run something that has not been allowed. `folder.inspect` lists it.
+    FolderNotTrusted,
+    /// The folder's list is not the one that was shown.
+    FolderChanged,
+    /// An attachment is not in the store. The client uploads it again.
+    ContentMissing,
+    UnknownArtefact,
+    /// As many chats as may be awake are working.
+    LiveLimit,
+    /// Too little memory is free to start an agent.
+    LowMemory,
+    /// The work to cancel has ended.
+    NotRunning,
+    /// The request was answered first by someone else, or its turn has ended.
+    AlreadyAnswered,
+    /// The prompt has left the queue.
+    NotQueued,
+    /// The helper failed. Its log has the reason.
+    Internal,
+}
+
+/// A message the helper sends without being asked.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+pub struct HelperMessage {
+    pub jsonrpc: Protocol,
+    #[serde(flatten)]
+    pub event: HelperEvent,
+}
+
+impl HelperMessage {
+    pub fn new(event: HelperEvent) -> HelperMessage {
+        HelperMessage {
+            jsonrpc: Protocol::JSONRPC2,
+            event,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[serde(tag = "method", content = "params", rename_all = "snake_case")]
+pub enum HelperEvent {
+    Changed(Changed),
+    Stream(Stream),
+    Gone(Gone),
+    /// The client has missed messages. It catches up with `changes.since`,
+    /// from the last change number it had before this message.
+    Behind,
+    /// Sent every five seconds.
+    Heartbeat,
+}
+
+/// The rows of one write, each as it is after the write.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+pub struct Changed {
+    pub change: i64,
+    pub rows: Vec<Row>,
+}
+
+/// New text at the end of a message that is still being written. The message's row comes first, in a `changed`,
+/// and its text is saved about four times a second. A client adds the text when `offset` is the length of the text
+/// it holds, and otherwise waits for the next `changed`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+pub struct Stream {
+    /// The message's ID.
+    pub id: String,
+    /// Where the text starts, in UTF-16 units, as JavaScript counts the length of a string.
+    pub offset: usize,
+    pub text: String,
+}
+
+/// A chat was rebuilt or deleted. The client drops the rows it holds of the chat, except the chat's own row,
+/// and then asks for `chat.history` again. It does the same when `changes.since`
+/// brings a chat's row with a new `generation`, once it has the last page.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+pub struct Gone {
+    pub chat_id: String,
+    pub generation: i64,
+    pub change: i64,
+}
+
+/// The first message on every connection.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct HelloParams {
+    pub api_version: u32,
+    /// From the fragment of the address that `/start` redirects to.
+    #[ts(optional = nullable)]
+    pub page_secret: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+pub struct HelloReply {
+    pub api_version: u32,
+    /// The helper's own version.
+    pub version: String,
+    /// New each time the helper starts. A client that held rows from another run drops them all and loads again,
+    /// because the database may be an older one that was put back.
+    pub run_id: String,
+    /// The change number now. Every later write reaches this client as a `changed` message.
+    pub change: i64,
+}
+
+impl Method for HelloParams {
+    const NAME: &'static str = "hello";
+    type Reply = HelloReply;
+}
+
+/// Asks for a page of the chats that are not archived, the latest activity first.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct ChatsListParams {
+    /// The `next` of the page before. Leave it out for the first page.
+    #[ts(optional = nullable)]
+    pub after: Option<String>,
+    /// From 1 to 200. 50 when left out.
+    #[ts(optional = nullable)]
+    pub limit: Option<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+pub struct ChatsListReply {
+    /// The change number of the snapshot the page was read from.
+    pub change: i64,
+    /// The chats in order. After them come every project, on the first page only, and each chat's newest segment, its newest turn with that turn's segment,
+    /// and its approvals and questions that wait for an answer.
+    pub rows: Vec<Row>,
+    /// Where the next page starts. Null on the last page.
+    pub next: Option<String>,
+}
+
+impl Method for ChatsListParams {
+    const NAME: &'static str = "chats.list";
+    type Reply = ChatsListReply;
+}
+
+/// Asks for a page of one chat's thread, newest first.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct ChatHistoryParams {
+    pub chat_id: String,
+    /// The `before` of the page before: only rows at a lower position. Leave it out for the newest page.
+    #[ts(optional = nullable)]
+    pub before: Option<i64>,
+    /// From 1 to 200. 50 when left out.
+    #[ts(optional = nullable)]
+    pub limit: Option<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+pub struct ChatHistoryReply {
+    /// The change number of the snapshot the page was read from.
+    pub change: i64,
+    /// Messages, tool calls, approvals and questions, by position with the newest first. After them come the turns
+    /// they belong to, with their segments, subagents and usage. A turn that spans two pages comes with both.
+    pub rows: Vec<Row>,
+    /// Where the next page starts. Null once the start of the chat is reached.
+    pub before: Option<i64>,
+}
+
+impl Method for ChatHistoryParams {
+    const NAME: &'static str = "chat.history";
+    type Reply = ChatHistoryReply;
+}
+
+/// Asks for every change that a chat's tool calls made to a file.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct ChatChangesParams {
+    pub chat_id: String,
+}
+
+/// One part of a chat, whole.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+pub struct ChatRowsReply {
+    /// The change number of the snapshot the rows were read from.
+    pub change: i64,
+    pub rows: Vec<Row>,
+}
+
+/// It gets the tool calls that changed a file, with their turns and the chat's segments.
+impl Method for ChatChangesParams {
+    const NAME: &'static str = "chat.changes";
+    type Reply = ChatRowsReply;
+}
+
+/// Asks for every artefact of a chat, with all its versions.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct ChatArtefactsParams {
+    pub chat_id: String,
+}
+
+impl Method for ChatArtefactsParams {
+    const NAME: &'static str = "chat.artefacts";
+    type Reply = ChatRowsReply;
+}
+
+/// Asks for a page of the artefacts of every chat, the newest first.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct ArtefactsListParams {
+    /// The `next` of the page before. Leave it out for the first page.
+    #[ts(optional = nullable)]
+    pub after: Option<String>,
+    /// From 1 to 200. 50 when left out.
+    #[ts(optional = nullable)]
+    pub limit: Option<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+pub struct ArtefactsListReply {
+    /// The change number of the snapshot the page was read from.
+    pub change: i64,
+    /// The artefacts in order, and then every version of each.
+    pub rows: Vec<Row>,
+    /// Where the next page starts. Null on the last page.
+    pub next: Option<String>,
+}
+
+impl Method for ArtefactsListParams {
+    const NAME: &'static str = "artefacts.list";
+    type Reply = ArtefactsListReply;
+}
+
+/// Asks for an address that shows one version of an HTML artefact.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct ArtefactOpenParams {
+    pub artefact_id: String,
+    /// The `position` of the version.
+    pub position: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+pub struct ArtefactOpenReply {
+    /// It is on the helper's second port and works once, within a minute. Scripts run in it if the artefact allows them
+    /// now.
+    pub address: String,
+}
+
+impl Method for ArtefactOpenParams {
+    const NAME: &'static str = "artefact.open";
+    type Reply = ArtefactOpenReply;
+}
+
+/// Lets the scripts of an HTML artefact run in every version of it, or stops that again.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct ArtefactSetScriptsParams {
+    pub artefact_id: String,
+    pub allowed: bool,
+}
+
+impl Method for ArtefactSetScriptsParams {
+    const NAME: &'static str = "artefact.setScripts";
+    type Reply = Done;
+}
+
+/// Asks for a page of the rows written after a change number, the oldest change first.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct ChangesSinceParams {
+    pub change: i64,
+    /// From 1 to 200. 200 when left out. A page can hold more, because one write is never split.
+    #[ts(optional = nullable)]
+    pub limit: Option<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+pub struct ChangesSinceReply {
+    /// The change number to ask from next time. The client now has everything up to it.
+    pub change: i64,
+    pub rows: Vec<Row>,
+    /// True when there are later changes to ask for now.
+    pub more: bool,
+}
+
+impl Method for ChangesSinceParams {
+    const NAME: &'static str = "changes.since";
+    type Reply = ChangesSinceReply;
+}
+
+/// Asks for the saved layout of the panels.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct LayoutGetParams {}
+
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+pub struct LayoutGetReply {
+    /// Null until one is saved.
+    pub layout: Option<Layout>,
+}
+
+impl Method for LayoutGetParams {
+    const NAME: &'static str = "layout.get";
+    type Reply = LayoutGetReply;
+}
+
+/// Saves the layout of the panels, for every client.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct LayoutSetParams {
+    pub layout: PanelLayout,
+}
+
+impl Method for LayoutSetParams {
+    const NAME: &'static str = "layout.set";
+    type Reply = Done;
+}
+
+/// Asks for the figures of every plan, and for what one chat has used.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct UsageGetParams {
+    #[ts(optional = nullable)]
+    pub chat_id: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+pub struct UsageGetReply {
+    pub quota: Vec<QuotaMeter>,
+    /// Null when no chat was asked for.
+    pub chat: Option<ChatUsage>,
+}
+
+/// What a chat has used. The context figures are of its newest turn that has them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+pub struct ChatUsage {
+    pub context_used: Option<i64>,
+    pub context_size: Option<i64>,
+    /// One for each agent the chat has had, in order.
+    pub tokens: Vec<AgentTokens>,
+}
+
+/// The tokens of one agent over a whole chat.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+pub struct AgentTokens {
+    pub agent: Agent,
+    /// What was read for the first time, with what was then written to the cache.
+    pub input: i64,
+    /// What came from the cache.
+    pub cached: i64,
+    pub output: i64,
+}
+
+impl Method for UsageGetParams {
+    const NAME: &'static str = "usage.get";
+    type Reply = UsageGetReply;
+}
+
+/// The reply of a method that has nothing to tell.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+pub struct Done {}
+
+/// Asks which agents there are and what each one offers.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct AgentsListParams {}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+pub struct AgentsListReply {
+    pub agents: Vec<AgentChoice>,
+}
+
+/// One agent. `options` and `commands` are those of its last session, and empty before the first one.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+pub struct AgentChoice {
+    pub agent: Agent,
+    /// False when the agent can't be started on this PC.
+    pub is_available: bool,
+    pub options: SessionOptions,
+    pub commands: Vec<SlashCommand>,
+    /// The model of its last session, to offer for a new chat. Null before the first one, like `effort`.
+    pub model: Option<String>,
+    pub effort: Option<String>,
+    /// The mode in which the agent asks before it acts. Null for an agent that is not available.
+    pub mode: Option<String>,
+}
+
+impl Method for AgentsListParams {
+    const NAME: &'static str = "agents.list";
+    type Reply = AgentsListReply;
+}
+
+/// Asks what a folder would make an agent run without asking.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct FolderInspectParams {
+    /// A full path, or one that starts with `~`.
+    pub folder: String,
+    pub agent: Agent,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+pub struct FolderInspectReply {
+    /// The full path.
+    pub folder: String,
+    /// A chat can start with nothing more to ask when there are none.
+    pub runs: Vec<FolderRun>,
+    /// Stands for exactly this list, and goes back in `folder.trust`.
+    pub listed: String,
+}
+
+impl Method for FolderInspectParams {
+    const NAME: &'static str = "folder.inspect";
+    type Reply = FolderInspectReply;
+}
+
+/// Allows what a folder makes an agent run. It fails with `folder_changed` when the list is another one by now.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct FolderTrustParams {
+    pub folder: String,
+    pub agent: Agent,
+    /// The `listed` that `folder.inspect` gave.
+    pub listed: String,
+}
+
+impl Method for FolderTrustParams {
+    const NAME: &'static str = "folder.trust";
+    type Reply = Done;
+}
+
+/// Asks for the files in a folder, for the list that opens when `@` is typed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct FolderFilesParams {
+    pub folder: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+pub struct FolderFilesReply {
+    /// Paths from the folder, with `/` between their parts. A git repo leaves out the files it ignores.
+    pub files: Vec<String>,
+    /// True when the folder has too many files to list them all.
+    pub more: bool,
+}
+
+impl Method for FolderFilesParams {
+    const NAME: &'static str = "folder.files";
+    type Reply = FolderFilesReply;
+}
+
+/// Makes a chat and sends its first prompt.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct ChatStartParams {
+    /// The working folder: a full path, or one that starts with `~`.
+    pub folder: String,
+    pub agent: Agent,
+    /// The agent's own choice when left out, like `effort`.
+    #[ts(optional = nullable)]
+    pub model: Option<String>,
+    #[ts(optional = nullable)]
+    pub effort: Option<String>,
+    /// The mode in which the agent asks before it acts when left out.
+    #[ts(optional = nullable)]
+    pub mode: Option<String>,
+    pub text: String,
+    #[ts(optional = nullable)]
+    pub attachments: Option<Vec<Attachment>>,
+}
+
+/// The chat's rows have gone out in a `changed` before this.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+pub struct ChatStartReply {
+    pub chat_id: String,
+}
+
+impl Method for ChatStartParams {
+    const NAME: &'static str = "chat.start";
+    type Reply = ChatStartReply;
+}
+
+/// Sends a prompt. It waits in the queue while a turn runs, and it wakes a chat that sleeps.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct ChatPromptParams {
+    pub chat_id: String,
+    /// It may be empty for a prompt with an attachment.
+    pub text: String,
+    /// Files that `POST /content` took. The helper reads their type and size from the bytes.
+    #[ts(optional = nullable)]
+    pub attachments: Option<Vec<Attachment>>,
+}
+
+impl Method for ChatPromptParams {
+    const NAME: &'static str = "chat.prompt";
+    type Reply = Done;
+}
+
+/// The reply to `POST /content`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+pub struct ContentReply {
+    /// The SHA-256 of the bytes, which names them from now on.
+    pub hash: String,
+}
+
+/// Takes a waiting prompt out of the queue. With none left, the queue is no longer held.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct ChatRemovePromptParams {
+    pub chat_id: String,
+    pub prompt_id: String,
+}
+
+impl Method for ChatRemovePromptParams {
+    const NAME: &'static str = "chat.removePrompt";
+    type Reply = Done;
+}
+
+/// Sends the prompts that are held.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct ChatReleaseQueueParams {
+    pub chat_id: String,
+}
+
+impl Method for ChatReleaseQueueParams {
+    const NAME: &'static str = "chat.releaseQueue";
+    type Reply = Done;
+}
+
+/// Cancels a turn. Naming it keeps a late cancel from hitting the turn that follows.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct ChatCancelParams {
+    pub chat_id: String,
+    /// The turn to cancel. Null cancels what a turn left running in the background.
+    pub turn_id: Option<String>,
+}
+
+impl Method for ChatCancelParams {
+    const NAME: &'static str = "chat.cancel";
+    type Reply = Done;
+}
+
+/// Sets a chat's model, effort level or mode. A chat that sleeps gets it at its next start.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct ChatSetOptionParams {
+    pub chat_id: String,
+    pub option: OptionKind,
+    /// The `value` of one of the choices that the chat's segment lists.
+    pub value: String,
+}
+
+impl Method for ChatSetOptionParams {
+    const NAME: &'static str = "chat.setOption";
+    type Reply = Done;
+}
+
+/// Records that the user has seen the chat up to a change number. A lower number than before changes nothing.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct ChatSeenParams {
+    pub chat_id: String,
+    pub change: i64,
+}
+
+impl Method for ChatSeenParams {
+    const NAME: &'static str = "chat.seen";
+    type Reply = Done;
+}
+
+/// Answers an approval. The first answer wins, and a later one gets `already_answered`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct ApprovalAnswerParams {
+    /// The ID of the approval's row.
+    pub id: String,
+    /// The `optionId` of one of its options.
+    pub option_id: String,
+}
+
+impl Method for ApprovalAnswerParams {
+    const NAME: &'static str = "approval.answer";
+    type Reply = Done;
+}
+
+/// Answers a question, in the same way.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct QuestionAnswerParams {
+    /// The ID of the question's row.
+    pub id: String,
+    pub answer: QuestionAnswer,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub enum QuestionAnswer {
+    /// The values of the question's form, by field.
+    Accept { content: Map<String, Value> },
+    /// The turn goes on without an answer.
+    Decline,
+}
+
+impl Method for QuestionAnswerParams {
+    const NAME: &'static str = "question.answer";
+    type Reply = Done;
+}

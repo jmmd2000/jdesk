@@ -41,18 +41,88 @@ The helper is a local service for one user, so the record is a SQLite file.
 
 Turned down: Postgres, which would be one more service to start and keep running on the PC.
 
+## Axum for the web server
+
+Axum has the WebSocket, comes from the makers of the async runtime the helper already uses, and works with `tower-http`, which serves the interface's files.
+
+Turned down: a WebSocket crate alone. The helper also serves files, a sign-in and a health route.
+
+## The API's types come from Rust
+
+`ts-rs` turns each Rust type into the TypeScript type that `serde` would send, with its comments.
+
+Turned down: a JSON Schema from Rust and TypeScript from that. It is two steps and two tools for the same types.
+
+## Each agent runs in a systemd scope
+
+A scope is a Linux control group. Stopping it ends every process the agent started, also one that has left the agent's process group. `systemd-run --scope` starts the agent as the helper's own child, so its pipes and its exit code come straight to the helper, and it works from a user service with no terminal.
+
+Turned down:
+
+- A process group. A command that starts its own session is not in it.
+- The D-Bus call that makes a scope for a process that already runs. It needs a D-Bus library, and the agent could start a process before it is in its scope.
+
+## The trace is read before the ACP crate
+
+The `agent-client-protocol` crate gives requests their IDs and joins replies to them. It drops a kind of update and a field that it has no type for. So the helper reads each raw line itself for the record, and passes the same line to the crate.
+
+Turned down: a client without the crate. It would do again what the official crate does.
+
+## Patches name fields as text
+
+A patch is a table, an ID and a map of fields. The writer refuses a field the table does not have, and reads each row back into its Rust type before it keeps the write.
+
+Turned down: a patch type for each table with every field optional. It would list each column a third time, and a field that can be null would need two layers of "maybe".
+
+## The queue is part of the chat's row
+
+A client reads the waiting prompts in `chat.queue`. A prompt taken out of the queue is gone from the next copy of the row, so a client that was away needs no mark that says so.
+
+Turned down: a row for each waiting prompt. A deleted row leaves nothing for `changes.since` to send, so a removed prompt would have to stay as a row of its own.
+
+## Diffs come from what the agent sends
+
+The helper makes each diff from the text before and after that the agent gives with a tool call. It uses the `similar` crate, which needs no other crate and has an Apache licence.
+
+Turned down: comparing the files on the disk. Two chats and the user can change one file at the same time, and the helper could not tell whose change it saw.
+
+## The file system tells of new artefacts
+
+The `notify` crate passes on Linux's own events for the artefacts folders. An event only says which chat's folder to look through, so a lost event costs nothing but time.
+
+Turned down: looking through every folder on a timer. Most chats never change again.
+
+## Zstandard for the traces
+
+A trace repeats itself, so it compresses well. Zstandard files can be joined end to end, so a chat that wakes again adds to its trace without unpacking it. The `zstd` crate wraps the reference library. Both have a BSD licence.
+
+Turned down: gzip, which is slower for the same size.
+
+## An unknown tool status counts as an end
+
+ACP lists four statuses for a tool call, and an agent may send others. A status that is not known ends the call. The next update with a known status opens it again.
+
+Turned down: counting it as running. A turn with a tool call that never ends could not be marked as stalled.
+
 ## A Windows task starts the helper
 
 The task starts WSL at sign-in and keeps it running. `jdesk hold`, inside that session, starts the service.
 
 Turned down: enabling the service so systemd starts it at boot. It would start before the session's variables are known, and the agents could not run Windows programs.
 
+## A script with no window keeps WSL running
+
+The Windows task runs `start-wsl.js` with `wscript.exe`, which comes with Windows and has no window. The script starts `wsl.exe` with the documented window style 0, "hidden". Windows then opens no terminal app for it.
+
+Turned down:
+
+- PowerShell with `-WindowStyle Hidden`. Its window opens before PowerShell can hide it, and stays in the taskbar when Windows Terminal is the default. Closing it would end the task.
+- `conhost.exe --headless`. Microsoft does not document it, and security tools flag it.
+- A task that runs whether or not the user is signed in. It runs outside the user's desktop, so an agent could not open a Windows program there.
+- VBScript, which Microsoft is taking out of Windows.
+
 ## The installer is part of the program
 
 `jdesk install` edits `.wslconfig`, keeps a record and reverses its own changes. Rust gives those steps types, lints and tests like the rest of the helper.
 
 Turned down: a shell script. It is shorter for running commands, but the edit and its reversal would be harder to test.
-
-## Planning stays out of the repo
-
-The repo is public. The plan, the design notes and the test captures are kept outside it. The docs here describe what is built.

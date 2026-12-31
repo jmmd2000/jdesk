@@ -1,11 +1,28 @@
 use std::time::Duration;
 
-use rusqlite::{Connection, OptionalExtension};
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior};
 
-use crate::{DataFolder, StoreError, backup};
+use crate::{DataFolder, StopSign, StoreError, backup};
 
 /// Each entry takes the schema from one version to the next. Never change or remove one: add another.
-const MIGRATIONS: &[&str] = &[include_str!("migrations/0001_meta.sql")];
+const MIGRATIONS: &[&str] = &[
+    include_str!("migrations/0001_meta.sql"),
+    include_str!("migrations/0002_record.sql"),
+    include_str!("migrations/0003_content.sql"),
+    include_str!("migrations/0004_removed_prompts.sql"),
+    include_str!("migrations/0005_chat_state.sql"),
+    include_str!("migrations/0006_backup_file.sql"),
+    include_str!("migrations/0007_requests_and_queue.sql"),
+    include_str!("migrations/0008_session_options.sql"),
+    include_str!("migrations/0009_attachments.sql"),
+    include_str!("migrations/0010_folder_trust.sql"),
+    include_str!("migrations/0011_project.sql"),
+    include_str!("migrations/0012_layout.sql"),
+    include_str!("migrations/0013_quota.sql"),
+    include_str!("migrations/0014_diffs.sql"),
+    include_str!("migrations/0015_artefact.sql"),
+    include_str!("migrations/0016_order.sql"),
+];
 
 /// A single value the helper keeps about itself, in the `meta` table.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -34,14 +51,9 @@ impl MetaKey {
     }
 }
 
-/// How much room one table or index takes in the database file.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct TableSize {
-    pub name: String,
-    pub bytes: u64,
-}
-
-/// The open database.
+/// The open database, on a connection that writes.
+///
+/// The writer has one and the upkeep has another. SQLite lets one of them write at a time, and the other waits.
 pub struct Database {
     pub(crate) connection: Connection,
 }
@@ -53,11 +65,21 @@ impl Database {
         Database::open_with(folder, MIGRATIONS)
     }
 
+    /// Opens another connection to a database that `open` has brought up to date. It is for slow work: once the sign
+    /// is given, every query on it fails.
+    pub fn open_for_upkeep(folder: &DataFolder, stop: &StopSign) -> Result<Database, StoreError> {
+        let mut database = Database::open(folder)?;
+        stop.watch(&mut database.connection)?;
+        Ok(database)
+    }
+
     fn open_with(folder: &DataFolder, migrations: &[&str]) -> Result<Database, StoreError> {
-        let connection = Connection::open(folder.database_file())?;
+        let mut connection = Connection::open(folder.database_file())?;
         connection.pragma_update(None, "journal_mode", "WAL")?;
         connection.pragma_update(None, "foreign_keys", true)?;
         connection.busy_timeout(Duration::from_secs(5))?;
+        // A transaction that reads first and then writes fails at once if the other connection wrote in between.
+        connection.set_transaction_behavior(TransactionBehavior::Immediate);
 
         let mut database = Database { connection };
         database.migrate(folder, migrations)?;
@@ -101,15 +123,7 @@ impl Database {
 
     /// Reads a time the helper stored, in UTC milliseconds.
     pub fn meta_time(&self, key: MetaKey) -> Result<Option<i64>, StoreError> {
-        let value: Option<String> = self
-            .connection
-            .query_row(
-                "SELECT value FROM meta WHERE key = ?1",
-                [key.name()],
-                |row| row.get(0),
-            )
-            .optional()?;
-        Ok(value.and_then(|text| text.parse().ok()))
+        meta_time(&self.connection, key)
     }
 
     /// Stores a time, in UTC milliseconds.
@@ -126,21 +140,17 @@ impl Database {
             .execute("DELETE FROM meta WHERE key = ?1", [key.name()])?;
         Ok(())
     }
+}
 
-    /// The size of every table and index, largest first.
-    pub fn table_sizes(&self) -> Result<Vec<TableSize>, StoreError> {
-        let mut statement = self.connection.prepare(
-            "SELECT name, SUM(pgsize) FROM dbstat GROUP BY name ORDER BY SUM(pgsize) DESC, name",
-        )?;
-        let rows = statement.query_map([], |row| {
-            let bytes: i64 = row.get(1)?;
-            Ok(TableSize {
-                name: row.get(0)?,
-                bytes: u64::try_from(bytes).unwrap_or_default(),
-            })
-        })?;
-        Ok(rows.collect::<Result<Vec<TableSize>, rusqlite::Error>>()?)
-    }
+pub(crate) fn meta_time(connection: &Connection, key: MetaKey) -> Result<Option<i64>, StoreError> {
+    let value: Option<String> = connection
+        .query_row(
+            "SELECT value FROM meta WHERE key = ?1",
+            [key.name()],
+            |row| row.get(0),
+        )
+        .optional()?;
+    Ok(value.and_then(|text| text.parse().ok()))
 }
 
 pub(crate) fn check_connection(connection: &Connection) -> Result<(), StoreError> {
@@ -158,7 +168,11 @@ pub(crate) fn check_connection(connection: &Connection) -> Result<(), StoreError
 mod tests {
     use std::fs;
 
+    use jdesk_core::record::Row;
+
     use super::*;
+    use crate::Reader;
+    use crate::testing::chat;
 
     fn test_folder(parent: &tempfile::TempDir) -> DataFolder {
         DataFolder::open(&parent.path().join("jdesk_test")).unwrap()
@@ -243,6 +257,33 @@ mod tests {
     }
 
     #[test]
+    fn chats_from_before_the_order_by_write_keep_their_order() {
+        let parent = tempfile::tempdir().unwrap();
+        let folder = test_folder(&parent);
+        let old = Database::open_with(&folder, &MIGRATIONS[..15]).unwrap();
+        for (id, time) in [("b", 5), ("c", 9), ("a", 5)] {
+            let insert =
+                "INSERT INTO chat (id, folder, origin, created_at, last_activity_at, change)
+                 VALUES (?1, '/work', 'jdesk', 1, ?2, 1)";
+            old.connection.execute(insert, (id, time)).unwrap();
+        }
+        drop(old);
+
+        let mut database = Database::open(&folder).unwrap();
+        database.write(&[chat("new", 1)]).unwrap();
+        let page = Reader::open(&folder).unwrap().chats(None, 10).unwrap();
+        let ids: Vec<String> = page
+            .rows
+            .into_iter()
+            .filter_map(|row| match row {
+                Row::Chat(chat) => Some(chat.id),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(ids, ["new", "c", "b", "a"]);
+    }
+
+    #[test]
     fn refuses_a_database_newer_than_itself() {
         let parent = tempfile::tempdir().unwrap();
         let folder = test_folder(&parent);
@@ -257,17 +298,5 @@ mod tests {
             result,
             Err(StoreError::NewerDatabase { found: 2, known: 1 })
         ));
-    }
-
-    #[test]
-    fn lists_table_sizes() {
-        let parent = tempfile::tempdir().unwrap();
-        let database = Database::open(&test_folder(&parent)).unwrap();
-        let sizes = database.table_sizes().unwrap();
-        assert!(
-            sizes
-                .iter()
-                .any(|size| size.name == "meta" && size.bytes > 0)
-        );
     }
 }

@@ -40,13 +40,45 @@ pub enum HelperError {
     #[error("{path:?} can't be the backup folder: {reason}")]
     BackupFolder { path: String, reason: String },
 
+    #[error("there is no built interface in {0}. Run `pnpm build` first")]
+    NoInterface(PathBuf),
+
     #[error(
         "the helper did not answer within {seconds} seconds. Its messages: journalctl --user -u jdesk.service -n 50\n{way_back}"
     )]
     DidNotStart { seconds: u64, way_back: String },
 
+    #[error(
+        "an install would cut short the chats that are working, {0} in all. Wait for them or cancel them, then run it again. See them with: JDESK_INSTANCE=daily jdesk status"
+    )]
+    ChatsWorking(usize),
+
     #[error("make install has left no record on this PC, so there is nothing to undo")]
     NotInstalled,
+
+    #[error(
+        "could not listen on port {port} of 127.0.0.1: {source}. Another program may be using it"
+    )]
+    Listen {
+        port: u16,
+        #[source]
+        source: io::Error,
+    },
+
+    #[error("could not watch the artefacts: {0}")]
+    Watch(#[source] notify::Error),
+
+    #[error("the thread that writes to the database has stopped")]
+    WriterStopped,
+
+    #[error("the helper no longer listens on one of its ports")]
+    PortClosed,
+
+    #[error("a background task failed: {0}")]
+    Task(#[source] tokio::task::JoinError),
+
+    #[error("the system gave no random numbers: {0}")]
+    Random(#[source] getrandom::Error),
 
     #[error("could not start the runtime: {0}")]
     Runtime(#[source] io::Error),

@@ -5,7 +5,7 @@
 
 use std::collections::HashMap;
 use std::fs;
-use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
@@ -13,7 +13,9 @@ use std::time::Duration;
 use tokio::process::Command;
 
 use crate::clock;
+use crate::environment_file;
 use crate::error::HelperError;
+use crate::private_file;
 
 /// The variables of a login shell. It can hold secrets, so it is never logged.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -41,6 +43,50 @@ impl Environment {
             .map(|folder| Path::new(folder).join(name))
             .find(|candidate| is_program(candidate))
     }
+
+    /// The path with a leading `~` replaced by the home folder.
+    pub fn expand_home(&self, path: &str) -> PathBuf {
+        let rest = match path.strip_prefix('~') {
+            Some("") => "",
+            Some(rest) if rest.starts_with('/') => rest.trim_start_matches('/'),
+            _ => return PathBuf::from(path),
+        };
+        match self.variables.get("HOME") {
+            Some(home) => Path::new(home).join(rest),
+            None => PathBuf::from(path),
+        }
+    }
+
+    /// The variables to start an agent with: these, with those of the WSL session that is open now.
+    ///
+    /// `session_file` is the file `jdesk hold` writes. A new session replaces it while the helper runs, and a
+    /// Windows program can only be started through a session that is open. So it is read at each call.
+    /// The session's folders go at the end of `PATH`, for a helper that started before there was a session.
+    pub fn for_agent(&self, session_file: &Path) -> HashMap<String, String> {
+        let mut variables = self.variables.clone();
+        // The helper's own settings would point a `jdesk` that an agent runs at this helper's data.
+        variables.retain(|name, _| !name.starts_with("JDESK_"));
+        let Ok(text) = fs::read_to_string(session_file) else {
+            return variables;
+        };
+        let mut session = environment_file::variables(&text);
+        let own_path = variables.get("PATH").cloned().unwrap_or_default();
+        let session_path = session.remove("PATH").unwrap_or_default();
+        variables.extend(session);
+        variables.insert("PATH".to_string(), join_paths(&own_path, &session_path));
+        variables
+    }
+}
+
+/// The folders of both, in order and each once.
+fn join_paths(first: &str, second: &str) -> String {
+    let mut folders = Vec::new();
+    for folder in first.split(':').chain(second.split(':')) {
+        if !folder.is_empty() && !folders.contains(&folder) {
+            folders.push(folder);
+        }
+    }
+    folders.join(":")
 }
 
 fn is_program(path: &Path) -> bool {
@@ -113,16 +159,8 @@ fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
 fn save(environment: &Environment, file: &Path) -> Result<(), HelperError> {
     let text = serde_json::to_string(&environment.variables)
         .map_err(|error| HelperError::io("write", file)(error.into()))?;
-    // Made with a mode only the owner can read, because the environment can hold secrets.
-    let partial = file.with_extension("partial");
-    let mut options = fs::OpenOptions::new();
-    options.create(true).truncate(true).write(true).mode(0o600);
-    let mut handle = options
-        .open(&partial)
-        .map_err(HelperError::io("open", &partial))?;
-    std::io::Write::write_all(&mut handle, text.as_bytes())
-        .map_err(HelperError::io("write", &partial))?;
-    fs::rename(&partial, file).map_err(HelperError::io("rename", &partial))
+    // It can hold secrets.
+    private_file::write(file, &text)
 }
 
 fn load(file: &Path) -> Option<Environment> {
@@ -176,6 +214,55 @@ mod tests {
         };
         assert_eq!(environment.find_program("agent"), Some(tools.join("agent")));
         assert_eq!(environment.find_program("missing"), None);
+    }
+
+    #[test]
+    fn only_a_leading_tilde_stands_for_the_home_folder() {
+        let environment = Environment {
+            variables: HashMap::from([("HOME".to_string(), "/home/someone".to_string())]),
+        };
+        for (path, expected) in [
+            ("~", "/home/someone"),
+            ("~/lists", "/home/someone/lists"),
+            ("~//lists", "/home/someone/lists"),
+            ("~other/lists", "~other/lists"),
+            ("/work/~", "/work/~"),
+        ] {
+            assert_eq!(environment.expand_home(path), PathBuf::from(expected));
+        }
+    }
+
+    #[test]
+    fn an_agent_gets_the_session_that_is_open_when_it_starts() {
+        let directory = tempfile::tempdir().unwrap();
+        let session_file = directory.path().join("windows.env");
+        let write_session = |socket: &str| {
+            let text = environment_file::line("WSL_INTEROP", socket)
+                + &environment_file::line("PATH", "/usr/bin:/mnt/c/Program Files/One");
+            fs::write(&session_file, text).unwrap();
+        };
+        let environment = Environment {
+            variables: HashMap::from([
+                ("PATH".to_string(), "/home/tools:/usr/bin".to_string()),
+                ("WSL_INTEROP".to_string(), "/run/WSL/old".to_string()),
+                ("LANG".to_string(), "en_IE.UTF-8".to_string()),
+                ("JDESK_INSTANCE".to_string(), "daily".to_string()),
+            ]),
+        };
+        let without_session = environment.for_agent(&session_file);
+        assert_eq!(without_session["WSL_INTEROP"], "/run/WSL/old");
+        assert!(!without_session.contains_key("JDESK_INSTANCE"));
+
+        for socket in ["/run/WSL/1_interop", "/run/WSL/2_interop"] {
+            write_session(socket);
+            let variables = environment.for_agent(&session_file);
+            assert_eq!(variables["WSL_INTEROP"], socket);
+            assert_eq!(variables["LANG"], "en_IE.UTF-8");
+            assert_eq!(
+                variables["PATH"],
+                "/home/tools:/usr/bin:/mnt/c/Program Files/One"
+            );
+        }
     }
 
     #[tokio::test]

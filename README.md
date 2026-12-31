@@ -2,7 +2,7 @@
 
 jdesk is a desktop app for chatting with Claude Code, Codex and Antigravity from one window. Each agent runs through the Agent Client Protocol (ACP), signed in with its own subscription. It is built for one person on Windows with WSL.
 
-The build has just started. The helper starts with Windows and looks after its own database, and it runs no agents yet. The interface works against a fake helper with made-up chats.
+The build has just started. The helper starts with Windows, looks after its own database, serves an API and can run a chat over ACP. The adapters for the three agents are not built, so only a test can start a chat. The interface also has screens for what the helper does not offer yet.
 
 ## Features
 
@@ -16,13 +16,17 @@ The build has just started. The helper starts with Windows and looks after its o
 - **Search:** the text of every chat, with each result opened at its place.
 - **Archive:** a chat is kept until it is archived or deleted by hand.
 - **Set-up check:** the instructions, skills, MCP servers and push guard of each agent, side by side.
-- **Backups:** the helper copies its database once a day and before every change to its layout.
+- **Private address:** the interface opens only on this PC, after a sign-in with a one-time address from `jdesk open`.
+- **Trusted folders:** a folder's hooks and MCP servers run only after a yes to the exact list.
+- **Artefacts:** each version of a file that an agent makes to be looked at is kept, and an HTML one is shown with no network.
+- **Projects:** chats are grouped by the git repo they work in.
+- **Backups:** the helper copies its database and its content files once a day, and the database before every change to its layout.
 - **Starts at sign-in:** a Windows task starts WSL and the helper, with no terminal open.
-- **Status:** `jdesk status` prints sizes, free space, the last backup and anything that needs attention.
+- **Status:** `jdesk status` prints sizes, free space, the last backup, the chats that are awake and anything that needs attention.
 
 ## Stack
 
-- Helper: Rust, a Cargo workspace under `crates/`.
+- Helper: Rust with Axum and SQLite, a Cargo workspace under `crates/`.
 - Interface: SvelteKit with the static adapter, Svelte 5, TypeScript and vanilla CSS, under `ui/`.
 - Packages: pnpm for the interface and the repo's tools.
 - Hooks: Husky with lint-staged, rustfmt, Clippy, Prettier and ESLint.
@@ -43,13 +47,21 @@ To look at the interface, run `pnpm fake-helper` in one terminal and `pnpm dev` 
 
 ## Installing
 
-`make install` builds jdesk and installs the daily copy. It adds a user service, a Windows task and one WSL setting. Run it in a WSL terminal, and name a backup folder on a Windows drive:
+`make install` builds jdesk and installs the daily copy. It adds a user service, a Windows task and one WSL setting. Run it in a WSL terminal, and name a backup folder on another physical disk from the one that holds WSL. Put that disk's drive letter in place of `X`:
 
 ```bash
-make install BACKUP='D:\jdesk backup'
+make install BACKUP='X:\jdesk backup'
 ```
 
 `make uninstall` reverses it and keeps the data. [Operations](docs/system/operations.md#installing) lists every change to the PC.
+
+## Opening
+
+Print a start address, then open it in a browser on the same PC:
+
+```bash
+JDESK_INSTANCE=daily jdesk open
+```
 
 ## Commands
 
@@ -63,6 +75,7 @@ Run these from the repo root. `make <name>` runs the same command. `make install
 | `pnpm lint`             | Runs Clippy and ESLint                                                   |
 | `pnpm format`           | Formats every file with rustfmt and Prettier, and applies ESLint's fixes |
 | `pnpm format:check`     | Checks the formatting and runs ESLint, and changes nothing               |
+| `pnpm types`            | Writes the interface's API types from the Rust types                     |
 | `pnpm typecheck`        | Checks the Rust and TypeScript types                                     |
 | `pnpm test:unit`        | Runs the unit tests                                                      |
 | `pnpm test:integration` | Runs the tests that start the helper as a process                        |

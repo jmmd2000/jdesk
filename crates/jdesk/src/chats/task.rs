@@ -1,0 +1,770 @@
+//! The task of one chat. It feeds events to the chat's rules and carries out the effects in order.
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
+
+use jdesk_core::agent::Agent;
+use jdesk_core::chat::{ChatState, Effect, Event, Limits, Phase, Report, StartOptions, step};
+use jdesk_core::options::OptionKind;
+use jdesk_core::record::{Chat, Patch, Table};
+use jdesk_core::recorder::Recorder;
+use jdesk_store::{Direction, ResumePoint, Trace, TraceFiles, mark_trace_lost};
+use serde_json::{Map, Value, json};
+use tokio::sync::{mpsc, oneshot};
+
+use super::Services;
+use super::error::ChatError;
+use super::prompt::Prompt;
+use crate::acp::{self, Connection, FromAgent, LineLog, RunningAgent};
+use crate::clock;
+use crate::error::HelperError;
+use crate::random;
+use crate::scope::{self, ScopeWatch};
+
+/// The variable that names the chat's artefacts folder to its agent and to what the agent runs.
+const ARTEFACTS_VARIABLE: &str = "JDESK_ARTEFACTS";
+/// How long a tool call may run before it is marked as long-running.
+const LONG_RUNNING: Duration = Duration::from_secs(15 * 60);
+/// How long an agent may take to answer a new model, effort level or mode.
+const OPTION_LIMIT: Duration = Duration::from_secs(10);
+/// How many of an agent's events may wait. More hold the agent up until the chat has caught up.
+const EVENT_ROOM: usize = 256;
+
+pub type Reply = oneshot::Sender<Result<(), ChatError>>;
+
+/// What the rest of the helper asks of a chat.
+pub enum Request {
+    /// Comes once a second.
+    Tick,
+    /// Go to sleep, if there is nothing to do.
+    Sleep,
+    Prompt {
+        prompt: Prompt,
+        reply: Reply,
+    },
+    ReleaseQueue {
+        reply: Reply,
+    },
+    SetOption {
+        option: OptionKind,
+        value: String,
+        reply: Reply,
+    },
+    /// End the agent, if there is one. Answered once that is saved.
+    Finish {
+        reply: Reply,
+    },
+    /// An event that needs nothing done before it.
+    Event {
+        event: Box<Event>,
+        reply: Reply,
+    },
+}
+
+/// A model, an effort level or a mode that the user chose.
+struct NewOption {
+    option: OptionKind,
+    value: String,
+    reply: Reply,
+}
+
+/// What the agent said to a new option.
+struct OptionAnswer {
+    new: NewOption,
+    answer: Result<Value, String>,
+}
+
+pub struct ChatTask {
+    services: Arc<Services>,
+    id: String,
+    state: ChatState,
+    recorder: Recorder,
+    /// Each prompt in the queue, by ID.
+    prompts: HashMap<String, Prompt>,
+    next_queue_position: i64,
+    /// Set while the chat is awake.
+    awake: Option<Awake>,
+    news: mpsc::Sender<FromAgent>,
+    from_agent: mpsc::Receiver<FromAgent>,
+    option_answers: mpsc::Sender<OptionAnswer>,
+    answered_options: mpsc::Receiver<OptionAnswer>,
+}
+
+/// What a chat has only while its agent runs.
+struct Awake {
+    agent: Arc<dyn Agent>,
+    lines: Arc<LineLog>,
+    start: ResumePoint,
+    /// Where the agent may put files for the user to look at.
+    artefacts: PathBuf,
+    /// Set once the session is open. Dropping it closes the agent's input.
+    connection: Option<Connection>,
+    /// Set once the start is carried out.
+    running: Option<RunningAgent>,
+    scope: Option<ScopeWatch>,
+    is_trace_whole: bool,
+    /// Options chosen before the session was open.
+    options_to_send: Vec<NewOption>,
+}
+
+impl ChatTask {
+    pub fn new(services: Arc<Services>, resume: ResumePoint) -> ChatTask {
+        let (news, from_agent) = mpsc::channel(EVENT_ROOM);
+        let (option_answers, answered_options) = mpsc::channel(EVENT_ROOM);
+        let queue = resume.queue.iter().map(|prompt| prompt.id.clone());
+        ChatTask {
+            services,
+            id: resume.chat.id.clone(),
+            state: ChatState::asleep(queue.collect()),
+            recorder: recorder(&resume),
+            next_queue_position: resume.next_queue_position,
+            prompts: resume
+                .queue
+                .into_iter()
+                .map(|waiting| {
+                    let prompt = Prompt {
+                        text: waiting.text,
+                        attachments: waiting.attachments,
+                    };
+                    (waiting.id, prompt)
+                })
+                .collect(),
+            awake: None,
+            news,
+            from_agent,
+            option_answers,
+            answered_options,
+        }
+    }
+
+    /// Runs until the helper stops. A chat keeps its task while it sleeps, so its process numbers never repeat.
+    pub async fn run(mut self, mut requests: mpsc::Receiver<Request>) {
+        loop {
+            tokio::select! {
+                Some(news) = self.from_agent.recv() => self.hear(news).await,
+                Some(answered) = self.answered_options.recv() => self.option_answered(answered).await,
+                request = requests.recv() => match request {
+                    Some(request) => self.answer(request).await,
+                    None => return,
+                },
+            }
+        }
+    }
+
+    async fn hear(&mut self, news: FromAgent) {
+        match news {
+            FromAgent::Event(event) => self.step_or_log(event).await,
+            FromAgent::NewSegment { process, id } => {
+                if process == self.state.process {
+                    self.recorder.start_segment(id);
+                }
+            }
+            FromAgent::Opened {
+                process,
+                connection,
+            } => {
+                let is_newest = process == self.state.process;
+                if let Some(awake) = self.awake.as_mut().filter(|_| is_newest) {
+                    awake.scope = connection.process_id().and_then(ScopeWatch::of_process);
+                    awake.connection = Some(connection);
+                    for new in std::mem::take(&mut awake.options_to_send) {
+                        self.set_option(new).await;
+                    }
+                }
+            }
+        }
+    }
+
+    async fn answer(&mut self, request: Request) {
+        // The caller may have gone. What it asked for stands either way.
+        match request {
+            Request::Tick => self.tick().await,
+            Request::Sleep => self.sleep().await,
+            Request::Prompt { prompt, reply } => {
+                let done = self.prompt(prompt).await;
+                if done.is_err() && self.state.phase == Phase::Asleep {
+                    // A new chat has its place before its first prompt comes.
+                    self.services.places.give_back(&self.id);
+                }
+                let _ = reply.send(done);
+            }
+            Request::ReleaseQueue { reply } => {
+                let _ = reply.send(self.release_queue().await);
+            }
+            Request::SetOption {
+                option,
+                value,
+                reply,
+            } => {
+                let new = NewOption {
+                    option,
+                    value,
+                    reply,
+                };
+                self.set_option(new).await;
+            }
+            Request::Finish { reply } => {
+                let process = self.state.process;
+                let code = None;
+                self.step_or_log(Event::AgentExited { process, code }).await;
+                let _ = reply.send(Ok(()));
+            }
+            Request::Event { event, reply } => {
+                let _ = reply.send(self.step(*event).await);
+            }
+        }
+    }
+
+    /// Puts a prompt in the queue. It wakes the chat, unless the queue is held.
+    async fn prompt(&mut self, prompt: Prompt) -> Result<(), ChatError> {
+        self.check_trust().await?;
+        if self.state.queue_held.is_none() {
+            self.wake().await?;
+        }
+        let prompt_id = random::uuid()?;
+        let fields = json!({
+            "chat_id": self.id,
+            "position": self.next_queue_position,
+            "text": prompt.text,
+            "attachments": prompt.attachments,
+            "created_at": clock::now_milliseconds(),
+        });
+        self.write_row(Table::QueuedPrompt, &prompt_id, fields)
+            .await?;
+        self.next_queue_position += 1;
+        self.prompts.insert(prompt_id.clone(), prompt);
+        self.step(Event::PromptSubmitted { prompt_id }).await
+    }
+
+    async fn release_queue(&mut self) -> Result<(), ChatError> {
+        self.check_trust().await?;
+        if !self.state.queue.is_empty() {
+            self.wake().await?;
+        }
+        self.step(Event::QueueReleased).await
+    }
+
+    /// Fails when the folder would make the agent run something that has not been allowed. A chat that is awake is
+    /// checked too, because an agent may take up a new hook while it runs.
+    async fn check_trust(&self) -> Result<(), ChatError> {
+        let ResumePoint { chat, segment, .. } = self.resume_point().await?;
+        let agent = self
+            .services
+            .agents
+            .find(segment.agent)
+            .ok_or(ChatError::AgentUnavailable(segment.agent))?;
+        let folder = Path::new(&chat.folder);
+        if !self.services.trust.allows(agent, folder).await? {
+            return Err(ChatError::FolderNotTrusted);
+        }
+        Ok(())
+    }
+
+    // Options
+
+    /// Sends the option to the agent, whose answer comes to `option_answered`. With no agent it is only saved.
+    async fn set_option(&mut self, new: NewOption) {
+        let Some(awake) = &mut self.awake else {
+            let saved = self.save_offered_option(new.option, &new.value).await;
+            let _ = new.reply.send(saved);
+            return;
+        };
+        let Some(connection) = &awake.connection else {
+            awake.options_to_send.push(new);
+            return;
+        };
+        let answer = match connection.send_option(new.option, &new.value) {
+            Ok(Some(answer)) => answer,
+            Ok(None) => {
+                let NewOption {
+                    option,
+                    value,
+                    reply,
+                } = new;
+                let _ = reply.send(Err(ChatError::NotOffered { option, value }));
+                return;
+            }
+            Err(error) => {
+                let refused = ChatError::OptionRefused {
+                    option: new.option,
+                    reason: error.message,
+                };
+                let _ = new.reply.send(Err(refused));
+                return;
+            }
+        };
+        let answers = self.option_answers.clone();
+        tokio::spawn(async move {
+            let answer = match tokio::time::timeout(OPTION_LIMIT, answer).await {
+                Ok(answer) => answer.map_err(|error| error.message),
+                Err(_) => Err("it did not answer".to_string()),
+            };
+            // The chat is gone only when the helper stops.
+            let _ = answers.send(OptionAnswer { new, answer }).await;
+        });
+    }
+
+    async fn option_answered(&mut self, OptionAnswer { new, answer }: OptionAnswer) {
+        let done = match answer {
+            Ok(answer) => {
+                if let Some(connection) = self
+                    .awake
+                    .as_mut()
+                    .and_then(|awake| awake.connection.as_mut())
+                {
+                    connection.note_options(&answer);
+                }
+                self.save_option(new.option, &new.value).await
+            }
+            Err(reason) => Err(ChatError::OptionRefused {
+                option: new.option,
+                reason,
+            }),
+        };
+        let _ = new.reply.send(done);
+    }
+
+    /// Saves an option for the next start, if the chat's last session offered it.
+    /// Nothing is known of a chat whose agent has never started.
+    async fn save_offered_option(&self, option: OptionKind, value: &str) -> Result<(), ChatError> {
+        let offered = self.resume_point().await?.segment.options;
+        let is_offered = offered.is_none_or(|offered| {
+            offered
+                .choices(option)
+                .iter()
+                .any(|choice| choice.value == value)
+        });
+        if !is_offered {
+            let value = value.to_string();
+            return Err(ChatError::NotOffered { option, value });
+        }
+        self.save_option(option, value).await
+    }
+
+    async fn save_option(&self, option: OptionKind, value: &str) -> Result<(), ChatError> {
+        let fields = Map::from_iter([(option.name().to_string(), json!(value))]);
+        self.write_row(Table::Chat, &self.id, Value::Object(fields))
+            .await?;
+        Ok(())
+    }
+
+    async fn resume_point(&self) -> Result<ResumePoint, ChatError> {
+        let id = self.id.clone();
+        self.services
+            .readers
+            .read(move |reader| reader.resume_point(&id))
+            .await?
+            .ok_or(ChatError::UnknownChat)
+    }
+
+    // Waking and sleeping
+
+    async fn sleep(&mut self) {
+        // A tick tells of a command left running only after two looks at the scope, and a sleep would end it.
+        let watch = self.awake.as_mut().and_then(|awake| awake.scope.as_mut());
+        if watch.is_some_and(ScopeWatch::is_busy_now) {
+            let process = self.state.process;
+            let busy = true;
+            self.step_or_log(Event::ScopeBusyChanged { process, busy })
+                .await;
+        }
+        if self.step(Event::SleepAsked).await.is_err() {
+            let is_working = self.state.is_working();
+            self.services.places.refuses_to_sleep(&self.id, is_working);
+        }
+    }
+
+    /// Starts the chat's agent, if the chat is asleep. Returns before the agent is ready.
+    async fn wake(&mut self) -> Result<(), ChatError> {
+        if self.state.phase != Phase::Asleep {
+            return Ok(());
+        }
+        self.services.places.take(&self.id).await?;
+        let options = match self.open_segment().await {
+            Ok(options) => options,
+            Err(error) => {
+                self.services.places.give_back(&self.id);
+                return Err(error);
+            }
+        };
+        self.step(Event::StartAsked(options)).await
+    }
+
+    /// Gets what the agent's lines need ready, and gives what to start the agent with.
+    async fn open_segment(&mut self) -> Result<StartOptions, ChatError> {
+        let resume = self.resume_point().await?;
+        let agent = self
+            .services
+            .agents
+            .find(resume.segment.agent)
+            .ok_or(ChatError::AgentUnavailable(resume.segment.agent))?;
+        if !Path::new(&resume.chat.folder).is_dir() {
+            let folder = resume.chat.folder.clone().into();
+            return Err(ChatError::FolderMissing(folder));
+        }
+
+        let trace = Trace::open(
+            &TraceFiles::new(&self.services.data, &self.id, &resume.segment.id),
+            &agent.command().program,
+            resume.segment.next_line,
+            resume.line_after_rows,
+        )
+        .map_err(HelperError::Store)?;
+        let artefacts = self
+            .services
+            .data
+            .open_chat_artefacts(&self.id)
+            .map_err(HelperError::Store)?;
+        let options = start_options(&resume.chat, agent.as_ref());
+        self.recorder = recorder(&resume);
+        self.awake = Some(Awake {
+            agent,
+            lines: Arc::new(LineLog::new(resume.segment.id.clone(), trace)),
+            is_trace_whole: resume.chat.trace_whole,
+            start: resume,
+            artefacts,
+            connection: None,
+            running: None,
+            scope: None,
+            options_to_send: Vec::new(),
+        });
+        Ok(options)
+    }
+
+    /// Starts nothing when the helper stops. The chat is then told to finish.
+    fn start_agent(&mut self, process: u32, options: StartOptions) {
+        if self.services.places.is_closed() {
+            return;
+        }
+        let Some(awake) = &mut self.awake else {
+            return;
+        };
+        let services = &self.services;
+        let mut environment = services.environment.for_agent(&services.session_file);
+        environment.insert(
+            ARTEFACTS_VARIABLE.to_string(),
+            awake.artefacts.display().to_string(),
+        );
+        awake.running = acp::start(acp::Start {
+            agent: Arc::clone(&awake.agent),
+            process,
+            environment,
+            folder: awake.start.chat.folder.clone().into(),
+            artefacts: awake.artefacts.clone(),
+            scope: services.scopes.name(&self.id, process),
+            options,
+            segment: awake.start.segment.clone(),
+            lines: Arc::clone(&awake.lines),
+            data: services.data.clone(),
+            writer: services.writer.clone(),
+            news: self.news.clone(),
+        });
+    }
+
+    /// Waits for the last lines of the agent, keeps the number of the segment's next line, and compresses the trace.
+    async fn put_away(&mut self) {
+        if let Some(awake) = &mut self.awake
+            && let Some(running) = awake.running.take()
+            && !running.hear_out(&mut self.from_agent).await
+        {
+            awake.lines.note_gap();
+        }
+        self.note_gap_in_trace().await;
+        let Some(awake) = self.awake.take() else {
+            return;
+        };
+        for new in awake.options_to_send {
+            let saved = self.save_offered_option(new.option, &new.value).await;
+            let _ = new.reply.send(saved);
+        }
+        let Some((segment_id, next_line)) = awake.lines.close() else {
+            return;
+        };
+        let fields = json!({ "next_line": next_line });
+        if let Err(error) = self.write_row(Table::Segment, &segment_id, fields).await {
+            // The next start finds the number in the trace, so the trace stays as it is.
+            self.log_failure("keep the place in a trace", &error);
+            return;
+        }
+        let files = TraceFiles::new(&self.services.data, &self.id, &segment_id);
+        match tokio::task::spawn_blocking(move || files.compress()).await {
+            Ok(Ok(())) => {}
+            Ok(Err(error)) => self.log_failure("compress a trace", &error.into()),
+            Err(error) => self.log_failure("compress a trace", &HelperError::Task(error)),
+        }
+    }
+
+    /// Marks on the chat's row that its trace has a gap, once.
+    async fn note_gap_in_trace(&mut self) {
+        let Some(awake) = &mut self.awake else {
+            return;
+        };
+        if !awake.is_trace_whole || awake.lines.is_whole() {
+            return;
+        }
+        awake.is_trace_whole = false;
+        if let Err(error) = self
+            .services
+            .writer
+            .write(vec![mark_trace_lost(&self.id)])
+            .await
+        {
+            self.log_failure("mark a trace that has a gap", &error);
+        }
+    }
+
+    // Steps
+
+    async fn tick(&mut self) {
+        if self.state.phase == Phase::Asleep {
+            return;
+        }
+        self.note_gap_in_trace().await;
+        if let Some(busy) = self.look_at_scope() {
+            let process = self.state.process;
+            self.step_or_log(Event::ScopeBusyChanged { process, busy })
+                .await;
+        }
+        self.step_or_log(Event::Tick).await;
+    }
+
+    /// Whether the scope is busy, when that is news. Only a scope with no turn open can tell.
+    fn look_at_scope(&mut self) -> Option<bool> {
+        let watch = self.awake.as_mut()?.scope.as_mut()?;
+        if self.state.turn.is_some() {
+            watch.note_turn();
+            return None;
+        }
+        watch.look()
+    }
+
+    /// For an event that nobody waits on the answer to. A refusal of one is a fault in the helper.
+    async fn step_or_log(&mut self, event: Event) {
+        if let Err(error) = self.step(event).await {
+            let log = &self.services.log;
+            log.error(&format!("chat {} refused an event: {error}", self.id));
+        }
+    }
+
+    async fn step(&mut self, event: Event) -> Result<(), ChatError> {
+        let own_event = own_event_line(&event);
+        let is_tick = event == Event::Tick;
+        let step = step(&self.state, event, clock::now(), &self.limits())?;
+        self.state = step.state;
+        if let (Some(line), Some(awake)) = (own_event, &self.awake)
+            && !(is_tick && step.effects.is_empty())
+        {
+            awake.lines.note(Direction::Helper, &line);
+        }
+
+        let mut effects = step.effects.into_iter();
+        while let Some(effect) = effects.next() {
+            if let Err(error) = self.carry_out(effect).await {
+                self.log_failure("save what a chat did", &error);
+                self.end_agent(effects).await;
+                self.give_up().await;
+                break;
+            }
+        }
+        if self.state.phase == Phase::Asleep && self.awake.is_some() {
+            self.put_away().await;
+        }
+        Ok(())
+    }
+
+    fn limits(&self) -> Limits {
+        let agent = self.awake.as_ref().map(|awake| &awake.agent);
+        Limits {
+            stall: self.services.stall,
+            long_running: LONG_RUNNING,
+            agent_marks_late_turn_end: agent.is_some_and(|agent| agent.marks_late_turn_end()),
+        }
+    }
+
+    /// Carries out those of a step's effects that end the agent and give the chat's place back.
+    /// After a write that failed, the others would act on what is not saved.
+    async fn end_agent(&mut self, effects: impl Iterator<Item = Effect>) {
+        for effect in effects {
+            let is_part_of_end = matches!(
+                effect,
+                Effect::CloseInput | Effect::EndScope { .. } | Effect::Report(_)
+            );
+            if is_part_of_end {
+                // The rows that can't be written now are put right when the helper next starts.
+                let _ = self.carry_out(effect).await;
+            }
+        }
+    }
+
+    /// Stops the agent of a chat whose rows can't be written, because what it does would be lost.
+    async fn give_up(&mut self) {
+        let process = self.state.process;
+        let exited = Event::AgentExited {
+            process,
+            code: None,
+        };
+        let Ok(step) = step(&self.state, exited, clock::now(), &self.limits()) else {
+            return;
+        };
+        self.state = step.state;
+        for effect in step.effects {
+            // The rows that can't be written now are put right when the helper next starts.
+            let _ = self.carry_out(effect).await;
+        }
+    }
+
+    async fn carry_out(&mut self, effect: Effect) -> Result<(), HelperError> {
+        match effect {
+            Effect::StartAgent { process, options } => self.start_agent(process, options),
+            Effect::CloseSession => {
+                if let Some(connection) = self.connection() {
+                    connection.close_session().await;
+                }
+            }
+            Effect::CloseInput => self.close_input(),
+            Effect::EndScope { process } => {
+                self.close_input();
+                self.end_scope(process).await;
+            }
+            Effect::SendPrompt { turn_id } => self.send_prompt(&turn_id).await?,
+            Effect::SendCancel => {
+                if let Some(Err(error)) = self.connection().map(Connection::send_cancel) {
+                    self.log_refused_send(&error);
+                }
+            }
+            Effect::SendAnswer {
+                kind,
+                request_id,
+                answer,
+            } => {
+                if let Some(connection) = self.connection() {
+                    connection.send_answer(kind, &request_id, &answer);
+                }
+            }
+            Effect::Write(write) => {
+                let writes = self.recorder.record(&write);
+                if !writes.is_empty() {
+                    self.services.writer.record(writes, write.at).await?;
+                }
+            }
+            // Nothing shows an alert yet.
+            Effect::Alert(_) => {}
+            Effect::Report(report) => self.report(report).await?,
+        }
+        Ok(())
+    }
+
+    /// Ends the agent of this process number with everything it started, also when systemd has not made its scope yet.
+    async fn end_scope(&mut self, process: u32) {
+        let scope = self.services.scopes.name(&self.id, process);
+        let mut ended = scope::end(&scope).await;
+        if let Some(agent) = self.awake.as_mut().and_then(|awake| awake.running.as_mut()) {
+            // The process joins its scope first and then becomes the agent, so it can start nothing outside one.
+            agent.end().await;
+            if !matches!(ended, Ok(true)) {
+                ended = scope::end(&scope).await;
+            }
+        }
+        if let Err(error) = ended {
+            self.log_failure("end a chat's scope", &error);
+        }
+    }
+
+    async fn send_prompt(&mut self, turn_id: &str) -> Result<(), HelperError> {
+        let Some(prompt) = self.prompts.remove(turn_id) else {
+            return Ok(());
+        };
+        let content = prompt.content(&self.services.contents).await?;
+        let Some(awake) = &mut self.awake else {
+            return Ok(());
+        };
+        if let Some(scope) = &mut awake.scope {
+            scope.note_turn();
+        }
+        if let Some(Err(error)) = self.connection().map(|open| open.send_prompt(content)) {
+            self.log_refused_send(&error);
+        }
+        Ok(())
+    }
+
+    async fn report(&self, report: Report) -> Result<(), HelperError> {
+        let fields = json!({
+            "state": report.status,
+            "queue_held": report.queue_held.is_some(),
+            "queue_held_reason": report.queue_held,
+        });
+        let written = self.write_row(Table::Chat, &self.id, fields).await;
+        // The place is counted right even when the row is not.
+        self.services.places.report(&self.id, report);
+        written
+    }
+
+    fn connection(&self) -> Option<&Connection> {
+        self.awake.as_ref()?.connection.as_ref()
+    }
+
+    fn close_input(&mut self) {
+        if let Some(awake) = &mut self.awake {
+            awake.connection = None;
+        }
+    }
+
+    async fn write_row(&self, table: Table, id: &str, fields: Value) -> Result<(), HelperError> {
+        let Value::Object(fields) = fields else {
+            return Ok(());
+        };
+        let id = id.to_string();
+        self.services
+            .writer
+            .write(vec![Patch { table, id, fields }])
+            .await?;
+        Ok(())
+    }
+
+    fn log_failure(&self, action: &str, error: &HelperError) {
+        let log = &self.services.log;
+        log.error(&format!("could not {action}, in chat {}: {error}", self.id));
+    }
+
+    /// The connection has closed. The agent's exit follows and ends the turn.
+    fn log_refused_send(&self, error: &agent_client_protocol::Error) {
+        let log = &self.services.log;
+        log.warn(&format!(
+            "a message to the agent of chat {} was not sent: {}",
+            self.id, error.message
+        ));
+    }
+}
+
+fn recorder(resume: &ResumePoint) -> Recorder {
+    Recorder::new(
+        resume.chat.id.clone(),
+        resume.segment.id.clone(),
+        resume.next,
+    )
+}
+
+/// The chat's own settings. With no mode set, the agent asks before it acts.
+fn start_options(chat: &Chat, agent: &dyn Agent) -> StartOptions {
+    StartOptions {
+        mode: chat
+            .mode
+            .clone()
+            .unwrap_or_else(|| agent.ask_first_mode().to_string()),
+        model: chat.model.clone(),
+        effort: chat.effort.clone(),
+    }
+}
+
+/// The event as the trace keeps it. `None` for one that an agent's line made, because the line is there.
+fn own_event_line(event: &Event) -> Option<String> {
+    match event {
+        Event::Update { .. }
+        | Event::RequestReceived { .. }
+        | Event::TurnEnded { .. }
+        | Event::LateTurnEnded { .. } => None,
+        _ => serde_json::to_string(event).ok(),
+    }
+}

@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use crate::config::ConfigError;
+use crate::config::{ConfigError, INSTALLED_INTERFACE};
 use crate::hold;
 
 #[derive(Debug)]
@@ -11,11 +11,15 @@ pub struct Places {
     pub program: PathBuf,
     /// The program that `program` replaced.
     pub previous_program: PathBuf,
+    /// The built interface. The daily instance looks for it here.
+    pub interface: PathBuf,
+    /// The interface that `interface` replaced.
+    pub previous_interface: PathBuf,
     /// The systemd unit.
     pub unit: PathBuf,
     /// The settings the unit reads, such as `JDESK_BACKUP`.
     pub settings: PathBuf,
-    /// The installer's own folder: its record and the Windows scripts.
+    /// The installer's own folder: its record, the interface and the Windows scripts.
     pub support: PathBuf,
     /// The record of what the installer changed.
     pub record: PathBuf,
@@ -46,6 +50,8 @@ impl Places {
         Ok(Places {
             program: home.join(".local/bin/jdesk"),
             previous_program: home.join(".local/bin/jdesk.previous"),
+            interface: home.join(INSTALLED_INTERFACE),
+            previous_interface: home.join(INSTALLED_INTERFACE).with_extension("previous"),
             unit: home.join(".config/systemd/user").join(hold::SERVICE),
             settings: home.join(".config/jdesk/service.env"),
             record: support.join("install.json"),

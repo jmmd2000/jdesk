@@ -7,9 +7,17 @@
 #![allow(clippy::unwrap_used)]
 
 use std::fs;
+use std::io::{BufRead, BufReader, Write};
+use std::net::TcpListener;
 use std::os::unix::fs::PermissionsExt;
+use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
+use std::sync::OnceLock;
+use std::thread;
+use std::time::{Duration, Instant};
+
+use serde_json::{Value, json};
 
 /// Starts the installed program on `restart`, as systemd would.
 const SYSTEMCTL: &str = r#"
@@ -25,7 +33,8 @@ case "$2" in
   stop) stop_helper ;;
   restart)
     stop_helper
-    JDESK_INSTANCE=daily SHELL=/usr/bin/false PATH=/usr/bin:/bin \
+    JDESK_INSTANCE=daily JDESK_PORT=$(/usr/bin/cat "$ROOT/port") \
+      JDESK_ARTEFACT_PORT=$(/usr/bin/cat "$ROOT/artefact_port") SHELL=/usr/bin/false PATH=/usr/bin:/bin \
       "$HOME/.local/bin/jdesk" serve > /dev/null 2>&1 &
     echo $! > "$ROOT/helper.pid"
     ;;
@@ -48,16 +57,35 @@ case "$1" in
 esac
 "#;
 
-/// Answers the question about the profile folder. Registering the task runs `jdesk hold`, as the task would.
+/// Answers the question about the profile folder, and the one about disks from the file `disks`.
+/// The task's log is in use until the session file is gone. Registering the task runs `jdesk hold`, as the task would.
 const POWERSHELL: &str = r#"
 case "$*" in
   *UserProfile*) printf '%s\n' 'C:\Users\Some One' ;;
+  *remove-task-files.ps1*) if [ -f "$XDG_RUNTIME_DIR/jdesk/windows.env" ]; then echo 'The log is in use.' >&2; exit 1; fi ;;
+  *compare-disks.ps1*) if [ -f "$ROOT/disks" ]; then /usr/bin/cat "$ROOT/disks"; else exit 1; fi ;;
   *register-start-task.ps1*)
     if [ -f "$ROOT/refuse_task" ]; then echo 'Access is denied.' >&2; exit 1; fi
     WSL_INTEROP=/run/WSL/1_interop "$HOME/.local/bin/jdesk" hold > /dev/null 2>&1 &
+    echo $! >> "$ROOT/hold.pids"
     ;;
 esac
 "#;
+
+/// The program without its debug information, which is most of its size. An install copies the program, and each save to
+/// disk by a helper then waits until those copies are written.
+fn program() -> &'static Path {
+    static SMALL: OnceLock<PathBuf> = OnceLock::new();
+    SMALL.get_or_init(|| {
+        let small = Path::new(env!("CARGO_TARGET_TMPDIR")).join("jdesk-to-install");
+        let strip = Command::new("strip")
+            .arg("-o")
+            .args([small.as_path(), Path::new(env!("CARGO_BIN_EXE_jdesk"))])
+            .status();
+        assert!(strip.unwrap().success());
+        small
+    })
+}
 
 struct Computer {
     root: tempfile::TempDir,
@@ -72,6 +100,16 @@ impl Computer {
             fs::create_dir_all(computer.path(folder)).unwrap();
         }
         fs::create_dir_all(computer.path("drive_c/Users/Some One")).unwrap();
+        // The daily ports are fixed, and these tests run side by side.
+        let free = ["port", "artefact_port"].map(|name| {
+            let free = TcpListener::bind("127.0.0.1:0").unwrap();
+            let port = free.local_addr().unwrap().port();
+            fs::write(computer.path(name), port.to_string()).unwrap();
+            free
+        });
+        // Both were held until now, so they differ.
+        drop(free);
+        computer.build_interface("first build");
         for (name, body) in [
             ("systemctl", SYSTEMCTL),
             ("loginctl", LOGINCTL),
@@ -95,8 +133,22 @@ impl Computer {
         fs::read_to_string(self.path(relative)).unwrap_or_default()
     }
 
+    /// Stands in for `pnpm build`.
+    fn build_interface(&self, page: &str) {
+        fs::create_dir_all(self.path("build/_app")).unwrap();
+        fs::write(self.path("build/index.html"), page).unwrap();
+        fs::write(self.path("build/_app/start.js"), "start()").unwrap();
+    }
+
+    fn try_install(&self, arguments: &[&str]) -> Output {
+        let interface = self.path("build");
+        let mut all = vec!["install", "--interface", interface.to_str().unwrap()];
+        all.extend(arguments);
+        self.jdesk(&all)
+    }
+
     fn jdesk(&self, arguments: &[&str]) -> Output {
-        Command::new(env!("CARGO_BIN_EXE_jdesk"))
+        Command::new(program())
             .args(arguments)
             .env_clear()
             .env("ROOT", self.root.path())
@@ -110,7 +162,7 @@ impl Computer {
     }
 
     fn install(&self) {
-        let output = self.jdesk(&["install", "--backup", r"D:\jdesk backup"]);
+        let output = self.try_install(&["--backup", r"D:\jdesk backup"]);
         assert!(output.status.success(), "{}", error_text(&output));
     }
 
@@ -137,11 +189,16 @@ impl Computer {
 }
 
 impl Drop for Computer {
-    /// Stops the helper. `jdesk hold` ends by itself once the folder is gone.
+    /// Stops the helper and every `jdesk hold`, and waits until they are gone.
     fn drop(&mut self) {
-        let _ = Command::new("kill")
-            .arg(self.text("helper.pid").trim())
-            .output();
+        let processes = self.text("helper.pid") + &self.text("hold.pids");
+        for process in processes.lines() {
+            let _ = Command::new("kill").arg(process).output();
+            let deadline = Instant::now() + Duration::from_secs(10);
+            while Path::new("/proc").join(process).exists() && Instant::now() < deadline {
+                thread::sleep(Duration::from_millis(20));
+            }
+        }
     }
 }
 
@@ -160,6 +217,8 @@ const WSL_CONFIG: &str = "drive_c/Users/Some One/.wslconfig";
 const PROGRAM: &str = "home/.local/bin/jdesk";
 const PREVIOUS: &str = "home/.local/bin/jdesk.previous";
 const DATA: &str = "home/.local/share/jdesk";
+const INTERFACE: &str = "home/.local/lib/jdesk/interface";
+const PREVIOUS_INTERFACE: &str = "home/.local/lib/jdesk/interface.previous";
 
 #[test]
 fn a_first_install_sets_up_both_sides_and_uninstall_reverses_it() {
@@ -176,6 +235,17 @@ fn a_first_install_sets_up_both_sides_and_uninstall_reverses_it() {
             .exists()
     );
     assert!(!computer.path(PREVIOUS).exists());
+    assert_eq!(
+        computer.text(&format!("{INTERFACE}/index.html")),
+        "first build"
+    );
+    assert_eq!(
+        computer.text(&format!("{INTERFACE}/_app/start.js")),
+        "start()"
+    );
+    assert!(!computer.path(PREVIOUS_INTERFACE).exists());
+    let log = computer.text(&format!("{DATA}/logs/helper.log"));
+    assert!(!log.contains("no built interface"), "the log: {log}");
     let settings = computer.text("home/.config/jdesk/service.env");
     let backup_folder = computer.path("drive_d/jdesk backup");
     assert_eq!(
@@ -200,6 +270,7 @@ fn a_first_install_sets_up_both_sides_and_uninstall_reverses_it() {
 
     let calls = computer.text("calls");
     assert!(calls.contains("remove-start-task.ps1 -TaskName jdesk helper"));
+    assert!(calls.contains("remove-task-files.ps1"));
     assert!(calls.contains("systemctl --user stop jdesk.service"));
     assert!(!computer.path("linger").exists());
     assert!(!computer.path("runtime/jdesk/windows.env").exists());
@@ -222,15 +293,45 @@ fn uninstall_leaves_linger_and_the_wsl_setting_when_they_were_already_on() {
 }
 
 #[test]
-fn a_second_install_keeps_the_previous_program_and_what_the_first_one_recorded() {
+fn a_second_edit_of_the_wsl_config_keeps_the_copy_from_before_the_first() {
+    let computer = Computer::new();
+    let kept_copy = format!("{WSL_CONFIG}.before-jdesk");
+    fs::write(computer.path(WSL_CONFIG), "[wsl2]\nmemory=8GB\n").unwrap();
+    computer.install();
+    // The user has taken jdesk's line out and changed another.
+    fs::write(computer.path(WSL_CONFIG), "[wsl2]\nmemory=12GB\n").unwrap();
+
+    computer.install();
+
+    assert!(computer.text(WSL_CONFIG).contains("vmIdleTimeout=-1"));
+    assert_eq!(computer.text(&kept_copy), "[wsl2]\nmemory=8GB\n");
+    assert!(computer.jdesk(&["uninstall"]).status.success());
+    assert_eq!(computer.text(WSL_CONFIG), "[wsl2]\nmemory=12GB\n");
+    assert_eq!(computer.text(&kept_copy), "[wsl2]\nmemory=8GB\n");
+}
+
+#[test]
+fn a_second_install_keeps_the_previous_copy_and_what_the_first_one_recorded() {
     let computer = Computer::new();
     computer.install();
     // Bytes added to the end of a program don't change what it does, and tell the two copies apart.
     let mut old_program = fs::read(computer.path(PROGRAM)).unwrap();
     old_program.extend(b"old");
     write_program(&computer.path(PROGRAM), &old_program);
+    computer.build_interface("second build");
+    fs::remove_file(computer.path("build/_app/start.js")).unwrap();
 
     computer.install();
+
+    assert_eq!(
+        computer.text(&format!("{INTERFACE}/index.html")),
+        "second build"
+    );
+    assert!(!computer.path(INTERFACE).join("_app/start.js").exists());
+    assert_eq!(
+        computer.text(&format!("{PREVIOUS_INTERFACE}/index.html")),
+        "first build"
+    );
 
     assert!(fs::read(computer.path(PREVIOUS)).unwrap() == old_program);
     assert!(fs::read(computer.path(PROGRAM)).unwrap() != old_program);
@@ -251,13 +352,16 @@ fn a_failed_start_prints_the_way_back_and_a_retry_keeps_it() {
     fs::rename(&database, &kept).unwrap();
     fs::create_dir(&database).unwrap();
 
-    for _ in 0..2 {
-        let output = computer.jdesk(&["install", "--wait", "1"]);
+    for build in ["second build", "third build"] {
+        computer.build_interface(build);
+        let output = computer.try_install(&["--wait", "1"]);
         assert!(!output.status.success());
         let way_back = format!(
-            "mv '{}' '{}' && systemctl --user restart jdesk.service",
+            "mv '{}' '{}' && rm -r '{interface}' && mv '{}' '{interface}' && systemctl --user restart jdesk.service",
             computer.path(PREVIOUS).display(),
-            computer.path(PROGRAM).display()
+            computer.path(PROGRAM).display(),
+            computer.path(PREVIOUS_INTERFACE).display(),
+            interface = computer.path(INTERFACE).display()
         );
         assert!(error_text(&output).contains(&way_back));
         // Stands in for a broken build, which a retry must not keep as the way back.
@@ -265,6 +369,59 @@ fn a_failed_start_prints_the_way_back_and_a_retry_keeps_it() {
     }
 
     assert!(fs::read(computer.path(PREVIOUS)).unwrap() == working_program);
+    let previous_page = format!("{PREVIOUS_INTERFACE}/index.html");
+    assert_eq!(computer.text(&previous_page), "first build");
+}
+
+#[test]
+fn a_program_that_never_started_is_not_kept_as_the_way_back() {
+    let computer = Computer::new();
+    // A folder in the database's place stops the helper from starting.
+    fs::create_dir_all(computer.path(DATA).join("jdesk.sqlite")).unwrap();
+
+    for _ in 0..2 {
+        let output = computer.try_install(&["--wait", "1"]);
+        assert!(!output.status.success());
+        assert!(error_text(&output).contains("no previous program"));
+        assert!(!computer.path(PREVIOUS).exists());
+        assert!(!computer.path(PREVIOUS_INTERFACE).exists());
+    }
+}
+
+#[test]
+fn make_passes_the_backup_folder_on_as_it_was_typed() {
+    let computer = Computer::new();
+    // One line for each argument.
+    let print_arguments = r#"printf '%s\n' "$@" > "$ROOT/arguments""#;
+    for name in ["pnpm", "cargo"] {
+        write_program(
+            &computer.path("commands").join(name),
+            format!("#!/bin/sh\n{print_arguments}"),
+        );
+    }
+    let install = |settings: &[&str]| {
+        let output = Command::new("/usr/bin/make")
+            .current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
+            .arg("install")
+            .args(settings)
+            .env_clear()
+            .env("ROOT", computer.root.path())
+            .env("HOME", computer.path("home"))
+            .env("PATH", computer.path("commands"))
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{}", error_text(&output));
+        computer.text("arguments")
+    };
+
+    for folder in [r"X:\a$b $(HOME) $$ `c`", r"X:\jdesk backup"] {
+        let arguments = install(&[&format!("BACKUP={folder}")]);
+        assert!(
+            arguments.ends_with(&format!("--backup\n{folder}\n")),
+            "{arguments}"
+        );
+    }
+    assert!(!install(&[]).contains("--backup"));
 }
 
 #[test]
@@ -272,9 +429,14 @@ fn a_refused_backup_folder_changes_nothing() {
     let computer = Computer::new();
     fs::create_dir(computer.path("drive_d/photos")).unwrap();
     fs::write(computer.path("drive_d/photos/one.jpg"), "").unwrap();
+    // Another program's databases.
+    fs::create_dir(computer.path("drive_d/albums")).unwrap();
+    fs::write(computer.path("drive_d/albums/albums.sqlite"), "").unwrap();
+    // A folder with the name of jdesk's own, and something else in it.
+    fs::create_dir_all(computer.path("drive_d/site/content/pages")).unwrap();
 
-    for folder in [r"D:\", r"D:\photos"] {
-        let output = computer.jdesk(&["install", "--backup", folder]);
+    for folder in [r"D:\", r"D:\photos", r"D:\albums", r"D:\site"] {
+        let output = computer.try_install(&["--backup", folder]);
         assert!(!output.status.success());
         assert!(error_text(&output).contains("can't be the backup folder"));
     }
@@ -283,12 +445,90 @@ fn a_refused_backup_folder_changes_nothing() {
     assert!(!computer.text("calls").contains("powershell.exe"));
 }
 
+/// Answers `jdesk status` as a helper does whose one chat is in this state.
+fn answer_status(computer: &Computer, is_working: bool) {
+    let data = computer.path("home/.local/share/jdesk");
+    let ask = |text: &str| {
+        let mut stream = UnixStream::connect(data.join("helper.sock")).unwrap();
+        stream.write_all(text.as_bytes()).unwrap();
+        let mut reply = String::new();
+        BufReader::new(stream).read_line(&mut reply).unwrap();
+        reply
+    };
+    let mut status: Value = serde_json::from_str(&ask("\"Status\"\n")).unwrap();
+    status["Done"]["chats"] = json!([{ "id": "one", "folder": "/work", "is_working": is_working }]);
+
+    fs::remove_file(data.join("helper.sock")).unwrap();
+    let listener = UnixListener::bind(data.join("helper.sock")).unwrap();
+    thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        BufReader::new(&stream)
+            .read_line(&mut String::new())
+            .unwrap();
+        writeln!(stream, "{status}").unwrap();
+    });
+}
+
+#[test]
+fn an_install_waits_for_the_chats_that_work() {
+    let computer = Computer::new();
+    computer.install();
+    computer.build_interface("second build");
+    let page = ".local/lib/jdesk/interface/index.html";
+
+    answer_status(&computer, true);
+    let calls = computer.text("calls");
+    let refused = computer.try_install(&[]);
+    assert!(!refused.status.success());
+    assert!(error_text(&refused).contains("the chats that are working, 1 in all"));
+    assert_eq!(computer.text(&format!("home/{page}")), "first build");
+    assert_eq!(computer.text("calls"), calls);
+}
+
+#[test]
+fn a_folder_with_daily_copies_is_accepted() {
+    let computer = Computer::new();
+    fs::create_dir(computer.path("drive_d/jdesk backup")).unwrap();
+    fs::write(computer.path("drive_d/jdesk backup/2026-12-30.sqlite"), "").unwrap();
+    fs::create_dir_all(computer.path("drive_d/jdesk backup/content/0a/ff")).unwrap();
+    computer.install();
+}
+
+#[test]
+fn warns_only_when_the_backup_folder_is_known_to_share_the_disk_of_wsl() {
+    let computer = Computer::new();
+    let warns = || {
+        let output = computer.try_install(&["--backup", r"D:\jdesk backup"]);
+        assert!(output.status.success(), "{}", error_text(&output));
+        String::from_utf8_lossy(&output.stdout).contains("same physical disk")
+    };
+
+    assert!(!warns(), "Windows could not tell");
+    fs::write(computer.path("disks"), "different\n").unwrap();
+    assert!(!warns());
+    fs::write(computer.path("disks"), "same\n").unwrap();
+    assert!(warns());
+    let question = r"compare-disks.ps1 -Distribution Some Distro -Folder D:\jdesk backup";
+    assert!(computer.text("calls").contains(question));
+}
+
+#[test]
+fn an_install_with_no_built_interface_changes_nothing() {
+    let computer = Computer::new();
+    fs::remove_file(computer.path("build/index.html")).unwrap();
+
+    let output = computer.try_install(&[]);
+    assert!(!output.status.success());
+    assert!(error_text(&output).contains("no built interface"));
+    assert_eq!(computer.snapshot(), Vec::new());
+}
+
 #[test]
 fn an_install_that_stops_half_way_can_be_undone() {
     let computer = Computer::new();
     fs::write(computer.path("refuse_task"), "").unwrap();
 
-    let output = computer.jdesk(&["install"]);
+    let output = computer.try_install(&[]);
     assert!(!output.status.success());
     assert!(error_text(&output).contains("Access is denied."));
 

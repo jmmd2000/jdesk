@@ -67,6 +67,10 @@ impl DataFolder {
             folder.backups(),
             folder.logs(),
             folder.crashes(),
+            folder.content(),
+            folder.spool(),
+            folder.traces(),
+            folder.artefacts(),
         ] {
             create_private_folder(&path)?;
         }
@@ -97,6 +101,33 @@ impl DataFolder {
         self.root.join("crashes")
     }
 
+    /// Large content, one file for each hash.
+    pub fn content(&self) -> PathBuf {
+        self.root.join("content")
+    }
+
+    /// Files that are not yet content: a long message still being written, and a content file half written.
+    pub fn spool(&self) -> PathBuf {
+        self.root.join("spool")
+    }
+
+    /// The raw lines of each chat, in a folder for each chat.
+    pub fn traces(&self) -> PathBuf {
+        self.root.join("trace")
+    }
+
+    /// The files that agents make for the user to look at, in a folder for each chat.
+    pub fn artefacts(&self) -> PathBuf {
+        self.root.join("artefacts")
+    }
+
+    /// Makes the artefacts folder of one chat, if there is none yet, and gives its path.
+    pub fn open_chat_artefacts(&self, chat_id: &str) -> Result<PathBuf, StoreError> {
+        let folder = self.artefacts().join(chat_id);
+        create_private_folder(&folder)?;
+        Ok(folder)
+    }
+
     /// Deletes the folder and everything in it. Refuses the daily folder.
     pub fn wipe(self) -> Result<(), StoreError> {
         if self.tier == Tier::Daily {
@@ -106,7 +137,7 @@ impl DataFolder {
     }
 }
 
-fn create_private_folder(path: &Path) -> Result<(), StoreError> {
+pub(crate) fn create_private_folder(path: &Path) -> Result<(), StoreError> {
     fs::DirBuilder::new()
         .recursive(true)
         .mode(0o700)

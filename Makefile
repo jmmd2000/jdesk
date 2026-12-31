@@ -1,6 +1,6 @@
-.PHONY: build dev fake-helper lint format format\:check typecheck test\:unit test\:integration test\:e2e test deadcode install uninstall
+.PHONY: build dev fake-helper lint format format\:check types typecheck test\:unit test\:integration test\:e2e test deadcode install uninstall
 
-build dev fake-helper lint format typecheck test deadcode:
+build dev fake-helper lint format types typecheck test deadcode:
 	pnpm $@
 
 format\:check:
@@ -15,10 +15,12 @@ test\:integration:
 test\:e2e:
 	pnpm test:e2e
 
-# BACKUP is a folder on a Windows drive: make install BACKUP='D:\jdesk backup'
+# BACKUP is a folder on another physical disk, as a Windows path: make install BACKUP='X:\jdesk backup'
+# Make reads a `$` in the path as the start of a variable. `value` gives the text as it was typed.
+install: override export BACKUP := $(value BACKUP)
 install:
 	pnpm build
-	cargo run --release --locked -p jdesk -- install $(if $(BACKUP),--backup "$$BACKUP")
+	cargo run --release --locked -p jdesk -- install --interface ui/build $${BACKUP:+--backup "$$BACKUP"}
 
 uninstall:
 	cargo run --release --locked -p jdesk -- uninstall

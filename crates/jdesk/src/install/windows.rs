@@ -1,7 +1,9 @@
-//! Runs the PowerShell scripts that change the Windows side.
+//! Runs the scripts that change the Windows side.
 
 use std::fs;
 use std::path::{Path, PathBuf};
+
+use jdesk_store::{is_backup_content, is_daily_copy};
 
 use super::files;
 use crate::command;
@@ -12,13 +14,15 @@ pub const TASK_NAME: &str = "jdesk helper";
 
 const REGISTER_START_TASK: &str = "register-start-task.ps1";
 const REMOVE_START_TASK: &str = "remove-start-task.ps1";
+const REMOVE_TASK_FILES: &str = "remove-task-files.ps1";
 const CREATE_BACKUP_FOLDER: &str = "create-backup-folder.ps1";
+const COMPARE_DISKS: &str = "compare-disks.ps1";
 
 /// Every script, built into the program so the uninstaller works without the repo.
-const SCRIPTS: [(&str, &str); 4] = [
+const SCRIPTS: [(&str, &str); 6] = [
     (
-        "start-wsl.ps1",
-        include_str!("../../../../packaging/windows/start-wsl.ps1"),
+        "start-wsl.js",
+        include_str!("../../../../packaging/windows/start-wsl.js"),
     ),
     (
         REGISTER_START_TASK,
@@ -29,8 +33,16 @@ const SCRIPTS: [(&str, &str); 4] = [
         include_str!("../../../../packaging/windows/remove-start-task.ps1"),
     ),
     (
+        REMOVE_TASK_FILES,
+        include_str!("../../../../packaging/windows/remove-task-files.ps1"),
+    ),
+    (
         CREATE_BACKUP_FOLDER,
         include_str!("../../../../packaging/windows/create-backup-folder.ps1"),
+    ),
+    (
+        COMPARE_DISKS,
+        include_str!("../../../../packaging/windows/compare-disks.ps1"),
     ),
 ];
 
@@ -64,18 +76,28 @@ impl Scripts {
                 "-Program",
                 &program,
             ],
-        )
+        )?;
+        Ok(())
     }
 
     pub fn remove_start_task(&self) -> Result<(), HelperError> {
-        self.run(REMOVE_START_TASK, &["-TaskName", TASK_NAME])
+        self.run(REMOVE_START_TASK, &["-TaskName", TASK_NAME])?;
+        Ok(())
+    }
+
+    /// Deletes the task's script and log. The log is in use until `jdesk hold` has ended.
+    pub fn remove_task_files(&self) -> Result<(), HelperError> {
+        self.run(REMOVE_TASK_FILES, &[])?;
+        Ok(())
     }
 
     fn create_backup_folder(&self, folder: &str) -> Result<(), HelperError> {
-        self.run(CREATE_BACKUP_FOLDER, &["-Folder", folder])
+        self.run(CREATE_BACKUP_FOLDER, &["-Folder", folder])?;
+        Ok(())
     }
 
-    fn run(&self, script: &str, arguments: &[&str]) -> Result<(), HelperError> {
+    /// Runs a script and returns what it prints.
+    fn run(&self, script: &str, arguments: &[&str]) -> Result<String, HelperError> {
         let path = windows_path(&self.folder.join(script))?;
         let mut all = vec![
             "-NoProfile",
@@ -86,7 +108,7 @@ impl Scripts {
             &path,
         ];
         all.extend(arguments);
-        command::run("powershell.exe", &all).map(|_| ())
+        command::run("powershell.exe", &all)
     }
 }
 
@@ -107,7 +129,7 @@ pub struct BackupFolder {
 }
 
 impl BackupFolder {
-    /// Checks the path, and changes nothing. A folder that holds anything but backups is refused,
+    /// Checks the path, and changes nothing. A folder that holds anything but daily copies is refused,
     /// because the installer closes the folder to every other account.
     pub fn check(path: &str) -> Result<BackupFolder, HelperError> {
         let refused = |reason: &str| HelperError::BackupFolder {
@@ -117,7 +139,7 @@ impl BackupFolder {
         let windows = path.trim_end_matches('\\');
         if !is_folder_on_a_drive(windows) {
             return Err(refused(
-                r"it must be a full Windows path to a folder, such as D:\jdesk backup",
+                r"it must be a full Windows path to a folder, such as X:\jdesk backup",
             ));
         }
         let linux = linux_path(windows)?;
@@ -134,6 +156,14 @@ impl BackupFolder {
 
     pub fn create(&self, scripts: &Scripts) -> Result<(), HelperError> {
         scripts.create_backup_folder(&self.windows)
+    }
+
+    /// Whether the folder is on the physical disk that holds the WSL distro. False when Windows can't tell.
+    pub fn shares_a_disk_with(&self, distribution: &str, scripts: &Scripts) -> bool {
+        let arguments = ["-Distribution", distribution, "-Folder", &self.windows];
+        scripts
+            .run(COMPARE_DISKS, &arguments)
+            .is_ok_and(|answer| answer == "same")
     }
 }
 
@@ -157,8 +187,9 @@ fn is_folder_on_a_drive(path: &str) -> bool {
 fn holds_only_backups(folder: &Path) -> Result<bool, HelperError> {
     for entry in fs::read_dir(folder).map_err(HelperError::io("list", folder))? {
         let path = entry.map_err(HelperError::io("list", folder))?.path();
-        let extension = path.extension().and_then(|extension| extension.to_str());
-        if !matches!(extension, Some("sqlite" | "partial")) {
+        let name = path.file_name().and_then(|name| name.to_str());
+        let is_copy = path.is_file() && name.is_some_and(is_daily_copy);
+        if !is_copy && !is_backup_content(&path) {
             return Ok(false);
         }
     }

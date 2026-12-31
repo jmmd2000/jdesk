@@ -18,9 +18,11 @@ pub fn uninstall() -> Result<(), HelperError> {
     let mut record = Record::load(&places.record)?.ok_or(HelperError::NotInstalled)?;
 
     // The task goes first, because it would start the service again.
-    Scripts::write_to(places.support.join("windows"))?.remove_start_task()?;
+    let scripts = Scripts::write_to(places.support.join("windows"))?;
+    scripts.remove_start_task()?;
     // `jdesk hold` ends when this file is gone.
     files::remove_if_present(&places.session_file)?;
+    scripts.remove_task_files()?;
 
     if places.unit.exists() {
         command::run("systemctl", &["--user", "stop", SERVICE])?;
@@ -69,9 +71,9 @@ fn restore_wsl_config(edit: &WslConfigEdit) -> Result<(), HelperError> {
         if restored.is_empty() {
             return files::remove_if_present(&edit.file);
         }
-        return files::write(&edit.file, &restored);
+        return files::replace(&edit.file, &restored);
     };
-    files::write(&edit.file, &restored)?;
+    files::replace(&edit.file, &restored)?;
     println!("Restored {}", edit.file.display());
     if files::read_if_present(copy)?.is_some_and(|original| original == restored) {
         return files::remove_if_present(copy);

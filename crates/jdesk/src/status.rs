@@ -2,10 +2,10 @@
 
 use std::path::Path;
 
-use jdesk_store::{DataFolder, Database, MetaKey, TableSize, folder_bytes, free_bytes};
+use jdesk_store::{DataFolder, MetaKey, Reader, StoreError, TableSize, folder_bytes, free_bytes};
 use serde::{Deserialize, Serialize};
 
-use crate::error::HelperError;
+use crate::chats::AwakeChat;
 
 const LOW_SPACE_BYTES: u64 = 20 * 1024 * 1024 * 1024;
 const DAY_MILLISECONDS: i64 = 24 * 60 * 60 * 1000;
@@ -15,6 +15,8 @@ const BACKUP_LATE_AFTER_MILLISECONDS: i64 = 2 * DAY_MILLISECONDS;
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Status {
     pub version: String,
+    /// Where a browser reaches the helper.
+    pub address: String,
     pub data_folder: String,
     pub running_since: Option<i64>,
     pub database_bytes: u64,
@@ -31,6 +33,16 @@ pub struct Status {
     pub last_check_at: Option<i64>,
     pub last_check_failed_at: Option<i64>,
     pub programs: Vec<Program>,
+    /// The chats whose agent is running. An older helper says nothing of them.
+    #[serde(default)]
+    pub chats: Vec<LiveChat>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LiveChat {
+    pub id: String,
+    pub folder: String,
+    pub is_working: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -47,12 +59,25 @@ pub struct Program {
 
 impl Status {
     pub fn gather(
-        database: &Database,
+        reader: &mut Reader,
+        address: String,
         folder: &DataFolder,
         backup_folder: &Path,
         programs: Vec<Program>,
-    ) -> Result<Status, HelperError> {
-        let tables = database
+        awake: Vec<AwakeChat>,
+    ) -> Result<Status, StoreError> {
+        let mut chats = Vec::new();
+        for AwakeChat { id, is_working } in awake {
+            // A chat that is being made has a place before it has a row.
+            if let Some(resume) = reader.resume_point(&id)? {
+                chats.push(LiveChat {
+                    id,
+                    folder: resume.chat.folder,
+                    is_working,
+                });
+            }
+        }
+        let tables = reader
             .table_sizes()?
             .into_iter()
             .map(|TableSize { name, bytes }| Table { name, bytes })
@@ -66,8 +91,9 @@ impl Status {
 
         Ok(Status {
             version: env!("CARGO_PKG_VERSION").to_string(),
+            address,
             data_folder: folder.root().display().to_string(),
-            running_since: database.meta_time(MetaKey::RunningSince)?,
+            running_since: reader.meta_time(MetaKey::RunningSince)?,
             database_bytes,
             tables,
             backups_bytes: folder_bytes(&folder.backups())?,
@@ -76,12 +102,18 @@ impl Status {
             backup_folder: backup_folder.display().to_string(),
             backup_is_elsewhere,
             backup_free_bytes,
-            last_backup_at: database.meta_time(MetaKey::LastBackupAt)?,
-            last_backup_failed_at: database.meta_time(MetaKey::LastBackupFailedAt)?,
-            last_check_at: database.meta_time(MetaKey::LastCheckAt)?,
-            last_check_failed_at: database.meta_time(MetaKey::LastCheckFailedAt)?,
+            last_backup_at: reader.meta_time(MetaKey::LastBackupAt)?,
+            last_backup_failed_at: reader.meta_time(MetaKey::LastBackupFailedAt)?,
+            last_check_at: reader.meta_time(MetaKey::LastCheckAt)?,
+            last_check_failed_at: reader.meta_time(MetaKey::LastCheckFailedAt)?,
             programs,
+            chats,
         })
+    }
+
+    /// How many chats have a turn, a question or a background command under way.
+    pub fn working_chats(&self) -> usize {
+        self.chats.iter().filter(|chat| chat.is_working).count()
     }
 
     /// Everything the user should act on. `now` is in UTC milliseconds.
@@ -135,6 +167,7 @@ impl Status {
     pub fn report(&self, now: i64, access_warning: Option<String>) -> String {
         let mut lines = vec![
             format!("jdesk {}", self.version),
+            format!("Address        {}", self.address),
             format!("Data folder    {}", self.data_folder),
             format!("Running since  {}", format_time(self.running_since)),
             String::new(),
@@ -177,6 +210,13 @@ impl Status {
                 program.name,
                 program.path.as_deref().unwrap_or("not found")
             ));
+        }
+
+        lines.push(String::new());
+        lines.push(format!("Chats awake    {}", self.chats.len()));
+        for chat in &self.chats {
+            let state = if chat.is_working { "working" } else { "idle" };
+            lines.push(format!("  {state:<8} {}  in {}", chat.id, chat.folder));
         }
 
         let mut warnings = self.warnings(now);
@@ -229,6 +269,7 @@ mod tests {
     fn healthy() -> Status {
         Status {
             version: "0.1.0".to_string(),
+            address: "http://127.0.0.1:4820".to_string(),
             data_folder: "/data/jdesk_test".to_string(),
             running_since: Some(NOW - 1000),
             database_bytes: 4096,
@@ -250,6 +291,7 @@ mod tests {
                 name: "node".to_string(),
                 path: Some("/usr/bin/node".to_string()),
             }],
+            chats: Vec::new(),
         }
     }
 

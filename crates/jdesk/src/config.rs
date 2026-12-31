@@ -1,8 +1,12 @@
 //! The helper's settings, read from the environment and checked once at start.
 
 use std::path::PathBuf;
+use std::time::Duration;
 
 use jdesk_store::Tier;
+
+/// Where the installer puts the interface for the daily instance, from the home folder.
+pub const INSTALLED_INTERFACE: &str = ".local/lib/jdesk/interface";
 
 /// Which copy of jdesk this is. Each has its own data folder and lock.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -19,8 +23,22 @@ pub struct Config {
     pub data: PathBuf,
     /// Where the daily backup goes. With none set, it stays inside the data folder.
     pub backup: Option<PathBuf>,
+    /// The port on 127.0.0.1. Zero takes any free one, for the test instance only.
+    pub port: u16,
+    /// The port on 127.0.0.1 that shows the pages agents make. Zero works as for `port`.
+    pub artefact_port: u16,
+    /// The folder of the built interface. With none, the helper serves the API alone.
+    pub interface: Option<PathBuf>,
     /// The login shell whose environment the agents are started with.
     pub shell: PathBuf,
+    /// How many chats may have an agent running at once.
+    pub live_limit: usize,
+    /// How long a chat may do nothing before it goes to sleep.
+    pub idle: Duration,
+    /// How long a turn may go with no news before it is marked as stalled.
+    pub stall: Duration,
+    /// The program that stands in for every agent, for the test instance only.
+    pub fake_agent: Option<PathBuf>,
 }
 
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
@@ -70,17 +88,101 @@ impl Config {
             None => None,
         };
 
+        let port = match variable("JDESK_PORT") {
+            Some(value) => port_number(instance, "JDESK_PORT", value)?,
+            None => match instance {
+                Instance::Daily => 4820,
+                Instance::Dev => 4821,
+                Instance::Test => 0,
+            },
+        };
+        let artefact_port = match variable("JDESK_ARTEFACT_PORT") {
+            Some(value) => port_number(instance, "JDESK_ARTEFACT_PORT", value)?,
+            None => match instance {
+                Instance::Daily => 4830,
+                Instance::Dev => 4831,
+                Instance::Test => 0,
+            },
+        };
+
+        let interface = match (variable("JDESK_INTERFACE"), instance) {
+            (Some(path), _) => Some(absolute_path("JDESK_INTERFACE", path)?),
+            (None, Instance::Daily) => Some(home(&variable)?.join(INSTALLED_INTERFACE)),
+            (None, Instance::Dev | Instance::Test) => None,
+        };
+
         let shell = match variable("SHELL") {
             Some(path) => absolute_path("SHELL", path)?,
             None => PathBuf::from("/bin/sh"),
+        };
+
+        let live_limit = match variable("JDESK_LIVE_LIMIT") {
+            Some(value) => live_limit(value)?,
+            None => 3,
+        };
+        let idle = minutes(&variable, "JDESK_IDLE_MINUTES", 20.0)?;
+        let stall = minutes(&variable, "JDESK_STALL_MINUTES", 5.0)?;
+
+        let fake_agent = match variable("JDESK_FAKE_AGENT") {
+            Some(path) if instance == Instance::Test => {
+                Some(absolute_path("JDESK_FAKE_AGENT", path)?)
+            }
+            Some(value) => {
+                return Err(ConfigError::Invalid {
+                    name: "JDESK_FAKE_AGENT",
+                    value,
+                    expected: "left out, except for the test instance",
+                });
+            }
+            None => None,
         };
 
         Ok(Config {
             instance,
             data,
             backup,
+            port,
+            artefact_port,
+            interface,
             shell,
+            live_limit,
+            idle,
+            stall,
+            fake_agent,
         })
+    }
+}
+
+fn live_limit(value: String) -> Result<usize, ConfigError> {
+    match value.parse() {
+        Ok(limit) if limit > 0 => Ok(limit),
+        _ => Err(ConfigError::Invalid {
+            name: "JDESK_LIVE_LIMIT",
+            value,
+            expected: "a whole number from 1",
+        }),
+    }
+}
+
+/// Reads a number of minutes, which may be a fraction.
+fn minutes(
+    variable: &impl Fn(&str) -> Option<String>,
+    name: &'static str,
+    usual: f64,
+) -> Result<Duration, ConfigError> {
+    const WEEK: f64 = 7.0 * 24.0 * 60.0;
+    let Some(value) = variable(name) else {
+        return Ok(Duration::from_secs_f64(usual * 60.0));
+    };
+    match value.parse::<f64>() {
+        Ok(minutes) if minutes > 0.0 && minutes <= WEEK => {
+            Ok(Duration::from_secs_f64(minutes * 60.0))
+        }
+        _ => Err(ConfigError::Invalid {
+            name,
+            value,
+            expected: "a number of minutes, more than 0 and at most a week",
+        }),
     }
 }
 
@@ -88,8 +190,26 @@ fn default_data_folder(
     variable: &impl Fn(&str) -> Option<String>,
     name: &str,
 ) -> Result<PathBuf, ConfigError> {
+    Ok(home(variable)?.join(".local/share").join(name))
+}
+
+fn home(variable: &impl Fn(&str) -> Option<String>) -> Result<PathBuf, ConfigError> {
     let home = variable("HOME").ok_or(ConfigError::Missing("HOME"))?;
-    Ok(absolute_path("HOME", home)?.join(".local/share").join(name))
+    absolute_path("HOME", home)
+}
+
+/// The start address and the cookie hold the port, so only a test may leave the choice to the system.
+fn port_number(instance: Instance, name: &'static str, value: String) -> Result<u16, ConfigError> {
+    match value.parse() {
+        Ok(0) if instance != Instance::Test => {}
+        Ok(port) => return Ok(port),
+        Err(_) => {}
+    }
+    Err(ConfigError::Invalid {
+        name,
+        value,
+        expected: "a port number from 1 to 65535",
+    })
 }
 
 fn absolute_path(name: &'static str, value: String) -> Result<PathBuf, ConfigError> {
@@ -241,6 +361,81 @@ mod tests {
             daily_on_test,
             Err(ConfigError::Invalid {
                 name: "JDESK_DATA",
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn each_instance_has_its_own_port_and_only_a_test_may_take_any() {
+        let port = |instance: &str, port: &str| {
+            let config = read(&[
+                ("JDESK_INSTANCE", instance),
+                ("JDESK_PORT", port),
+                (
+                    "JDESK_DATA",
+                    if instance == "test" {
+                        "/tmp/jdesk_test"
+                    } else {
+                        ""
+                    },
+                ),
+                ("HOME", "/home/someone"),
+            ]);
+            config.map(|config| config.port)
+        };
+        assert_eq!(port("daily", ""), Ok(4820));
+        assert_eq!(port("dev", ""), Ok(4821));
+        assert_eq!(port("test", ""), Ok(0));
+        assert_eq!(port("daily", "5000"), Ok(5000));
+        for (instance, value) in [
+            ("daily", "0"),
+            ("dev", "0"),
+            ("test", "65536"),
+            ("test", "web"),
+        ] {
+            assert!(port(instance, value).is_err(), "{instance} took {value}");
+        }
+    }
+
+    #[test]
+    fn the_limits_on_chats_take_only_numbers_that_make_sense() {
+        let with = |name: &str, value: &str| {
+            read(&[
+                ("JDESK_INSTANCE", "daily"),
+                ("HOME", "/home/someone"),
+                (name, value),
+            ])
+        };
+        let usual = with("JDESK_LIVE_LIMIT", "").unwrap();
+        assert_eq!(usual.live_limit, 3);
+        assert_eq!(usual.idle, Duration::from_secs(20 * 60));
+        assert_eq!(usual.stall, Duration::from_secs(5 * 60));
+        let half = with("JDESK_STALL_MINUTES", "0.5").unwrap();
+        assert_eq!(half.stall, Duration::from_secs(30));
+
+        for (name, value) in [
+            ("JDESK_LIVE_LIMIT", "0"),
+            ("JDESK_LIVE_LIMIT", "-1"),
+            ("JDESK_IDLE_MINUTES", "0"),
+            ("JDESK_IDLE_MINUTES", "NaN"),
+            ("JDESK_STALL_MINUTES", "inf"),
+        ] {
+            assert!(with(name, value).is_err(), "{name} took {value}");
+        }
+    }
+
+    #[test]
+    fn only_a_test_can_replace_the_agents() {
+        let result = read(&[
+            ("JDESK_INSTANCE", "daily"),
+            ("HOME", "/home/someone"),
+            ("JDESK_FAKE_AGENT", "/work/fake-agent"),
+        ]);
+        assert!(matches!(
+            result,
+            Err(ConfigError::Invalid {
+                name: "JDESK_FAKE_AGENT",
                 ..
             })
         ));

@@ -1,14 +1,39 @@
 //! The record on disk: the database, content files, traces and backups.
 
+mod artefacts;
 mod backup;
+mod backup_content;
+mod content;
 mod database;
+mod diff;
 mod error;
+mod folder_trust;
 mod folders;
+mod growing;
+mod projects;
+mod read;
+mod record_writer;
 mod sizes;
+mod stop;
+mod tables;
+#[cfg(test)]
+mod testing;
+mod trace;
+mod usage;
+mod write;
 
-pub use backup::run_daily_backup;
-pub use database::{Database, MetaKey, TableSize};
+pub use artefacts::{FoundFile, NewIDs};
+pub use backup::{DailyBackup, is_daily_copy, run_daily_backup};
+pub use backup_content::is_backup_content;
+pub use content::ContentStore;
+pub use database::{Database, MetaKey};
 pub use error::StoreError;
 pub use folders::{DataFolder, Tier};
+pub use projects::Repo;
+pub use read::{ListPlace, OpenRequest, Reader, ResumePoint, TableSize};
+pub use record_writer::{Applied, RecordWriter};
 pub use sizes::{folder_bytes, free_bytes};
+pub use stop::StopSign;
 pub use time::Date;
+pub use trace::{Direction, StoredLine, Trace, TraceFiles, TraceLine, mark_trace_lost};
+pub use write::{LARGEST_WRITE, Written};

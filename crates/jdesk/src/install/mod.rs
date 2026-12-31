@@ -17,12 +17,14 @@ use std::time::{Duration, Instant};
 use self::places::Places;
 use self::record::{Record, WslConfigEdit};
 use self::windows::{BackupFolder, Scripts};
+use crate::api::PAGE;
 use crate::command;
 use crate::config::ConfigError;
-use crate::control::{self, Reply, Request};
+use crate::control::{self, Request};
 use crate::environment_file;
 use crate::error::HelperError;
 use crate::hold::SERVICE;
+use crate::status::Status;
 
 pub use self::uninstall::uninstall;
 
@@ -31,16 +33,24 @@ const BACKUP_SETTING: &str = "JDESK_BACKUP";
 const SESSION_LIMIT: Duration = Duration::from_secs(30);
 const LOOK_EVERY: Duration = Duration::from_millis(200);
 
-/// Installs the program that is running now. `backup` is a folder on a Windows drive,
+/// Installs the program that is running now, with the built interface in `interface`. `backup` is a folder on a Windows drive,
 /// and `start_limit` is how long the helper may take to answer.
-pub fn install(backup: Option<&str>, start_limit: Duration) -> Result<(), HelperError> {
+pub fn install(
+    backup: Option<&str>,
+    interface: &Path,
+    start_limit: Duration,
+) -> Result<(), HelperError> {
     let places = Places::read(|name| std::env::var(name).ok())?;
     let distribution = std::env::var("WSL_DISTRO_NAME")
         .map_err(|_| HelperError::Config(ConfigError::Missing("WSL_DISTRO_NAME")))?;
     let backup = backup.map(BackupFolder::check).transpose()?;
+    if !interface.join(PAGE).exists() {
+        return Err(HelperError::NoInterface(interface.to_path_buf()));
+    }
+    refuse_while_chats_work(&places.data)?;
     let mut record = Record::load(&places.record)?.unwrap_or_default();
 
-    place_program(&places, &mut record)?;
+    place_program_and_interface(interface, &places, &mut record)?;
     files::write(&places.unit, UNIT)?;
     command::run("systemctl", &["--user", "daemon-reload"])?;
     println!("Placed {}", places.program.display());
@@ -49,6 +59,11 @@ pub fn install(backup: Option<&str>, start_limit: Duration) -> Result<(), Helper
     let scripts = Scripts::write_to(places.support.join("windows"))?;
     if let Some(backup) = backup {
         set_backup_folder(&backup, &scripts, &places, &mut record)?;
+        if backup.shares_a_disk_with(&distribution, &scripts) {
+            println!(
+                "Warning: the backup folder is on the same physical disk as WSL, so one disk failure would take both. To move it, run make install with a folder on another disk"
+            );
+        }
     }
     turn_idle_shutdown_off(&places, &mut record)?;
     start_windows_task(&scripts, &distribution, &places)?;
@@ -66,22 +81,44 @@ pub fn install(backup: Option<&str>, start_limit: Duration) -> Result<(), Helper
     Ok(())
 }
 
-/// Moves the old program aside and the new one in. A running helper keeps its old file until it restarts.
-fn place_program(places: &Places, record: &mut Record) -> Result<(), HelperError> {
+/// The restart at the end ends every agent. A helper that gives no answer has no chats to lose.
+fn refuse_while_chats_work(data: &Path) -> Result<(), HelperError> {
+    let working =
+        control::ask::<Status>(data, &Request::Status).map_or(0, |status| status.working_chats());
+    if working > 0 {
+        return Err(HelperError::ChatsWorking(working));
+    }
+    Ok(())
+}
+
+/// Puts the new program and interface in, and keeps the old ones beside them if they worked. A running helper keeps its old program
+/// until it restarts. The two go together, because an interface speaks to its own version of the helper.
+fn place_program_and_interface(
+    interface: &Path,
+    places: &Places,
+    record: &mut Record,
+) -> Result<(), HelperError> {
     let source = std::env::current_exe().map_err(HelperError::Runtime)?;
     let new_program = places.program.with_extension("new");
     files::make_folder_of(&new_program)?;
     fs::copy(&source, &new_program).map_err(HelperError::io("copy to", &new_program))?;
+    let new_interface = places.interface.with_extension("new");
+    files::remove_folder_if_present(&new_interface)?;
+    files::copy_folder(interface, &new_interface)?;
 
-    // After a failed start the program in place is the broken one, so the previous one is still the way back.
-    let keep_older = !record.last_start_worked && places.previous_program.exists();
+    // The way back leads only to a program that has worked. After a failed start, the ones in place are dropped,
+    // and any previous ones stay.
+    let old_ones_worked = record.last_start_worked;
     record.last_start_worked = false;
     record.save(&places.record)?;
-    if places.program.exists() && !keep_older {
-        fs::rename(&places.program, &places.previous_program)
-            .map_err(HelperError::io("rename", &places.program))?;
+    if old_ones_worked {
+        files::remove_folder_if_present(&places.previous_interface)?;
+        files::rename_if_present(&places.program, &places.previous_program)?;
+        files::rename_if_present(&places.interface, &places.previous_interface)?;
     }
-    fs::rename(&new_program, &places.program).map_err(HelperError::io("rename", &new_program))
+    files::remove_folder_if_present(&places.interface)?;
+    fs::rename(&new_program, &places.program).map_err(HelperError::io("rename", &new_program))?;
+    fs::rename(&new_interface, &places.interface).map_err(HelperError::io("rename", &new_interface))
 }
 
 /// Linger lets the user's services run when no terminal is open.
@@ -131,7 +168,14 @@ fn turn_idle_shutdown_off(places: &Places, record: &mut Record) -> Result<(), He
         return Ok(());
     };
 
+    // After an earlier edit, the kept copy has the only text from before jdesk.
+    let kept = record
+        .wsl_config
+        .take()
+        .and_then(|edit| edit.copy)
+        .filter(|copy| copy.exists());
     let copy = match original {
+        _ if kept.is_some() => kept,
         Some(_) => {
             let copy = file.with_file_name(".wslconfig.before-jdesk");
             fs::copy(&file, &copy).map_err(HelperError::io("copy to", &copy))?;
@@ -145,7 +189,7 @@ fn turn_idle_shutdown_off(places: &Places, record: &mut Record) -> Result<(), He
         change,
     });
     record.save(&places.record)?;
-    files::write(&file, &edited)?;
+    files::replace(&file, &edited)?;
     println!(
         "Turned WSL's idle shutdown off in {}. It takes effect when WSL next starts",
         file.display()
@@ -166,7 +210,7 @@ fn start_windows_task(
 
     if !wait_until(SESSION_LIMIT, || places.session_file.exists()) {
         println!(
-            "Warning: the Windows task has not reached WSL, so agents can't start Windows programs yet."
+            "Warning: the Windows task has not opened its WSL session yet. Until it does, agents can't start Windows programs, and WSL may stop when the last terminal closes. The helper needs no restart once it has."
         );
         println!(r"Its log is %LOCALAPPDATA%\jdesk\start-wsl.log");
     }
@@ -175,7 +219,7 @@ fn start_windows_task(
 
 fn answers_within(data: &Path, limit: Duration) -> bool {
     wait_until(limit, || {
-        matches!(control::ask(data, &Request::Status), Ok(Reply::Status(_)))
+        control::ask::<Status>(data, &Request::Status).is_ok()
     })
 }
 
@@ -196,9 +240,22 @@ fn way_back(places: &Places) -> String {
         return "There is no previous program to go back to. To remove this one: make uninstall"
             .to_string();
     }
-    format!(
-        "To go back to the previous program:\n  mv '{}' '{}' && systemctl --user restart {SERVICE}",
+    let mut steps = vec![format!(
+        "mv '{}' '{}'",
         places.previous_program.display(),
         places.program.display()
+    )];
+    if places.previous_interface.exists() {
+        let interface = places.interface.display();
+        steps.push(format!("rm -r '{interface}'"));
+        steps.push(format!(
+            "mv '{}' '{interface}'",
+            places.previous_interface.display()
+        ));
+    }
+    steps.push(format!("systemctl --user restart {SERVICE}"));
+    format!(
+        "To go back to the previous program:\n  {}",
+        steps.join(" && ")
     )
 }

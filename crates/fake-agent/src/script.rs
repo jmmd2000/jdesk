@@ -1,0 +1,66 @@
+//! What a script file says.
+
+use std::collections::BTreeMap;
+
+use serde::Deserialize;
+use serde_json::Value;
+
+/// What the agent does, as a script file has it.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Script {
+    /// The state that `auth/status` answers with. With none, the agent does not know the method.
+    pub sign_in: Option<String>,
+    /// Exits with this code as soon as it is spoken to.
+    pub exit_at_start: Option<i32>,
+    /// Answers `session/resume` as an agent whose session no longer exists.
+    #[serde(default)]
+    pub forgets_sessions: bool,
+    #[serde(default)]
+    pub refuses_mode: bool,
+    /// Never answers a new model or effort level.
+    #[serde(default)]
+    pub ignores_options: bool,
+    /// The slash commands, which are sent once a session is open.
+    pub commands: Option<Value>,
+    /// Goes on after its input is closed.
+    #[serde(default)]
+    pub ignores_closed_input: bool,
+    /// What each prompt does, by the prompt's text.
+    #[serde(default)]
+    pub prompts: BTreeMap<String, Vec<Step>>,
+}
+
+/// One thing the agent does for a prompt. Steps after `end` or `fail` run with no prompt open.
+/// A prompt whose steps have neither never returns.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Step {
+    /// Sends this update.
+    Update(Value),
+    /// Sends a message that is about no session.
+    Notify {
+        method: String,
+        params: Value,
+    },
+    /// Sends a request, waits for its answer and says the answer in a message.
+    Ask {
+        method: String,
+        params: Value,
+    },
+    /// Writes a file in the folder that `JDESK_ARTEFACTS` names.
+    WriteArtefact {
+        path: String,
+        text: String,
+    },
+    /// Waits for some milliseconds.
+    Wait(u64),
+    WaitForCancel,
+    /// Leaves a process running in the background for some seconds.
+    LeaveRunning(u64),
+    /// Replies to the prompt with this result.
+    End(Value),
+    /// Replies to the prompt with this error.
+    Fail(Value),
+    Exit(i32),
+}

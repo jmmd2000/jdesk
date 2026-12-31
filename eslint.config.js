@@ -54,6 +54,11 @@ export default defineConfig(
     },
   },
   {
+    // Windows Script Host runs these. Its JavaScript has no `catch` without a name.
+    files: ["packaging/windows/*.js"],
+    rules: { "@typescript-eslint/no-unused-vars": ["error", { caughtErrors: "none" }] },
+  },
+  {
     linterOptions: { reportUnusedDisableDirectives: "error" },
     plugins: { "eslint-comments": comments },
     rules: {
