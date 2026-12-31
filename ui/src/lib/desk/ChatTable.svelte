@@ -50,7 +50,6 @@
     border-radius: var(--radius-large);
     border-spacing: 0;
     background: var(--background);
-    table-layout: fixed;
     overflow: hidden;
     font-size: 13.5px;
     text-align: left;
@@ -99,16 +98,19 @@
     }
   }
 
-  .chat {
-    width: 34%;
+  /* These two share what the others leave, and are cut off when it is too little. */
+  .chat,
+  .now {
+    width: 50%;
+    max-width: 0;
   }
 
-  .project {
-    width: 112px;
+  .project,
+  .last {
+    padding-inline: 16px;
   }
 
   .last {
-    width: 88px;
     text-align: right;
   }
 
@@ -196,6 +198,7 @@
     td:first-child,
     td:last-child {
       width: auto;
+      max-width: none;
       height: auto;
       padding: 0;
       border: 0;
