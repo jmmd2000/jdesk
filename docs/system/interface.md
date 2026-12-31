@@ -143,7 +143,7 @@ Each message is checked with its schema. A message or a row that fails is report
 - An approval or a question that waits is a card at the end of its turn. The call it is for is not drawn beside it.
 - Once answered, it is one line. The message that an answer was sent as is not drawn beside it. When the turn ends, the line of an approval that was allowed goes, because its call is with the others. A denied one stays.
 
-A prompt is a filled bubble on the right. What the agent says is plain text on the left, and what it did is quiet lines between its texts.
+A prompt is a filled bubble on the right. What the agent says is plain text on the left, and what it did is quiet lines between its texts. A message of more than 15 lines shows its first 12, with "Show more" under them. One that a link led to is whole.
 
 While an agent starts for a message, the message is drawn as sent, with "Starting" and the agent's name under it. A chat's agent is stopped after a time with nothing to do, so the first message after that waits a few seconds.
 

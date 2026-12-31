@@ -3,6 +3,7 @@ import { approvalOptions, commands, firstChoices, homeFolder, sessionOptions } f
 import { hostileFile } from "./files.ts";
 import { diffs, fileDiff } from "./diffs.ts";
 import { drawnChatIDs, drawnChats } from "./drawnChats.ts";
+import { messageChatIDs, messageChats } from "./messageChats.ts";
 import { outsideChatIDs, outsideChats } from "./outsideChats.ts";
 import type { FakeRecord } from "./record.ts";
 import { explorer, subagentChatIDs, subagentChats, tester } from "./subagentChats.ts";
@@ -94,6 +95,7 @@ export const chatIDs = {
   ...{ pruning: "pruning-dates", guide: "keeper-guide", hostile: "hostile", handedOver: "log-service", bait: baitChatID, archived: "door-paint" },
   ...subagentChatIDs,
   ...drawnChatIDs,
+  ...messageChatIDs,
   ...outsideChatIDs,
 };
 /** HTML that would run a script, as a title from an agent. */
@@ -115,6 +117,7 @@ const readFiles = (folder: string, names: string[]): Step[] => names.map(name =>
 const chats: FakeChat[] = [
   ...subagentChats,
   ...drawnChats,
+  ...messageChats,
   ...outsideChats,
   {
     id: chatIDs.tideAlerts,
