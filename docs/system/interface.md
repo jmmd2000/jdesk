@@ -523,7 +523,7 @@ The panel asks for `usage.get` when it opens, when another chat is opened, and w
 
 The open chat comes first, then each agent's plan. The mark on a plan's bar is how much of its time has passed. A bar that is past its mark runs out before it resets, at the rate so far.
 
-- Each agent's windows are shown as the vendor reports them, with the percent used and when each resets. A bar has the colour of its agent, and is red from 80% on.
+- Each agent's windows are shown as the vendor reports them, with the percent used and when each resets. A bar has the colour of its agent, and is red from 80% on. It slides to a new figure, and has its place at once when it first shows.
 - A window is named by its length, such as "5 hours". When an agent has two of one length, the vendor's own labels are used.
 - A pool with no figure is shown only when it is used up.
 - When a window's reset time has passed since it was reported, its figure is left out until the vendor reports a new one.

@@ -79,7 +79,9 @@
     height: 100%;
     border-radius: 3px;
     background: var(--agent-colour, var(--accent));
-    transition: width 320ms var(--ease);
+    transition:
+      width 700ms var(--ease),
+      background-color 700ms var(--ease);
   }
 
   .mark {
