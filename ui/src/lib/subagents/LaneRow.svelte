@@ -1,57 +1,69 @@
 <script lang="ts">
   import { showUnseen } from "$lib/chats/approvals";
-  import { chatTitle } from "$lib/chats/labels";
-  import { laneStatus, subagentTitle, type Lane } from "$lib/chats/lanes";
+  import { laneStatus, type Lane, type LaneSpan } from "$lib/chats/lanes";
   import AgentMark from "$lib/components/AgentMark.svelte";
   import Icon from "$lib/components/Icon.svelte";
-  import { childModel } from "./childModel";
   import ChildEntries from "./ChildEntries.svelte";
-  import LaneEntries from "./LaneEntries.svelte";
+  import LaneBar from "./LaneBar.svelte";
+  import LaneBody from "./LaneBody.svelte";
   import LaneTime from "./LaneTime.svelte";
+  import { describeLane } from "./describeLane";
 
-  /** A lane that a link led to is open. `wantedCallID` is the call in it that the link is for. */
-  let { lane, isWanted, wantedCallID }: { lane: Lane; isWanted: boolean; wantedCallID?: string } = $props();
+  interface Props {
+    lane: Lane;
+    /** A link led to this lane, so it is open. */
+    isWanted: boolean;
+    /** The call in it that the link is for. */
+    wantedCallID?: string;
+    /** Of all lanes of the turn. Left out when there is only one. */
+    span?: LaneSpan;
+  }
+
+  let { lane, isWanted, wantedCallID, span }: Props = $props();
 
   let isOpen = $derived(isWanted);
-  const title = $derived(showUnseen(lane.type === "child" ? chatTitle(lane.chat) : subagentTitle(lane.subagent)));
-  const detail = $derived(lane.type === "child" ? childModel(lane.chat) : lane.subagent.kind);
+  const { title, model, line } = $derived(describeLane(lane));
+  const status = $derived(laneStatus(lane));
 </script>
 
 <button type="button" aria-expanded={isOpen} data-wanted={isWanted && wantedCallID === undefined ? "" : undefined} onclick={() => (isOpen = !isOpen)}>
   <span class="mark"
-    >{#if lane.type === "child" && lane.chat.agent}<AgentMark agent={lane.chat.agent} />{:else}<Icon name="branch" />{/if}</span
+    >{#if lane.agent}<AgentMark agent={lane.agent} />{:else}<Icon name="branch" />{/if}</span
   >
-  <b>{title}</b>
-  {#if detail}<span class={["detail", { isModel: lane.type === "child" }]}>{detail}</span>{/if}
-  <LaneTime status={laneStatus(lane)} />
+  <span class="words">
+    <span class="top"
+      ><b>{showUnseen(title)}</b>{#if model}<span class="model">{model}</span>{/if}</span
+    >
+    {#if line}<span class="line">{showUnseen(line)}</span>{/if}
+  </span>
+  {#if span}<LaneBar {status} {span} />{/if}
+  <span class="time"><LaneTime {status} /></span>
   <span class={["arrow", { isOpen }]}><Icon name="right" /></span>
 </button>
 {#if isOpen}
   <div>
-    {#if lane.type === "child"}<ChildEntries chat={lane.chat} />{:else}<LaneEntries entries={lane.entries} {wantedCallID} />{/if}
+    {#if lane.type === "child"}
+      <ChildEntries chat={lane.chat} />
+    {:else}
+      <LaneBody work={lane.work} note={[lane.subagent.kind, lane.subagent.effort && `${lane.subagent.effort} effort`].filter(Boolean).join(", ")} {wantedCallID} />
+    {/if}
   </div>
 {/if}
 
 <style>
   button {
     width: 100%;
-    height: 34px;
-    padding: 0 10px;
+    min-height: 52px;
+    padding: 8px 12px;
     border-radius: var(--radius-medium);
     display: flex;
     align-items: center;
-    gap: 8px;
-    font-size: 13px;
+    gap: 10px;
+    font-size: 14px;
     text-align: left;
 
     &:hover {
       background: var(--background-subtle);
-    }
-
-    @media (width < 720px) {
-      height: 44px;
-      padding: 0 12px;
-      font-size: 14px;
     }
   }
 
@@ -63,8 +75,23 @@
     color: var(--text-tertiary);
   }
 
+  .words {
+    flex: 1;
+    min-width: 0;
+    display: grid;
+    gap: 2px;
+  }
+
+  .top {
+    min-width: 0;
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+  }
+
   b,
-  .detail {
+  .model,
+  .line {
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -75,17 +102,30 @@
     font-weight: 500;
   }
 
-  /* The detail is cut before the title is. */
-  .detail {
-    flex: 0 100 auto;
+  .model {
+    flex: none;
+    font-size: 12px;
     color: var(--text-tertiary);
+  }
 
-    &.isModel {
-      flex: none;
+  .line {
+    font-size: 13px;
+    color: var(--text-secondary);
+  }
+
+  /* As wide as the longest one, so the bars are under each other. */
+  .time {
+    flex: none;
+    min-width: 96px;
+    display: flex;
+
+    @container (width < 560px) {
+      min-width: 0;
     }
   }
 
   .arrow {
+    flex: none;
     display: grid;
     color: var(--text-tertiary);
     transition: transform 160ms var(--ease);
@@ -96,7 +136,7 @@
   }
 
   div {
-    padding: 0 14px 14px 34px;
+    padding: 0 14px 16px 38px;
 
     @media (width < 720px) {
       padding: 0 12px 12px;

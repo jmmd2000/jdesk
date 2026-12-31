@@ -27,7 +27,7 @@ function toolCall(id: string, turnID: string, position: number, columns: Partial
 function subagent(id: string, columns: Partial<SubagentRow> = {}): SubagentRow {
   return {
     ...{ id, change: 1, chat_id: "chat", turn_id: "one", agent_tool_id: null, title: id, kind: null },
-    ...{ state: "idle", stop_reason: null, recent: [], position: null, started_at: 0, ended_at: 1 },
+    ...{ state: "idle", stop_reason: null, model: null, effort: null, position: null, started_at: 0, ended_at: 1 },
     ...columns,
   };
 }
@@ -142,7 +142,7 @@ describe("a turn", () => {
     const items = buildThread(rows({ segments, turns: [turn("one", "only")], messages, toolCalls, subagents: [subagent("helper", { agent_tool_id: "agent-start" })] }), true);
     expect(items.map(item => item.key)).toEqual(["a", "one-lanes", "y-tools"]);
     expect(items[2]).toMatchObject({ toolCalls: [{ id: "y" }] });
-    expect(items[1]).toMatchObject({ lanes: [{ id: "helper", entries: [{ key: "inner" }, { key: "x" }] }] });
+    expect(items[1]).toMatchObject({ lanes: [{ id: "helper", work: { steps: [{ key: "x" }], answer: "inner" } }] });
   });
 
   test("a subagent that is done doesn't stand for the work of a turn that still runs", () => {

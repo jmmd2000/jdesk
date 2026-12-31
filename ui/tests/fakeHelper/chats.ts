@@ -2,9 +2,10 @@ import type { Agent, ApprovalRow, ChatRow, QuestionRow, SegmentRow, ToolCallRow,
 import { approvalOptions, commands, firstChoices, homeFolder, sessionOptions } from "./agents.ts";
 import { hostileFile } from "./files.ts";
 import { diffs, fileDiff } from "./diffs.ts";
+import { drawnChatIDs, drawnChats } from "./drawnChats.ts";
 import { outsideChatIDs, outsideChats } from "./outsideChats.ts";
 import type { FakeRecord } from "./record.ts";
-import { explorer, subagentChatIDs, subagentChats } from "./subagentChats.ts";
+import { explorer, subagentChatIDs, subagentChats, tester } from "./subagentChats.ts";
 
 // Made-up projects and chats. None of them is real.
 
@@ -23,14 +24,17 @@ interface CallStep {
 
 export interface FakeSubagent {
   id: string;
-  title: string;
+  /** Codex gives none. */
+  title: string | null;
   kind: string | null;
+  model?: string;
+  /** Seconds after its turn started. */
+  after?: number;
   /** How long it worked. With none, it is still running. */
   seconds?: number;
   /** The title of the call that started it, when the agent has one. */
   call?: string;
   stopReason?: string;
-  recent: string[];
   steps: Step[];
 }
 
@@ -87,6 +91,7 @@ export const chatIDs = {
   ...{ tideAlerts: "tide-alerts", liveTurn: "chart-export", long: "station-names", planLimit: "harvest-totals" },
   ...{ pruning: "pruning-dates", guide: "keeper-guide", hostile: "hostile", handedOver: "log-service", bait: baitChatID, archived: "door-paint" },
   ...subagentChatIDs,
+  ...drawnChatIDs,
   ...outsideChatIDs,
 };
 /** HTML that would run a script, as a title from an agent. */
@@ -105,18 +110,9 @@ const projects = ["lighthouse", "orchard", "paper-boats"];
 
 const readFiles = (folder: string, names: string[]): Step[] => names.map(name => ({ kind: "read", title: `Read ${name}`, file: `${folder}/${name}`, seconds: 1 }));
 
-const tester: FakeSubagent = {
-  ...{ id: "tester", title: "tester", kind: "general-purpose", seconds: 65, call: "Agent", stopReason: "max_turn_requests" },
-  recent: ["Write src/alerts/sender.test.ts", "npm test -- sender", "Stopped at the turn limit"],
-  steps: [
-    { prompt: "Write tests for the sender." },
-    { kind: "edit", title: "Write sender.test.ts", file: "src/alerts/sender.test.ts", seconds: 2, diff: diffs.senderTest },
-    { kind: "execute", title: "npm test -- sender", seconds: 11 },
-  ],
-};
-
 const chats: FakeChat[] = [
   ...subagentChats,
+  ...drawnChats,
   ...outsideChats,
   {
     id: chatIDs.tideAlerts,
@@ -472,7 +468,7 @@ function saveTurn(record: FakeRecord, place: TurnPlace, turn: FakeTurn): number 
 /** Saves a subagent after the call that starts it, then what it did. */
 function saveSubagent(record: FakeRecord, place: TurnPlace, subagent: FakeSubagent): number {
   const { chatID, turnID, startedAt } = place;
-  const { id, title, kind, seconds, call, stopReason = "end_turn", recent } = subagent;
+  const { id, title, kind, seconds, call, stopReason = "end_turn", model = null, after = 0 } = subagent;
   let { position } = place;
   let agentToolID: string | null = null;
   if (call !== undefined) {
@@ -482,11 +478,12 @@ function saveSubagent(record: FakeRecord, place: TurnPlace, subagent: FakeSubage
     position += 1;
   }
   const isRunning = seconds === undefined;
+  const start = startedAt + after * 1000;
   record.save({
     table: "subagent",
     row: {
-      ...{ id, chat_id: chatID, turn_id: turnID, position, agent_tool_id: agentToolID, title, kind, recent },
-      ...{ state: isRunning ? "running" : "idle", stop_reason: isRunning ? null : stopReason, started_at: startedAt, ended_at: isRunning ? null : startedAt + seconds * 1000 },
+      ...{ id, chat_id: chatID, turn_id: turnID, position, agent_tool_id: agentToolID, title, kind, model, effort: null },
+      ...{ state: isRunning ? "running" : "idle", stop_reason: isRunning ? null : stopReason, started_at: start, ended_at: isRunning ? null : start + seconds * 1000 },
     },
   });
   return saveSteps(record, { ...place, position, subagent }, subagent.steps);

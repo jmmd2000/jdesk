@@ -1,4 +1,5 @@
 import type { FakeChat, FakeSubagent, Step } from "./chats.ts";
+import { diffs } from "./diffs.ts";
 
 // Made-up chats with subagents, in each of the shapes the agents report them, and with children in other agents.
 
@@ -12,8 +13,7 @@ const readStep = (file: string, seconds = 1): Step => ({ kind: "read", title: `R
 
 /** Claude Code reports a child session: the prompt, the child's own calls and its answer. A call in the parent starts it. */
 export const explorer: FakeSubagent = {
-  ...{ id: "explorer", title: "Find callers of sendAlert", kind: "Explore", seconds: 52, call: "Agent" },
-  recent: ["Read src/alerts/schedule.ts", "Search sendAlert in src/", "Found 3 callers"],
+  ...{ id: "explorer", title: "Find callers of sendAlert", kind: "Explore", model: "haiku", seconds: 52, call: "Agent" },
   steps: [
     { prompt: "Find every caller of `sendAlert`. Read only, and change nothing." },
     readStep("src/alerts/schedule.ts"),
@@ -22,9 +22,17 @@ export const explorer: FakeSubagent = {
   ],
 };
 
+export const tester: FakeSubagent = {
+  ...{ id: "tester", title: "tester", kind: "general-purpose", seconds: 65, call: "Agent", stopReason: "max_turn_requests" },
+  steps: [
+    { prompt: "Write tests for the sender." },
+    { kind: "edit", title: "Write sender.test.ts", file: "src/alerts/sender.test.ts", seconds: 2, diff: diffs.senderTest },
+    { kind: "execute", title: "npm test -- sender", seconds: 11 },
+  ],
+};
+
 const strayTester: FakeSubagent = {
-  ...{ id: "bell-tester", title: "Test the bell timer", kind: "general-purpose", call: "Agent" },
-  recent: ["Read config/bell.toml", "npm test -- bell", "npm run ring -- --times 2"],
+  ...{ id: "bell-tester", title: "Test the bell timer", kind: "general-purpose", model: "opus", call: "Agent" },
   steps: [
     { prompt: "Test the bell timer with two rings." },
     readStep("config/bell.toml"),
@@ -36,16 +44,19 @@ const strayTester: FakeSubagent = {
 
 /** Codex names no call, and its subagent can be idle while the parent's turn goes on. */
 const oilCounter: FakeSubagent = {
-  ...{ id: "oil-counter", title: "Count the oil deliveries", kind: null, seconds: 20 },
-  recent: ["Counted 14 deliveries"],
+  ...{ id: "oil-counter", title: null, kind: null, model: "gpt-5-codex", seconds: 20 },
   steps: [{ prompt: "Count the oil deliveries in the log." }, { reply: "Counted 14 deliveries, the last one in November." }],
 };
 
-/** Antigravity shows a subagent's calls and nothing that it wrote. */
+/** Antigravity shows what a subagent was asked and its calls, and nothing that it wrote. */
 const foldReader: FakeSubagent = {
-  ...{ id: "fold-reader", title: "Read the folding notes", kind: "research", seconds: 31, call: "invoke_subagent", stopReason: "cancelled" },
-  recent: ["Read folds/crane.json", "Read folds/boat.json"],
-  steps: [readStep("folds/crane.json"), readStep("folds/boat.json")],
+  ...{ id: "fold-reader", title: "Folding Notes Reader", kind: "research", model: "flash_lite", seconds: 31, call: "invoke_subagent", stopReason: "cancelled" },
+  steps: [{ prompt: "Read the folding notes of the crane and the boat." }, readStep("folds/crane.json"), readStep("folds/boat.json")],
+};
+
+const foldCounter: FakeSubagent = {
+  ...{ id: "fold-counter", title: "Fold Counter", kind: "self", model: "flash_lite", after: 12, seconds: 44, call: "invoke_subagent" },
+  steps: [{ prompt: "Count the folds of the crane and the boat, and give both numbers." }],
 };
 
 export const subagentChats: FakeChat[] = [
@@ -64,7 +75,6 @@ export const subagentChats: FakeChat[] = [
                   ...explorer,
                   id: "bell-explorer",
                   title: "Look up the bell",
-                  recent: ["Read docs/keeper.md", "The bell weighs 300 kg"],
                   steps: [readStep("docs/keeper.md"), { reply: "The bell weighs 300 kg." }],
                 },
               },
@@ -175,7 +185,12 @@ export const subagentChats: FakeChat[] = [
       {
         agent: "antigravity",
         age: 55 * minute,
-        turns: [{ prompt: "Compare the crane with the boat.", steps: [{ subagent: foldReader }, { reply: "The crane has 9 folds more. I stopped the reader when it had both files." }] }],
+        turns: [
+          {
+            prompt: "Compare the crane with the boat.",
+            steps: [{ subagent: foldReader }, { subagent: foldCounter }, { reply: "The crane has 9 folds more. I stopped the reader when it had both files." }],
+          },
+        ],
       },
     ],
   },

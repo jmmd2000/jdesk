@@ -264,6 +264,10 @@ fn read_columns(table: Table) -> &'static [ReadColumn] {
             Text,
             "(SELECT title FROM subagent WHERE id = tool_call.subagent_id)",
         )],
+        Table::Subagent => &[
+            ("model", Text, "json_extract(extra, '$.chosen.model')"),
+            ("effort", Text, "json_extract(extra, '$.chosen.effort')"),
+        ],
         Table::Approval => &[(
             "subagent_title",
             Text,

@@ -462,6 +462,9 @@ pub struct Subagent {
     pub agent_tool_id: Option<String>,
     pub title: Option<String>,
     pub kind: Option<String>,
+    /// The model that runs it, by the agent's own name.
+    pub model: Option<String>,
+    pub effort: Option<String>,
     /// As the agent gave it, such as `running` or `idle`.
     pub state: String,
     pub stop_reason: Option<String>,

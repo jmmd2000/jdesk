@@ -1,11 +1,11 @@
 <script lang="ts">
   import { goto } from "$app/navigation";
   import { resolve } from "$app/paths";
-  import { laneEntries } from "$lib/chats/lanes";
+  import { laneWork } from "$lib/chats/lanes";
   import Button from "$lib/components/Button.svelte";
   import { helper } from "$lib/helper.svelte";
   import type { ChildChat } from "$lib/messages/rows";
-  import LaneEntries from "./LaneEntries.svelte";
+  import LaneBody from "./LaneBody.svelte";
 
   /** What a child chat wrote and did, and the way to the whole chat. It is loaded when it is drawn. */
   let { chat }: { chat: ChildChat } = $props();
@@ -18,7 +18,7 @@
 </script>
 
 {#if history?.status === "ready"}
-  <LaneEntries entries={laneEntries(rows.messages.filter(isOwn), rows.toolCalls.filter(isOwn))} />
+  <LaneBody work={laneWork(rows.messages.filter(isOwn), rows.toolCalls.filter(isOwn), chat.child.status !== "running")} />
 {:else if history?.status === "failed"}
   <p>The chat didn't load</p>
 {/if}

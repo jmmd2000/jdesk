@@ -17,14 +17,12 @@
   {:else}
     <div><MessageView item={entry} /></div>
   {/if}
-{:else}
-  <p>Nothing yet</p>
 {/each}
 
 <style>
   ul,
   div {
-    margin-top: 10px;
+    margin-top: 6px;
   }
 
   ul {
@@ -34,11 +32,5 @@
 
   .isWanted {
     background: var(--fill);
-  }
-
-  p {
-    margin-top: 10px;
-    font-size: 13px;
-    color: var(--text-tertiary);
   }
 </style>

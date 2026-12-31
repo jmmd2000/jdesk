@@ -747,6 +747,9 @@ export type Subagent = {
   agent_tool_id: string | null;
   title: string | null;
   kind: string | null;
+  /** The model that runs it, by the agent's own name. */
+  model: string | null;
+  effort: string | null;
   /** As the agent gave it, such as `running` or `idle`. */
   state: string;
   stop_reason: string | null;

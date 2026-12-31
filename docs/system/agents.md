@@ -203,10 +203,10 @@ The call gets no row of its own. A call whose arguments can't be read stays a to
 
 ### Subagents
 
-A subagent's calls arrive in the chat's session. Their IDs have the form `<subagent>:<call>`, where the first part is a UUID. `subagent.agent_session_id` holds that part.
+The call to `invoke_subagent` makes the row, with the role as its title, and the type, the model and the prompt. `subagent.agent_session_id` holds the ID of that call.
 
-- The row is made at the subagent's first call. A subagent that makes no call has no row.
-- The title, the kind and `agent_tool_id` come from the call to `invoke_subagent`. Nothing joins that call to the subagent, so when several wait for their first call, the subagents get none of them.
+- A subagent's own calls arrive in the chat's session, or are not sent at all. Their IDs have the form `<subagent>:<call>`, where the first part is a UUID.
+- Nothing joins that UUID to the call that started the subagent. With one subagent that has made no call yet, the calls are its own. With several, they belong to the one whose role or prompt has a word that is in the first call and in no other's. If that isn't clear, the calls get a row without a title, whose `agent_session_id` is the UUID.
 - The row is `idle` once the turn has ended, because nothing tells when a subagent is done.
 - What a subagent says is not sent. Its answer reaches the chat only through its parent.
 

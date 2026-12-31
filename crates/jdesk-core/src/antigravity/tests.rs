@@ -31,7 +31,7 @@ fn runs_command(kind: &str, id: &str, status: &str) -> Value {
 }
 
 fn launch(id: &str, role: &str) -> [Value; 2] {
-    let input = json!({ "Prompt": "Count the plants.", "Role": role, "TypeName": "research" });
+    let input = json!({ "Model": "flash", "Prompt": "Count the plants.", "Role": role, "TypeName": "research" });
     ["tool_call", "tool_call_update"].map(|kind| {
         let has_started = kind == "tool_call_update";
         json!({
@@ -74,7 +74,7 @@ fn the_prefix_of_a_calls_id_gives_the_call_to_a_subagent() {
     for line in launch("call_1", "Plant Counter") {
         thread.update(MAIN, line);
     }
-    assert!(thread.rows(Table::Subagent).is_empty());
+    assert_eq!(thread.rows(Table::Subagent).len(), 1);
 
     let child_call = format!("{CHILD}:call_2");
     thread.update(MAIN, runs_command("tool_call", &child_call, "pending"));
@@ -87,7 +87,7 @@ fn the_prefix_of_a_calls_id_gives_the_call_to_a_subagent() {
 
     let subagents = thread.rows(Table::Subagent);
     assert_eq!(subagents.len(), 1);
-    assert_eq!(subagents[0].fields["agent_session_id"], CHILD);
+    assert_eq!(subagents[0].fields["agent_session_id"], "call_1");
     assert_eq!(subagents[0].fields["title"], "Plant Counter");
     assert_eq!(subagents[0].fields["kind"], "research");
     assert_eq!(subagents[0].fields["agent_tool_id"], "call_1");
@@ -116,22 +116,89 @@ fn the_prefix_of_a_calls_id_gives_the_call_to_a_subagent() {
 }
 
 #[test]
-fn subagents_started_together_get_no_title_that_may_be_another_ones() {
+fn a_launch_gives_a_subagent_with_its_prompt_until_the_turn_ends() {
     let mut thread = Thread::prompted(agent());
     for (id, role) in [("call_1", "Plant Counter"), ("call_2", "Pot Counter")] {
         for line in launch(id, role) {
             thread.update(MAIN, line);
         }
     }
-    for child in [OTHER_CHILD, CHILD] {
-        let id = format!("{child}:call_3");
-        thread.update(MAIN, runs_command("tool_call", &id, "completed"));
-    }
     let subagents = thread.rows(Table::Subagent);
-    assert_eq!(subagents.len(), 2);
-    for subagent in subagents {
-        assert!(!subagent.fields.contains_key("title"));
+    let titles: Vec<_> = subagents.iter().map(|row| &row.fields["title"]).collect();
+    assert_eq!(titles, ["Plant Counter", "Pot Counter"]);
+    assert_eq!(subagents[1].fields["extra"]["chosen"]["model"], "flash");
+    assert_eq!(subagents[1].fields["state"], "running");
+    let prompts: Vec<_> = thread
+        .rows(Table::Message)
+        .into_iter()
+        .filter(|row| row.fields["subagent_id"] == json!(subagents[1].id))
+        .collect();
+    assert_eq!(prompts.len(), 1);
+    assert_eq!(prompts[0].fields["role"], "user");
+
+    thread.hear(&prompt_ends());
+    for subagent in thread.rows(Table::Subagent) {
+        assert_eq!(subagent.fields["state"], "idle");
     }
+}
+
+#[test]
+fn a_launch_that_fails_ends_its_subagent() {
+    let mut thread = Thread::prompted(agent());
+    let [starts, mut ends] = launch("call_1", "Plant Counter");
+    ends["status"] = json!("failed");
+    thread.update(MAIN, starts);
+    thread.update(MAIN, ends);
+    let subagent = &thread.rows(Table::Subagent)[0].fields;
+    assert_eq!(subagent["state"], "idle");
+    assert_eq!(subagent["stop_reason"], "failed");
+}
+
+#[test]
+fn the_words_of_a_call_tell_which_of_several_subagents_made_it() {
+    let mut thread = Thread::prompted(agent());
+    for (id, role) in [
+        ("call_1", "Reader of beds.txt"),
+        ("call_2", "Reader of pots.txt"),
+    ] {
+        for line in launch(id, role) {
+            thread.update(MAIN, line);
+        }
+    }
+    for (child, file) in [(CHILD, "pots.txt"), (OTHER_CHILD, "something.txt")] {
+        let mut line = runs_command("tool_call", &format!("{child}:call_3"), "completed");
+        line["rawInput"] = json!({ "CommandLine": format!("cat /work/{file}") });
+        thread.update(MAIN, line);
+    }
+    assert_eq!(thread.rows(Table::Subagent).len(), 2);
+    let titles: Vec<_> = thread.rows(Table::ToolCall)[2..]
+        .iter()
+        .map(|call| {
+            let subagents = thread.rows(Table::Subagent);
+            let caller = subagents
+                .iter()
+                .find(|row| json!(row.id) == call.fields["subagent_id"])
+                .unwrap();
+            caller.fields["title"].clone()
+        })
+        .collect();
+    assert_eq!(titles, ["Reader of pots.txt", "Reader of beds.txt"]);
+}
+
+#[test]
+fn a_call_that_may_be_of_several_subagents_is_given_to_none_of_them() {
+    let mut thread = Thread::prompted(agent());
+    for (id, role) in [("call_1", "Plant Counter"), ("call_2", "Pot Counter")] {
+        for line in launch(id, role) {
+            thread.update(MAIN, line);
+        }
+    }
+    let id = format!("{CHILD}:call_3");
+    thread.update(MAIN, runs_command("tool_call", &id, "completed"));
+    let subagents = thread.rows(Table::Subagent);
+    assert_eq!(subagents.len(), 3);
+    assert_eq!(subagents[2].fields["agent_session_id"], CHILD);
+    assert!(!subagents[2].fields.contains_key("title"));
 }
 
 #[test]

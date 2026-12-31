@@ -1,6 +1,7 @@
 <script lang="ts">
   import { goto } from "$app/navigation";
-  import type { Lane } from "$lib/chats/lanes";
+  import { laneSpan, type Lane } from "$lib/chats/lanes";
+  import { clock } from "$lib/clock.svelte";
   import Button from "$lib/components/Button.svelte";
   import type { ChatRow, ChildChat } from "$lib/messages/rows";
   import { answersAddress } from "./addresses";
@@ -19,12 +20,14 @@
   /** The subagents and child chats of one turn. */
   let { chat, lanes, comparisons, wantedLaneID, wantedCallID }: Props = $props();
 
+  const span = $derived(lanes.length > 1 ? laneSpan(lanes, clock.now) : undefined);
+
   const names = new Intl.ListFormat("en-IE");
 </script>
 
 <ul>
   {#each lanes as lane (lane.id)}
-    <li><LaneRow {lane} isWanted={lane.id === wantedLaneID} wantedCallID={lane.id === wantedLaneID ? wantedCallID : undefined} /></li>
+    <li><LaneRow {lane} {span} isWanted={lane.id === wantedLaneID} wantedCallID={lane.id === wantedLaneID ? wantedCallID : undefined} /></li>
   {/each}
   {#each comparisons as children (children[0].id)}
     <li class="comparison">
@@ -39,6 +42,7 @@
   ul {
     border: 1px solid var(--border);
     border-radius: var(--radius-medium);
+    container-type: inline-size;
   }
 
   li + li {
@@ -47,7 +51,7 @@
 
   .comparison {
     min-height: 34px;
-    padding: 4px 6px 4px 34px;
+    padding: 4px 6px 4px 38px;
     display: flex;
     align-items: center;
     justify-content: space-between;

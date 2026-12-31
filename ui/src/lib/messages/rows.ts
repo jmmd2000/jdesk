@@ -176,10 +176,9 @@ export type ToolCallRow = z.infer<typeof toolCallRow>;
  * A subagent that an agent started in its own session, however the agent reports it. The messages and calls with its ID are its own.
  * - `agent_tool_id`: the agent's own ID of the call that started it, when there is one.
  * - `state` and `stop_reason`: as sent. An idle one with no reason, or with `end_turn`, is done.
- * - `recent`: up to three lines on what it did last, oldest first.
  * - `position`: where it started in the chat.
  *
- * A helper that doesn't list the subagents of a whole chat leaves out `recent` and `position`.
+ * A helper that doesn't list the subagents of a whole chat leaves out `position`.
  */
 const subagentRow = rowColumns.extend({
   chat_id: z.string(),
@@ -187,9 +186,10 @@ const subagentRow = rowColumns.extend({
   agent_tool_id: z.string().nullable(),
   title: z.string().nullable(),
   kind: z.string().nullable(),
+  model: z.string().nullable(),
+  effort: z.string().nullable(),
   state: z.string(),
   stop_reason: z.string().nullable(),
-  recent: z.array(z.string()).default([]),
   position: z.number().int().nullable().default(null),
   started_at: z.number(),
   ended_at: z.number().nullable(),

@@ -1,12 +1,22 @@
 import type { ChatRows } from "$lib/data/rowStore";
-import type { ChildChat, MessageRow, SubagentRow, ToolCallRow } from "$lib/messages/rows";
+import type { Agent, ChildChat, MessageRow, SubagentRow, ToolCallRow } from "$lib/messages/rows";
 import { messageItems, type MessageItem } from "./messageItems";
+import { summariseToolCalls } from "./toolSummary";
 
 /** One thing in an open lane: a message, or calls with no message between them. */
 export type LaneEntry = MessageItem | { type: "calls"; key: string; toolCalls: ToolCallRow[] };
 
+/** What a subagent or a child was asked, what it did and what it answered. Text that an agent doesn't send is empty. */
+export interface LaneWork {
+  prompt: string;
+  steps: LaneEntry[];
+  /** Empty until it is done. What it wrote before then is one of the steps. */
+  answer: string;
+  toolCalls: ToolCallRow[];
+}
+
 /** The work of one subagent. A child is a whole chat, which is loaded when its lane is opened. */
-export type Lane = { type: "subagent"; id: string; subagent: SubagentRow; entries: LaneEntry[] } | { type: "child"; id: string; chat: ChildChat };
+export type Lane = { type: "subagent"; id: string; agent: Agent | null; subagent: SubagentRow; work: LaneWork } | { type: "child"; id: string; agent: Agent | null; chat: ChildChat };
 
 export interface LaneStatus {
   label: string;
@@ -39,20 +49,38 @@ export function laneEntries(messages: MessageRow[], toolCalls: ToolCallRow[]): L
   return entries;
 }
 
-function laneStart(lane: Lane): number {
-  return lane.type === "subagent" ? lane.subagent.started_at : lane.chat.child.started_at;
+export function laneWork(messages: MessageRow[], toolCalls: ToolCallRow[], isDone: boolean): LaneWork {
+  const inOrder = messages.toSorted((first, second) => first.position - second.position);
+  const prompt = inOrder[0]?.role === "user" ? inOrder[0] : undefined;
+  const last = inOrder.at(-1);
+  const answer = isDone && last?.role === "agent" ? last : undefined;
+  const others = inOrder.filter(message => message !== prompt && message !== answer);
+  return { prompt: prompt?.text ?? "", steps: laneEntries(others, toolCalls), answer: answer?.text ?? "", toolCalls };
 }
 
-/** A lane for each subagent and each child chat that a turn started, oldest first. */
-export function turnLanes(turnID: string, { subagents, children, messages, toolCalls }: Pick<ChatRows, "subagents" | "children" | "messages" | "toolCalls">): Lane[] {
-  const subagentLanes = subagents
-    .filter(subagent => subagent.turn_id === turnID)
-    .map((subagent): Lane => {
+type LaneRows = Pick<ChatRows, "subagents" | "children" | "messages" | "toolCalls" | "turns" | "segments">;
+
+/** A lane for each subagent and each child chat, oldest first. A subagent runs in the agent of its turn. */
+export function chatLanes({ subagents, children, messages, toolCalls, turns, segments }: LaneRows): Lane[] {
+  const lanes = [
+    ...subagents.map((subagent): Lane => {
       const isOwn = (row: { subagent_id: string | null }) => row.subagent_id === subagent.id;
-      return { type: "subagent", id: subagent.id, subagent, entries: laneEntries(messages.filter(isOwn), toolCalls.filter(isOwn)) };
-    });
-  const childLanes = children.filter(chat => chat.child.parent_turn_id === turnID).map((chat): Lane => ({ type: "child", id: chat.id, chat }));
-  return [...subagentLanes, ...childLanes].sort((first, second) => laneStart(first) - laneStart(second));
+      const work = laneWork(messages.filter(isOwn), toolCalls.filter(isOwn), subagent.state !== "running");
+      const segmentID = turns.get(subagent.turn_id)?.segment_id;
+      return { type: "subagent", id: subagent.id, agent: segments.find(segment => segment.id === segmentID)?.agent ?? null, subagent, work };
+    }),
+    ...children.map((chat): Lane => ({ type: "child", id: chat.id, agent: chat.agent, chat })),
+  ];
+  return lanes.sort((first, second) => laneStatus(first).startedAt - laneStatus(second).startedAt);
+}
+
+/** The lanes that one turn started. */
+export function turnLanes(turnID: string, rows: LaneRows): Lane[] {
+  return chatLanes({
+    ...rows,
+    subagents: rows.subagents.filter(subagent => subagent.turn_id === turnID),
+    children: rows.children.filter(chat => chat.child.parent_turn_id === turnID),
+  });
 }
 
 /** The children of one turn that were given the same prompt, so their answers can be compared. A child with a prompt of its own is in no group. */
@@ -66,9 +94,33 @@ export function findAnswer({ messages }: Pick<ChatRows, "messages">): MessageRow
   return messages.findLast(message => message.turn_id === messages[0].turn_id && message.role === "agent" && message.subagent_id === null);
 }
 
-/** An agent may give its subagent no title. */
-export function subagentTitle({ title, kind }: SubagentRow): string {
-  return title ?? kind ?? "Subagent";
+/** The first line of a text that says something, without the marks of Markdown. */
+export function plainLine(text: string): string {
+  const lines = text.split("\n").filter(line => !line.trimStart().startsWith("```"));
+  const plain = lines.map(line =>
+    line
+      .replace(/^\s*(#+|>|[-*+]|\d+\.)\s+/, "")
+      .replace(/\*\*|__|`/g, "")
+      .trim()
+  );
+  return plain.find(line => /[\p{L}\p{N}]/u.test(line)) ?? "";
+}
+
+/** An agent may give its subagent no title. What it was asked says more than its kind then. */
+export function subagentTitle({ title, kind }: SubagentRow, { prompt }: LaneWork): string {
+  return title || plainLine(prompt) || kind || "Subagent";
+}
+
+/** One line on what a subagent does now, or on what came of it. Empty when its agent tells nothing more than its title. */
+export function subagentLine({ state, title }: SubagentRow, { prompt, steps, answer, toolCalls }: LaneWork): string {
+  if (answer) return plainLine(answer);
+  const last = steps.at(-1);
+  if (state === "running" && last) {
+    if (last.type === "calls") return (last.toolCalls.findLast(call => call.ended_at === null) ?? last.toolCalls[last.toolCalls.length - 1]).title;
+    return last.type === "reply" ? plainLine(last.text) : "Thinking";
+  }
+  if (toolCalls.length > 0) return summariseToolCalls(toolCalls).join(", ");
+  return title ? plainLine(prompt) : "";
 }
 
 export function subagentStatus({ state, stop_reason, started_at, ended_at }: SubagentRow): LaneStatus {
@@ -86,4 +138,15 @@ export function childStatus({ state, child }: ChildChat): LaneStatus {
 
 export function laneStatus(lane: Lane): LaneStatus {
   return lane.type === "subagent" ? subagentStatus(lane.subagent) : childStatus(lane.chat);
+}
+
+/** From the first start to the last end, for the bars that show which lanes worked at the same time. */
+export interface LaneSpan {
+  start: number;
+  end: number;
+}
+
+export function laneSpan(lanes: Lane[], now: number): LaneSpan {
+  const statuses = lanes.map(laneStatus);
+  return { start: Math.min(...statuses.map(status => status.startedAt)), end: Math.max(...statuses.map(status => status.endedAt ?? now)) };
 }
