@@ -123,7 +123,8 @@ async fn start(services: &Services, agent: Arc<dyn AgentRules>) -> Result<Seated
         .data
         .open_empty_folder(&name)
         .map_err(HelperError::Store)?;
-    let start = services.side_start(agent, &name, folder);
+    let command = agent.command();
+    let start = services.side_start(agent, command, &name, folder);
     Ok(Seated {
         agent: SideAgent::start(start).await?,
         used_at: Instant::now(),

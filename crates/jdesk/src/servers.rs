@@ -105,6 +105,25 @@ impl Servers {
         Ok(())
     }
 
+    /// The names of the servers in the agent's own config, without those of a folder.
+    pub async fn own_names(&self, agent: &Arc<dyn Agent>) -> Result<Vec<String>, HelperError> {
+        let own = self.own_servers(agent, Vec::new()).await?;
+        Ok(own.servers.into_iter().map(|server| server.name).collect())
+    }
+
+    async fn own_servers(
+        &self,
+        agent: &Arc<dyn Agent>,
+        places: Vec<PathBuf>,
+    ) -> Result<OwnServers, HelperError> {
+        let agent = Arc::clone(agent);
+        let home = self.home.clone();
+        let read = move || read_own_servers(agent.as_ref(), &places, home.as_deref());
+        tokio::task::spawn_blocking(read)
+            .await
+            .map_err(HelperError::Task)
+    }
+
     /// What an agent gets in this folder. A list that can't be read is the same as an empty one, so that the chat still
     /// starts.
     pub async fn hand_to(
@@ -120,13 +139,7 @@ impl Servers {
                 Vec::new()
             }
         };
-        let agent = Arc::clone(agent);
-        let folder = folder.to_path_buf();
-        let home = self.home.clone();
-        let read = move || read_own_servers(agent.as_ref(), &folder, home.as_deref());
-        let own = tokio::task::spawn_blocking(read)
-            .await
-            .map_err(HelperError::Task)?;
+        let own = self.own_servers(agent, folders_of(folder)).await?;
         for file in own.unreadable {
             let file = file.display();
             self.log
@@ -157,6 +170,11 @@ impl Servers {
     }
 }
 
+/// The chat's folder, and the ones above it that count.
+fn folders_of(folder: &Path) -> Vec<PathBuf> {
+    places(folder).into_iter().map(|(place, _)| place).collect()
+}
+
 /// The list is empty until the first server is saved.
 fn read_list(file: &Path) -> Result<Vec<StoredServer>, HelperError> {
     let text = match fs::read_to_string(file) {
@@ -174,9 +192,8 @@ struct OwnServers {
     unreadable: Vec<PathBuf>,
 }
 
-/// Reads the names and the addresses of the servers in the agent's own config, for a chat in this folder.
-fn read_own_servers(agent: &dyn Agent, folder: &Path, home: Option<&Path>) -> OwnServers {
-    let places: Vec<PathBuf> = places(folder).into_iter().map(|(place, _)| place).collect();
+/// Reads the names and the addresses of the servers in the agent's own config, for a chat in the first of these folders.
+fn read_own_servers(agent: &dyn Agent, places: &[PathBuf], home: Option<&Path>) -> OwnServers {
     let folders: Vec<String> = places
         .iter()
         .map(|place| place.display().to_string())

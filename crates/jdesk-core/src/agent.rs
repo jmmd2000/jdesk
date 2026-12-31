@@ -50,6 +50,10 @@ pub trait Agent: Send + Sync {
     /// The `_meta` of a session that is only opened to ask about the plan, so it starts without the user's own set-up.
     fn bare_session(&self) -> Option<Value>;
 
+    /// How to start the agent for a session that only writes a text, with no tools and none of the user's own set-up, as
+    /// far as the agent can leave them out. `own_servers` names the MCP servers in its own config.
+    fn text_session(&self, own_servers: &[String]) -> TextSession;
+
     /// The meters of the plan in what the quota command printed. `None` when the text tells of none.
     fn quota_from_text(&self, text: &str) -> Option<Vec<MeterNews>>;
 
@@ -104,6 +108,14 @@ pub struct AgentCommand {
     pub program: String,
     pub arguments: Vec<String>,
     pub environment: BTreeMap<String, String>,
+}
+
+/// How an agent is started when it only has to write a text.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TextSession {
+    pub command: AgentCommand,
+    /// The `_meta` of its `session/new`.
+    pub meta: Option<Value>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -298,6 +310,13 @@ impl Agent for StandardAgent {
 
     fn bare_session(&self) -> Option<Value> {
         None
+    }
+
+    fn text_session(&self, _own_servers: &[String]) -> TextSession {
+        TextSession {
+            command: self.command(),
+            meta: self.bare_session(),
+        }
     }
 
     fn quota_from_text(&self, _text: &str) -> Option<Vec<MeterNews>> {

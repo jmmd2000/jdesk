@@ -1,10 +1,11 @@
 import { chatIDs } from "./chats.ts";
-import type { Agent } from "../../src/lib/messages/rows.ts";
+import type { SummaryWorkReply } from "../../src/lib/generated/api.ts";
 import type { FakeRecord } from "./record.ts";
 
 // Made-up summaries, with and without the sections a summary is asked for.
 
 const minute = 60_000;
+const writingTime = 2_500;
 
 const alertsSummary = `## Done
 The alert queue and the sender. 42 tests pass.
@@ -19,8 +20,8 @@ const namesSummary = `The names in both lists agree up to station 60.
 
 I compared them one by one, and changed only \`stations.json\`. The list on paper has two more stations that nobody has written up.`;
 
-/** What an agent writes when it is asked for a summary. */
-export const writtenSummary = `## Done
+/** What the summary model writes. */
+const writtenSummary = `## Done
 The log service. It writes every hour, and when the lamp goes out.
 
 ## Decided
@@ -30,12 +31,45 @@ The log service. It writes every hour, and when the lamp goes out.
 ## Left
 A page that shows the log.`;
 
-export function saveSummary(record: FakeRecord, id: string, chatID: string, summary: { raw: string; writtenAt: number; agent?: Agent }): void {
-  const { project_id, agent } = record.findChat(chatID);
-  record.save({ table: "summary", row: { id, chat_id: chatID, project_id, agent: summary.agent ?? agent ?? "claude", raw: summary.raw, written_at: summary.writtenAt } });
+export function saveSummary(record: FakeRecord, id: string, chatID: string, summary: { raw: string; writtenAt: number; model?: string; parts?: number }): void {
+  const { project_id } = record.findChat(chatID);
+  const { raw, writtenAt, model = null, parts = 1 } = summary;
+  record.save({ table: "summary", row: { id, chat_id: chatID, project_id, agent: "claude", model, parts, raw, written_at: writtenAt } });
 }
 
 export function fillSummaries(record: FakeRecord, now: number): void {
-  saveSummary(record, "summary-alerts", chatIDs.tideAlerts, { raw: alertsSummary, agent: "claude", writtenAt: now - 7 * minute });
-  saveSummary(record, "summary-names", chatIDs.long, { raw: namesSummary, writtenAt: now - 2 * 24 * 60 * minute });
+  saveSummary(record, "summary-alerts", chatIDs.tideAlerts, { raw: alertsSummary, model: "haiku", writtenAt: now - 7 * minute });
+  saveSummary(record, "summary-names", chatIDs.long, { raw: namesSummary, model: "haiku", parts: 3, writtenAt: now - 2 * 24 * 60 * minute });
+}
+
+/** Writes the same summary for every chat, one after the other. */
+export class FakeSummaries {
+  private readonly record: FakeRecord;
+  private readonly tellWork: () => void;
+  private readonly asked: SummaryWorkReply["chats"] = [];
+  private count = 0;
+
+  constructor(record: FakeRecord, tellWork: () => void) {
+    this.record = record;
+    this.tellWork = tellWork;
+  }
+
+  get work(): SummaryWorkReply {
+    return { chats: this.asked, failed: [] };
+  }
+
+  write(chatID: string): void {
+    if (this.asked.some(chat => chat.chat_id === chatID)) return;
+    this.asked.push({ chat_id: chatID, asked_at: Date.now() });
+    this.tellWork();
+    if (this.asked.length === 1) setTimeout(() => this.finish(), writingTime);
+  }
+
+  private finish(): void {
+    const chat = this.asked.shift();
+    this.count += 1;
+    if (chat) saveSummary(this.record, `written-${this.count}`, chat.chat_id, { raw: writtenSummary, model: "haiku", writtenAt: Date.now() });
+    this.tellWork();
+    if (this.asked.length > 0) setTimeout(() => this.finish(), writingTime);
+  }
 }

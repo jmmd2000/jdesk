@@ -4,7 +4,6 @@ import { ApiError } from "./apiError.ts";
 import { findRequests, type ApprovalRequest } from "./approvalRequests.ts";
 import { baitChatID } from "./chats.ts";
 import { takeText } from "./handover.ts";
-import { saveSummary, writtenSummary } from "./summaries.ts";
 import type { FakeRecord } from "./record.ts";
 
 // Made-up agents that answer. What a prompt says decides what its turn does:
@@ -15,7 +14,6 @@ const wordInterval = 60;
 const wordsPerSave = 3;
 /** Long enough to be seen. A real agent stops in under a second. */
 const cancelDelay = 3_000;
-const summaryDelay = 2_500;
 
 const calendarForm = {
   type: "object",
@@ -82,22 +80,6 @@ export class FakeTurns {
   releaseQueue(chatID: string): void {
     this.record.updateChat(chatID, { queue_held: false });
     this.sendNext(chatID);
-  }
-
-  /** Runs a turn that ends with a summary, unless it is stopped. */
-  writeSummary(chatID: string): void {
-    if (this.record.findChat(chatID).state !== "idle") throw new ApiError("turn_running");
-    const now = Date.now();
-    const id = this.newID("summary");
-    this.record.updateChat(chatID, { state: "working", turn_started_at: now });
-    this.record.save({ table: "turn", row: { id, segment_id: this.record.findSegment(chatID).id, kind: "summary", status: "running", stalled: false, error: null, started_at: now } });
-    this.saveMessage(chatID, id, { role: "user", text: "Write a summary with the headings Done, Decided and Left." });
-    setTimeout(() => {
-      if (this.record.findChat(chatID).state !== "working") return;
-      this.saveMessage(chatID, id, { role: "agent", text: writtenSummary });
-      saveSummary(this.record, id, chatID, { raw: writtenSummary, writtenAt: Date.now() });
-      this.closeTurn(chatID, { status: "ended" });
-    }, summaryDelay);
   }
 
   /** Puts a whole message at the end of a chat. */

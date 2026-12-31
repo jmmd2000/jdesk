@@ -25,7 +25,7 @@ pub trait Method {
 }
 
 /// Every method that the helper answers. One that is not in the list is an unknown one.
-pub const METHODS: [&str; 44] = [
+pub const METHODS: [&str; 45] = [
     HelloParams::NAME,
     ChatsListParams::NAME,
     ChatHistoryParams::NAME,
@@ -58,6 +58,7 @@ pub const METHODS: [&str; 44] = [
     ApprovalAnswerParams::NAME,
     QuestionAnswerParams::NAME,
     SummaryWriteParams::NAME,
+    SummaryWorkParams::NAME,
     ChatServersParams::NAME,
     SearchFindParams::NAME,
     OutsideRefreshParams::NAME,
@@ -173,6 +174,8 @@ pub enum ErrorCode {
     SessionGone,
     /// Summaries are off in the settings.
     SummariesOff,
+    /// Nothing was said in the chat, so there is nothing to sum up.
+    NothingSaid,
     /// The chat is archived or another program runs it, so it takes no prompt.
     ReadOnly,
     /// The helper failed. Its log has the reason.
@@ -211,6 +214,8 @@ pub enum HelperEvent {
     QuotaChanged,
     /// `servers.list` or `settings.get` has something new to give.
     SettingsChanged,
+    /// `summary.work` has something new to give.
+    SummaryWorkChanged,
     /// Sent every five seconds.
     Heartbeat,
 }
@@ -1010,8 +1015,8 @@ impl Method for ChatDeleteParams {
     type Reply = Done;
 }
 
-/// Asks the chat's agent for a summary of the chat. The reply comes at once, and the summary is a row once the agent has written
-/// it.
+/// Has the summary model sum up a chat, from the chat's record. The reply comes at once, and the summary is a row once it is
+/// written.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(deny_unknown_fields)]
 pub struct SummaryWriteParams {
@@ -1021,6 +1026,36 @@ pub struct SummaryWriteParams {
 impl Method for SummaryWriteParams {
     const NAME: &'static str = "summary.write";
     type Reply = Done;
+}
+
+/// Asks which summaries are being written.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct SummaryWorkParams {}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, TS)]
+pub struct SummaryWorkReply {
+    /// The one that is written now and the ones that wait for it, in order.
+    pub chats: Vec<ChatToSumUp>,
+    /// The chats whose last summary was not written, since the helper started.
+    pub failed: Vec<FailedSummary>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+pub struct ChatToSumUp {
+    pub chat_id: String,
+    pub asked_at: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+pub struct FailedSummary {
+    pub chat_id: String,
+    pub reason: String,
+}
+
+impl Method for SummaryWorkParams {
+    const NAME: &'static str = "summary.work";
+    type Reply = SummaryWorkReply;
 }
 
 /// Records that the user has seen the chat up to a change number. A lower number than before changes nothing.

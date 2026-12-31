@@ -64,7 +64,7 @@ When the task itself panics, the supervisor does the clean-up. It ends the chat'
 
 ## Prompts and turns
 
-A turn is one of four kinds. A `prompt` turn starts when a prompt is sent. An `answer` turn starts when the answer to a [question that stands](#requests) is sent. A `late` turn starts when the agent works by itself, as when a background command it waited for has finished. A `summary` turn starts when the user asks for a [summary](#summaries).
+A turn is one of four kinds. A `prompt` turn starts when a prompt is sent. An `answer` turn starts when the answer to a [question that stands](#requests) is sent. A `late` turn starts when the agent works by itself, as when a background command it waited for has finished. A `summary` turn is from an older version, which had the chat's agent write a [summary](#summaries).
 
 - A prompt goes to the end of the queue. The first one is sent when the chat is idle and the queue is not held. Its message is saved before it goes to the agent.
 - A turn that does not end well holds the queue, and so does an agent that stops. The prompts then wait until the user releases them. Prompts left in the queue by an earlier run of the helper wait too.
@@ -91,11 +91,30 @@ A turn with an open request does not end by silence. A prompt turn ends only wit
 
 ## Summaries
 
-A summary is what the chat's agent answers to a fixed prompt, `SUMMARY_PROMPT` in `crates/jdesk-core/src/summary.rs`. The prompt asks for the headings Done, Decided and Left.
+A summary is written beside the chat, from the chat's record. The chat gets no turn, and its agent is not woken. So a chat that sleeps, that is archived or that came from outside can have one too.
 
-- A chat that works or waits for an answer writes no summary. One that sleeps is woken for it.
-- The turn goes before the prompts that wait. They stay held when they were held.
-- When the turn has `ended`, its last reply becomes the summary. Any other end leaves none, and so does an agent that does not start.
+```mermaid
+flowchart TD
+  write["summary.write"] --> queue[The list of chats to sum up]
+  sleep[A chat goes to sleep] --> automatic{"Automatic, and a new turn?"}
+  automatic -- yes --> queue
+  queue --> text["The chat's text, with its secrets hidden"]
+  text --> long{Too long for one prompt?}
+  long -- no --> model["The summary model, in a session of its own"]
+  long -- yes --> parts[Each part, then the summaries of the parts]
+  parts --> model
+  model --> row[A summary row]
+```
+
+- **The text** has what the user and the agent said, and one line for each tool call, with no output. What a subagent said and did is left out. `chat_parts` in `crates/jdesk-core/src/summary.rs` writes it.
+- **The whole chat is read each time,** and never an earlier summary. A chat of over 300 KB is read in parts. `summary.parts` says in how many.
+- **The model** is the one in the settings, and is Claude's Haiku at first. It gets the effort level `low` when it has one. [Agents](agents.md#writing-a-text) has what its session leaves out.
+- **One at a time.** The others wait. The session takes a place among the chats that are awake, and an idle chat goes to sleep for it. With every place taken by a chat that works, it waits for up to 10 minutes.
+- **A failure** leaves no summary. `summary.work` gives the reason until the next try. So does a model that stops before the end of its text.
+
+With "Automatic" on in the settings, a chat is summed up when it goes to sleep, when a turn has ended since its last summary. `chat.auto_summary_turn_id` keeps the turn that it was last tried for, so no turn is tried twice. The only other prompt that the helper sends by itself is the one that [asks for a plan's figures](agents.md#asking-for-the-figures).
+
+An older version had the chat's agent write the summary, in a turn of the kind `summary`. Such turns stay in the thread, and a rebuild makes them again.
 
 A new chat can start with a summary, from any chat of the project. It goes to the agent in front of the first prompt, and has a message with the role `handover`. `segment.handover_text` keeps it until then.
 

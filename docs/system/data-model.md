@@ -49,13 +49,13 @@ Times are UTC milliseconds. A yes or no is stored as 1 or 0. Lists and objects a
 
 ## Row IDs
 
-| Row                              | ID                                                       |
-| -------------------------------- | -------------------------------------------------------- |
-| Made from a line the agent sent  | The segment's ID, the line's number and the table's name |
-| Turn that a prompt opened        | The queued prompt's ID                                   |
-| Prompt that carries an answer    | The question's ID, then `-answer`                        |
-| Message that holds a sent prompt | The queued prompt's ID, then `-message`                  |
-| Summary                          | The ID of the turn that wrote it, then `-summary`        |
+| Row                              | ID                                                                                             |
+| -------------------------------- | ---------------------------------------------------------------------------------------------- |
+| Made from a line the agent sent  | The segment's ID, the line's number and the table's name                                       |
+| Turn that a prompt opened        | The queued prompt's ID                                                                         |
+| Prompt that carries an answer    | The question's ID, then `-answer`                                                              |
+| Message that holds a sent prompt | The queued prompt's ID, then `-message`                                                        |
+| Summary                          | A random UUID. One from an older version has the ID of the turn that wrote it, then `-summary` |
 
 The same lines always give the same IDs. A line's number is its number in the segment's trace.
 
@@ -73,7 +73,7 @@ A chat, a segment, a project, an artefact and a version get a random UUID.
 | `subagent`         | Subagent a turn started                                                                                                        |
 | `approval`         | Permission the agent asked for                                                                                                 |
 | `question`         | Question the agent asked. It has the columns of `approval`                                                                     |
-| `summary`          | Summary that a chat's agent wrote when it was asked for one                                                                    |
+| `summary`          | Summary of a chat                                                                                                              |
 | `outside_session`  | Session that an agent lists and jdesk did not start. See [Chats from outside](flows/outside-chats.md)                          |
 | `usage`            | Turn's context size, tokens and cost                                                                                           |
 | `queued_prompt`    | Prompt that waits to be sent. The row goes when it is sent or taken out of the queue. A client reads the queue in `chat.queue` |
@@ -106,7 +106,7 @@ Some fields of a row are read from other tables with it: `chat.agent`, `chat.sou
 
 `tool_call.diffs` has the changes the agent sent. They count only when `status` is `completed`. An agent sends the text before and after, and `RecordWriter` makes a unified diff of the two. The agent may send a part of a file. The line numbers are then right when it also gives the place of that part, and count from 1 when it does not.
 
-`summary.raw` is the last reply of the turn that wrote it, with secrets hidden. A rebuild of the chat leaves its summaries alone.
+`summary.raw` is what the model wrote, with secrets hidden. `agent` and `model` say who wrote it. `last_turn_id` is the newest turn that had ended by then, and stays in the helper. A rebuild of the chat leaves its summaries alone.
 
 `segment.handover_text` is a text that goes to a new session before its first prompt, when the user has seen it. It stays in the helper, and goes from the row once it has been sent.
 
@@ -232,31 +232,32 @@ A page is cut at a position or at a change number, never between two rows that s
 
 `user_version` in the database counts the migrations it has had. The helper copies the database before it applies one.
 
-| Migration                     | Adds                                                                                    |
-| ----------------------------- | --------------------------------------------------------------------------------------- |
-| `0001_meta.sql`               | `meta`                                                                                  |
-| `0002_record.sql`             | The nine tables of the record                                                           |
-| `0003_content.sql`            | `content`, `queued_prompt`, `message.text_bytes` and `tool_call.attachments`            |
-| `0004_removed_prompts.sql`    | `queued_prompt.removed_at`                                                              |
-| `0005_chat_state.sql`         | `chat.state`, `chat.queue_held` and `chat.queue_held_reason`                            |
-| `0006_backup_file.sql`        | `backup_file`                                                                           |
-| `0007_requests_and_queue.sql` | `chat.activity`, what an approval and a question show. Drops `queued_prompt.removed_at` |
-| `0008_session_options.sql`    | Clears `segment.options` and `segment.commands`, which have a new shape                 |
-| `0009_attachments.sql`        | `content.uploaded_at`, and a name, a type and a size for each attachment                |
-| `0010_folder_trust.sql`       | `folder_trust`                                                                          |
-| `0011_project.sql`            | `project`                                                                               |
-| `0012_layout.sql`             | `layout`                                                                                |
-| `0013_quota.sql`              | `quota`                                                                                 |
-| `0014_diffs.sql`              | Clears `tool_call.diffs`, which have a new shape                                        |
-| `0015_artefact.sql`           | `artefact` and `artefact_version`                                                       |
-| `0016_order.sql`              | `chat.activity_change`                                                                  |
-| `0017_account.sql`            | `account`                                                                               |
-| `0018_offer.sql`              | `offer`                                                                                 |
-| `0019_deleted.sql`            | `deleted_chat` and `deleted_session`. Puts archived chats in `chat_by_activity`         |
-| `0020_standing_question.sql`  | Lets `question.request_id` be null                                                      |
-| `0021_note.sql`               | `note` and `segment.handover_text`                                                      |
-| `0022_message_owner.sql`      | Indexes for the messages and calls of a turn or a subagent                              |
-| `0023_outside.sql`            | `outside_session` and `segment.fork_of`. Puts the time in `chat_by_activity`            |
-| `0024_settings.sql`           | `settings` and `account.is_signed_in`                                                   |
-| `0025_summary.sql`            | Renames `note` to `summary`, also in `turn.kind` and in the saved layout                |
-| `0026_servers.sql`            | `segment.servers`                                                                       |
+| Migration                     | Adds                                                                                     |
+| ----------------------------- | ---------------------------------------------------------------------------------------- |
+| `0001_meta.sql`               | `meta`                                                                                   |
+| `0002_record.sql`             | The nine tables of the record                                                            |
+| `0003_content.sql`            | `content`, `queued_prompt`, `message.text_bytes` and `tool_call.attachments`             |
+| `0004_removed_prompts.sql`    | `queued_prompt.removed_at`                                                               |
+| `0005_chat_state.sql`         | `chat.state`, `chat.queue_held` and `chat.queue_held_reason`                             |
+| `0006_backup_file.sql`        | `backup_file`                                                                            |
+| `0007_requests_and_queue.sql` | `chat.activity`, what an approval and a question show. Drops `queued_prompt.removed_at`  |
+| `0008_session_options.sql`    | Clears `segment.options` and `segment.commands`, which have a new shape                  |
+| `0009_attachments.sql`        | `content.uploaded_at`, and a name, a type and a size for each attachment                 |
+| `0010_folder_trust.sql`       | `folder_trust`                                                                           |
+| `0011_project.sql`            | `project`                                                                                |
+| `0012_layout.sql`             | `layout`                                                                                 |
+| `0013_quota.sql`              | `quota`                                                                                  |
+| `0014_diffs.sql`              | Clears `tool_call.diffs`, which have a new shape                                         |
+| `0015_artefact.sql`           | `artefact` and `artefact_version`                                                        |
+| `0016_order.sql`              | `chat.activity_change`                                                                   |
+| `0017_account.sql`            | `account`                                                                                |
+| `0018_offer.sql`              | `offer`                                                                                  |
+| `0019_deleted.sql`            | `deleted_chat` and `deleted_session`. Puts archived chats in `chat_by_activity`          |
+| `0020_standing_question.sql`  | Lets `question.request_id` be null                                                       |
+| `0021_note.sql`               | `note` and `segment.handover_text`                                                       |
+| `0022_message_owner.sql`      | Indexes for the messages and calls of a turn or a subagent                               |
+| `0023_outside.sql`            | `outside_session` and `segment.fork_of`. Puts the time in `chat_by_activity`             |
+| `0024_settings.sql`           | `settings` and `account.is_signed_in`                                                    |
+| `0025_summary.sql`            | Renames `note` to `summary`, also in `turn.kind` and in the saved layout                 |
+| `0026_servers.sql`            | `segment.servers`                                                                        |
+| `0027_summary_model.sql`      | `summary.model`, `summary.parts`, `summary.last_turn_id` and `chat.auto_summary_turn_id` |

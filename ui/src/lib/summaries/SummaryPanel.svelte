@@ -1,58 +1,49 @@
 <script lang="ts">
   import TurnStatus from "$lib/chat/TurnStatus.svelte";
-  import { agentNames } from "$lib/chats/labels";
-  import { findSummaryTurn } from "$lib/chats/summaries";
   import { formatWhen } from "$lib/chats/times";
   import { clock } from "$lib/clock.svelte";
   import Button from "$lib/components/Button.svelte";
   import { describeProblem } from "$lib/data/problems";
   import { helper } from "$lib/helper.svelte";
-  import type { ChatRow } from "$lib/messages/rows";
   import Panel from "$lib/shell/Panel.svelte";
   import { openChat } from "$lib/shell/openChat.svelte";
-  import { FolderTrust } from "$lib/trust/folderTrust.svelte";
-  import TrustQuestion from "$lib/trust/TrustQuestion.svelte";
   import SummaryText from "./SummaryText.svelte";
+  import { summaryWork } from "./summaryWork.svelte";
+  import { summaryWriter } from "./summaryWriter";
 
   const chat = $derived(openChat.row);
   const summary = $derived(chat && helper.rows.newestSummary(candidate => candidate.chat_id === chat.id));
-  const summaryTurn = $derived(chat && findSummaryTurn(helper.rows.chatRows(chat.id)));
+  const askedAt = $derived(chat && summaryWork.askedAt(chat.id));
 
-  const trust = new FolderTrust();
-  /** What went wrong, and in which chat. */
-  let problem = $state.raw<{ chatID: string; text: string } | null>(null);
+  /** Why the helper refused to write one, and for which chat. */
+  let refused = $state.raw<{ chatID: string; reason: string } | null>(null);
+  const reason = $derived(chat && (refused?.chatID === chat.id ? refused.reason : summaryWork.problemOf(chat.id)));
 
-  // The question is about the chat that was open.
-  $effect(() => {
-    void chat?.id;
-    return () => trust.request?.answer(false);
-  });
-
-  /** A chat that sleeps is woken for it, and its folder is checked at each start. */
-  async function write({ id, folder, agent }: ChatRow): Promise<void> {
-    if (agent === null) return;
-    problem = null;
+  async function write(chatID: string): Promise<void> {
+    refused = null;
     try {
-      await trust.run(folder, agent, () => helper.actions.writeSummary(id));
+      await helper.actions.writeSummary(chatID);
     } catch (error) {
-      problem = { chatID: id, text: `The summary isn't written. ${describeProblem(error)}.` };
+      refused = { chatID, reason: `${describeProblem(error)}.` };
     }
   }
 </script>
 
-<Panel panel="summary" note={summary ? `${agentNames[summary.agent]} · ${formatWhen(summary.written_at, clock.minute)}` : undefined}>
+<Panel panel="summary" note={summary ? `${summaryWriter(summary)} · ${formatWhen(summary.written_at, clock.minute)}` : undefined}>
   {#snippet controls()}
-    {#if chat?.agent && chat.source === "live" && chat.archived_at === null && !summaryTurn}<span><Button isSmall disabled={chat.state !== "idle"} onclick={() => write(chat)}>Write</Button></span
-      >{/if}
+    {#if chat && askedAt === undefined}<span><Button isSmall onclick={() => write(chat.id)}>Write</Button></span>{/if}
   {/snippet}
 
   <div class="content">
-    <TrustQuestion {trust} />
-    {#if problem && problem.chatID === chat?.id}<p role="alert">{problem.text}</p>{/if}
-    {#if summaryTurn}<div class="writing"><TurnStatus label="Writing" startedAt={summaryTurn.started_at} tone="accent" /></div>{/if}
+    {#if askedAt !== undefined}
+      <div class="writing"><TurnStatus label="Writing" startedAt={askedAt} tone="accent" /></div>
+    {:else if reason}
+      <p role="alert">The summary isn't written. {reason}</p>
+    {/if}
     {#if summary}
       <SummaryText raw={summary.raw} />
-    {:else if !summaryTurn}
+      {#if summary.parts > 1}<p>Read in {summary.parts} parts</p>{/if}
+    {:else if askedAt === undefined && !reason}
       <p>{chat ? "No summary yet" : "No open chat"}</p>
     {/if}
   </div>

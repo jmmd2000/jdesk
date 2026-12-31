@@ -39,7 +39,7 @@ pub use error::StoreError;
 pub use folders::{DataFolder, Tier};
 pub use outside::{HistoryCopy, KnownSessions, NewHistory};
 pub use projects::Repo;
-pub use read::{ListPlace, OpenRequest, Reader, ResumePoint, StoredOffer, TableSize};
+pub use read::{ListPlace, OpenRequest, Reader, ResumePoint, StoredOffer, SummaryInput, TableSize};
 pub use rebuild::{RebuildSource, RebuiltChat};
 pub use record_writer::{Applied, RecordWriter};
 pub use sizes::{folder_bytes, free_bytes};

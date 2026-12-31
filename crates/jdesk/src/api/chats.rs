@@ -178,7 +178,7 @@ fn refusal(api: &Api, error: &ChatError) -> ApiError {
         ChatError::LowMemory => ErrorCode::LowMemory,
         ChatError::ContentMissing(_) => ErrorCode::ContentMissing,
         ChatError::OptionRefused { .. } => ErrorCode::OptionRefused,
-        ChatError::AgentFailed(_) => ErrorCode::AgentFailed,
+        ChatError::AgentFailed(_) | ChatError::NoSummary => ErrorCode::AgentFailed,
         ChatError::Own
         | ChatError::UnknownSummary
         | ChatError::EmptyPrompt
@@ -196,6 +196,7 @@ fn refusal(api: &Api, error: &ChatError) -> ApiError {
         ChatError::Refused(Refused::AlreadyAwake | Refused::NotIdle) => ErrorCode::Internal,
         ChatError::Working => ErrorCode::TurnRunning,
         ChatError::SummariesOff => ErrorCode::SummariesOff,
+        ChatError::NothingSaid => ErrorCode::NothingSaid,
         ChatError::PreviewChanged => ErrorCode::PreviewChanged,
         ChatError::Archived | ChatError::NotOwn => ErrorCode::ReadOnly,
         ChatError::SessionGone => ErrorCode::SessionGone,

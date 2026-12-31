@@ -14,7 +14,7 @@ use crate::change::{
 use crate::line::LinePlace;
 use crate::record::{Patch, Role, Table, TurnKind};
 use crate::standing_question::StandingQuestion;
-use crate::summary::SUMMARY_PROMPT;
+use crate::summary::OLD_PROMPT;
 
 /// The longest line of `chat.activity`, in bytes.
 const LONGEST_ACTIVITY: usize = 200;
@@ -222,12 +222,6 @@ impl Recorder {
             Change::Handover(text) => self.handover = Some(text.clone()),
             Change::TurnOpened(kind) => self.turn_opened(context, *kind, writes),
             Change::PastTurnOpened(kind) => self.turn_row_opened(context, *kind, writes),
-            Change::SummaryWritten => {
-                if let Some(turn_id) = context.turn_id {
-                    let turn_id = turn_id.to_string();
-                    writes.push(RecordWrite::SaveSummary { turn_id });
-                }
-            }
             Change::TurnClosed(close) => self.turn_closed(context, close, writes),
             Change::TurnStalled(stalled) => {
                 writes.extend(turn_row(context, json!({ "stalled": stalled })));
@@ -325,7 +319,7 @@ impl Recorder {
         });
         let mut message = patch(Table::Message, &format!("{turn_id}-message"), fields);
         if kind == TurnKind::Summary {
-            let text = json!(SUMMARY_PROMPT);
+            let text = json!(OLD_PROMPT);
             message.fields.insert("text".to_string(), text);
             writes.push(RecordWrite::Row(message));
         } else {

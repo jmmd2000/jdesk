@@ -10,7 +10,6 @@ mod browser;
 mod common;
 
 use agent::{Desk, ends, says};
-use jdesk_core::summary::SUMMARY_PROMPT;
 use serde_json::{Value, json};
 
 fn script() -> Value {
@@ -18,7 +17,6 @@ fn script() -> Value {
         "Count": [says("Twelve. JAR_TOKEN=abc123 is set."), ends()],
         "Label": [says("Labelled."), ends()],
         "Wait": ["wait_for_cancel", ends()],
-        SUMMARY_PROMPT: [says("## Done\nTwelve jars."), ends()],
     }})
 }
 
@@ -52,10 +50,11 @@ fn prompt(desk: &mut Desk, id: &str, text: &str) {
 fn the_text_that_was_shown_goes_to_the_new_agent_with_the_next_prompt() {
     let mut desk = Desk::open();
     let id = counted(&mut desk);
-    desk.client
-        .result("summary.write", json!({ "chat_id": id }));
-    desk.wait_until(|desk| desk.listed("summary").len() == 1);
-    desk.wait_for_state(&id, "idle");
+    let summary = json!({
+        "chat_id": id, "agent": "claude", "raw": "## Done\nTwelve jars.", "parts": 1, "written_at": 1,
+    });
+    desk.helper
+        .write(&[json!({ "table": "summary", "id": "summary", "fields": summary })]);
 
     let shown = preview(&mut desk, &id, "codex");
     let text = shown["text"].as_str().unwrap();
@@ -67,8 +66,6 @@ fn the_text_that_was_shown_goes_to_the_new_agent_with_the_next_prompt() {
         assert!(text.contains(part), "{text}");
     }
     assert_eq!(shown["hidden_count"], 1);
-    // The summary is in it once, without the prompt that asked for it.
-    assert_eq!(text.matches("## Done").count(), 1);
     assert_eq!(desk.rows(&id, "segment").len(), 1);
 
     let (reply, rows) = desk.client.ask_and_hear(
@@ -93,14 +90,14 @@ fn the_text_that_was_shown_goes_to_the_new_agent_with_the_next_prompt() {
     desk.helper.restart();
     desk.client = desk.helper.connect();
     prompt(&mut desk, &id, "Label");
-    desk.wait_until(|desk| desk.statuses(&id) == ["ended", "ended", "ended"]);
+    desk.wait_until(|desk| desk.statuses(&id) == ["ended", "ended"]);
     let messages = desk.messages(&id);
     let after = [
         format!("handover: {text}"),
         "user: Label".to_string(),
         "agent: Labelled.".to_string(),
     ];
-    assert_eq!(messages[4..], after);
+    assert_eq!(messages[2..], after);
     assert!(desk.trace_has(&id, "to_agent", "JAR_TOKEN=[secret hidden]"));
     let segments = desk.rows(&id, "segment");
     assert_eq!(segments.len(), 2);

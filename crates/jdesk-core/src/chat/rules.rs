@@ -287,7 +287,6 @@ impl Chat<'_> {
     /// Ends the open turn, then sends the next prompt if the turn ended well.
     fn close_turn(&mut self, close: TurnClose, line: Option<&LinePlace>, news: Vec<Change>) {
         let status = close.status;
-        let is_summary = self.turn_kind() == Some(TurnKind::Summary);
         let mut changes = news;
         changes.extend(self.cancel_open_requests());
         if status == TurnStatus::Cancelled {
@@ -295,9 +294,6 @@ impl Chat<'_> {
         }
         changes.extend(self.let_go_of_tools(status));
         changes.push(Change::TurnClosed(close));
-        if is_summary && status == TurnStatus::Ended {
-            changes.push(Change::SummaryWritten);
-        }
         self.write(line, changes);
         if status != TurnStatus::Cancelled {
             self.effects.push(Effect::Alert(Alert::TurnEnded(status)));

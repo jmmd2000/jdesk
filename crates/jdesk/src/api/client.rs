@@ -12,7 +12,7 @@ use jdesk_core::api::{
     HelperMessage, LayoutGetParams, LayoutGetReply, LayoutSetParams, METHODS, Method,
     OutsideFollowParams, Protocol, ReplyMessage, RequestID, RequestMessage, SearchFindParams,
     ServersListParams, ServersRemoveParams, ServersSaveParams, SettingsGetParams,
-    SettingsSetParams, UsageGetParams, UsageGetReply,
+    SettingsSetParams, SummaryWorkParams, UsageGetParams, UsageGetReply,
 };
 use jdesk_core::record::{Layout, Patch, Table};
 use jdesk_store::ListPlace;
@@ -290,6 +290,10 @@ async fn call(
             let servers = servers.ok_or_else(unknown_chat)?;
             result::<ChatServersParams>(api, &ChatServersReply { servers })
         }
+        SummaryWorkParams::NAME => {
+            let SummaryWorkParams {} = params(request)?;
+            result::<SummaryWorkParams>(api, &api.chats.summary_work())
+        }
         SearchFindParams::NAME => {
             let SearchFindParams { text, limit } = params(request)?;
             let limit = page_size(limit, USUAL_PAGE)?;
@@ -514,6 +518,7 @@ fn number(code: ErrorCode) -> i32 {
         | ErrorCode::TurnRunning
         | ErrorCode::SessionGone
         | ErrorCode::SummariesOff
+        | ErrorCode::NothingSaid
         | ErrorCode::ReadOnly => -32000,
     }
 }

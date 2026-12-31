@@ -149,6 +149,7 @@ export function startFakeHelper(port: number): Server {
       broadcast("changed", { change: deleted.change, rows: [] });
     },
     settingsChanged: () => broadcast("settings_changed"),
+    summaryWorkChanged: () => broadcast("summary_work_changed"),
   });
 
   async function answer({ id, method, params }: Request): Promise<object> {

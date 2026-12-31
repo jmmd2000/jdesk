@@ -2,13 +2,26 @@
 
 use std::sync::Arc;
 
-use jdesk_core::agent::Agent;
+use jdesk_core::agent::{Agent, AgentCommand, Translated};
+use jdesk_core::line::{LinePlace, RawLine, SentRequests};
 use serde_json::{Value, json};
 
 use super::Services;
 use super::places::SidePlace;
+use super::quota_reply::said_by_agent;
 use crate::acp::{AgentError, SideAgent, shows_sign_in};
 use crate::error::HelperError;
+
+/// How a session differs from an ordinary one of its agent.
+#[derive(Default)]
+pub struct Opening<'a> {
+    /// A session to go on with, if the agent still has it.
+    pub earlier: Option<&'a str>,
+    /// The `_meta` of a new one.
+    pub meta: Option<Value>,
+    /// Starts the agent in place of its own command.
+    pub command: Option<AgentCommand>,
+}
 
 pub struct SideSession {
     pub agent: SideAgent,
@@ -19,16 +32,14 @@ pub struct SideSession {
 
 impl SideSession {
     /// Opens it in an empty folder, so that nothing there can run. When it fails, nothing of the agent is left.
-    /// `earlier` is a session to go on with, if the agent still has it. `meta` goes with a new one.
     pub async fn open(
         services: &Services,
         agent: Arc<dyn Agent>,
         place: &SidePlace,
-        earlier: Option<&str>,
-        meta: Option<Value>,
+        opening: Opening<'_>,
     ) -> Result<SideSession, AgentError> {
         let kind = agent.kind();
-        let opened = SideSession::try_open(services, agent, place, earlier, meta).await;
+        let opened = SideSession::try_open(services, agent, place, opening).await;
         if let Some(is_signed_in) = shows_sign_in(&opened) {
             services.writer.save_sign_in(kind, is_signed_in).await?;
         }
@@ -39,9 +50,13 @@ impl SideSession {
         services: &Services,
         agent: Arc<dyn Agent>,
         place: &SidePlace,
-        earlier: Option<&str>,
-        meta: Option<Value>,
+        opening: Opening<'_>,
     ) -> Result<SideSession, AgentError> {
+        let Opening {
+            earlier,
+            meta,
+            command,
+        } = opening;
         let folder = services
             .data
             .open_empty_folder(&place.name)
@@ -50,7 +65,8 @@ impl SideSession {
         if !is_safe {
             return Err(AgentError::NotTrusted(folder));
         }
-        let start = services.side_start(agent, &place.name, folder.clone());
+        let command = command.unwrap_or_else(|| agent.command());
+        let start = services.side_start(agent, command, &place.name, folder.clone());
         let agent = SideAgent::start(start).await?;
         if let Some(id) = earlier {
             let params = json!({ "sessionId": id, "cwd": folder, "mcpServers": [] });
@@ -88,6 +104,22 @@ impl SideSession {
                 Err(opened.err().unwrap_or(without_id))
             }
         }
+    }
+
+    /// Takes the agent's words that nobody has taken yet.
+    pub fn take_words(&self, agent: &dyn Agent) -> String {
+        let mut words = String::new();
+        for (number, line) in (0..).zip(&self.agent.take_updates()) {
+            let place = LinePlace {
+                segment_id: String::new(),
+                number,
+            };
+            let line = RawLine::new(place, line);
+            if let Translated::Update(changes) = agent.translate(&line, &SentRequests::default()) {
+                words.push_str(&said_by_agent(&changes));
+            }
+        }
+        words
     }
 
     pub async fn end(self) -> Result<(), HelperError> {

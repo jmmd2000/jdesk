@@ -252,9 +252,8 @@ pub enum Event {
     PromptSubmitted {
         prompt_id: String,
     },
-    /// The agent is to write a summary of the chat, in a turn with this ID. It goes before the prompts that wait.
-    ///
-    /// A trace keeps this event by its name, and one from before migration 25 has the other name.
+    /// The agent was to write a summary of the chat, in a turn with this ID. Only a trace from before migration 27 has
+    /// this event, and one from before migration 25 has it by the other name.
     #[serde(alias = "NoteAsked")]
     SummaryAsked {
         turn_id: String,

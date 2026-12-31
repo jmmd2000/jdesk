@@ -2,8 +2,9 @@
 //! the name of the agent that it stands for.
 //!
 //! The script is `fake-agent.json` in the working folder. With none there, it is the one in the folder that
-//! `FAKE_AGENT_HOME` names. With none there either, the agent knows no prompt. That folder also gets three files:
-//! `prompts.txt`, with a line for each prompt that comes, `sessions.txt`, with one for each session that is opened, and
+//! `FAKE_AGENT_HOME` names. With none there either, the agent knows no prompt. That folder also gets four files:
+//! `prompts.txt`, with a line for each prompt that comes, `asked.txt`, with the whole of each prompt, what was chosen for
+//! it and the `_meta` of its session, as a line of JSON, `sessions.txt`, with a line for each session that is opened, and
 //! `servers.txt`, with the working folder and the MCP servers that came with each session, as a line of JSON.
 
 mod script;
@@ -86,6 +87,8 @@ struct Heard {
     chosen: HashMap<String, Value>,
     /// The MCP servers that came with the session.
     servers: Value,
+    /// The `_meta` that came with the session.
+    meta: Value,
 }
 
 impl Agent {
@@ -109,7 +112,10 @@ impl Agent {
             let servers = &params["mcpServers"];
             let given = json!({ "folder": params["cwd"], "servers": servers });
             add_line("servers.txt", &given.to_string());
-            self.heard(|heard| heard.servers = servers.clone());
+            self.heard(|heard| {
+                heard.servers = servers.clone();
+                heard.meta = params["_meta"].clone();
+            });
         }
         match method {
             "initialize" => reply(
@@ -350,6 +356,7 @@ impl Agent {
         let mut texts = blocks.filter_map(|block| block["text"].as_str());
         let text = texts.find(|text| self.script.prompts.contains_key(*text));
         note_prompts(params);
+        self.note_asked(params);
         let known = self.script.prompts.get(text.unwrap_or_default());
         let Some(steps) = known.or(self.script.other_prompts.as_ref()).cloned() else {
             refuse(&id, -32602, "The script has no such prompt");
@@ -363,6 +370,15 @@ impl Agent {
                 agent.take(step, &id, &session_id);
             }
         });
+    }
+
+    fn note_asked(&self, params: &Value) {
+        let mut asked = Value::Null;
+        self.heard(|heard| {
+            asked =
+                json!({ "prompt": params["prompt"], "chosen": heard.chosen, "meta": heard.meta });
+        });
+        add_line("asked.txt", &asked.to_string());
     }
 
     fn take(&self, step: &Step, prompt_id: &Value, session_id: &Value) {

@@ -13,7 +13,8 @@ use serde_json::{Value, json};
 
 use crate::adapter::{Adapter, with_cursors};
 use crate::agent::{
-    Account, Agent, AgentCommand, ModeSetting, SignIn, SignInCall, StandardAgent, Translated,
+    Account, Agent, AgentCommand, ModeSetting, SignIn, SignInCall, StandardAgent, TextSession,
+    Translated,
 };
 use crate::line::{RawLine, SentRequests};
 use crate::mcp_use::{ServerCall, StoredCall};
@@ -112,6 +113,20 @@ impl Agent for ClaudeAgent {
         // No hook runs and no MCP server starts.
         let options = json!({ "settingSources": [], "strictMcpConfig": true });
         Some(json!({ "claudeCode": { "options": options } }))
+    }
+
+    /// Claude then has no tool at all, and keeps no file of the session.
+    fn text_session(&self, _own_servers: &[String]) -> TextSession {
+        let options = json!({
+            "settingSources": [],
+            "strictMcpConfig": true,
+            "tools": [],
+            "persistSession": false,
+        });
+        TextSession {
+            command: self.command(),
+            meta: Some(json!({ "claudeCode": { "options": options } })),
+        }
     }
 
     fn quota_from_text(&self, text: &str) -> Option<Vec<MeterNews>> {

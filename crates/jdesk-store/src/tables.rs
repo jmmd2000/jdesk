@@ -66,6 +66,7 @@ pub(crate) fn columns(table: Table) -> &'static [Column] {
             ("archived_at", Integer),
             ("seen_change", Integer),
             ("last_error", Text),
+            ("auto_summary_turn_id", Text),
             ("state", Text),
             ("queue_held", Boolean),
             ("queue_held_reason", Text),
@@ -201,7 +202,10 @@ pub(crate) fn columns(table: Table) -> &'static [Column] {
             ("chat_id", Text),
             ("project_id", Text),
             ("agent", Text),
+            ("model", Text),
+            ("parts", Integer),
             ("raw", Text),
+            ("last_turn_id", Text),
             ("written_at", Integer),
         ],
         Table::OutsideSession => &[

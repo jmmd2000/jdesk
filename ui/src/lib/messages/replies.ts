@@ -197,12 +197,23 @@ const newChatSettings = z.object({
 });
 export type NewChatSettings = z.infer<typeof newChatSettings>;
 
-/** `is_on` is false when no summary is written, shown or sent. */
-const summarySettings = z.object({ is_on: z.boolean() });
+/**
+ * - `is_on`: false when no summary is written, shown or sent.
+ * - `model`: writes them, so the text of a chat goes to it.
+ * - `is_automatic`: a chat is summed up when it goes to sleep.
+ */
+const summarySettings = z.object({ is_on: z.boolean(), model: z.object({ agent, model: z.string().nullable() }), is_automatic: z.boolean() });
 export type SummarySettings = z.infer<typeof summarySettings>;
 
 const settings = z.object({ new_chat: newChatSettings, summaries: summarySettings, idle_minutes: z.number().nullable(), live_limit: z.number().nullable() });
 export type Settings = z.infer<typeof settings>;
+
+/** The summaries that are asked for, with the one that is written now first, and the ones that were not written. */
+export const summaryWorkReply = z.object({
+  chats: z.array(z.object({ chat_id: z.string(), asked_at: z.number() })),
+  failed: z.array(z.object({ chat_id: z.string(), reason: z.string() })),
+});
+export type SummaryWork = z.infer<typeof summaryWorkReply>;
 
 /** A limit that counts now. `variable` names the environment variable that sets it, whatever the settings say. */
 const limit = z.object({ value: z.number(), variable: z.string().nullable() });

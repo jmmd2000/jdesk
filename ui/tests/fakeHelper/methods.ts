@@ -15,6 +15,7 @@ import { listServers, readChatServers, removeServer, saveServer } from "./server
 import { readSettings, saveSettings } from "./settings.ts";
 import { agentSetups } from "./setup.ts";
 import type { FakeTurns } from "./turns.ts";
+import { FakeSummaries } from "./summaries.ts";
 import { readUsage } from "./usage.ts";
 
 type ResultOf<Name extends MethodName> = Name extends keyof Methods ? Methods[Name]["result"] : ReplyOf<Name>;
@@ -31,6 +32,7 @@ type PartMethod =
   | "chat.archive"
   | "chat.delete"
   | "summary.write"
+  | "summary.work"
   | "search.find"
   | "chat.subagents"
   | "chat.previewHandover"
@@ -198,11 +200,13 @@ function builtMethods(record: FakeRecord, turns: FakeTurns, artefactServer: Arte
 export interface News {
   chatGone: (chatID: string) => void;
   settingsChanged: () => void;
+  summaryWorkChanged: () => void;
 }
 
 /** What the methods of the other parts do. */
 function partMethods(record: FakeRecord, turns: FakeTurns, news: News): Handlers<PartMethod> {
   const outside = new FakeOutside(record, checkTrust);
+  const summaries = new FakeSummaries(record, news.summaryWorkChanged);
   return {
     "chat.subagents": ({ chat_id: chatID }) => ({ change: record.change, rows: record.listSubagents(record.findChat(chatID).id) }),
     "chat.previewHandover": ({ chat_id: chatID }) => previewHandover(record, chatID),
@@ -229,9 +233,10 @@ function partMethods(record: FakeRecord, turns: FakeTurns, news: News): Handlers
       return done;
     },
     "summary.write": ({ chat_id: chatID }) => {
-      turns.writeSummary(chatID);
+      summaries.write(chatID);
       return done;
     },
+    "summary.work": () => summaries.work,
     "outside.refresh": () => outside.refresh(),
     "outside.read": ({ id }) => outside.read(id),
     "outside.follow": ({ chat_id: chatID }) => {

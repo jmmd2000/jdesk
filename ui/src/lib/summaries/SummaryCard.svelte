@@ -1,10 +1,10 @@
 <script lang="ts">
-  import { agentNames } from "$lib/chats/labels";
   import { formatWhen } from "$lib/chats/times";
   import { clock } from "$lib/clock.svelte";
   import Icon from "$lib/components/Icon.svelte";
   import type { SummaryRow } from "$lib/messages/rows";
   import SummaryText from "./SummaryText.svelte";
+  import { summaryWriter } from "./summaryWriter";
 
   /** The summary that goes out with the first message of a new chat. */
   let { summary, projectName, remove }: { summary: SummaryRow; projectName: string; remove: () => void } = $props();
@@ -16,7 +16,7 @@
   <header>
     <Icon name="file" />
     <h2>{title}</h2>
-    <span class="origin">{agentNames[summary.agent]} · {formatWhen(summary.written_at, clock.minute)}</span>
+    <span class="origin">{summaryWriter(summary)} · {formatWhen(summary.written_at, clock.minute)}</span>
     <button type="button" aria-label="Remove the summary" onclick={remove}><Icon name="close" /></button>
   </header>
   <div><SummaryText raw={summary.raw} /></div>

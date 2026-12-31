@@ -1,4 +1,4 @@
-import type { AgentChoice, AgentSetup, ChatServer, FolderFiles, FolderInspection, FoundText, HandoverPreview, McpServer, SavedSettings, Settings, Usage } from "$lib/messages/replies";
+import type { AgentChoice, AgentSetup, ChatServer, FolderFiles, FolderInspection, FoundText, HandoverPreview, McpServer, SavedSettings, Settings, SummaryWork, Usage } from "$lib/messages/replies";
 import type { Agent, Attachment, QuestionAnswer, SavedLayout } from "$lib/messages/rows";
 import type { PickedModel } from "$lib/chats/models";
 import type { HelperClient } from "./helperClient";
@@ -105,9 +105,13 @@ export class HelperActions {
     await this.client.request("chat.handover", { chat_id: chatID, agent, model, preview_id: previewID });
   }
 
-  /** Asks the chat's agent for a summary. It arrives as a row when the agent has written it. */
+  /** Has the summary model sum up a chat, in the background. The summary arrives as a row. */
   async writeSummary(chatID: string): Promise<void> {
     await this.client.request("summary.write", { chat_id: chatID });
+  }
+
+  async readSummaryWork(): Promise<SummaryWork> {
+    return this.client.request("summary.work", {});
   }
 
   /** Looks for text in the messages of every chat, archived ones included. */

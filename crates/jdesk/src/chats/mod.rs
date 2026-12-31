@@ -12,7 +12,9 @@ mod plan_check;
 mod prompt;
 mod quota_reply;
 mod rebuild;
+mod summaries;
 mod task;
+mod text_writer;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -21,8 +23,10 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use futures_util::future::join_all;
-use jdesk_core::agent::Agent as AgentRules;
-use jdesk_core::api::{AgentChoice, ChatStartParams, FolderInspectReply, HandoverPreview};
+use jdesk_core::agent::{Agent as AgentRules, AgentCommand};
+use jdesk_core::api::{
+    AgentChoice, ChatStartParams, FolderInspectReply, HandoverPreview, SummaryWorkReply,
+};
 use jdesk_core::change::{Answer, RecordWrite};
 use jdesk_core::chat::{CancelTarget, Event, Refused};
 use jdesk_core::mcp_use::{ChatServer, chat_servers};
@@ -41,6 +45,7 @@ use self::outside::Outside;
 use self::places::Places;
 use self::plan_check::PlanChecks;
 use self::prompt::Prompt;
+use self::summaries::Summaries;
 use self::task::{ChatTask, Reply, Request};
 use crate::acp::SideStart;
 use crate::clock;
@@ -115,6 +120,7 @@ pub struct Services {
     trust: Trust,
     asked: Asked,
     plan_checks: PlanChecks,
+    summaries: Summaries,
     outside: Outside,
     /// How many agents have been started beside the chats. Each scope needs a name of its own.
     side_agents: AtomicU32,
@@ -197,10 +203,17 @@ impl Services {
     }
 
     /// What starts an agent that works for no chat. `name` is that of its place.
-    fn side_start(&self, agent: Arc<dyn AgentRules>, name: &str, folder: PathBuf) -> SideStart {
+    fn side_start(
+        &self,
+        agent: Arc<dyn AgentRules>,
+        command: AgentCommand,
+        name: &str,
+        folder: PathBuf,
+    ) -> SideStart {
         let number = self.side_agents.fetch_add(1, Ordering::Relaxed) + 1;
         SideStart {
             agent,
+            command,
             environment: self.environment.for_agent(&self.session_file),
             folder,
             scope: self.scopes.name(name, number),
@@ -253,6 +266,7 @@ impl Chats {
             )),
             asked: Asked::default(),
             plan_checks: PlanChecks::default(),
+            summaries: Summaries::default(),
             outside: Outside::new(settings.outside),
             side_agents: AtomicU32::new(0),
         };
@@ -455,15 +469,14 @@ impl Chats {
         Ok(Some(chat_servers(&started, &segment.extra, calls)))
     }
 
-    /// Has the chat's agent write a summary. It wakes a chat that sleeps.
+    /// Has the summary model sum up a chat in the background. The chat may sleep, be archived or be from outside.
     pub async fn write_summary(&self, chat_id: &str) -> Result<(), ChatError> {
-        let readers = &self.services.readers;
-        let settings = readers.read(|reader| reader.settings()).await?;
-        if !settings.summaries.is_on {
-            return Err(ChatError::SummariesOff);
-        }
-        self.ask(chat_id, |reply| Request::WriteSummary { reply })
-            .await
+        summaries::ask(&self.services, chat_id).await
+    }
+
+    /// The summaries that are being written, and the ones that were not.
+    pub fn summary_work(&self) -> SummaryWorkReply {
+        self.services.summaries.work()
     }
 
     /// What a handover to another agent would send. It changes nothing.

@@ -140,7 +140,7 @@ Each message is checked with its schema. A message or a row that fails is report
 - A turn is drawn in the order it happened. The finished tool calls between two texts are one line that opens to the calls, and the thoughts between them are one fold in front of it. A call that is still running has its own row with a clock.
 - A turn that is running with no call in progress ends with "Working" and its time. One that failed, was cancelled or was cut short says so.
 - What a subagent wrote and did is in its [lane](#subagents), where the call that started it was.
-- A turn that writes a [summary](#summaries) shows only that it runs, what it asks and whether it failed.
+- A turn of the kind `summary`, from an older version, shows what the agent wrote and not what it was asked.
 - An artefact that the turn made or changed has a line at the end of the turn, at the last version of that turn.
 - An approval or a question that waits is a card at the end of its turn. The call it is for is not drawn beside it.
 - Once answered, it is one line. The message that an answer was sent as is not drawn beside it. When the turn ends, the line of an approval that was allowed goes, because its call is with the others. A denied one stays.
@@ -193,7 +193,7 @@ Find is in the left dock, and Ctrl K leads to it. While it holds text, the resul
 - `search.find` brings the messages that match, by chat, with the first three of each chat and how many there are. Archived chats are searched too.
 - A snippet comes in pieces, with the matching ones marked. Each piece is drawn as text.
 - A result leads to `/chat/[id]?message=<id>&position=<number>`. The chat loads older pages until that position is in, then scrolls to the message and marks it.
-- `findLanding` finds the message in the thread. A subagent's message opens its lane. A message that is not drawn, such as one in a turn that writes a summary, leads to the nearest one before it.
+- `findLanding` finds the message in the thread. A subagent's message opens its lane. A message that is not drawn, such as what a turn of the kind `summary` was asked, leads to the nearest one before it.
 - The arrow keys move between the field and the results.
 
 ## Set-up check
@@ -265,7 +265,7 @@ sequenceDiagram
 
 ## Summaries
 
-"Write" in the Summary panel asks the chat's agent for a summary. The agent writes it in a turn of its own kind, `summary`, and the panel says so while it runs. Each summary is a new row, and the panel shows the newest one of the chat.
+"Write" in the Summary panel has the summary model sum up the open chat. The panel says "Writing" from then on, in every window, and says why when none was written. `summaryWork` holds what `summary.work` gave last. Each summary is a new row, and the panel shows the newest one of the chat, with the model that wrote it. It says in how many parts a long chat was read.
 
 `readSummary` splits a summary into Done, Decided and Left. A summary is shown whole when a heading is missing or comes twice, or when there is text before the first one, so nothing in it is left out. A heading can be `## Done`, `**Done**` or `Done:`, alone on its line.
 
@@ -356,7 +356,7 @@ sequenceDiagram
 - **MCP servers:** see [MCP servers](mcp-servers.md). A secret that is set shows as "Set", and an empty field keeps it. A command is written as one line, and a part with a space goes in quotes. `commandLine.ts` splits it.
 - **Agents:** the version, and the name of the plan when it is known. An agent that is not signed in shows the command for it, and "Check" has the helper try again.
 - **Chats:** a limit that an environment variable sets can't be changed here, and names the variable.
-- **Summaries:** off hides the Summary panel and the card over a new chat. The helper then writes none and leaves them out of a handover. What was written stays.
+- **Summaries:** off hides the Summary panel and the card over a new chat. The helper then writes none and leaves them out of a handover. What was written stays. "Summary model" has every model of every agent, and the text of a chat goes to its vendor. "Automatic" has a chat summed up when it goes to sleep.
 - **Appearance:** `theme.svelte.ts` keeps the theme in `localStorage` and sets `data-theme` on the root. A script in `app.html` does the same before the first paint.
 
 ## New chat
@@ -591,7 +591,7 @@ The chat "Tide alerts" has changes to three files, one of them by a subagent, to
 
 The chat "Tide alerts" has an HTML, a Markdown and an image artefact, each with several versions. The chat with a script for a title has an HTML artefact that tries to get out of its frame. HTML artefacts are served from the port after the API's.
 
-"Log service" has a made-up secret, for the preview of a handover. "Oil use" and "Crane folds" have a subagent as Codex and Antigravity report one. In "Bell tower" a subagent and a child both ask for approval. "Fog bell range" has two children with one prompt. "Write" ends with the same summary in every chat.
+"Log service" has a made-up secret, for the preview of a handover. "Oil use" and "Crane folds" have a subagent as Codex and Antigravity report one. In "Bell tower" a subagent and a child both ask for approval. "Fog bell range" has two children with one prompt. "Write" ends with the same summary in every chat, and the one of "Station names" was read in three parts.
 
 A new chat in `~/orchard` with Claude Code asks for trust first. One in `~/granary` does so with a long list. In the chat "Fog bell" another window always answers first. The fake helper is a test tool and is not part of the build.
 

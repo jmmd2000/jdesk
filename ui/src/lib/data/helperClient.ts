@@ -53,6 +53,8 @@ export class HelperClient {
   private planNews = 0;
   /** How often it has said that the settings or the MCP servers are new. */
   private settingsNews = 0;
+  /** How often it has said that the summaries that are being written are others. */
+  private summaryNews = 0;
   private isStopped = false;
   private heartbeatTimer: ReturnType<typeof setInterval> | undefined;
   private retryTimer: ReturnType<typeof setTimeout> | undefined;
@@ -106,6 +108,11 @@ export class HelperClient {
   /** The same for the settings and the MCP servers. */
   get settingsVersion(): number {
     return this.currentStatus === "ready" ? this.connectionCount + this.settingsNews : 0;
+  }
+
+  /** The same for the summaries that are being written. */
+  get summariesVersion(): number {
+    return this.currentStatus === "ready" ? this.connectionCount + this.summaryNews : 0;
   }
 
   /** Whether the helper has this part. False until it has answered once. */
@@ -436,8 +443,8 @@ export class HelperClient {
     }
     switch (method) {
       case "behind":
-        // The news about the agents, the plans and the settings may be among what was left out.
-        this.noteNews({ ofAgents: true, ofPlans: true, ofSettings: true });
+        // The news about any of these may be among what was left out.
+        this.noteNews({ ofAgents: true, ofPlans: true, ofSettings: true, ofSummaries: true });
         void this.closeGap();
         return;
       case "agents_changed":
@@ -448,6 +455,9 @@ export class HelperClient {
         return;
       case "settings_changed":
         this.noteNews({ ofSettings: true });
+        return;
+      case "summary_work_changed":
+        this.noteNews({ ofSummaries: true });
         return;
       case "heartbeat":
         this.lastHeartbeat = Date.now();
@@ -469,10 +479,11 @@ export class HelperClient {
     }
   }
 
-  private noteNews({ ofAgents = false, ofPlans = false, ofSettings = false }: { ofAgents?: boolean; ofPlans?: boolean; ofSettings?: boolean }): void {
+  private noteNews({ ofAgents, ofPlans, ofSettings, ofSummaries }: { ofAgents?: true; ofPlans?: true; ofSettings?: true; ofSummaries?: true }): void {
     if (ofAgents) this.agentNews += 1;
     if (ofPlans) this.planNews += 1;
     if (ofSettings) this.settingsNews += 1;
+    if (ofSummaries) this.summaryNews += 1;
     this.listeners.notify();
   }
 

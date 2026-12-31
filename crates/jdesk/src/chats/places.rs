@@ -33,6 +33,8 @@ struct Awake {
     is_working: bool,
     used_at: Instant,
     is_asked_to_sleep: bool,
+    /// It is work beside the chats, which ends by itself.
+    is_beside: bool,
 }
 
 enum Outcome {
@@ -113,11 +115,25 @@ impl Places {
         let place = Awake {
             is_working: true,
             used_at: Instant::now(),
-            // It ends by itself soon, as a chat does that is on its way to sleep.
+            // It ends soon, as a chat does that is on its way to sleep.
             is_asked_to_sleep: true,
+            is_beside: true,
         };
         awake.insert(name.to_string(), place);
         Some(SidePlace {
+            places: Arc::clone(self),
+            name: name.to_string(),
+        })
+    }
+
+    /// Takes a place for work beside the chats, as `take` does for a chat. The place is given back when the result is
+    /// dropped.
+    pub async fn take_beside(self: &Arc<Self>, name: &str) -> Result<SidePlace, ChatError> {
+        self.take(name).await?;
+        if let Some(place) = self.lock().get_mut(name) {
+            place.is_beside = true;
+        }
+        Ok(SidePlace {
             places: Arc::clone(self),
             name: name.to_string(),
         })
@@ -146,6 +162,7 @@ impl Places {
                 is_working: true,
                 used_at: Instant::now(),
                 is_asked_to_sleep: false,
+                is_beside: false,
             };
             awake.insert(chat_id.to_string(), place);
             return Outcome::Taken;
@@ -162,6 +179,9 @@ impl Places {
             && (self.ask_to_sleep)(id)
         {
             chat.is_asked_to_sleep = true;
+            return Outcome::Wait;
+        }
+        if awake.values().any(|place| place.is_beside) {
             return Outcome::Wait;
         }
         if has_place {

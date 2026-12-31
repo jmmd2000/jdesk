@@ -12,7 +12,8 @@ use std::sync::{Mutex, PoisonError};
 use serde_json::{Value, json};
 
 use crate::agent::{
-    Account, Agent, AgentCommand, ModeSetting, SignIn, SignInCall, StandardAgent, Translated,
+    Account, Agent, AgentCommand, ModeSetting, SignIn, SignInCall, StandardAgent, TextSession,
+    Translated,
 };
 use crate::line::{RawLine, SentRequests};
 use crate::mcp_use::{ServerCall, StoredCall};
@@ -120,6 +121,11 @@ impl Agent for AntigravityAgent {
 
     fn bare_session(&self) -> Option<Value> {
         None
+    }
+
+    /// Antigravity has no way to leave out its tools or the user's own set-up.
+    fn text_session(&self, own_servers: &[String]) -> TextSession {
+        self.standard.text_session(own_servers)
     }
 
     fn quota_from_text(&self, text: &str) -> Option<Vec<MeterNews>> {

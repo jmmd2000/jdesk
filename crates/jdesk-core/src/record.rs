@@ -618,7 +618,7 @@ pub struct Question {
     pub extra: Map<String, Value>,
 }
 
-/// What a chat's agent wrote when it was asked for a summary.
+/// A summary of a chat, written by a model that read the chat.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 pub struct Summary {
     pub id: String,
@@ -626,8 +626,16 @@ pub struct Summary {
     /// The project of the chat. Null for a chat in a folder outside any repo.
     pub project_id: Option<String>,
     pub agent: Agent,
+    /// Null for one that the chat's own agent wrote in a turn, and for the agent's own default.
+    pub model: Option<String>,
+    /// In how many parts the chat was read. More than one for a chat that was too long for the model.
+    pub parts: i64,
     /// The whole reply, with secrets hidden.
     pub raw: String,
+    /// The newest turn that had ended when the chat was read. The helper's own.
+    #[serde(default, skip_serializing)]
+    #[ts(skip)]
+    pub last_turn_id: Option<String>,
     pub written_at: i64,
     pub change: i64,
 }

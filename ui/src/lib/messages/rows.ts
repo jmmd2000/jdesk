@@ -123,7 +123,7 @@ export type OutsideSessionRow = z.infer<typeof outsideSessionRow>;
 
 /**
  * `kind` is `prompt` for a message, `late` for a turn the agent started by itself, `answer` for one that a question's answer started, and
- * `summary` for one that writes the chat's summary.
+ * `summary` for one in which the agent wrote a summary, as an older version asked it to.
  */
 const turnRow = rowColumns.extend({
   segment_id: z.string(),
@@ -197,8 +197,20 @@ const subagentRow = rowColumns.extend({
 });
 export type SubagentRow = z.infer<typeof subagentRow>;
 
-/** What an agent wrote when it was asked for a summary. `raw` is the whole reply, with each secret replaced by the helper. `readSummary` finds its sections. */
-const summaryRow = rowColumns.extend({ chat_id: z.string(), project_id: z.string().nullable(), agent, raw: z.string(), written_at: z.number() });
+/**
+ * A summary of a chat. `raw` is the whole of what the model wrote, with each secret replaced by the helper. `readSummary` finds its sections.
+ * - `model`: null for one that the chat's own agent wrote in a turn, and for an agent's own default.
+ * - `parts`: more than 1 for a chat that was too long to be read at once.
+ */
+const summaryRow = rowColumns.extend({
+  chat_id: z.string(),
+  project_id: z.string().nullable(),
+  agent,
+  model: z.string().nullable(),
+  parts: z.number().int().positive(),
+  raw: z.string(),
+  written_at: z.number(),
+});
 export type SummaryRow = z.infer<typeof summaryRow>;
 
 /** What an approval and a question share. `subagent_title` is the name of the subagent that asks. */

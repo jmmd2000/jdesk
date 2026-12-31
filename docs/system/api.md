@@ -67,6 +67,7 @@ The first message must be `hello`. After an error to it, the helper closes the s
 | `approval.answer`      | `id`, `option_id`                                                                                           | Nothing                                                 |
 | `question.answer`      | `id`, `answer`                                                                                              | Nothing                                                 |
 | `summary.write`        | `chat_id`                                                                                                   | Nothing                                                 |
+| `summary.work`         | Nothing                                                                                                     | `chats`, `failed`                                       |
 | `chat.servers`         | `chat_id`                                                                                                   | `servers`                                               |
 | `outside.refresh`      | Nothing                                                                                                     | `failed`                                                |
 | `outside.read`         | `id`                                                                                                        | `chat_id`                                               |
@@ -112,7 +113,8 @@ A method with nothing to tell replies with `{}`. What it did comes in `changed`.
 - **`chat.seen`** keeps the highest number it was given.
 - **`chat.rename`** gives a chat a title of the user's own, of 200 characters or fewer. A null `title` or an empty one goes back to the agent's.
 - **`chat.previewHandover`** gives the text that a [handover](flows/handover.md) to another agent would send. **`chat.handover`** hands the chat over, and the text goes out in front of the next prompt. It takes the `preview_id` of the text that the user has seen, and fails with `preview_changed` when the text is another one by now. A model that the agent has not offered gets `bad_params`.
-- **`summary.write`** has the chat's agent write a [summary](chat-states.md#summaries) in a turn of the kind `summary`. The summary is a row once that turn has ended. It fails with `turn_running` while the chat works or waits for an answer.
+- **`summary.write`** has the summary model write a [summary](chat-states.md#summaries) of the chat, from its record. The reply comes at once, and the summary is a row once it is written. It fails with `nothing_said` for a chat with no message, and with `summaries_off` when the user has turned summaries off. A chat that waits for its summary already is not added again.
+- **`summary.work`** gives the chats that are being summed up, the one that is written now first, and the ones whose last summary was not written, each with the reason. `summary_work_changed` says that it has something new to give.
 - **`chat.archive`** archives a chat or brings it back. An archived chat has no agent running and refuses a prompt with `read_only`.
 - **`chat.delete`** deletes a chat for good, with the chats that its turns started: their rows, traces and artefacts. Their content files go with the next [sweep](data-model.md#content-files). `gone` tells every client. The agent's own session is left alone.
 
@@ -120,7 +122,7 @@ A method with nothing to tell replies with `{}`. What it did comes in `changed`.
 
 - **`approval.answer`** takes the `optionId` of one of the approval's options. **`question.answer`** takes `{ "action": "accept", "content": { ... } }` with the form's values, or `{ "action": "decline" }`. The first answer wins, from whichever client, and a later one gets `already_answered`. The answer to a question that has no request goes to the agent as a prompt and wakes a chat that sleeps, so it can fail as `chat.prompt` can.
 
-`chat.start`, `chat.prompt`, `chat.releaseQueue` and `summary.write` fail with `folder_not_trusted` in a folder that would make the agent run something that has not been allowed. See [Trusted folders](auth-and-security.md#trusted-folders).
+`chat.start`, `chat.prompt` and `chat.releaseQueue` fail with `folder_not_trusted` in a folder that would make the agent run something that has not been allowed. See [Trusted folders](auth-and-security.md#trusted-folders).
 
 ### The waiting prompts
 
@@ -190,7 +192,7 @@ A session that jdesk did not start is an `outside_session` row. Its `chat_id` is
 - **`outside.follow`** keeps one chat in step with its session, for as long as the connection is open. Each connection follows one chat, and null ends that.
 - **`outside.fork`** goes on with a chat in a copy of its session. `chat.source` is `live` from then on, and the chat takes prompts. It fails with `bad_params` for a chat that jdesk runs already.
 
-A chat whose `source` is `read` or `load` refuses a prompt, a summary, a handover and a new option with `read_only`. `outside.read` and `outside.fork` fail with `folder_not_trusted` as `chat.start` does, but a session that can be read without opening it needs no trust.
+A chat whose `source` is `read` or `load` refuses a prompt, a handover and a new option with `read_only`. `outside.read` and `outside.fork` fail with `folder_not_trusted` as `chat.start` does, but a session that can be read without opening it needs no trust.
 
 ### Search
 
@@ -203,16 +205,17 @@ A chat whose `source` is `read` or `load` refuses a prompt, a summary, a handove
 
 ### Messages from the helper
 
-| Method             | Parameters                        | Meaning                                                                                                           |
-| ------------------ | --------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| `changed`          | `change`, `rows`                  | One write. Each row is whole, as it is after the write                                                            |
-| `stream`           | `id`, `offset`, `text`            | New text of a message that is still being written. See [Text as it is written](#text-as-it-is-written)            |
-| `gone`             | `chat_id`, `generation`, `change` | The chat was rebuilt or deleted. See [A new generation](#a-new-generation). The `changed` of the write comes next |
-| `behind`           | None                              | The client missed messages. It asks for `changes.since` the last number it had before this                        |
-| `agents_changed`   | None                              | `agents.list` has something new to give                                                                           |
-| `quota_changed`    | None                              | The figures of a plan in `usage.get` are new                                                                      |
-| `settings_changed` | None                              | `servers.list` or `settings.get` has something new to give                                                        |
-| `heartbeat`        | None                              | Sent every 5 seconds                                                                                              |
+| Method                 | Parameters                        | Meaning                                                                                                           |
+| ---------------------- | --------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `changed`              | `change`, `rows`                  | One write. Each row is whole, as it is after the write                                                            |
+| `stream`               | `id`, `offset`, `text`            | New text of a message that is still being written. See [Text as it is written](#text-as-it-is-written)            |
+| `gone`                 | `chat_id`, `generation`, `change` | The chat was rebuilt or deleted. See [A new generation](#a-new-generation). The `changed` of the write comes next |
+| `behind`               | None                              | The client missed messages. It asks for `changes.since` the last number it had before this                        |
+| `agents_changed`       | None                              | `agents.list` has something new to give                                                                           |
+| `quota_changed`        | None                              | The figures of a plan in `usage.get` are new                                                                      |
+| `settings_changed`     | None                              | `servers.list` or `settings.get` has something new to give                                                        |
+| `summary_work_changed` | None                              | `summary.work` has something new to give                                                                          |
+| `heartbeat`            | None                              | Sent every 5 seconds                                                                                              |
 
 A client may be 256 messages behind before it gets `behind`.
 
@@ -266,6 +269,7 @@ An error has a JSON-RPC number, a message in words and a stable `data.code`.
 | `preview_changed`    | -32000 | The text of the handover is not the one that was shown                      |
 | `turn_running`       | -32000 | The chat works or waits for an answer                                       |
 | `summaries_off`      | -32000 | Summaries are off in the settings                                           |
+| `nothing_said`       | -32000 | The chat has no message, so there is nothing to sum up                      |
 | `session_gone`       | -32000 | The agent no longer has the session from outside                            |
 | `read_only`          | -32000 | The chat is archived or another program runs it, so it takes no prompt      |
 

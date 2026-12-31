@@ -9,6 +9,8 @@ use crate::record::Agent;
 pub const USUAL_IDLE_MINUTES: u32 = 20;
 /// How many chats may be awake, with no choice of the user's.
 pub const USUAL_LIVE_LIMIT: u32 = 3;
+/// The model of Claude that writes the summaries, with no choice of the user's.
+const USUAL_SUMMARY_MODEL: &str = "haiku";
 const MOST_IDLE_MINUTES: u32 = 7 * 24 * 60;
 const HIGHEST_LIVE_LIMIT: u32 = 20;
 
@@ -30,11 +32,22 @@ pub struct Settings {
 pub struct SummarySettings {
     /// False when none is written, shown or sent. What was written stays.
     pub is_on: bool,
+    /// The model that writes them, with the agent that runs it. The text of a chat goes to it.
+    pub model: ChosenModel,
+    /// Whether a chat is summed up when it goes to sleep.
+    pub is_automatic: bool,
 }
 
 impl Default for SummarySettings {
     fn default() -> SummarySettings {
-        SummarySettings { is_on: true }
+        SummarySettings {
+            is_on: true,
+            model: ChosenModel {
+                agent: Agent::Claude,
+                model: Some(USUAL_SUMMARY_MODEL.to_string()),
+            },
+            is_automatic: false,
+        }
     }
 }
 

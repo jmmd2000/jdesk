@@ -38,6 +38,7 @@ export interface Methods {
   "approval.answer": { params: ApprovalAnswerParams; result: Done };
   "question.answer": { params: QuestionAnswerParams; result: Done };
   "summary.write": { params: SummaryWriteParams; result: Done };
+  "summary.work": { params: SummaryWorkParams; result: SummaryWorkReply };
   "outside.refresh": { params: OutsideRefreshParams; result: OutsideRefreshReply };
   "outside.read": { params: OutsideReadParams; result: OutsideReadReply };
   "outside.follow": { params: OutsideFollowParams; result: Done };
@@ -476,10 +477,24 @@ export type QuestionAnswerParams = {
 export type QuestionAnswer = { action: "accept"; content: { [key in string]: JsonValue } } | { action: "decline" };
 
 /**
- * Asks the chat's agent for a summary of the chat. The reply comes at once, and the summary is a row once the agent has written
- * it.
+ * Has the summary model sum up a chat, from the chat's record. The reply comes at once, and the summary is a row once it is
+ * written.
  */
 export type SummaryWriteParams = { chat_id: string };
+
+/** Asks which summaries are being written. */
+export type SummaryWorkParams = Record<symbol, never>;
+
+export type SummaryWorkReply = {
+  /** The one that is written now and the ones that wait for it, in order. */
+  chats: Array<ChatToSumUp>;
+  /** The chats whose last summary was not written, since the helper started. */
+  failed: Array<FailedSummary>;
+};
+
+export type ChatToSumUp = { chat_id: string; asked_at: number };
+
+export type FailedSummary = { chat_id: string; reason: string };
 
 /**
  * Asks each agent for the sessions that jdesk did not start. Their rows go out before the reply. The helper also does it
@@ -619,6 +634,10 @@ export type NewChatSettings = {
 export type SummarySettings = {
   /** False when none is written, shown or sent. What was written stays. */
   is_on: boolean;
+  /** The model that writes them, with the agent that runs it. The text of a chat goes to it. */
+  model: ChosenModel;
+  /** Whether a chat is summed up when it goes to sleep. */
+  is_automatic: boolean;
 };
 
 export type ChosenModel = {
@@ -686,6 +705,7 @@ export type ErrorCode =
   | "turn_running"
   | "session_gone"
   | "summaries_off"
+  | "nothing_said"
   | "read_only"
   | "internal";
 
@@ -698,6 +718,7 @@ export type HelperMessage = { jsonrpc: Protocol } & (
   | { method: "agents_changed" }
   | { method: "quota_changed" }
   | { method: "settings_changed" }
+  | { method: "summary_work_changed" }
   | { method: "heartbeat" }
 );
 
@@ -709,6 +730,7 @@ export type HelperEvent =
   | { method: "agents_changed" }
   | { method: "quota_changed" }
   | { method: "settings_changed" }
+  | { method: "summary_work_changed" }
   | { method: "heartbeat" };
 
 /** The rows of one write, each as it is after the write. */
@@ -1120,13 +1142,17 @@ export type Question = {
   extra: { [key in string]: JsonValue };
 };
 
-/** What a chat's agent wrote when it was asked for a summary. */
+/** A summary of a chat, written by a model that read the chat. */
 export type Summary = {
   id: string;
   chat_id: string;
   /** The project of the chat. Null for a chat in a folder outside any repo. */
   project_id: string | null;
   agent: Agent;
+  /** Null for one that the chat's own agent wrote in a turn, and for the agent's own default. */
+  model: string | null;
+  /** In how many parts the chat was read. More than one for a chat that was too long for the model. */
+  parts: number;
   /** The whole reply, with secrets hidden. */
   raw: string;
   written_at: number;

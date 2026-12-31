@@ -55,6 +55,7 @@ fn main() {
     print_method::<ApprovalAnswerParams>(&config);
     print_method::<QuestionAnswerParams>(&config);
     print_method::<SummaryWriteParams>(&config);
+    print_method::<SummaryWorkParams>(&config);
     print_method::<OutsideRefreshParams>(&config);
     print_method::<OutsideReadParams>(&config);
     print_method::<OutsideFollowParams>(&config);
@@ -128,6 +129,10 @@ fn main() {
     print_type::<QuestionAnswerParams>(&config);
     print_type::<QuestionAnswer>(&config);
     print_type::<SummaryWriteParams>(&config);
+    print_type::<SummaryWorkParams>(&config);
+    print_type::<SummaryWorkReply>(&config);
+    print_type::<ChatToSumUp>(&config);
+    print_type::<FailedSummary>(&config);
     print_type::<OutsideRefreshParams>(&config);
     print_type::<OutsideRefreshReply>(&config);
     print_type::<OutsideReadParams>(&config);

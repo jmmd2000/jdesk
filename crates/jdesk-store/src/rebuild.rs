@@ -199,9 +199,7 @@ impl RebuildSource {
             RecordWrite::TakePrompt { prompt_id, message } => {
                 RecordWrite::Row(self.prompt_message(&prompt_id, message)?)
             }
-            // A summary is not made again.
-            RecordWrite::SaveSummary { .. }
-            | RecordWrite::DropPrompt { .. }
+            RecordWrite::DropPrompt { .. }
             | RecordWrite::Quota { .. }
             | RecordWrite::Account { .. } => return Ok(None),
             other => other,

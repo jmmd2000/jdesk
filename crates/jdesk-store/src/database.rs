@@ -36,6 +36,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("migrations/0024_settings.sql"),
     include_str!("migrations/0025_summary.sql"),
     include_str!("migrations/0026_servers.sql"),
+    include_str!("migrations/0027_summary_model.sql"),
 ];
 
 /// A single value the helper keeps about itself, in the `meta` table.
@@ -368,7 +369,10 @@ mod tests {
                    INSERT INTO segment (id, chat_id, position, agent, source, started_at, change)
                      VALUES ('s', 'one', 1, 'claude', 'live', 1, 1);
                    INSERT INTO turn (id, segment_id, position, kind, status, started_at, change)
-                     VALUES ('t', 's', 1, 'note', 'ended', 1, 1);
+                     VALUES ('t', 's', 2, 'note', 'ended', 1, 1);
+                   INSERT INTO turn (id, segment_id, position, kind, status, started_at, ended_at, change)
+                     VALUES ('first', 's', 1, 'prompt', 'ended', 1, 1, 1),
+                       ('later', 's', 3, 'prompt', 'ended', 2, 2, 1);
                    INSERT INTO note (id, chat_id, agent, raw, written_at, change)
                      VALUES ('t-note', 'one', 'claude', 'Twelve jars.', 1, 1);
                    INSERT INTO layout (id, layout, change) VALUES ('layout',
@@ -382,13 +386,17 @@ mod tests {
         let mut reader = Reader::open(&folder).unwrap();
         let summary = reader.summary("t-note").unwrap().unwrap();
         assert_eq!(summary.raw, "Twelve jars.");
+        assert_eq!(
+            (summary.model, summary.last_turn_id.as_deref()),
+            (None, Some("first"))
+        );
         let text = |query: &str| -> String {
             database
                 .connection
                 .query_row(query, [], |row| row.get(0))
                 .unwrap()
         };
-        assert_eq!(text("SELECT kind FROM turn"), "summary");
+        assert_eq!(text("SELECT kind FROM turn WHERE id = 't'"), "summary");
         assert_eq!(
             text("SELECT layout FROM layout"),
             r#"{"docks":{"left":{"is_open":true,"panels":["summary","chats"],"width":null}},"hidden":["summary"]}"#

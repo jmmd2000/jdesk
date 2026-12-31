@@ -36,7 +36,7 @@
   /** With several approvals open, the keys answer the oldest. */
   const approvalWithKeys = $derived(items.find(item => item.type === "approval" && item.approval.answered_at === null)?.key);
 
-  const statusLabels = { working: "Working", stalled: "Stalled", stopping: "Stopping", summary: "Writing a summary" };
+  const statusLabels = { working: "Working", stalled: "Stalled", stopping: "Stopping" };
 </script>
 
 {#each items as item (item.key)}

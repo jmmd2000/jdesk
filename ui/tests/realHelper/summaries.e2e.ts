@@ -1,16 +1,26 @@
 import { execFileSync } from "node:child_process";
 import { expect } from "@playwright/test";
 import { expectIdle, startChat, test } from "./page";
-import { ends, says, wait } from "./script";
+import { ends, says, wait, writeFolder } from "./script";
 
-// A summary that the real helper has the agent write.
+// A summary that the real helper has the summary model write.
 
 test("a chat gets a summary, which the next chat in the project starts with", async ({ page, helper }) => {
   const summary = "## Done\nForty jars are labelled.\n\n## Decided\nOne shelf for each year.\n\n## Left\nThe top shelf.";
-  const folder = helper.makeFolder("cellar", { prompts: { "Count the jars.": [says("Forty."), ends()] }, other_prompts: [wait(500), says(summary), ends()] });
+  const folder = helper.makeFolder("cellar", { prompts: { "Count the jars.": [says("Forty."), ends()] } });
+  // What an agent does in a session of no chat.
+  writeFolder(helper.home, ".", { prompts: {}, other_prompts: [wait(500), says(summary), ends()] });
   execFileSync("git", ["init", "--quiet", folder]);
   await startChat(page, folder, "Count the jars.");
   await expectIdle(page);
+  const chatAddress = page.url();
+  await page.getByRole("link", { name: "Settings" }).click();
+  await page
+    .getByRole("region", { name: "Summaries" })
+    .getByRole("button", { name: /^Model/ })
+    .click();
+  await page.getByRole("menuitemradio", { name: "LARGE" }).first().click();
+  await page.goto(chatAddress);
 
   const panel = page.getByRole("region", { name: "Summary" });
   await expect(panel.getByText("No summary yet")).toBeVisible();
