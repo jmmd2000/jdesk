@@ -36,6 +36,8 @@ pub use self::error::ChatError;
 pub use self::places::AwakeChat;
 
 const TICK_EVERY: Duration = Duration::from_secs(1);
+/// How long the chats may take to save their turns when the helper stops.
+const STOP_LIMIT: Duration = Duration::from_secs(5);
 /// How many requests may wait for a chat that is in the middle of something.
 const REQUEST_ROOM: usize = 32;
 
@@ -243,8 +245,24 @@ impl Chats {
         Ok(())
     }
 
-    /// Ends the scope of every chat. The helper calls it before the first chat starts, for what an earlier run left,
-    /// and when it stops.
+    /// Ends every agent, and waits until each chat has saved that its turn was cut short.
+    /// What is not saved in time is put right when the helper next starts.
+    pub async fn stop(&self) {
+        self.end_scopes().await;
+        let save = async {
+            self.services.places.wait_until_all_sleep().await;
+            let ids: Vec<String> = lock(&self.tasks).keys().cloned().collect();
+            for id in ids {
+                let _ = self.ask(&id, |reply| Request::Finish { reply }).await;
+            }
+        };
+        if tokio::time::timeout(STOP_LIMIT, save).await.is_err() {
+            let log = &self.services.log;
+            log.warn("stopped before every chat had saved its last turn");
+        }
+    }
+
+    /// Ends the scope of every chat. Call it before the first chat starts, for what an earlier run left.
     pub async fn end_scopes(&self) {
         let log = &self.services.log;
         match self.services.scopes.end_all().await {

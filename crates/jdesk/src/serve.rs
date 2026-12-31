@@ -165,8 +165,7 @@ pub async fn serve(config: Config) -> Result<(), HelperError> {
     api_task.abort();
     control_task.abort();
     time_task.abort();
-    // Their turns are marked as cut short now, or at the next start.
-    chats.end_scopes().await;
+    chats.stop().await;
     writer.stop()?;
     let database = writer_thread.await.map_err(HelperError::Task)?;
     database.clear_meta(MetaKey::RunningSince)?;

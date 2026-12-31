@@ -256,11 +256,13 @@ impl Desk {
         found
     }
 
-    /// Stops the helper and checks that nothing its chats started is left.
+    /// Stops the helper and checks that nothing its chats started is left and that nothing went wrong unseen.
     pub fn close(mut self) {
         self.helper.stop();
         assert_eq!(self.scopes(), Vec::<String>::new());
         assert_eq!(self.processes(), Vec::<String>::new());
+        let log = crate::common::log_text(&self.helper.data());
+        assert!(!log.contains(" error "), "{log}");
     }
 }
 

@@ -9,6 +9,8 @@ mod agent;
 mod browser;
 mod common;
 
+use std::fs;
+use std::path::PathBuf;
 use std::thread;
 use std::time::Duration;
 
@@ -168,6 +170,29 @@ fn a_turn_is_cut_short_by_a_crash_of_the_helper_and_the_chat_goes_on() {
     let number: usize = reply.rsplit('-').nth(1).unwrap().parse().unwrap();
     assert!(number >= next_line, "{reply} is not after line {next_line}");
     assert_eq!(desk.chat(&id)["trace_whole"], true);
+    desk.close();
+}
+
+#[test]
+fn a_stop_of_the_helper_ends_the_agents_and_saves_their_turns_as_cut_short() {
+    let mut desk = Desk::open();
+    let script = json!({ "prompts": { "Wait": [says("Waiting."), "wait_for_cancel"] } });
+    let id = desk.start_chat(&script, "Wait");
+    desk.wait_until(|desk| desk.messages(&id).len() == 2);
+    desk.helper.stop();
+    assert_eq!(desk.scopes(), Vec::<String>::new());
+    // The chat's trace is put away, as after any sleep.
+    let trace = desk.helper.data().join("trace").join(&id);
+    let files: Vec<PathBuf> = fs::read_dir(trace)
+        .unwrap()
+        .map(|file| file.unwrap().path())
+        .collect();
+    assert_eq!(files.len(), 1);
+    assert!(files[0].extension().unwrap() == "zst", "{files:?}");
+
+    desk.helper.run();
+    desk.client = desk.helper.connect();
+    assert_eq!(desk.statuses(&id), ["cut_short"]);
     desk.close();
 }
 

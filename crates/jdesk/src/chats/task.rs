@@ -41,6 +41,10 @@ pub enum Request {
     ReleaseQueue {
         reply: Reply,
     },
+    /// Answered once everything before it is done.
+    Finish {
+        reply: Reply,
+    },
     /// An event that needs nothing done before it.
     Event {
         event: Box<Event>,
@@ -138,6 +142,9 @@ impl ChatTask {
             }
             Request::ReleaseQueue { reply } => {
                 let _ = reply.send(self.release_queue().await);
+            }
+            Request::Finish { reply } => {
+                let _ = reply.send(Ok(()));
             }
             Request::Event { event, reply } => {
                 let _ = reply.send(self.step(*event).await);

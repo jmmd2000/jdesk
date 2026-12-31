@@ -149,6 +149,16 @@ impl Places {
         }
     }
 
+    pub async fn wait_until_all_sleep(&self) {
+        loop {
+            let changed = self.changed.notified();
+            if self.lock().is_empty() {
+                return;
+            }
+            changed.await;
+        }
+    }
+
     pub fn awake(&self) -> Vec<AwakeChat> {
         let mut chats: Vec<AwakeChat> = self
             .lock()
