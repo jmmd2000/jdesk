@@ -549,7 +549,7 @@ Vite is told never to put a small file inside the stylesheet, because the policy
 
 ## Fake helper
 
-`ui/tests/fakeHelper` serves the API and the built interface from made-up chats, one of them with a reply that grows. It is as the helper in everything else: its methods, rows and errors are typed with the generated types, and it makes the same checks of the sign-in, `Host` and `Origin`. Its agents answer a message by a word in it:
+`ui/tests/fakeHelper` serves the API and the built interface from made-up chats, one of them with a reply that grows. Everything else is as in the helper: its methods, rows and errors are typed with the generated types, and it makes the same checks of the sign-in, `Host` and `Origin`. Its agents answer a message by a word in it:
 
 | Word in the message | The turn                                       |
 | ------------------- | ---------------------------------------------- |
