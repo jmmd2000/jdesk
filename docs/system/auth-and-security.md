@@ -19,6 +19,7 @@ jdesk has one user. A browser signs in with a start address from the command lin
 | A page that an agent made                                  | A port of its own, a sandbox and no network. See [Artefacts](artefacts.md#html-pages) |
 | A folder that makes an agent run something                 | The user is asked first. See [Trusted folders](#trusted-folders)                      |
 | An agent that asks for a start address by mistake          | The helper refuses a caller inside a chat's scope                                     |
+| A page in the window that calls Windows                    | No page gets a command. See [The window](#the-window)                                 |
 | A copy of the data folder                                  | The folder is private to its owner, and holds only hashes of the tokens               |
 
 These guards don't stop a program that runs as the same user and means to get in. It can read the data folder and the browser's own files. They also don't stop a program that takes the helper's port while the helper is stopped. A browser gives that program's page the same storage and cookie.
@@ -100,6 +101,21 @@ flowchart TD
 - A file that can't be read or understood counts as something to run.
 - The yes is for one folder, one agent and one exact list. A changed command, argument or variable needs a new yes. A change inside a script that a command names does not show.
 - `folder.files` and the search for a repo start `git` with its `core.fsmonitor` setting turned off, because a repo can name a program there.
+
+## The window
+
+The [Windows window](window.md) shows the helper's page, which is remote content to Tauri. A page can call only what a capability of Tauri allows. The list is empty.
+
+| Capability | Reason |
+| ---------- | ------ |
+| None       |        |
+
+So the interface has the same reach in the window as in a browser.
+
+- **Sign-in.** The window runs `jdesk open` through `wsl.exe` at each start, with an argument list and no shell. It takes only `http://127.0.0.1:<port>/start?token=<64 hexadecimal digits>`, and passes it to the web view. It keeps the port and not the token, and shows neither on a failure of the address.
+- **Sessions.** The web view keeps the cookie and the page secret in a profile of its own, under `%LOCALAPPDATA%\dev.jdesk.desktop`. The next sign-in ends the session of the last one.
+- **The window's page.** It can be the helper's address or the window's own pages. A web address that is anything else opens in the default browser, and an address that is not of the web is not opened. This also holds for the port for artefacts. It can only be a frame, with its sandbox as in a browser.
+- **The window's own pages.** Two small pages show the wait and a problem. They have a policy with scripts and styles of their own only. "Try again" is a link that the window sees, because they have no command to call either.
 
 ## Start addresses and chat scopes
 

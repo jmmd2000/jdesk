@@ -13,6 +13,22 @@ A chat keeps working when every window is closed, and a phone can join a chat th
 
 Turned down: a desktop window that owns the agents. Closing it would end every chat.
 
+## The window shows the helper's page
+
+The Windows window is a Tauri program that opens the helper's address. The page is the same as in a browser, and a new build of the interface needs no new window. Tauri uses the web view that Windows already has.
+
+Turned down:
+
+- A window that carries the interface's files. The page would come from another origin than the API, and the two could be of different versions.
+- Electron, which brings a browser of its own.
+- The browser's "install as app". It can't start the helper or sign in by itself.
+
+## The window starts the Windows task
+
+A helper runs only while its WSL distro does. The task keeps the distro up after the window has closed.
+
+Turned down: starting only the service through `wsl.exe`. WSL could then stop once the window's own session has ended, and take the chats with it.
+
 ## Rust for the helper
 
 The helper starts and watches processes, holds a database and serves a WebSocket, and it must stay up for days. The Agent Client Protocol has an official Rust crate.

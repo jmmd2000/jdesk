@@ -1,0 +1,63 @@
+#!/bin/bash
+# Builds and checks the Windows window from WSL, with the cargo of Windows.
+#
+#   scripts/window cargo <arguments>   runs cargo on the window's crate
+#   scripts/window build               builds the installer and prints where it is
+#   scripts/window install             builds the installer and starts it
+#
+# The sources are copied to a folder on the Windows side first, because a build over \\wsl.localhost is slow.
+set -euo pipefail
+
+fail() {
+  echo "$1" >&2
+  exit 1
+}
+
+windows_folder() {
+  local found
+  found=$(powershell.exe -NoProfile -NonInteractive -Command \
+    "[Console]::OutputEncoding = [Text.Encoding]::UTF8; [Environment]::GetFolderPath('$1')" < /dev/null | tr -d '\r')
+  [ -n "$found" ] || fail "Windows did not name its folder $1."
+  wslpath -u "$found"
+}
+
+repo=$(cd "$(dirname "$0")/.." && pwd)
+cargo="$(windows_folder UserProfile)/.cargo/bin/cargo.exe"
+[ -x "$cargo" ] || fail "Rust is not installed in Windows. See docs/system/operations.md."
+folder="$(windows_folder LocalApplicationData)/jdesk-window-build"
+
+copy_sources() {
+  mkdir -p "$folder"
+  rsync --recursive --times --delete --exclude /target --exclude /gen "$repo/desktop/" "$folder/"
+  cd "$folder"
+}
+
+build() {
+  copy_sources
+  "$cargo" tauri --version > /dev/null 2>&1 || fail "The Tauri command line is not installed in Windows. See docs/system/operations.md."
+  rm -rf target/release/bundle/nsis
+  "$cargo" tauri build --bundles nsis -- --locked
+  installer=$(find "$folder/target/release/bundle/nsis" -name '*-setup.exe')
+  [ -f "$installer" ] || fail "The build made no installer."
+}
+
+case "${1:-}" in
+  cargo)
+    shift
+    copy_sources
+    "$cargo" "$@"
+    # A lockfile that cargo changed belongs in the repo.
+    cp Cargo.lock "$repo/desktop/Cargo.lock"
+    ;;
+  build)
+    build
+    echo "The installer: $(wslpath -w "$installer")"
+    ;;
+  install)
+    build
+    "$installer"
+    ;;
+  *)
+    fail "Usage: scripts/window cargo <arguments> | build | install"
+    ;;
+esac
