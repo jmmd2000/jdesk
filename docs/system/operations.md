@@ -113,6 +113,16 @@ For a daily copy, name a file in the backup folder instead, and bring back the c
 cp -rn "<backup folder>/content/." ~/.local/share/jdesk/content/
 ```
 
+A backup and a restore were timed with a made-up record, on one disk: a database of 1.1 GB and 2.9 GB of content in 20,000 files.
+
+| Step                                                    | Time       |
+| ------------------------------------------------------- | ---------- |
+| The first backup, which copies every file               | 172 s      |
+| The next one, which copies the database and no new file | 30 to 42 s |
+| A restore of the oldest copy with its content           | 67 s       |
+
+A backup folder on a Windows drive was not timed. To time it again: `cargo test --release -p jdesk-store large_record -- --ignored --nocapture`. It writes about 10 GB, and also checks every file that the oldest copy names after a deletion.
+
 Delete `replaced` once the helper works. An open page loads everything again by itself, because the helper has a new `run_id`.
 
 ### Stopping and starting
@@ -163,6 +173,20 @@ JDESK_INSTANCE=daily jdesk rebuild <chat>
 - What the user chose stays: the title they typed, the project, the mode, the model and the effort, the queue, the trusted folders and the artefacts. The text and the files of a prompt come from its old message.
 - A chat is refused when lines of its trace are gone, or when a part of it came from outside.
 - A turn that a crash of the helper cut short may get another end time, because the trace does not have it.
+
+## Updating an adapter
+
+```bash
+scripts/update-adapter claude 1.2.3
+```
+
+This pins the Claude adapter at that version in the repo, installs it and runs [the tests against the real Claude](#the-real-claude) with it, which use the plan.
+
+- When a test fails, the old version is put back.
+- When all pass, commit `adapters/package.json` and `pnpm-lock.yaml`. `make install` then gives the new version to the daily copy, and keeps the one before it.
+- `scripts/update-adapter back` puts back the version from before the last update.
+- pnpm takes no version that is less than a day old.
+- The Codex adapter can't be updated this way yet, because no test runs the real Codex.
 
 ## Developing the interface
 
@@ -267,6 +291,8 @@ Three tiers run with `pnpm test`, and a fourth only by hand.
 `agents.rs`, `chats.rs` and `waking.rs` run chats against `crates/fake-agent`. The test sets `JDESK_FAKE_AGENT`, and each chat's folder holds a `fake-agent.json` that says what the agent does for each prompt. Each such test starts real systemd scopes, named `jdesk-test-<hash>-...`, and fails if a scope or a process is left at its end. They need a systemd user instance, which WSL has when systemd is on.
 
 The installer's tests run it in a scratch home folder. Their `PATH` holds only fake versions of `systemctl`, `loginctl`, `wslpath` and `powershell.exe`, which record how they were called. They run the daily instance, so their data folder is named `jdesk` inside a temporary folder. The scripts for Windows have no tests.
+
+`update_adapter.rs` runs `scripts/update-adapter` in a made-up repo, with packages from a small server of its own. It needs `pnpm` on the `PATH`.
 
 Every other test uses a temporary folder whose name ends in `_test`. No test can open the daily or the development data, because the helper refuses a folder that does not fit its instance.
 

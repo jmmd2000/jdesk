@@ -22,6 +22,7 @@ The build is under way. The helper starts with Windows, looks after its own data
 - **Projects:** chats are grouped by the git repo they work in.
 - **Backups:** the helper copies its database and its content files once a day, and the database before every change to its layout.
 - **Starts at sign-in:** a Windows task starts WSL and the helper, with no terminal open.
+- **Rebuild:** `jdesk rebuild` makes a chat's record again from the raw lines that its agent sent.
 - **Status:** `jdesk status` prints sizes, free space, the last backup, the chats that are awake and anything that needs attention.
 
 ## Stack
