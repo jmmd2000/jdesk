@@ -46,9 +46,9 @@ fn an_agent_with_no_chat_tells_what_it_offers_once_and_leaves_nothing_behind() {
         assert_eq!(agent["effort"], "low");
         assert_eq!(agent["commands"][0]["name"], "review");
     }
-    // Antigravity has modes that jdesk does not offer.
+    // The modes of Antigravity are a fixed list, and not what its session says.
     let modes = |agent: &Value| agent["options"]["modes"].as_array().unwrap().len();
-    assert_eq!((modes(&agents[0]), modes(&agents[2])), (3, 1));
+    assert_eq!((modes(&agents[0]), modes(&agents[2])), (3, 4));
 
     let list = desk.client.result("chats.list", json!({}));
     assert_eq!(list["rows"], json!([]));
