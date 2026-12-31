@@ -182,6 +182,11 @@ impl Agent for ClaudeAgent {
         prompt.trim().starts_with("[Request interrupted by user")
     }
 
+    fn fills_gap(&self, reply: &str) -> bool {
+        // Claude Code puts it after a turn that was cancelled, when the session is opened again.
+        reply.trim() == "No response requested."
+    }
+
     /// Claude ends the description of a skill with where it is from.
     fn skill_folders(&self) -> &[&'static str] {
         self.standard.skill_folders()

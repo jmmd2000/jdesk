@@ -97,6 +97,9 @@ pub trait Agent: Send + Sync {
     /// Whether a history has this text as a prompt where a turn was cancelled.
     fn marks_cancel(&self, prompt: &str) -> bool;
 
+    /// Whether a history has this text as a reply that the model never gave.
+    fn fills_gap(&self, reply: &str) -> bool;
+
     /// Where the user's own skills are, as paths from the home folder. Each skill is a folder there. Empty for an agent
     /// that tells by itself which commands are the user's skills.
     fn skill_folders(&self) -> &[&'static str];
@@ -407,6 +410,10 @@ impl Agent for StandardAgent {
     }
 
     fn marks_cancel(&self, _prompt: &str) -> bool {
+        false
+    }
+
+    fn fills_gap(&self, _reply: &str) -> bool {
         false
     }
 

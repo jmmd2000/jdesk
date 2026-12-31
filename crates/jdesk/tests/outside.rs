@@ -66,6 +66,11 @@ impl Home {
                 "And the other end?": [says("One metre."), ends()],
                 "And the middle?": [{ "update": answers("middle", "Three metres.") }, ends()],
                 "And the banks?": [{ "update": answers("banks", "Steep ones.") }, ends()],
+                "/depth": [says("Two "), says("metres.")
+                    , ends()],
+                "What is on it?": [{ "update": chunk("agent_thought_chunk", "looked", "A picture.") }, says("A heron."), ends()],
+                "Drain it.": ["wait_for_cancel", { "end": { "stopReason": "cancelled" } }],
+                "Fill it.": [says("With "), "wait_for_cancel", { "end": { "stopReason": "cancelled" } }],
                 "Slowly now.": [{ "update": answers("slow", "Very well.") }, { "wait": 1500 }, ends()],
             },
         });
@@ -819,5 +824,103 @@ fn a_session_that_was_not_read_can_be_archived_and_is_read_when_it_is_opened() {
     follow(&mut desk, json!(id));
     desk.wait_until(|desk| desk.messages(&id).len() == 2);
     assert_eq!(sources(&mut desk, &id), [json!(["load", false, false])]);
+    desk.close();
+}
+
+/// Waits until the chat was looked through at least twice more.
+fn wait_for_two_reads(desk: &mut Desk, home: &Home, id: &str) {
+    let before = home.times_read(id);
+    desk.wait_until(|_| home.times_read(id) >= before + 3);
+}
+
+#[test]
+fn a_turn_of_jdesk_is_there_once_however_it_was_sent_and_however_it_ended() {
+    let home = Home::new();
+    home.write(&[session("claude", "Pond", &home.folder(), 3)]);
+    let mut desk = home.open();
+    refresh(&mut desk);
+    let id = open_chat_of(&mut desk, "Pond");
+    follow(&mut desk, json!(id));
+    let mut all = vec![
+        "user: How deep is it?".to_string(),
+        "agent: Pond is two metres deep.".to_string(),
+    ];
+    let wait = |desk: &mut Desk| {
+        desk.wait_for_chat(&id, |chat| {
+            chat["state"] == "idle" && chat["queue"] == json!([])
+        });
+    };
+    let mut check = |desk: &mut Desk, new: &[&str]| {
+        all.extend(new.iter().map(|text| text.to_string()));
+        wait_for_two_reads(desk, &home, "Pond");
+        assert_eq!(desk.messages(&id), all);
+        assert_eq!(sources(desk, &id).len(), 2);
+    };
+
+    send(&mut desk, &id, "And the other end?");
+    wait(&mut desk);
+    // The second one waits in the queue.
+    send(&mut desk, &id, "Slowly now.");
+    send(&mut desk, &id, "And the middle?");
+    wait(&mut desk);
+    send(&mut desk, &id, "/depth");
+    wait(&mut desk);
+    let sign_in = desk.helper.sign_in();
+    let image = include_bytes!("../../../ui/static/icon-192.png");
+    let uploaded = desk.helper.upload(&sign_in, image);
+    let uploaded: Value = serde_json::from_str(&uploaded.body).unwrap();
+    let file = json!({ "hash": uploaded["hash"], "name": "a.png", "mime_type": "image/png", "size": image.len() });
+    let with_image = json!({ "chat_id": id, "text": "What is on it?", "attachments": [file] });
+    desk.client.result("chat.prompt", with_image);
+    wait(&mut desk);
+    let sent = [
+        "user: And the other end?",
+        "agent: One metre.",
+        "user: Slowly now.",
+        "agent: Very well.",
+        "user: And the middle?",
+        "agent: Three metres.",
+        "user: /depth",
+        "agent: Two metres.",
+        "user: What is on it?",
+        "thought: A picture.",
+        "agent: A heron.",
+    ];
+    check(&mut desk, &sent);
+
+    let cancel = |desk: &mut Desk, text: &str| {
+        send(desk, &id, text);
+        desk.wait_until(|desk| {
+            desk.messages(&id)
+                .last()
+                .is_some_and(|last| last.contains(text) || last == "agent: With ")
+        });
+        let running = |desk: &mut Desk| {
+            desk.rows(&id, "turn")
+                .into_iter()
+                .find(|turn| turn["status"] == "running")
+        };
+        desk.wait_until(|desk| running(desk).is_some());
+        let turn = running(desk).unwrap();
+        desk.client.result(
+            "chat.cancel",
+            json!({ "chat_id": id, "turn_id": turn["id"] }),
+        );
+    };
+    cancel(&mut desk, "Fill it.");
+    wait(&mut desk);
+    cancel(&mut desk, "Drain it.");
+    wait(&mut desk);
+    check(
+        &mut desk,
+        &["user: Fill it.", "agent: With ", "user: Drain it."],
+    );
+    // What Claude writes after a cancelled turn, once the session is opened again.
+    let mut pond = home.session("Pond");
+    let updates = pond["updates"].as_array_mut().unwrap();
+    updates.push(asks("mark", "[Request interrupted by user]"));
+    updates.push(answers("filler", "No response requested."));
+    home.write(&[pond]);
+    check(&mut desk, &[]);
     desk.close();
 }

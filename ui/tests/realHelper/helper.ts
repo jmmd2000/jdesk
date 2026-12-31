@@ -148,6 +148,16 @@ export class RealHelper {
     writeFileSync(openSessions(this.parent), JSON.stringify(ids.map(sessionId => ({ pid: 1, sessionId }))));
   }
 
+  /** How often an agent has read this session without opening it. */
+  countReads(sessionID: string): number {
+    try {
+      const lines = readFileSync(path.join(this.home, "reads.txt"), "utf8").split("\n");
+      return lines.filter(line => line === sessionID).length;
+    } catch {
+      return 0;
+    }
+  }
+
   readLog(): string {
     try {
       return readFileSync(path.join(this.data, "logs/helper.log"), "utf8");

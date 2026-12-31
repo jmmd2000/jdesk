@@ -244,6 +244,33 @@ impl Agent {
             .is_some_and(|session| session.is_locked)
     }
 
+    /// In a session of another program, each message has an ID. It is the same as the turn runs and in the history, as with
+    /// the real agents. A run of pieces of one kind is one message.
+    fn with_message_ids(&self, mut steps: Vec<Step>) -> Vec<Step> {
+        let mut turn = None;
+        self.heard(|heard| turn = heard.memory.as_ref().map(|_| heard.turns + 1));
+        let Some(turn) = turn else {
+            return steps;
+        };
+        let mut number = 0;
+        let mut last_kind = Value::Null;
+        for step in &mut steps {
+            let Step::Update(update) = step else {
+                continue;
+            };
+            let kind = update["sessionUpdate"].clone();
+            if kind != last_kind {
+                number += 1;
+            }
+            let is_message = kind == "agent_message_chunk" || kind == "agent_thought_chunk";
+            if is_message && update["messageId"].is_null() {
+                update["messageId"] = json!(format!("said-{}-{turn}-{number}", std::process::id()));
+            }
+            last_kind = kind;
+        }
+        steps
+    }
+
     /// Adds a turn that has ended to what the agent knows of the session, and saves that as the whole session.
     fn save_turn(&self, session_id: &Value, prompt: &Value, steps: &[Step]) {
         let mut memory = None;
@@ -405,6 +432,7 @@ impl Agent {
             return;
         };
         self.heard(|heard| heard.is_cancelled = false);
+        let steps = self.with_message_ids(steps);
         let agent = Arc::clone(self);
         let (session_id, prompt) = (params["sessionId"].clone(), params["prompt"].clone());
         thread::spawn(move || {

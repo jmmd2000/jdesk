@@ -122,7 +122,9 @@ A session holds the turns of jdesk and those of other programs. jdesk's own were
 
 - An agent gives a message and a tool call the same ID in a history as it did in the turn. A prompt with everything up to the next one is jdesk's own when one of its IDs is that of a recorded row.
 - Antigravity's IDs only count the steps of a session. There the text has to be the same too.
-- A turn that was cancelled may have no ID in the history. It goes by the text of its prompt.
+- A turn that was cancelled may have no ID in the history. It goes by what was typed in its prompt.
+- Claude writes `[Request interrupted by user]` after a cancelled turn, and `No response requested.` once the session is opened again. After a turn of jdesk's these are left out. `marks_cancel` and `fills_gap` of the agent trait know them.
+- A history that ends with the prompt jdesk sent last, and no answer, is left for a later read. The agent may still be writing the turn down.
 
 `segment.read_cursor` of a `live` segment is the place up to which the session is known. What is new goes in a `read` segment after it, and the next prompt starts another `live` one. The thread shows no line between them.
 

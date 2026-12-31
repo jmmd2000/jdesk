@@ -214,6 +214,10 @@ impl Agent for AntigravityAgent {
         self.standard.marks_cancel(prompt)
     }
 
+    fn fills_gap(&self, reply: &str) -> bool {
+        self.standard.fills_gap(reply)
+    }
+
     fn skill_folders(&self) -> &[&'static str] {
         SKILL_FOLDERS
     }

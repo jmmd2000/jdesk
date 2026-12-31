@@ -15,6 +15,12 @@ function writeSession(helper: RealHelper, session: Session): void {
   helper.writeUsualScript({ prompts, reads_sessions: ["claude"], sessions: [session] });
 }
 
+/** The chat on screen is looked through every two seconds. The first of three may have begun before this, so two are whole. */
+async function expectTwoMoreReads(helper: RealHelper, sessionID: string): Promise<void> {
+  const before = helper.countReads(sessionID);
+  await expect.poll(() => helper.countReads(sessionID), { timeout: 20_000 }).toBeGreaterThanOrEqual(before + 3);
+}
+
 test("a chat from a terminal grows on screen, goes on in its own session once that is closed there, and then in a copy", async ({ page, helper }) => {
   const session = lakeSession(helper, "claude");
   writeSession(helper, session);
@@ -36,9 +42,12 @@ test("a chat from a terminal grows on screen, goes on in its own session once th
   await expect(notice).toBeVisible();
   helper.setOpenSessions([]);
   await notice.getByRole("button", { name: "Try again" }).click();
-  await expect(page.getByText("Two metres.")).toBeVisible();
-  await expect(page.locator(".segment")).toHaveCount(1);
+  await expect(page.getByText("Two metres.").first()).toBeVisible();
   await expectIdle(page);
+  await expectTwoMoreReads(helper, "lake");
+  await expect(page.locator(".prompt")).toHaveText(["How deep is the lake?", "In winter too?", "And at the reeds?"]);
+  await expect(page.getByText("Two metres.")).toHaveCount(1);
+  await expect(page.locator(".segment")).toHaveCount(1);
 
   await page.getByRole("button", { name: "Chat menu" }).click();
   await page.getByRole("menuitem", { name: "Continue in a copy" }).click();
