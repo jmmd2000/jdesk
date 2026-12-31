@@ -9,6 +9,8 @@
   import TurnStatus from "./TurnStatus.svelte";
 
   let { items }: { items: ThreadItem[] } = $props();
+
+  const statusLabels = { working: "Working", stalled: "Stalled", stopping: "Stopping" };
 </script>
 
 {#each items as item (item.key)}
@@ -29,7 +31,7 @@
     {:else if item.type === "runningTool"}
       <div class="box"><ToolRow toolCall={item.toolCall} /></div>
     {:else if item.type === "working"}
-      <TurnStatus label={item.isStalled ? "Stalled" : "Working"} startedAt={item.startedAt} tone={item.isStalled ? "warning" : "accent"} />
+      <TurnStatus label={statusLabels[item.status]} startedAt={item.startedAt} tone={item.status === "stalled" ? "warning" : "accent"} />
     {:else if item.status === "failed"}
       <Notice title="The turn failed">{item.error}</Notice>
     {:else}

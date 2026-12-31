@@ -11,7 +11,7 @@ export type ThreadItem =
   | { type: "thoughts"; key: string; thoughts: string[] }
   | { type: "tools"; key: string; toolCalls: ToolCallRow[]; subagentCount: number }
   | { type: "runningTool"; key: string; toolCall: ToolCallRow }
-  | { type: "working"; key: string; startedAt: number; isStalled: boolean }
+  | { type: "working"; key: string; startedAt: number; status: "working" | "stalled" | "stopping" }
   | { type: "ending"; key: string; status: "cancelled" | "cut_short" | "failed"; error: string | null };
 
 /** The rows of one turn that are loaded. A turn cut by the edge of a page has only its later ones. */
@@ -65,7 +65,15 @@ function isRunning(toolCall: ToolCallRow): boolean {
   return toolCall.ended_at === null;
 }
 
-function turnItems({ id, turn, messages, toolCalls }: LoadedTurn): ThreadItem[] {
+/** What a running turn says about itself. A call in progress has its own clock, so nothing more is said. */
+function runningStatus(turn: TurnRow, hasRunningCall: boolean, isStopping: boolean): ThreadItem[] {
+  const item = { type: "working", key: `${turn.id}-end`, startedAt: turn.started_at } as const;
+  if (isStopping) return [{ ...item, status: "stopping" }];
+  if (turn.stalled) return [{ ...item, status: "stalled" }];
+  return hasRunningCall ? [] : [{ ...item, status: "working" }];
+}
+
+function turnItems({ id, turn, messages, toolCalls }: LoadedTurn, isStopping: boolean): ThreadItem[] {
   // A subagent's own messages and calls are counted, not drawn.
   const items = messageItems(messages.filter(message => message.subagent_id === null));
   const ownCalls = toolCalls.filter(toolCall => toolCall.subagent_id === null);
@@ -78,11 +86,8 @@ function turnItems({ id, turn, messages, toolCalls }: LoadedTurn): ThreadItem[] 
   for (const toolCall of running) items.push({ type: "runningTool", key: toolCall.id, toolCall });
 
   if (!turn || turn.status === "ended") return items;
-  if (turn.status === "running") {
-    if (running.length === 0 || turn.stalled) items.push({ type: "working", key: `${id}-end`, startedAt: turn.started_at, isStalled: turn.stalled });
-  } else {
-    items.push({ type: "ending", key: `${id}-end`, status: turn.status, error: turn.error });
-  }
+  if (turn.status === "running") items.push(...runningStatus(turn, running.length > 0, isStopping));
+  else items.push({ type: "ending", key: `${id}-end`, status: turn.status, error: turn.error });
   return items;
 }
 
@@ -95,9 +100,10 @@ function segmentItem(segment: SegmentRow, segments: SegmentRow[]): ThreadItem[] 
 
 /**
  * Turns a chat's rows into what the thread draws, oldest first. `hasOlder` is true while older rows are not loaded. The line of
- * the oldest segment then waits, because the segment may start further up.
+ * the oldest segment then waits, because the segment may start further up. `isStopping` is true from the click on
+ * Stop until the turn has ended.
  */
-export function buildThread(rows: ChatRows, hasOlder: boolean): ThreadItem[] {
+export function buildThread(rows: ChatRows, hasOlder: boolean, isStopping = false): ThreadItem[] {
   const segments = rows.segments.filter(segment => !segment.hidden);
   const hiddenIDs = new Set(rows.segments.filter(segment => segment.hidden).map(segment => segment.id));
   const items: ThreadItem[] = [];
@@ -111,7 +117,7 @@ export function buildThread(rows: ChatRows, hasOlder: boolean): ThreadItem[] {
       const mayStartFurtherUp = hasOlder && index === 0;
       if (!mayStartFurtherUp) items.push(...segmentItem(segment, segments));
     }
-    items.push(...turnItems(loaded));
+    items.push(...turnItems(loaded, isStopping));
   });
   return items;
 }

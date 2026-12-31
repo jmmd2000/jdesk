@@ -10,6 +10,9 @@
   --text-secondary: light-dark(oklch(0.43 0.012 270), oklch(0.74 0.008 270));
   --text-tertiary: light-dark(oklch(0.55 0.01 270), oklch(0.6 0.008 270));
   --accent: light-dark(oklch(0.52 0.19 268), oklch(0.72 0.14 272));
+  --accent-ring: light-dark(oklch(0.52 0.19 268 / 0.14), oklch(0.72 0.14 272 / 0.2));
+  --primary: light-dark(oklch(0.24 0.012 270), oklch(0.93 0.004 270));
+  --on-primary: light-dark(oklch(0.985 0.002 270), oklch(0.18 0.006 270));
   --warning: light-dark(oklch(0.66 0.15 62), oklch(0.78 0.14 72));
   --hills: light-dark(oklch(0.8 0.008 270), oklch(0.36 0.01 270));
 

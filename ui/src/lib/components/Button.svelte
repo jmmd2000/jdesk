@@ -2,8 +2,8 @@
   import type { HTMLButtonAttributes } from "svelte/elements";
 
   interface Props extends HTMLButtonAttributes {
-    /** A quiet button has no border until the pointer is on it. */
-    variant?: "plain" | "quiet";
+    /** The primary button is the one that is expected. A quiet button has no border until the pointer is on it. */
+    variant?: "plain" | "primary" | "quiet";
     /** As wide as it is high, for a button that holds one icon. */
     isSquare?: boolean;
   }
@@ -45,6 +45,24 @@
     &:active:enabled {
       transform: translateY(1px);
       box-shadow: none;
+    }
+
+    &:disabled {
+      opacity: 0.5;
+    }
+
+    &.primary {
+      border-color: transparent;
+      background: var(--primary);
+      color: var(--on-primary);
+
+      & :global(svg) {
+        color: inherit;
+      }
+
+      &:hover:enabled {
+        border-color: transparent;
+      }
     }
 
     &.quiet {

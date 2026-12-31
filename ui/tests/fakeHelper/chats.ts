@@ -404,7 +404,7 @@ function saveChat(record: FakeRecord, chat: FakeChat, now: number): void {
     });
     segment.turns.forEach((turn, turnIndex) => {
       // A running turn started a moment ago, so its clock shows a short time.
-      const startedAt = turn.status === "running" ? now - 42_000 : now - segment.age;
+      const startedAt = turn.status === "running" ? now - 42_000 : now - segment.age + turnIndex * minute;
       position = saveTurn(record, { chatID: chat.id, agent: segment.agent, segmentID, turnID: `${segmentID}-turn-${turnIndex}`, position, startedAt }, turn);
     });
   });

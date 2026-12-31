@@ -49,7 +49,7 @@ function groupByState(chats: ChatRow[], now: number): ChatGroup[] {
   const settled = chats.filter(chat => chat.state === "idle");
   return [
     { key: "needs-you", label: "Needs you", needsAnswer: true, isCounted: true, chats: chats.filter(isWaitingForAnswer) },
-    { key: "working", label: "Working", needsAnswer: false, isCounted: true, chats: chats.filter(chat => chat.state === "working") },
+    { key: "working", label: "Working", needsAnswer: false, isCounted: true, chats: chats.filter(chat => chat.state === "working" || chat.state === "stopping") },
     { key: "today", label: "Today", needsAnswer: false, isCounted: false, chats: settled.filter(chat => isToday(chat.last_activity_at, now)) },
     { key: "earlier", label: "Earlier", needsAnswer: false, isCounted: false, chats: settled.filter(chat => !isToday(chat.last_activity_at, now)) },
   ];

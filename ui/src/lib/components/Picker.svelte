@@ -1,0 +1,88 @@
+<script lang="ts">
+  import type { Snippet } from "svelte";
+  import Icon from "./Icon.svelte";
+  import Menu, { type MenuItem } from "./Menu.svelte";
+
+  interface Props {
+    /** What the button does, for a screen reader. */
+    label: string;
+    menuLabel: string;
+    items: MenuItem[];
+    side?: "below" | "above";
+    size?: "small" | "medium";
+    children: Snippet;
+  }
+
+  /** A button that shows the current choice and opens a menu of the others. */
+  let { label, menuLabel, items, side, size = "small", children }: Props = $props();
+
+  let isOpen = $state(false);
+  let button: HTMLButtonElement;
+
+  function close(): void {
+    isOpen = false;
+    button.focus();
+  }
+
+  function closeFromOutside(event: PointerEvent): void {
+    const isInside = event.target instanceof Node && button.parentElement?.contains(event.target);
+    if (!isInside) isOpen = false;
+  }
+</script>
+
+<svelte:window onpointerdown={closeFromOutside} />
+
+<div class={["picker", size]}>
+  <button type="button" aria-haspopup="menu" aria-expanded={isOpen} aria-label={label} bind:this={button} onclick={() => (isOpen = !isOpen)}>
+    {@render children()}<Icon name="down" size={14} />
+  </button>
+  {#if isOpen}<Menu label={menuLabel} {items} {side} {close} />{/if}
+</div>
+
+<style>
+  .picker {
+    position: relative;
+
+    & > button {
+      height: 24px;
+      padding: 0 4px 0 6px;
+      border-radius: var(--radius-tiny);
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 12px;
+      font-weight: 500;
+      white-space: nowrap;
+      transition: background-color 120ms var(--ease);
+
+      & :global(svg) {
+        color: var(--text-tertiary);
+      }
+
+      &:hover,
+      &[aria-expanded="true"] {
+        background: var(--fill);
+      }
+
+      @media (width < 720px) {
+        height: 44px;
+        padding: 0 8px;
+        font-size: 13px;
+      }
+    }
+
+    &.medium > button {
+      height: 26px;
+      padding: 0 8px;
+      border-radius: var(--radius-small);
+      gap: 6px;
+      font-size: 13px;
+      color: var(--text-secondary);
+
+      @media (width < 720px) {
+        height: 44px;
+        padding: 0 10px;
+      }
+    }
+  }
+</style>

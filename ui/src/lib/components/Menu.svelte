@@ -4,15 +4,15 @@
   export type MenuItem =
     | { type: "heading"; label: string }
     | { type: "line" }
-    | { type: "choice"; label: string; isChosen: boolean; choose: () => void }
+    | { type: "choice"; label: string; isChosen: boolean; note?: string; isDisabled?: boolean; choose: () => void }
     | { type: "action"; label: string; icon: IconName; isDisabled: boolean; run: () => void };
 </script>
 
 <script lang="ts">
   import Icon from "./Icon.svelte";
 
-  /** Arrow keys move, Escape closes. The menu sits under the element it is put in, which needs a position. */
-  let { label, items, close }: { label: string; items: MenuItem[]; close: () => void } = $props();
+  /** Arrow keys move, Escape closes. The menu sits under or over the element it is put in, which needs a position. */
+  let { label, items, side = "below", close }: { label: string; items: MenuItem[]; side?: "below" | "above"; close: () => void } = $props();
 
   function focusFirst(menu: HTMLElement): void {
     menu.querySelector<HTMLElement>("button:enabled")?.focus();
@@ -38,17 +38,17 @@
   }
 </script>
 
-<div class="menu" role="menu" aria-label={label} tabindex="-1" onkeydown={handleKey} {@attach focusFirst}>
+<div class={["menu", side]} role="menu" aria-label={label} tabindex="-1" onkeydown={handleKey} {@attach focusFirst}>
   {#each items as item, index (index)}
     {#if item.type === "heading"}
       <h3>{item.label}</h3>
     {:else if item.type === "line"}
       <hr />
     {:else if item.type === "choice"}
-      <button type="button" role="menuitemradio" aria-checked={item.isChosen} onclick={() => handleClick(item.choose)}>
+      <button type="button" role="menuitemradio" aria-checked={item.isChosen} disabled={item.isDisabled} onclick={() => handleClick(item.choose)}>
         <span class="check"
           >{#if item.isChosen}<Icon name="check" />{/if}</span
-        >{item.label}
+        >{item.label}{#if item.note}<small>{item.note}</small>{/if}
       </button>
     {:else}
       <button type="button" role="menuitem" disabled={item.isDisabled} onclick={() => handleClick(item.run)}><Icon name={item.icon} />{item.label}</button>
@@ -60,7 +60,6 @@
   .menu {
     position: absolute;
     z-index: 4;
-    top: calc(100% + 4px);
     left: 0;
     width: 208px;
     padding: 4px;
@@ -70,6 +69,14 @@
     box-shadow: var(--shadow-medium);
     outline: none;
     animation: land 160ms var(--ease);
+
+    &.below {
+      top: calc(100% + 4px);
+    }
+
+    &.above {
+      bottom: calc(100% + 4px);
+    }
   }
 
   h3 {
@@ -117,6 +124,12 @@
     width: 16px;
     height: 16px;
     display: grid;
+  }
+
+  small {
+    margin-left: auto;
+    font-size: 12px;
+    color: var(--text-tertiary);
   }
 
   hr {

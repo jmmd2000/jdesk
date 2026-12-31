@@ -24,7 +24,7 @@
   {:else if chat.state === "question"}
     <Badge needsAnswer>Answer</Badge>
   {:else}
-    <Badge>Working</Badge>
+    <Badge>{chat.state === "stopping" ? "Stopping" : "Working"}</Badge>
   {/if}
   {#if hasTwoLines}<small>{chatPlace(chat, helper.rows.findProject(chat.project_id))}</small>{/if}
 </a>

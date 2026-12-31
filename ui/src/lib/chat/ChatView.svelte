@@ -1,9 +1,9 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
   import { buildThread } from "$lib/chats/thread";
-  import { agentNames } from "$lib/chats/labels";
   import Button from "$lib/components/Button.svelte";
   import Notice from "$lib/components/Notice.svelte";
+  import ChatComposer from "$lib/composer/ChatComposer.svelte";
   import { helper } from "$lib/helper.svelte";
   import type { ChatRow } from "$lib/messages/rows";
   import Thread from "./Thread.svelte";
@@ -17,7 +17,7 @@
 
   const history = $derived(helper.rows.findHistory(chat.id));
   const hasOlder = $derived(history?.before !== null);
-  const items = $derived(history?.status === "ready" ? buildThread(helper.rows.chatRows(chat.id), hasOlder) : []);
+  const items = $derived(history?.status === "ready" ? buildThread(helper.rows.chatRows(chat.id), hasOlder, chat.state === "stopping") : []);
 
   let scroller: HTMLElement;
   let scrollerHeight = $state(0);
@@ -80,9 +80,7 @@
     {#if chat.last_error}<div class="error"><Notice title="The agent didn't start">{chat.last_error}</Notice></div>{/if}
   </div>
 </div>
-<div class="composer">
-  <textarea disabled aria-label="Message" placeholder="Message {chat.agent ? agentNames[chat.agent] : ''}"></textarea>
-</div>
+<ChatComposer {chat} />
 
 <style>
   .scroller {
@@ -108,37 +106,5 @@
 
   .error {
     margin-top: 12px;
-  }
-
-  .composer {
-    flex: none;
-    padding: 12px 24px 20px;
-
-    @media (width < 720px) {
-      padding: 12px 16px 16px;
-    }
-  }
-
-  textarea {
-    display: block;
-    width: 100%;
-    max-width: 800px;
-    height: 92px;
-    padding: 12px 14px;
-    border: 1px solid var(--border-strong);
-    border-radius: var(--radius-large);
-    background: var(--background);
-    box-shadow: var(--shadow-medium);
-    resize: none;
-
-    &::placeholder {
-      color: var(--text-tertiary);
-    }
-
-    @media (width < 720px) {
-      height: 56px;
-      padding: 15px 14px;
-      font-size: 16px;
-    }
   }
 </style>

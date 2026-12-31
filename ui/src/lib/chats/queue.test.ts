@@ -1,0 +1,38 @@
+import { expect, test } from "vitest";
+import type { ChatRows } from "$lib/data/rowStore";
+import type { TurnRow } from "$lib/messages/rows";
+import { chatRow } from "$lib/messages/testRows";
+import { waitingMessages } from "./queue";
+
+const queue = [
+  { id: "a", text: "First" },
+  { id: "b", text: "Second" },
+];
+
+function rowsWithTurns(...turns: Partial<TurnRow>[]): ChatRows {
+  const rows = turns.map((columns, index): TurnRow => ({ id: `turn-${index}`, change: 1, segment_id: "segment", status: "ended", stalled: false, error: null, started_at: index, ...columns }));
+  return {
+    segments: [{ id: "segment", change: 1, chat_id: "chat-1", position: 0, agent: "codex", hidden: false, options: null, started_at: 0 }],
+    turns: new Map(rows.map(turn => [turn.id, turn])),
+    ...{ messages: [], toolCalls: [], approvals: [], questions: [] },
+  };
+}
+
+test("a hold with no messages left shows nothing", () => {
+  expect(waitingMessages(chatRow({ queue_held: true }), rowsWithTurns())).toBeNull();
+});
+
+test("messages wait in order while a turn runs, whatever the turn before did", () => {
+  const waiting = waitingMessages(chatRow({ queue, state: "working" }), rowsWithTurns({ status: "failed" }, { status: "running" }));
+  expect(waiting).toEqual({ isHeld: false, label: "Waiting to send", prompts: queue });
+});
+
+test("held messages name the end of this chat's newest turn", () => {
+  const rows = rowsWithTurns({ status: "cancelled", started_at: 9 }, { status: "failed", started_at: 5 }, { status: "cut_short", started_at: 20, segment_id: "another-chat" });
+  expect(waitingMessages(chatRow({ queue, queue_held: true }), rows)?.label).toBe("Held because the turn was cancelled");
+});
+
+test("a start that failed is the reason, and not the turn before it", () => {
+  const chat = chatRow({ queue, queue_held: true, last_error: "Not found" });
+  expect(waitingMessages(chat, rowsWithTurns({ status: "failed" }))?.label).toBe("Held because the agent didn't start");
+});
