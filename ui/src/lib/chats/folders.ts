@@ -34,3 +34,9 @@ export function folderGroups(projects: ProjectRow[], chats: ChatRow[], searchTex
 export function isFullPath(text: string): boolean {
   return text.startsWith("/") || text === "~" || text.startsWith("~/");
 }
+
+/** The project in a folder. A typed path can start with `~` or end with a slash. */
+export function findProjectAt(projects: ProjectRow[], folder: string): ProjectRow | undefined {
+  const plain = (path: string) => shortenPath(path).replace(/(?<=.)\/$/, "");
+  return projects.find(project => project.path !== null && plain(project.path) === plain(folder));
+}

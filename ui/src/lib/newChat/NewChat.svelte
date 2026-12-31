@@ -10,13 +10,14 @@
   import OptionPicker from "$lib/composer/OptionPicker.svelte";
   import type { NewMessage } from "$lib/data/helperActions";
   import { helper } from "$lib/helper.svelte";
-  import type { Agent } from "$lib/messages/rows";
+  import type { Agent, ProjectRow } from "$lib/messages/rows";
+  import NoteCard from "$lib/notes/NoteCard.svelte";
   import { FolderTrust } from "$lib/trust/folderTrust.svelte";
   import TrustQuestion from "$lib/trust/TrustQuestion.svelte";
   import FolderPicker from "./FolderPicker.svelte";
 
   /** `folder` is empty until one is picked, or taken from the newest chat. */
-  let { folder, chooseFolder }: { folder: string; chooseFolder: (folder: string) => void } = $props();
+  let { folder, project, chooseFolder }: { folder: string; project?: ProjectRow; chooseFolder: (folder: string) => void } = $props();
 
   const trust = new FolderTrust();
   let picked = $state.raw<PickedModel | null>(null);
@@ -24,6 +25,7 @@
   let pickedMode = $state<string | null>(null);
   let isFolderOpen = $state(false);
   let problem = $state<string | null>(null);
+  let removedNoteID = $state<string | null>(null);
 
   const agents = $derived(agentList.agents);
   const isAvailable = (agent: Agent | null | undefined) => agents.some(choice => choice.agent === agent && choice.is_available);
@@ -33,6 +35,9 @@
   const model = $derived(picked ? picked.model : (choice?.model ?? null));
   const effort = $derived(pickedEffort ?? choice?.effort ?? null);
   const mode = $derived(pickedMode ?? choice?.mode ?? null);
+
+  const latestNote = $derived(project && helper.rows.newestNote(candidate => candidate.project_id === project.id));
+  const note = $derived(latestNote?.id === removedNoteID ? undefined : latestNote);
 
   $effect(() => {
     if (helper.status === "ready") void loadAgents();
@@ -67,7 +72,7 @@
       isFolderOpen = true;
       return false;
     }
-    const chat = { folder, agent, model, effort, mode, ...message };
+    const chat = { folder, agent, model, effort, mode, note_id: note?.id ?? null, ...message };
     const chatID = await trust.run(folder, agent, () => helper.actions.startChat(chat));
     if (chatID === null) return false;
     await goto(resolve("/chat/[id]", { id: chatID }));
@@ -77,6 +82,7 @@
 
 <div class="start">
   <div class="where"><FolderPicker {folder} bind:isOpen={isFolderOpen} choose={pickFolder} /></div>
+  {#if note && project}<NoteCard {note} projectName={project.name} remove={() => (removedNoteID = note.id)} />{/if}
   <TrustQuestion {trust} />
   <Composer draftKey="new" placeholder="What should {agentNames[agent]} do?" commands={choice?.commands ?? []} {folder} hasFocus send={start} bind:problem>
     {#snippet pickers()}

@@ -29,6 +29,8 @@ interface NewChat extends NewMessage {
   model: string | null;
   effort: string | null;
   mode: string | null;
+  /** The note to send with the first message. */
+  note_id: string | null;
 }
 
 /** What the person using the app can ask the helper to do. Each one fails with a `RequestError` or a `ConnectionLostError`. */
