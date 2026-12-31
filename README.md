@@ -45,3 +45,7 @@ Run these from the repo root. `make <name>` runs the same command.
 ## Deployment
 
 jdesk is not deployed anywhere. It runs on the PC it is built on.
+
+## Docs
+
+- [System docs](docs/system/index.md): how it works, for people and agents.
