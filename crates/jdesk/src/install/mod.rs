@@ -2,11 +2,10 @@
 //!
 //! Each change is written to the record before it is made, so an install that stops half way can be undone.
 
-mod files;
+pub mod files;
 mod places;
 mod record;
 mod uninstall;
-mod windows;
 mod wsl_config;
 
 use std::fs;
@@ -16,20 +15,19 @@ use std::time::{Duration, Instant};
 
 use self::places::Places;
 use self::record::{Record, WslConfigEdit};
-use self::windows::{BackupFolder, Scripts};
 use crate::api::PAGE;
 use crate::command;
-use crate::config::ConfigError;
+use crate::config::{BACKUP_VARIABLE, ConfigError};
 use crate::control::{self, Request};
 use crate::environment_file;
 use crate::error::HelperError;
 use crate::hold::SERVICE;
 use crate::status::Status;
+use crate::windows::{self, BackupFolder, Scripts};
 
 pub use self::uninstall::uninstall;
 
 const UNIT: &str = include_str!("../../../../packaging/systemd/jdesk.service");
-const BACKUP_SETTING: &str = "JDESK_BACKUP";
 const SESSION_LIMIT: Duration = Duration::from_secs(30);
 const LOOK_EVERY: Duration = Duration::from_millis(200);
 
@@ -66,8 +64,11 @@ pub fn install(
     turn_linger_on(&places, &mut record)?;
 
     let scripts = Scripts::write_to(places.support.join("windows"))?;
-    if let Some(backup) = backup {
-        set_backup_folder(&backup, &scripts, &places, &mut record)?;
+    // A line of an earlier install would keep the settings from changing the folder.
+    let old_settings = files::read_if_present(&places.settings)?;
+    if let Some(backup) = &backup {
+        backup.create(&scripts)?;
+        remove_backup_setting(&places)?;
         if backup.shares_a_disk_with(&distribution, &scripts) {
             println!(
                 "Warning: the backup folder is on the same physical disk as WSL, so one disk failure would take both. To move it, run make install with a folder on another disk"
@@ -79,12 +80,22 @@ pub fn install(
 
     command::run("systemctl", &["--user", "restart", SERVICE])?;
     if !answers_within(&places.data, start_limit) {
+        // The previous program may know no other way to the folder.
+        if let Some(text) = old_settings {
+            files::write(&places.settings, &text)?;
+        }
         return Err(HelperError::DidNotStart {
             seconds: start_limit.as_secs(),
             way_back: way_back(&places),
         });
     }
     record.last_start_worked = true;
+    if let Some(backup) = backup {
+        record.backup_set = false;
+        let folder = backup.linux.display().to_string();
+        control::ask::<()>(&places.data, &Request::SetBackupFolder(folder.clone()))?;
+        println!("Backups go to {folder}, which only your Windows account can open");
+    }
     record.save(&places.record)?;
     println!("The helper is running. See it with: JDESK_INSTANCE=daily jdesk status");
     Ok(())
@@ -174,22 +185,14 @@ fn user_name() -> Result<String, HelperError> {
     std::env::var("USER").map_err(|_| HelperError::Config(ConfigError::Missing("USER")))
 }
 
-fn set_backup_folder(
-    backup: &BackupFolder,
-    scripts: &Scripts,
-    places: &Places,
-    record: &mut Record,
-) -> Result<(), HelperError> {
-    backup.create(scripts)?;
-    record.backup_set = true;
-    record.save(&places.record)?;
-
-    let folder = backup.linux.display().to_string();
+/// Takes the folder of an earlier install out of the service's settings.
+fn remove_backup_setting(places: &Places) -> Result<(), HelperError> {
     let settings = files::read_if_present(&places.settings)?.unwrap_or_default();
-    let settings = environment_file::with_setting(&settings, BACKUP_SETTING, Some(&folder));
-    files::write(&places.settings, &settings)?;
-    println!("Backups go to {folder}, which only your Windows account can open");
-    Ok(())
+    let settings = environment_file::with_setting(&settings, BACKUP_VARIABLE, None);
+    if settings.is_empty() {
+        return files::remove_if_present(&places.settings);
+    }
+    files::write(&places.settings, &settings)
 }
 
 fn turn_idle_shutdown_off(places: &Places, record: &mut Record) -> Result<(), HelperError> {

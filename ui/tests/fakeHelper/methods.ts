@@ -12,7 +12,7 @@ import { FakeOutside } from "./outside.ts";
 import type { FakeRecord } from "./record.ts";
 import { findText } from "./search.ts";
 import { listServers, readChatServers, removeServer, saveServer } from "./servers.ts";
-import { readSettings, saveSettings } from "./settings.ts";
+import { backUp, backupAccess, readSettings, saveSettings, setBackupFolder } from "./settings.ts";
 import { agentSetups } from "./setup.ts";
 import type { FakeTurns } from "./turns.ts";
 import { FakeSummaries } from "./summaries.ts";
@@ -46,6 +46,9 @@ type PartMethod =
   | "servers.remove"
   | "settings.get"
   | "settings.set"
+  | "backup.setFolder"
+  | "backup.run"
+  | "backup.access"
   | "agents.check";
 
 const done = {};
@@ -268,7 +271,17 @@ function partMethods(record: FakeRecord, turns: FakeTurns, news: News): Handlers
       news.settingsChanged();
       return done;
     },
-    "settings.get": () => readSettings(Date.now()),
+    "settings.get": () => readSettings(),
+    "backup.setFolder": ({ folder }) => {
+      const oldFolder = setBackupFolder(folder);
+      news.settingsChanged();
+      return { old_folder: oldFolder };
+    },
+    "backup.run": () => {
+      backUp(news.settingsChanged);
+      return done;
+    },
+    "backup.access": () => ({ others: backupAccess() }),
     "settings.set": ({ settings }) => {
       saveSettings(settings);
       news.settingsChanged();

@@ -26,7 +26,7 @@ pub trait Method {
 }
 
 /// Every method that the helper answers. One that is not in the list is an unknown one.
-pub const METHODS: [&str; 48] = [
+pub const METHODS: [&str; 51] = [
     HelloParams::NAME,
     ChatsListParams::NAME,
     ChatHistoryParams::NAME,
@@ -74,6 +74,9 @@ pub const METHODS: [&str; 48] = [
     ServersRemoveParams::NAME,
     SettingsGetParams::NAME,
     SettingsSetParams::NAME,
+    BackupSetFolderParams::NAME,
+    BackupRunParams::NAME,
+    BackupAccessParams::NAME,
     AgentsCheckParams::NAME,
 ];
 
@@ -178,6 +181,8 @@ pub enum ErrorCode {
     SessionGone,
     /// Summaries are off in the settings.
     SummariesOff,
+    /// The folder can't take the backups. The message says why.
+    BackupFolderRefused,
     /// Nothing was said in the chat, so there is nothing to sum up.
     NothingSaid,
     /// The chat is archived or another program runs it, so it takes no prompt.
@@ -622,12 +627,68 @@ pub struct BackupState {
     pub folder: String,
     /// False when it is inside the data folder, where one disk failure takes both.
     pub is_elsewhere: bool,
-    /// Null when there is no such folder now.
+    /// The environment variable that sets the folder, if one does.
+    pub variable: Option<&'static str>,
+    /// False when the folder is missing or its drive is gone. No backup is made then.
+    pub is_there: bool,
+    /// How much the backups take.
+    pub bytes: u64,
+    /// Null when the folder isn't there.
     pub free_bytes: Option<u64>,
     /// Null until the first backup.
     pub last_at: Option<i64>,
     /// Set when the last one failed.
     pub failed_at: Option<i64>,
+    /// Why it failed. Null too when it was before the helper's last start.
+    pub problem: Option<String>,
+    /// One is made now, or as soon as the helper gets to it.
+    pub is_running: bool,
+}
+
+/// Has the backups go to another folder, once it has passed the checks. It is made when it isn't there. The old one stays
+/// as it is.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct BackupSetFolderParams {
+    /// A Linux path or a Windows one, such as `D:\\jdesk`. Null for the folder inside the data folder.
+    pub folder: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+pub struct BackupSetFolderReply {
+    /// The folder that is no longer used. Null when it is the same one.
+    pub old_folder: Option<String>,
+}
+
+impl Method for BackupSetFolderParams {
+    const NAME: &'static str = "backup.setFolder";
+    type Reply = BackupSetFolderReply;
+}
+
+/// Makes a backup now, also with the daily one off. The reply comes at once.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct BackupRunParams {}
+
+impl Method for BackupRunParams {
+    const NAME: &'static str = "backup.run";
+    type Reply = Done;
+}
+
+/// Asks who else can open the backup folder, when it is on a Windows drive. Windows takes a moment to tell.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct BackupAccessParams {}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+pub struct BackupAccessReply {
+    /// The other Windows accounts. Null when that can't be told.
+    pub others: Option<Vec<String>>,
+}
+
+impl Method for BackupAccessParams {
+    const NAME: &'static str = "backup.access";
+    type Reply = BackupAccessReply;
 }
 
 impl Method for SettingsGetParams {

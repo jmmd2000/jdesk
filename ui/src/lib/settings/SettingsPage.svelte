@@ -51,7 +51,7 @@
         <LimitField label="Sleep after" unit="minutes" limit={saved.idle_minutes} most={minutesInWeek} change={idle_minutes => void helperSettings.change({ idle_minutes })} />
         <LimitField label="Awake at once" unit="chats" limit={saved.live_limit} most={20} change={live_limit => void helperSettings.change({ live_limit })} />
       </SettingsSection>
-      <BackupsSection backup={saved.backup} />
+      <BackupsSection chosen={saved.settings.backup} backup={saved.backup} />
     {/if}
   </div>
 </div>

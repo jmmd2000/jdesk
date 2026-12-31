@@ -70,6 +70,9 @@ fn main() {
     print_method::<ServersRemoveParams>(&config);
     print_method::<SettingsGetParams>(&config);
     print_method::<SettingsSetParams>(&config);
+    print_method::<BackupSetFolderParams>(&config);
+    print_method::<BackupRunParams>(&config);
+    print_method::<BackupAccessParams>(&config);
     print_method::<AgentsCheckParams>(&config);
     println!("}}\n");
 
@@ -171,6 +174,12 @@ fn main() {
     print_type::<Settings>(&config);
     print_type::<NewChatSettings>(&config);
     print_type::<SummarySettings>(&config);
+    print_type::<BackupSettings>(&config);
+    print_type::<BackupSetFolderParams>(&config);
+    print_type::<BackupSetFolderReply>(&config);
+    print_type::<BackupRunParams>(&config);
+    print_type::<BackupAccessParams>(&config);
+    print_type::<BackupAccessReply>(&config);
     print_type::<ChosenModel>(&config);
     print_type::<SharedMode>(&config);
     print_type::<AgentsCheckParams>(&config);

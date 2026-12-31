@@ -69,6 +69,23 @@ export class HelperActions {
     return reply.servers;
   }
 
+  /** Has the backups go to another folder, once the helper has checked it. Returns the old folder when it is another one. */
+  async setBackupFolder(folder: string | null): Promise<string | null> {
+    const reply = await this.client.request("backup.setFolder", { folder });
+    return reply.old_folder;
+  }
+
+  /** Has a backup made. The settings say when it runs and what went wrong. */
+  async backUp(): Promise<void> {
+    await this.client.request("backup.run", {});
+  }
+
+  /** The other Windows accounts that can open the backup folder, or null when that can't be told. */
+  async readBackupAccess(): Promise<string[] | null> {
+    const reply = await this.client.request("backup.access", {});
+    return reply.others;
+  }
+
   async listServers(): Promise<McpServer[]> {
     const reply = await this.client.request("servers.list", {});
     return reply.servers;

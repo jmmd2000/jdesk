@@ -20,10 +20,25 @@ const HIGHEST_LIVE_LIMIT: u32 = 20;
 pub struct Settings {
     pub new_chat: NewChatSettings,
     pub summaries: SummarySettings,
+    pub backup: BackupSettings,
     /// How many minutes a chat does nothing before it sleeps.
     pub idle_minutes: Option<u32>,
     /// How many chats may be awake at once.
     pub live_limit: Option<u32>,
+}
+
+/// The daily backup. Its folder is not among the settings, because it is checked before it is saved.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(default)]
+pub struct BackupSettings {
+    /// False when none is made by itself. The copy before a change to the database is always made.
+    pub is_on: bool,
+}
+
+impl Default for BackupSettings {
+    fn default() -> BackupSettings {
+        BackupSettings { is_on: true }
+    }
 }
 
 /// The summaries of chats.

@@ -52,6 +52,9 @@ export interface Methods {
   "servers.remove": { params: ServersRemoveParams; result: Done };
   "settings.get": { params: SettingsGetParams; result: SettingsGetReply };
   "settings.set": { params: SettingsSetParams; result: Done };
+  "backup.setFolder": { params: BackupSetFolderParams; result: BackupSetFolderReply };
+  "backup.run": { params: BackupRunParams; result: Done };
+  "backup.access": { params: BackupAccessParams; result: BackupAccessReply };
   "agents.check": { params: AgentsCheckParams; result: Done };
 }
 
@@ -655,12 +658,22 @@ export type BackupState = {
   folder: string;
   /** False when it is inside the data folder, where one disk failure takes both. */
   is_elsewhere: boolean;
-  /** Null when there is no such folder now. */
+  /** The environment variable that sets the folder, if one does. */
+  variable: string | null;
+  /** False when the folder is missing or its drive is gone. No backup is made then. */
+  is_there: boolean;
+  /** How much the backups take. */
+  bytes: number;
+  /** Null when the folder isn't there. */
   free_bytes: number | null;
   /** Null until the first backup. */
   last_at: number | null;
   /** Set when the last one failed. */
   failed_at: number | null;
+  /** Why it failed. Null too when it was before the helper's last start. */
+  problem: string | null;
+  /** One is made now, or as soon as the helper gets to it. */
+  is_running: boolean;
 };
 
 /** Replaces what the user has chosen. It counts at once. */
@@ -670,6 +683,7 @@ export type SettingsSetParams = { settings: Settings };
 export type Settings = {
   new_chat: NewChatSettings;
   summaries: SummarySettings;
+  backup: BackupSettings;
   /** How many minutes a chat does nothing before it sleeps. */
   idle_minutes: number | null;
   /** How many chats may be awake at once. */
@@ -693,6 +707,37 @@ export type SummarySettings = {
   model: ChosenModel;
   /** Whether a chat is summed up when it goes to sleep. */
   is_automatic: boolean;
+};
+
+/** The daily backup. Its folder is not among the settings, because it is checked before it is saved. */
+export type BackupSettings = {
+  /** False when none is made by itself. The copy before a change to the database is always made. */
+  is_on: boolean;
+};
+
+/**
+ * Has the backups go to another folder, once it has passed the checks. It is made when it isn't there. The old one stays
+ * as it is.
+ */
+export type BackupSetFolderParams = {
+  /** A Linux path or a Windows one, such as `D:\\jdesk`. Null for the folder inside the data folder. */
+  folder: string | null;
+};
+
+export type BackupSetFolderReply = {
+  /** The folder that is no longer used. Null when it is the same one. */
+  old_folder: string | null;
+};
+
+/** Makes a backup now, also with the daily one off. The reply comes at once. */
+export type BackupRunParams = Record<symbol, never>;
+
+/** Asks who else can open the backup folder, when it is on a Windows drive. Windows takes a moment to tell. */
+export type BackupAccessParams = Record<symbol, never>;
+
+export type BackupAccessReply = {
+  /** The other Windows accounts. Null when that can't be told. */
+  others: Array<string> | null;
 };
 
 export type ChosenModel = {
@@ -760,6 +805,7 @@ export type ErrorCode =
   | "turn_running"
   | "session_gone"
   | "summaries_off"
+  | "backup_folder_refused"
   | "nothing_said"
   | "read_only"
   | "internal";

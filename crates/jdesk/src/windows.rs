@@ -1,13 +1,14 @@
-//! Runs the scripts that change the Windows side.
+//! Runs the scripts that change the Windows side, for the installer and for the choice of a backup folder.
 
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use jdesk_store::{is_backup_content, is_daily_copy};
 
-use super::files;
 use crate::command;
 use crate::error::HelperError;
+use crate::install::files;
 
 /// The task's name in Task Scheduler.
 pub const TASK_NAME: &str = "jdesk helper";
@@ -22,33 +23,35 @@ const COMPARE_DISKS: &str = "compare-disks.ps1";
 const SCRIPTS: [(&str, &str); 6] = [
     (
         "start-wsl.js",
-        include_str!("../../../../packaging/windows/start-wsl.js"),
+        include_str!("../../../packaging/windows/start-wsl.js"),
     ),
     (
         REGISTER_START_TASK,
-        include_str!("../../../../packaging/windows/register-start-task.ps1"),
+        include_str!("../../../packaging/windows/register-start-task.ps1"),
     ),
     (
         REMOVE_START_TASK,
-        include_str!("../../../../packaging/windows/remove-start-task.ps1"),
+        include_str!("../../../packaging/windows/remove-start-task.ps1"),
     ),
     (
         REMOVE_TASK_FILES,
-        include_str!("../../../../packaging/windows/remove-task-files.ps1"),
+        include_str!("../../../packaging/windows/remove-task-files.ps1"),
     ),
     (
         CREATE_BACKUP_FOLDER,
-        include_str!("../../../../packaging/windows/create-backup-folder.ps1"),
+        include_str!("../../../packaging/windows/create-backup-folder.ps1"),
     ),
     (
         COMPARE_DISKS,
-        include_str!("../../../../packaging/windows/compare-disks.ps1"),
+        include_str!("../../../packaging/windows/compare-disks.ps1"),
     ),
 ];
 
 /// The scripts, written to a folder that Windows can read.
 pub struct Scripts {
     folder: PathBuf,
+    /// What the scripts are started with. `None` for this program's own.
+    environment: Option<HashMap<String, String>>,
 }
 
 impl Scripts {
@@ -56,7 +59,18 @@ impl Scripts {
         for (name, text) in SCRIPTS {
             files::write(&folder.join(name), text)?;
         }
-        Ok(Scripts { folder })
+        Ok(Scripts {
+            folder,
+            environment: None,
+        })
+    }
+
+    /// Only a program that knows of an open WSL session can start a Windows one, and the helper itself may not.
+    pub fn with_environment(self, environment: HashMap<String, String>) -> Scripts {
+        Scripts {
+            environment: Some(environment),
+            ..self
+        }
     }
 
     /// Registers the task that starts WSL and the helper at sign-in, and starts it now.
@@ -91,7 +105,8 @@ impl Scripts {
         Ok(())
     }
 
-    fn create_backup_folder(&self, folder: &str) -> Result<(), HelperError> {
+    /// Makes the folder if need be, and lets only the current Windows account open it.
+    pub fn create_backup_folder(&self, folder: &str) -> Result<(), HelperError> {
         self.run(CREATE_BACKUP_FOLDER, &["-Folder", folder])?;
         Ok(())
     }
@@ -108,7 +123,7 @@ impl Scripts {
             &path,
         ];
         all.extend(arguments);
-        command::run("powershell.exe", &all)
+        command::run_with("powershell.exe", &all, self.environment.as_ref())
     }
 }
 
@@ -167,8 +182,13 @@ impl BackupFolder {
     }
 }
 
+/// True for `D:\backups`, and false for a folder inside WSL, which Windows sees as `\\wsl.localhost\...`.
+pub fn is_on_a_drive(windows_path: &str) -> bool {
+    windows_path.as_bytes().get(1) == Some(&b':')
+}
+
 /// True for `D:\folder`. False for a whole drive, a relative path, a path with `..` and a path Windows can't use.
-fn is_folder_on_a_drive(path: &str) -> bool {
+pub fn is_folder_on_a_drive(path: &str) -> bool {
     let mut parts = path.split('\\');
     let drive = parts.next().unwrap_or_default();
     let is_drive = drive.len() == 2
@@ -184,7 +204,7 @@ fn is_folder_on_a_drive(path: &str) -> bool {
     is_drive && !folders.is_empty() && folders.iter().all(is_name)
 }
 
-fn holds_only_backups(folder: &Path) -> Result<bool, HelperError> {
+pub fn holds_only_backups(folder: &Path) -> Result<bool, HelperError> {
     for entry in fs::read_dir(folder).map_err(HelperError::io("list", folder))? {
         let path = entry.map_err(HelperError::io("list", folder))?.path();
         let name = path.file_name().and_then(|name| name.to_str());
@@ -196,11 +216,11 @@ fn holds_only_backups(folder: &Path) -> Result<bool, HelperError> {
     Ok(true)
 }
 
-fn windows_path(path: &Path) -> Result<String, HelperError> {
+pub fn windows_path(path: &Path) -> Result<String, HelperError> {
     command::run("wslpath", &["-w", &path.display().to_string()])
 }
 
-fn linux_path(path: &str) -> Result<PathBuf, HelperError> {
+pub fn linux_path(path: &str) -> Result<PathBuf, HelperError> {
     command::run("wslpath", &["-u", path]).map(PathBuf::from)
 }
 
@@ -227,5 +247,11 @@ mod tests {
         ] {
             assert!(!is_folder_on_a_drive(path), "{path} was accepted");
         }
+    }
+
+    #[test]
+    fn tells_a_drive_from_a_folder_inside_wsl() {
+        assert!(is_on_a_drive(r"D:\backups"));
+        assert!(!is_on_a_drive(r"\\wsl.localhost\Distro\home"));
     }
 }

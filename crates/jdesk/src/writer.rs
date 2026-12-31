@@ -1,5 +1,6 @@
 //! The thread that writes the record, and the news it sends to every client.
 
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::{Duration, Instant};
@@ -65,6 +66,10 @@ enum Command {
     },
     SaveSettings {
         settings: Settings,
+        reply: oneshot::Sender<Result<(), StoreError>>,
+    },
+    SetBackupFolder {
+        folder: Option<PathBuf>,
         reply: oneshot::Sender<Result<(), StoreError>>,
     },
     SaveProjectSummary {
@@ -220,6 +225,13 @@ impl Writer {
     pub async fn save_settings(&self, settings: Settings) -> Result<(), HelperError> {
         let (reply, saved) = oneshot::channel();
         self.send(Command::SaveSettings { settings, reply })?;
+        saved.await.map_err(|_| HelperError::WriterStopped)??;
+        Ok(())
+    }
+
+    pub async fn set_backup_folder(&self, folder: Option<PathBuf>) -> Result<(), HelperError> {
+        let (reply, saved) = oneshot::channel();
+        self.send(Command::SetBackupFolder { folder, reply })?;
         saved.await.map_err(|_| HelperError::WriterStopped)??;
         Ok(())
     }
@@ -415,6 +427,9 @@ impl Work {
             }
             Command::SaveSettings { settings, reply } => {
                 let _ = reply.send(self.database.save_settings(&settings));
+            }
+            Command::SetBackupFolder { folder, reply } => {
+                let _ = reply.send(self.database.set_backup_folder(folder.as_deref()));
             }
             Command::SaveProjectSummary { summary, reply } => {
                 let _ = reply.send(self.database.save_project_summary(&summary));

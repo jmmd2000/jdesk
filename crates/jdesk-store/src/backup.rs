@@ -141,7 +141,7 @@ pub fn run_daily_backup(
 }
 
 /// The dates of the daily copies in `directory`. A file with any other kind of name is left alone.
-fn daily_copies(directory: &Path) -> Result<Vec<Date>, StoreError> {
+pub(crate) fn daily_copies(directory: &Path) -> Result<Vec<Date>, StoreError> {
     let mut dates = Vec::new();
     for entry in fs::read_dir(directory).map_err(StoreError::io("list", directory))? {
         let path = entry.map_err(StoreError::io("list", directory))?.path();

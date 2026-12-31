@@ -81,6 +81,9 @@ The first message must be `hello`. After an error to it, the helper closes the s
 | `servers.remove`        | `server_id`                                                                                                 | Nothing                                                 |
 | `settings.get`          | None                                                                                                        | `settings`, `idle_minutes`, `live_limit`, `backup`      |
 | `settings.set`          | `settings`                                                                                                  | Nothing                                                 |
+| `backup.setFolder`      | `folder`                                                                                                    | `old_folder`                                            |
+| `backup.run`            | None                                                                                                        | Nothing                                                 |
+| `backup.access`         | None                                                                                                        | `others`                                                |
 | `agents.check`          | `agent`                                                                                                     | Nothing                                                 |
 
 - **Rows** come as `{ "table": "message", "row": { ... } }`. [Data model](data-model.md) lists the tables.
@@ -172,8 +175,11 @@ A folder is a full path, or one that starts with `~`.
 
 What the user has chosen for every window.
 
-- **`settings.get`** gives `settings` as they were saved, and the two limits that count now. A limit names the environment variable that sets it, and that variable wins over the settings. `backup` has the folder of the daily backup, its free space, and when the last one was made.
+- **`settings.get`** gives `settings` as they were saved, and the two limits that count now. A limit names the environment variable that sets it, and that variable wins over the settings. `backup` has the folder of the daily backup, how much is in it, its free space, when the last one was made and why it failed.
 - **`settings.set`** replaces them all and counts at once, also for the chats that are awake. A limit out of range gets `bad_params`. `settings.new_chat` is for the client: it puts it in `chat.start`, and the helper adds nothing to a chat by itself.
+- **`backup.setFolder`** has the backups go to another folder, once it has passed the checks. `folder` is a Linux path or a Windows one, and null is the one inside the data folder. A folder that can't be used gets `backup_folder_refused`, with the reason in words.
+- **`backup.run`** makes a backup, also with the daily one off. The reply comes at once. `is_running` in `settings.get` says how it goes, and `settings_changed` that it has started or ended.
+- **`backup.access`** gives the other Windows accounts that can open the folder. It is null when that can't be told.
 
 ### MCP servers
 
@@ -248,36 +254,37 @@ In `changes.since`, the client takes every page first, and then does this once f
 
 An error has a JSON-RPC number, a message in words and a stable `data.code`.
 
-| `data.code`          | Number | Meaning                                                                     |
-| -------------------- | ------ | --------------------------------------------------------------------------- |
-| `bad_request`        | -32600 | Not a JSON-RPC request                                                      |
-| `unknown_method`     | -32601 | No such method                                                              |
-| `bad_params`         | -32602 | A parameter is missing, unknown or out of range                             |
-| `internal`           | -32603 | The helper failed. Its log has the reason                                   |
-| `hello_first`        | -32000 | The first message was not `hello`. The socket closes                        |
-| `wrong_version`      | -32000 | The API versions differ. The text names both. It closes                     |
-| `not_signed_in`      | -32000 | The page secret is missing or wrong. It closes, and the user signs in again |
-| `unknown_chat`       | -32000 | No such chat                                                                |
-| `unknown_request`    | -32000 | No such approval or question                                                |
-| `agent_unavailable`  | -32000 | The agent can't be started on this PC                                       |
-| `option_refused`     | -32000 | The agent did not take the model, the effort level or the mode              |
-| `agent_failed`       | -32000 | The agent did not do what `agents.check` asked. The message has the reason  |
-| `folder_missing`     | -32000 | No such folder                                                              |
-| `folder_not_trusted` | -32000 | The folder would make the agent run something that has not been allowed     |
-| `folder_changed`     | -32000 | The folder's list is not the one that was shown                             |
-| `content_missing`    | -32000 | An attachment or the content of an artefact is not in the store             |
-| `unknown_artefact`   | -32000 | No such artefact, or no such version of it                                  |
-| `live_limit`         | -32000 | As many chats as may be awake are working                                   |
-| `low_memory`         | -32000 | Too little memory is free to start an agent                                 |
-| `not_running`        | -32000 | The work to cancel has ended                                                |
-| `already_answered`   | -32000 | The request has an answer, or its turn has ended                            |
-| `not_queued`         | -32000 | The prompt has left the queue                                               |
-| `preview_changed`    | -32000 | The text of the handover is not the one that was shown                      |
-| `turn_running`       | -32000 | The chat works or waits for an answer                                       |
-| `summaries_off`      | -32000 | Summaries are off in the settings                                           |
-| `nothing_said`       | -32000 | The chat has no message, so there is nothing to sum up                      |
-| `session_gone`       | -32000 | The agent no longer has the session from outside                            |
-| `read_only`          | -32000 | The chat is archived or another program runs it, so it takes no prompt      |
+| `data.code`             | Number | Meaning                                                                     |
+| ----------------------- | ------ | --------------------------------------------------------------------------- |
+| `bad_request`           | -32600 | Not a JSON-RPC request                                                      |
+| `unknown_method`        | -32601 | No such method                                                              |
+| `bad_params`            | -32602 | A parameter is missing, unknown or out of range                             |
+| `internal`              | -32603 | The helper failed. Its log has the reason                                   |
+| `hello_first`           | -32000 | The first message was not `hello`. The socket closes                        |
+| `wrong_version`         | -32000 | The API versions differ. The text names both. It closes                     |
+| `not_signed_in`         | -32000 | The page secret is missing or wrong. It closes, and the user signs in again |
+| `unknown_chat`          | -32000 | No such chat                                                                |
+| `unknown_request`       | -32000 | No such approval or question                                                |
+| `agent_unavailable`     | -32000 | The agent can't be started on this PC                                       |
+| `option_refused`        | -32000 | The agent did not take the model, the effort level or the mode              |
+| `agent_failed`          | -32000 | The agent did not do what `agents.check` asked. The message has the reason  |
+| `folder_missing`        | -32000 | No such folder                                                              |
+| `folder_not_trusted`    | -32000 | The folder would make the agent run something that has not been allowed     |
+| `folder_changed`        | -32000 | The folder's list is not the one that was shown                             |
+| `content_missing`       | -32000 | An attachment or the content of an artefact is not in the store             |
+| `unknown_artefact`      | -32000 | No such artefact, or no such version of it                                  |
+| `live_limit`            | -32000 | As many chats as may be awake are working                                   |
+| `low_memory`            | -32000 | Too little memory is free to start an agent                                 |
+| `not_running`           | -32000 | The work to cancel has ended                                                |
+| `already_answered`      | -32000 | The request has an answer, or its turn has ended                            |
+| `not_queued`            | -32000 | The prompt has left the queue                                               |
+| `preview_changed`       | -32000 | The text of the handover is not the one that was shown                      |
+| `turn_running`          | -32000 | The chat works or waits for an answer                                       |
+| `summaries_off`         | -32000 | Summaries are off in the settings                                           |
+| `backup_folder_refused` | -32000 | The folder can't take the backups. The message says why                     |
+| `nothing_said`          | -32000 | The chat has no message, so there is nothing to sum up                      |
+| `session_gone`          | -32000 | The agent no longer has the session from outside                            |
+| `read_only`             | -32000 | The chat is archived or another program runs it, so it takes no prompt      |
 
 ## Types
 

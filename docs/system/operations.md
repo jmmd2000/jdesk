@@ -53,11 +53,21 @@ Run this in a WSL terminal, as a normal user:
 make install BACKUP='X:\jdesk backup'
 ```
 
-`BACKUP` is a full Windows path to a folder that is new, empty or holds only jdesk's own backups. Put it on another physical disk from the one that holds WSL, and put that disk's drive letter in place of `X`. Two drive letters can be on one disk. The install warns when it can tell that the folder and WSL share a disk, and carries on. A later install without `BACKUP` keeps the folder already set. With none ever set, the backups stay inside the data folder.
+`BACKUP` is a full Windows path to a folder that is new, empty or holds only jdesk's own backups. Put it on another physical disk from the one that holds WSL, and put that disk's drive letter in place of `X`. Two drive letters can be on one disk. The install warns when it can tell that the folder and WSL share a disk, and carries on. It sets the folder on the [Settings](interface.md#settings) page, which can change it later. A later install without `BACKUP` keeps the folder already set. With none ever set, the backups stay inside the data folder.
 
 The install refuses while a chat is working, because it restarts the helper and that ends every agent. `jdesk status` shows which chats work.
 
 The WSL setting takes effect when WSL next starts: after `wsl --shutdown` in PowerShell, or after a restart of Windows.
+
+### The backup folder
+
+The Settings page turns the daily backup on and off, changes its folder and makes a backup at once.
+
+- **The folder** can be a Linux path or a Windows one, such as `D:\jdesk backup`. It has to be new, empty or hold only jdesk's own backups. It can't be inside the data folder. The page says why a folder is refused.
+- **On a Windows drive** only your own Windows account can open the folder from then on. The page and `jdesk status` say when another account can. Choosing the same folder again closes it.
+- **After a change** the next backup goes to the new folder in full. It is made within the hour, or at once with "Back up now". The old folder stays as it is, and its copies are no longer cleaned up.
+- **A drive that is gone** gets no backup, and nothing is written in another place. The page and `jdesk status` say so. The next backup after the drive is back goes there again.
+- **With the daily backup off** the copies that exist stay. The copy before an upgrade or a rebuild is still made, inside the data folder.
 
 ### Changes to the PC
 
@@ -67,13 +77,15 @@ The WSL setting takes effect when WSL next starts: after `wsl --shutdown` in Pow
 | The interface in `~/.local/lib/jdesk/interface`, with the one it replaced beside it as `interface.previous`                                 | Deletes both                                                                            |
 | The adapters in `~/.local/lib/jdesk/adapters`, with the ones they replaced beside them as `adapters.previous`. Each copy takes about 800 MB | Deletes both                                                                            |
 | The unit `~/.config/systemd/user/jdesk.service`                                                                                             | Stops the service and deletes the unit                                                  |
-| `JDESK_BACKUP` in `~/.config/jdesk/service.env`                                                                                             | Removes that line, and the file if nothing else is in it                                |
+| `JDESK_BACKUP` taken out of `~/.config/jdesk/service.env`, when `BACKUP` is given and an older install wrote it                             | Removes the line of an older install, and the file if nothing else is in it             |
 | Linger, which lets the user's services run with no terminal open                                                                            | Turns it off, if the install turned it on                                               |
 | The Windows task `jdesk helper`, with its script and log in `%LOCALAPPDATA%\jdesk`                                                          | Stops and removes the task and those files                                              |
 | `vmIdleTimeout=-1` under `[wsl2]` in the Windows user's `.wslconfig`, which turns off WSL's idle shutdown                                   | Takes the edit back and keeps later edits. Does nothing if the key was already negative |
 | `.wslconfig.before-jdesk`, a copy from before the first edit                                                                                | Deletes it, unless `.wslconfig` has other edits since                                   |
 | The backup folder, which only the owner's Windows account can open                                                                          | Leaves it, with the backups                                                             |
 | The installer's record and scripts in `~/.local/lib/jdesk`                                                                                  | Deletes them last                                                                       |
+
+An older install wrote `JDESK_BACKUP` for the service, and the Settings page can't change the folder while it is there. `make install BACKUP=…` takes it out and sets the folder on the page. When the new helper doesn't start, the line is put back for the previous program.
 
 The data in `~/.local/share/jdesk` stays after an uninstall.
 

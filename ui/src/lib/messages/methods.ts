@@ -1,6 +1,8 @@
 import type { z } from "zod";
 import type { Methods } from "$lib/generated/api";
 import {
+  backupAccessReply,
+  backupSetFolderReply,
   agentsListReply,
   artefactOpenReply,
   artefactsListReply,
@@ -84,6 +86,9 @@ export const replySchemas = {
   "servers.remove": doneReply,
   "settings.get": settingsGetReply,
   "settings.set": doneReply,
+  "backup.setFolder": backupSetFolderReply,
+  "backup.run": doneReply,
+  "backup.access": backupAccessReply,
   "agents.check": doneReply,
   "outside.refresh": outsideRefreshReply,
   "outside.read": outsideReadReply,

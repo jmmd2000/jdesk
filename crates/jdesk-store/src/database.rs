@@ -38,6 +38,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("migrations/0026_servers.sql"),
     include_str!("migrations/0027_summary_model.sql"),
     include_str!("migrations/0028_project_summary.sql"),
+    include_str!("migrations/0029_backup_folder.sql"),
 ];
 
 /// A single value the helper keeps about itself, in the `meta` table.
@@ -56,7 +57,7 @@ pub enum MetaKey {
 }
 
 impl MetaKey {
-    fn name(self) -> &'static str {
+    pub(crate) fn name(self) -> &'static str {
         match self {
             MetaKey::RunningSince => "running_since",
             MetaKey::LastCheckAt => "last_check_at",

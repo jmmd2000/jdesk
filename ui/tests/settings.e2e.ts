@@ -98,3 +98,31 @@ test("the summary of a project says what an update takes before it starts", asyn
   await expect(page).toHaveURL(/\/chat\//);
   expect(problems).toEqual([]);
 });
+
+test("the backup folder is changed once it passes the check, and a backup is made there", async ({ page }) => {
+  await openSettings(page);
+  const backups = page.getByRole("region", { name: "Backups" });
+  await backups.getByRole("switch", { name: "Daily backup" }).click();
+  await expect(backups.getByText("Off", { exact: true })).toBeVisible();
+  await backups.getByRole("switch", { name: "Daily backup" }).click();
+
+  await backups.getByRole("button", { name: "Change" }).click();
+  await backups.getByLabel("Folder").fill("/mnt/e/photos");
+  await backups.getByRole("button", { name: "Save" }).click();
+  await expect(backups.getByRole("alert")).toContainText("It holds other files");
+  await backups.getByLabel("Folder").fill("/mnt/e/shared/jdesk");
+  await backups.getByRole("button", { name: "Save" }).click();
+  await expect(backups.getByText("The old backups stay in")).toBeVisible();
+  await expect(backups.getByText("PC\\Keeper")).toBeVisible();
+  await expect(backups.getByText("None yet")).toBeVisible();
+  await expectNoSidewaysScroll(page);
+  await backups.getByRole("button", { name: "Back up now" }).click();
+  await expect(backups.getByText("Backing up")).toBeVisible();
+  await expect(backups.getByText("Today")).toBeVisible();
+
+  await backups.getByRole("button", { name: "Change" }).click();
+  await backups.getByLabel("Folder").fill("/mnt/f/gone");
+  await backups.getByRole("button", { name: "Save" }).click();
+  await expect(backups.getByText("No backup is made until it is back")).toBeVisible();
+  expect(problems).toEqual([]);
+});

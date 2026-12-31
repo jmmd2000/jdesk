@@ -6,14 +6,14 @@ use std::time::Duration;
 use axum::extract::ws::{CloseFrame, Message, WebSocket, close_code};
 use jdesk_core::api::{
     API_VERSION, ArtefactOpenParams, ArtefactSetScriptsParams, ArtefactsListParams,
-    ChangesSinceParams, ChatArtefactsParams, ChatChangesParams, ChatHistoryParams,
-    ChatHistoryReply, ChatServersParams, ChatServersReply, ChatSubagentsParams, ChatsListParams,
-    Done, ErrorBody, ErrorCode, ErrorData, ErrorMessage, HelloParams, HelloReply, HelperEvent,
-    HelperMessage, LayoutGetParams, LayoutGetReply, LayoutSetParams, METHODS, Method,
-    OutsideFollowParams, ProjectSummaryParams, ProjectUpdateCostParams, Protocol, ReplyMessage,
-    RequestID, RequestMessage, SearchFindParams, ServersListParams, ServersRemoveParams,
-    ServersSaveParams, SettingsGetParams, SettingsSetParams, SummaryWorkParams, UsageGetParams,
-    UsageGetReply,
+    BackupAccessParams, BackupRunParams, BackupSetFolderParams, ChangesSinceParams,
+    ChatArtefactsParams, ChatChangesParams, ChatHistoryParams, ChatHistoryReply, ChatServersParams,
+    ChatServersReply, ChatSubagentsParams, ChatsListParams, Done, ErrorBody, ErrorCode, ErrorData,
+    ErrorMessage, HelloParams, HelloReply, HelperEvent, HelperMessage, LayoutGetParams,
+    LayoutGetReply, LayoutSetParams, METHODS, Method, OutsideFollowParams, ProjectSummaryParams,
+    ProjectUpdateCostParams, Protocol, ReplyMessage, RequestID, RequestMessage, SearchFindParams,
+    ServersListParams, ServersRemoveParams, ServersSaveParams, SettingsGetParams,
+    SettingsSetParams, SummaryWorkParams, UsageGetParams, UsageGetReply,
 };
 use jdesk_core::record::{Layout, Patch, Table};
 use jdesk_store::ListPlace;
@@ -324,7 +324,11 @@ async fn call(
         ServersListParams::NAME | ServersSaveParams::NAME | ServersRemoveParams::NAME => {
             servers::call(api, request).await
         }
-        SettingsGetParams::NAME | SettingsSetParams::NAME => settings::call(api, request).await,
+        SettingsGetParams::NAME
+        | SettingsSetParams::NAME
+        | BackupSetFolderParams::NAME
+        | BackupRunParams::NAME
+        | BackupAccessParams::NAME => settings::call(api, request).await,
         LayoutGetParams::NAME => {
             let LayoutGetParams {} = params(request)?;
             let read = api.readers.read(|reader| reader.layout()).await;
@@ -532,6 +536,7 @@ fn number(code: ErrorCode) -> i32 {
         | ErrorCode::SessionGone
         | ErrorCode::SummariesOff
         | ErrorCode::NothingSaid
+        | ErrorCode::BackupFolderRefused
         | ErrorCode::ReadOnly => -32000,
     }
 }

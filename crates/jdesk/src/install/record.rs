@@ -14,7 +14,7 @@ pub struct Record {
     pub last_start_worked: bool,
     /// True when linger was off before the install.
     pub linger_turned_on: bool,
-    /// True when the installer wrote `JDESK_BACKUP`.
+    /// True when an older installer wrote `JDESK_BACKUP`.
     pub backup_set: bool,
     /// The edit to `.wslconfig`. `None` when the idle shutdown was already off.
     pub wsl_config: Option<WslConfigEdit>,

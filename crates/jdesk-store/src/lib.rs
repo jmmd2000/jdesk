@@ -3,6 +3,7 @@
 mod artefacts;
 mod backup;
 mod backup_content;
+mod backup_folder;
 #[cfg(test)]
 mod backup_size;
 mod content;

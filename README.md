@@ -23,7 +23,7 @@ The build is under way. The parts under In progress are not ready to use yet.
 - **Trusted folders:** a folder's hooks and MCP servers run only after a yes to the exact list.
 - **Artefacts:** each version of a file that an agent makes to be looked at is kept, and an HTML one is shown with no network.
 - **Projects:** chats are grouped by the git repo they work in.
-- **Backups:** the helper copies its database and its content files once a day, and the database before every change to its layout.
+- **Backups:** the helper copies its database and its content files once a day, to a folder you choose, and the database before every change to its layout. The daily copy can be turned off.
 - **Rebuild:** `jdesk rebuild` makes a chat's record again from the raw lines that its agent sent.
 - **Status:** `jdesk status` prints sizes, free space, the last backup, the chats that are awake and anything that needs attention.
 

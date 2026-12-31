@@ -461,6 +461,12 @@ impl Chats {
             .await
     }
 
+    /// What a Windows program is started with, by way of the WSL session that is open now.
+    pub fn windows_environment(&self) -> HashMap<String, String> {
+        let services = &self.services;
+        services.environment.for_agent(&services.session_file)
+    }
+
     /// The MCP servers of a chat. `None` when there is no such chat.
     pub async fn servers(&self, chat_id: &str) -> Result<Option<Vec<ChatServer>>, HelperError> {
         let id = chat_id.to_string();

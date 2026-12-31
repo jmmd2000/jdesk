@@ -205,7 +205,7 @@ export type NewChatSettings = z.infer<typeof newChatSettings>;
 const summarySettings = z.object({ is_on: z.boolean(), model: z.object({ agent, model: z.string().nullable() }), is_automatic: z.boolean() });
 export type SummarySettings = z.infer<typeof summarySettings>;
 
-const settings = z.object({ new_chat: newChatSettings, summaries: summarySettings, idle_minutes: z.number().nullable(), live_limit: z.number().nullable() });
+const settings = z.object({ new_chat: newChatSettings, summaries: summarySettings, backup: z.object({ is_on: z.boolean() }), idle_minutes: z.number().nullable(), live_limit: z.number().nullable() });
 export type Settings = z.infer<typeof settings>;
 
 /** The summaries that are asked for, with the one that is written now first, and the ones that were not written. */
@@ -246,9 +246,30 @@ export type UpdateCost = z.infer<typeof projectUpdateCostReply>;
 const limit = z.object({ value: z.number(), variable: z.string().nullable() });
 export type Limit = z.infer<typeof limit>;
 
-/** `free_bytes` is null when the folder isn't there, and `failed_at` is set when the last backup failed. */
-const backupState = z.object({ folder: z.string(), is_elsewhere: z.boolean(), free_bytes: z.number().nullable(), last_at: z.number().nullable(), failed_at: z.number().nullable() });
+/**
+ * - `variable`: the environment variable that sets the folder, if one does.
+ * - `is_there`: false when the folder is missing or its drive is gone. `free_bytes` is null then.
+ * - `failed_at`: set when the last backup failed. `problem` says why, unless that was before the helper's last start.
+ */
+const backupState = z.object({
+  folder: z.string(),
+  is_elsewhere: z.boolean(),
+  variable: z.string().nullable(),
+  is_there: z.boolean(),
+  bytes: z.number(),
+  free_bytes: z.number().nullable(),
+  last_at: z.number().nullable(),
+  failed_at: z.number().nullable(),
+  problem: z.string().nullable(),
+  is_running: z.boolean(),
+});
 export type BackupState = z.infer<typeof backupState>;
+
+/** The folder that is no longer used, or null when it is the same one. */
+export const backupSetFolderReply = z.object({ old_folder: z.string().nullable() });
+
+/** The other Windows accounts that can open the backup folder, or null when that can't be told. */
+export const backupAccessReply = z.object({ others: z.array(z.string()).nullable() });
 
 export const settingsGetReply = z.object({ settings, idle_minutes: limit, live_limit: limit, backup: backupState });
 export type SavedSettings = z.infer<typeof settingsGetReply>;

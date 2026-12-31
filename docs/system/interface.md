@@ -357,6 +357,7 @@ sequenceDiagram
 - **Agents:** the version, and the name of the plan when it is known. An agent that is not signed in shows the command for it, and "Check" has the helper try again.
 - **Chats:** a limit that an environment variable sets can't be changed here, and names the variable.
 - **Summaries:** off hides the Summary panel and the card over a new chat. The helper then writes none and leaves them out of a handover. What was written stays. "Summary model" has every model of every agent, and the text of a chat goes to its vendor. "Automatic" has a chat summed up when it goes to sleep.
+- **Backups:** the daily backup can be turned off, and "Back up now" makes one all the same. The last one shows why it failed. "Change" opens a field for the folder. The helper checks it, and its reason shows when it refuses. The folder says when `JDESK_BACKUP` sets it, when it is on the same disk as the chats, and which other Windows accounts can open it. After a change the page says once where the old backups are.
 - **Appearance:** `theme.svelte.ts` keeps the theme in `localStorage` and sets `data-theme` on the root. A script in `app.html` does the same before the first paint.
 
 ## New chat
