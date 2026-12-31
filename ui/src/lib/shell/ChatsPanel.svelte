@@ -129,7 +129,7 @@
       {#if !isFolded}
         <ul>
           {#each group.entries as entry (entry.id)}
-            <li><ChatLink {entry} now={minute} hasTwoLines={chatList.grouping !== "project"} /></li>
+            <li><ChatLink {entry} now={minute} hasTwoLines={chatList.grouping !== "project"} isStateHidden={chatList.grouping === "state"} /></li>
           {/each}
         </ul>
       {/if}

@@ -11,8 +11,16 @@
   import Icon from "$lib/components/Icon.svelte";
   import { helper } from "$lib/helper.svelte";
 
-  /** With two lines, the second names the project, and the state is left to the group. */
-  let { entry, now, hasTwoLines }: { entry: ListEntry; now: number; hasTwoLines: boolean } = $props();
+  interface Props {
+    entry: ListEntry;
+    now: number;
+    /** The second line names the project. */
+    hasTwoLines: boolean;
+    /** The time stands in place of the state, for a group that says the state already. */
+    isStateHidden?: boolean;
+  }
+
+  let { entry, now, hasTwoLines, isStateHidden = false }: Props = $props();
 
   const address = $derived(entry.mark === "unopened" ? resolve("/outside/[id]", { id: entry.id }) : resolve("/chat/[id]", { id: entry.id }));
 
@@ -35,7 +43,7 @@
   <span class="title">{entry.title}</span>
   <span class="end">
     {#if entry.mark}<abbr title="Started outside jdesk"><Icon name="outside" size={14} /></abbr>{/if}
-    {#if hasTwoLines || entry.state === "idle"}
+    {#if isStateHidden || entry.state === "idle"}
       <time datetime={new Date(entry.lastActivityAt).toISOString()}>{formatWhen(entry.lastActivityAt, now)}</time>
     {:else if entry.state === "approval"}
       <Badge needsAnswer>Approve</Badge>

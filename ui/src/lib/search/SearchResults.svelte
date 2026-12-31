@@ -51,7 +51,7 @@
     <section aria-label="Chats">
       <h2>Chats</h2>
       <ul>
-        {#each shownTitles as entry (entry.id)}<li><ChatLink {entry} now={clock.minute} hasTwoLines /></li>{/each}
+        {#each shownTitles as entry (entry.id)}<li><ChatLink {entry} now={clock.minute} hasTwoLines isStateHidden /></li>{/each}
       </ul>
       {#if shownTitles.length < titles.length}<Button variant="quiet" isSmall onclick={() => (hasAllTitles = true)}>Show all {titles.length}</Button>{/if}
     </section>
