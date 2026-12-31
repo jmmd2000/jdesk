@@ -126,6 +126,8 @@
     checkFollowing();
     const distanceFromEnd = scroller.scrollHeight - scroller.scrollTop;
     void tick().then(() => {
+      // Another page may have taken the chat's place meanwhile.
+      if (!scroller) return;
       if (isFollowing) scrollToEnd();
       else if (isOlderPage) scroller.scrollTop = scroller.scrollHeight - distanceFromEnd;
       loadOlderNearTop();
