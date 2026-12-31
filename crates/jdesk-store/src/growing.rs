@@ -15,13 +15,28 @@ use crate::{ContentStore, Database, StoreError};
 pub(crate) struct GrowingText {
     text: String,
     bytes: usize,
+    /// The length of the whole text in UTF-16 units.
+    units: usize,
     spool: Option<(PathBuf, File)>,
     /// True when the row does not have the newest text yet.
     pub(crate) unsaved: bool,
 }
 
 impl GrowingText {
+    /// Adds the piece and gives its place in the whole text, in UTF-16 units.
     pub(crate) fn append(
+        &mut self,
+        contents: &ContentStore,
+        message_id: &str,
+        piece: &str,
+    ) -> Result<usize, StoreError> {
+        let offset = self.units;
+        self.units += piece.encode_utf16().count();
+        self.keep(contents, message_id, piece)?;
+        Ok(offset)
+    }
+
+    fn keep(
         &mut self,
         contents: &ContentStore,
         message_id: &str,

@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
+use jdesk_core::api::Stream;
 use jdesk_core::change::{Image, RecordWrite, WholeDiff};
 use jdesk_core::record::{ChatStatus, FileDiff, HoldReason, Patch, Row, Table};
 use rusqlite::OptionalExtension;
@@ -23,6 +24,14 @@ pub struct RecordWriter {
     contents: Arc<ContentStore>,
     /// By message ID.
     growing: BTreeMap<String, GrowingText>,
+}
+
+/// One thing that `apply` did, for clients to be told of in this order.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Applied {
+    Written(Written),
+    /// New text of a message whose row does not have it yet.
+    Streamed(Stream),
 }
 
 /// Rows and queued prompts that one write will change.
@@ -47,9 +56,9 @@ impl RecordWriter {
         database: &mut Database,
         writes: Vec<RecordWrite>,
         at: i64,
-    ) -> Result<Vec<Written>, StoreError> {
+    ) -> Result<Vec<Applied>, StoreError> {
         let mut pending = Pending::default();
-        let mut written = Vec::new();
+        let mut applied = Vec::new();
         for write in writes {
             match write {
                 RecordWrite::Row(patch) => pending.patches.push(patch),
@@ -59,8 +68,15 @@ impl RecordWriter {
                     pending.taken_prompts.push(prompt_id);
                 }
                 RecordWrite::AppendText { message_id, text } => {
+                    // The message's row may be among the writes before this one, and a client needs it first.
+                    applied.extend(pending.save(database)?.into_iter().map(Applied::Written));
                     let growing = self.growing.entry(message_id.clone()).or_default();
-                    growing.append(&self.contents, &message_id, &text)?;
+                    let offset = growing.append(&self.contents, &message_id, &text)?;
+                    applied.push(Applied::Streamed(Stream {
+                        id: message_id,
+                        offset,
+                        text,
+                    }));
                 }
                 RecordWrite::FinishMessage { message_id } => {
                     let patch = self.finish_message(database, message_id, at)?;
@@ -81,18 +97,23 @@ impl RecordWriter {
                 }
                 RecordWrite::Images { table, id, images } => {
                     // The attachments the row has now are read back, so the writes before this one go first.
-                    written.extend(pending.save(database)?);
+                    applied.extend(pending.save(database)?.into_iter().map(Applied::Written));
                     let patch = self.add_images(database, table, id, images, at)?;
                     pending.patches.push(patch);
                 }
                 RecordWrite::CutShort { chat_id } => {
-                    written.extend(pending.save(database)?);
+                    applied.extend(pending.save(database)?.into_iter().map(Applied::Written));
                     pending.patches = self.cut_short_patches(database, Some(&chat_id), at)?;
                 }
             }
         }
-        written.extend(pending.save(database)?);
-        Ok(written)
+        applied.extend(pending.save(database)?.into_iter().map(Applied::Written));
+        Ok(applied)
+    }
+
+    /// Whether a message has text that `save_growing` would save.
+    pub fn has_unsaved_text(&self) -> bool {
+        self.growing.values().any(|growing| growing.unsaved)
     }
 
     /// Saves the newest text of each message that is still being written.
@@ -240,7 +261,10 @@ impl RecordWriter {
             None => Vec::new(),
         };
         for image in images {
-            let bytes = STANDARD.decode(image.base64)?;
+            // An agent can send anything. The trace keeps what is not an image.
+            let Ok(bytes) = STANDARD.decode(image.base64) else {
+                continue;
+            };
             let hash = self.contents.save(database, &bytes, at)?;
             if !hashes.contains(&hash) {
                 hashes.push(hash);
@@ -501,6 +525,30 @@ mod tests {
     }
 
     #[test]
+    fn a_new_message_is_announced_before_its_text_and_offsets_count_as_javascript_does() {
+        let mut store = store(&[turn("t", "s", 1)]);
+        let append = |text: &str| RecordWrite::AppendText {
+            message_id: "m".to_string(),
+            text: text.to_string(),
+        };
+        let writes = vec![
+            RecordWrite::Row(message("m", "one", "t", 1)),
+            append("é😀"),
+            append("!"),
+        ];
+        let applied = store.writer.apply(&mut store.database, writes, 9).unwrap();
+        let streamed = |offset: usize, text: &str| {
+            Applied::Streamed(Stream {
+                id: "m".to_string(),
+                offset,
+                text: text.to_string(),
+            })
+        };
+        assert!(matches!(applied[0], Applied::Written(_)));
+        assert_eq!(applied[1..], [streamed(0, "é😀"), streamed(3, "!")]);
+    }
+
+    #[test]
     fn a_longer_message_grows_in_a_spool_file_that_becomes_content() {
         let mut store = with_message();
         let start = "é".repeat(LARGEST_MESSAGE / 2);
@@ -649,7 +697,7 @@ mod tests {
                 .collect(),
         };
         store.apply(vec![images(&["AAEC"])]);
-        store.apply(vec![images(&["AAEC", "/w=="])]);
+        store.apply(vec![images(&["AAEC", "not base64", "/w=="])]);
         let hashes = store.message().attachments;
         assert_eq!(hashes.len(), 2);
         assert_eq!(store.contents.read(&hashes[0]).unwrap(), [0, 1, 2]);
@@ -673,7 +721,7 @@ mod tests {
         fn new() -> Run {
             let store = store(&[]);
             let mut reader = Reader::open(&store.folder).unwrap();
-            let resume = reader.resume_point("one", "s").unwrap();
+            let resume = reader.resume_point("one").unwrap().unwrap();
             Run {
                 store,
                 agent: StandardAgent {
@@ -684,7 +732,7 @@ mod tests {
                         environment: BTreeMap::new(),
                     },
                 },
-                state: ChatState::asleep(resume.queue),
+                state: ChatState::asleep(Vec::new()),
                 recorder: Recorder::new("one".to_string(), "s".to_string(), resume.next),
                 sent: SentRequests::default(),
                 now: Clocks {
@@ -972,8 +1020,10 @@ mod tests {
                 }
             }
 
-            let resume = Reader::open(&run.store.folder).unwrap().resume_point("one", "s").unwrap();
-            prop_assert_eq!(resume.queue, run.state.queue);
+            let resume = Reader::open(&run.store.folder).unwrap().resume_point("one").unwrap().unwrap();
+            let waiting: Vec<String> = resume.queue.into_iter().map(|prompt| prompt.id).collect();
+            prop_assert_eq!(waiting, run.state.queue);
+            prop_assert!(resume.line_after_rows <= run.line);
         }
     }
 }

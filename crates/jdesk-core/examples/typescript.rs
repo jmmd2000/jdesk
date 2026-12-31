@@ -40,6 +40,7 @@ fn main() {
     print_type::<HelperMessage>(&config);
     print_type::<HelperEvent>(&config);
     print_type::<Changed>(&config);
+    print_type::<Stream>(&config);
     print_type::<Gone>(&config);
 
     print_type::<Row>(&config);

@@ -174,14 +174,33 @@ export type ErrorCode = "bad_request" | "unknown_method" | "bad_params" | "hello
 /**
  * A message the helper sends without being asked.
  */
-export type HelperMessage = { jsonrpc: Protocol } & ({ method: "changed"; params: Changed } | { method: "gone"; params: Gone } | { method: "behind" } | { method: "heartbeat" });
+export type HelperMessage = { jsonrpc: Protocol } & (
+  { method: "changed"; params: Changed } | { method: "stream"; params: Stream } | { method: "gone"; params: Gone } | { method: "behind" } | { method: "heartbeat" }
+);
 
-export type HelperEvent = { method: "changed"; params: Changed } | { method: "gone"; params: Gone } | { method: "behind" } | { method: "heartbeat" };
+export type HelperEvent = { method: "changed"; params: Changed } | { method: "stream"; params: Stream } | { method: "gone"; params: Gone } | { method: "behind" } | { method: "heartbeat" };
 
 /**
  * The rows of one write, each as it is after the write.
  */
 export type Changed = { change: number; rows: Array<Row> };
+
+/**
+ * New text at the end of a message that is still being written. The message's row comes first, in a `changed`,
+ * and its text is saved about four times a second. A client adds the text when `offset` is the length of the text
+ * it holds, and otherwise waits for the next `changed`.
+ */
+export type Stream = {
+  /**
+   * The message's ID.
+   */
+  id: string;
+  /**
+   * Where the text starts, in UTF-16 units, as JavaScript counts the length of a string.
+   */
+  offset: number;
+  text: string;
+};
 
 /**
  * A chat was rebuilt or deleted. The client drops the rows it holds of the chat, except the chat's own row

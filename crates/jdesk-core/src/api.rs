@@ -109,6 +109,7 @@ impl HelperMessage {
 #[serde(tag = "method", content = "params", rename_all = "snake_case")]
 pub enum HelperEvent {
     Changed(Changed),
+    Stream(Stream),
     Gone(Gone),
     /// The client has missed messages. It catches up with `changes.since`,
     /// from the last change number it had before this message.
@@ -122,6 +123,18 @@ pub enum HelperEvent {
 pub struct Changed {
     pub change: i64,
     pub rows: Vec<Row>,
+}
+
+/// New text at the end of a message that is still being written. The message's row comes first, in a `changed`,
+/// and its text is saved about four times a second. A client adds the text when `offset` is the length of the text
+/// it holds, and otherwise waits for the next `changed`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+pub struct Stream {
+    /// The message's ID.
+    pub id: String,
+    /// Where the text starts, in UTF-16 units, as JavaScript counts the length of a string.
+    pub offset: usize,
+    pub text: String,
 }
 
 /// A chat was rebuilt or deleted. The client drops the rows it holds of the chat, except the chat's own row

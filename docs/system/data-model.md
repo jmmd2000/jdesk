@@ -130,7 +130,9 @@ Each line is a JSON object:
 
 A last line that a crash cut off is left out by the reader, and removed when the trace is next opened. A line that a crash left in both files is read once.
 
-`chat.trace_whole` is set to false when lines are gone: a file is missing, or a line could not be written. It never goes back to true.
+Lines are not saved to disk one by one, and the rows made from them are. A power cut can therefore take the last lines of a trace and leave their rows. When the trace is next opened, numbering starts after the highest number in any row's ID, so no ID is made twice.
+
+`chat.trace_whole` is set to false when lines are gone: a file is missing, a line could not be written, or a row was made from a line that is not there. It never goes back to true.
 
 ## Reads
 

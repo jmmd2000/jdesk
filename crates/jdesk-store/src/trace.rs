@@ -117,8 +117,16 @@ pub struct Trace {
 
 impl Trace {
     /// Opens the trace for new lines, creating it when it is missing.
+    ///
     /// `next_line` is the number the segment's row says comes next. A trace that a crash left open may be further on.
-    pub fn open(files: &TraceFiles, adapter: &str, next_line: i64) -> Result<Trace, StoreError> {
+    /// `line_after_rows` is one more than the highest number a row of the segment was made from. A power cut can take
+    /// the last lines of the file and leave their rows, because only the database is saved to disk at each write.
+    pub fn open(
+        files: &TraceFiles,
+        adapter: &str,
+        next_line: i64,
+        line_after_rows: i64,
+    ) -> Result<Trace, StoreError> {
         if let Some(folder) = files.plain.parent() {
             create_private_folder(folder)?;
         }
@@ -140,14 +148,19 @@ impl Trace {
             path: files.plain.clone(),
             bytes,
             adapter: adapter.to_string(),
-            next_line: next_line.max(after_last),
-            is_whole: has_file || next_line == 0,
+            next_line: next_line.max(after_last).max(line_after_rows),
+            is_whole: (has_file || next_line == 0) && line_after_rows <= next_line.max(after_last),
         })
     }
 
     /// The number the next line gets. The segment's row keeps it when the chat sleeps.
     pub fn next_line(&self) -> i64 {
         self.next_line
+    }
+
+    /// Names the adapter for the lines that follow. It tells its version only after the first lines.
+    pub fn set_adapter(&mut self, adapter: String) {
+        self.adapter = adapter;
     }
 
     /// False when lines are missing: the files of a segment that had some are gone, or a line could not be written.
@@ -260,7 +273,7 @@ mod tests {
     }
 
     fn open(files: &TraceFiles, next_line: i64) -> Trace {
-        Trace::open(files, "made-up-acp@1.0.0", next_line).unwrap()
+        Trace::open(files, "made-up-acp@1.0.0", next_line, 0).unwrap()
     }
 
     fn add(trace: &mut Trace, direction: Direction, text: &str) -> i64 {
@@ -393,6 +406,20 @@ mod tests {
         let mut trace = open(&files, 1);
         assert!(!trace.is_whole());
         assert_eq!(add(&mut trace, Direction::FromAgent, "two"), 1);
+    }
+
+    #[test]
+    fn a_trace_that_lost_its_last_lines_in_a_power_cut_repeats_no_number() {
+        let parent = tempfile::tempdir().unwrap();
+        let files = files(&parent);
+        add(&mut open(&files, 0), Direction::FromAgent, "one");
+        let with_rows_up_to = |line_after_rows: i64| {
+            Trace::open(&files, "made-up-acp@1.0.0", 0, line_after_rows).unwrap()
+        };
+        assert!(with_rows_up_to(1).is_whole());
+        let trace = with_rows_up_to(5);
+        assert!(!trace.is_whole());
+        assert_eq!(trace.next_line(), 5);
     }
 
     #[test]

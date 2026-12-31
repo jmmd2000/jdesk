@@ -21,7 +21,7 @@ pub use database::{Database, MetaKey};
 pub use error::StoreError;
 pub use folders::{DataFolder, Tier};
 pub use read::{Reader, ResumePoint, TableSize};
-pub use record_writer::RecordWriter;
+pub use record_writer::{Applied, RecordWriter};
 pub use sizes::{folder_bytes, free_bytes};
 pub use time::Date;
 pub use trace::{Direction, StoredLine, Trace, TraceFiles, TraceLine, mark_trace_lost};

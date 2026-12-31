@@ -37,9 +37,6 @@ pub enum StoreError {
     #[error("the prompt {0} is not in the queue")]
     PromptMissing(String),
 
-    #[error("an image is not valid base64: {0}")]
-    BadImage(#[from] base64::DecodeError),
-
     #[error("line {line} of the trace {path} can't be read: {source}")]
     BadTrace {
         path: PathBuf,

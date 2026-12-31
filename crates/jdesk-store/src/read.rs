@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 use std::time::Duration;
 
 use jdesk_core::api::{ChangesSinceReply, ChatHistoryReply, ChatPlace, ChatsListReply};
-use jdesk_core::record::{Chat, Row, Table};
+use jdesk_core::record::{AgentRequest, Chat, QueuedPrompt, Row, Segment, Table};
 use jdesk_core::recorder::NextPositions;
 use rusqlite::{Connection, OpenFlags, OptionalExtension};
 
@@ -21,11 +21,17 @@ pub struct TableSize {
 }
 
 /// Where a chat's record left off.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct ResumePoint {
+    pub chat: Chat,
+    /// The chat's newest segment.
+    pub segment: Segment,
     pub next: NextPositions,
-    /// The IDs of the prompts that wait to be sent, in order.
-    pub queue: Vec<String>,
+    /// The prompts that wait to be sent, in order.
+    pub queue: Vec<QueuedPrompt>,
+    pub next_queue_position: i64,
+    /// One more than the highest line number that a row of the segment was made from.
+    pub line_after_rows: i64,
 }
 
 /// A read-only connection to the database.
@@ -171,13 +177,21 @@ impl Reader {
         }))
     }
 
-    /// What a chat that is about to wake has to know of its own past.
-    pub fn resume_point(
-        &mut self,
-        chat_id: &str,
-        segment_id: &str,
-    ) -> Result<ResumePoint, StoreError> {
+    /// What a chat that is about to wake has to know of its own past. `None` when there is no such chat.
+    pub fn resume_point(&mut self, chat_id: &str) -> Result<Option<ResumePoint>, StoreError> {
         let snapshot = self.connection.transaction()?;
+        let chat = read_rows(&snapshot, Table::Chat, "WHERE id = ?1", [chat_id])?.pop();
+        let segment = read_rows(
+            &snapshot,
+            Table::Segment,
+            "WHERE chat_id = ?1 ORDER BY position DESC LIMIT 1",
+            [chat_id],
+        )?
+        .pop();
+        let (Some(Row::Chat(chat)), Some(Row::Segment(segment))) = (chat, segment) else {
+            return Ok(None);
+        };
+
         let positions = union_of(&THREAD_TABLES, |table| {
             format!("SELECT position FROM {table} WHERE chat_id = ?1")
         });
@@ -188,19 +202,49 @@ impl Reader {
         )?;
         let last_turn: i64 = snapshot.query_row(
             "SELECT COALESCE(MAX(position), 0) FROM turn WHERE segment_id = ?1",
-            [segment_id],
+            [&segment.id],
             |row| row.get(0),
         )?;
-        let queue = snapshot
-            .prepare_cached("SELECT id FROM queued_prompt WHERE chat_id = ?1 AND removed_at IS NULL ORDER BY position")?
-            .query_map([chat_id], |row| row.get(0))?
-            .collect::<Result<Vec<String>, rusqlite::Error>>()?;
-        Ok(ResumePoint {
+        let last_in_queue: i64 = snapshot.query_row(
+            "SELECT COALESCE(MAX(position), 0) FROM queued_prompt WHERE chat_id = ?1",
+            [chat_id],
+            |row| row.get(0),
+        )?;
+        let queue = read_rows(
+            &snapshot,
+            Table::QueuedPrompt,
+            "WHERE chat_id = ?1 AND removed_at IS NULL ORDER BY position",
+            [chat_id],
+        )?
+        .into_iter()
+        .filter_map(|row| match row {
+            Row::QueuedPrompt(prompt) => Some(prompt),
+            _ => None,
+        })
+        .collect();
+        Ok(Some(ResumePoint {
             next: NextPositions {
                 thread: last_in_thread + 1,
                 turn: last_turn + 1,
             },
             queue,
+            next_queue_position: last_in_queue + 1,
+            line_after_rows: line_after_rows(&snapshot, &segment.id)?,
+            chat,
+            segment,
+        }))
+    }
+
+    /// The approval or the question with this ID.
+    pub fn agent_request(
+        &mut self,
+        table: Table,
+        id: &str,
+    ) -> Result<Option<AgentRequest>, StoreError> {
+        let row = read_rows(&self.connection, table, "WHERE id = ?1", [id])?.pop();
+        Ok(match row {
+            Some(Row::Approval(request) | Row::Question(request)) => Some(request),
+            _ => None,
         })
     }
 
@@ -236,6 +280,24 @@ impl Reader {
             more: last < newest,
         })
     }
+}
+
+/// A row made from a line has the ID `<segment>-<number>-<table>`.
+fn line_after_rows(connection: &Connection, segment_id: &str) -> Result<i64, StoreError> {
+    let tables = TABLES.map(Table::name);
+    let mut after = 0;
+    for table in tables {
+        // `.` is the character that follows `-`. The cast reads the digits up to the next `-`.
+        let sql = format!(
+            "SELECT COALESCE(MAX(CAST(substr(id, length(?1) + 2) AS INTEGER)) + 1, 0) FROM {table}
+             WHERE id > ?1 || '-' AND id < ?1 || '.'"
+        );
+        let after_table: i64 = connection
+            .prepare_cached(&sql)?
+            .query_row([segment_id], |row| row.get(0))?;
+        after = after.max(after_table);
+    }
+    Ok(after)
 }
 
 /// One query for each table, joined with `UNION ALL`.
@@ -486,11 +548,32 @@ mod tests {
             patch(Table::QueuedPrompt, "removed", json!({ "removed_at": 9 })),
         ]);
 
-        let old = reader.resume_point("one", "old").unwrap();
-        assert_eq!(old.next, NextPositions { thread: 8, turn: 3 });
-        assert_eq!(old.queue, ["first", "later"]);
-        let new = reader.resume_point("one", "new").unwrap();
-        assert_eq!(new.next, NextPositions { thread: 8, turn: 1 });
+        let resume = reader.resume_point("one").unwrap().unwrap();
+        assert_eq!(resume.segment.id, "new");
+        assert_eq!(resume.next, NextPositions { thread: 8, turn: 1 });
+        let queue: Vec<&str> = resume
+            .queue
+            .iter()
+            .map(|prompt| prompt.id.as_str())
+            .collect();
+        assert_eq!(queue, ["first", "later"]);
+        assert_eq!(resume.next_queue_position, 4);
+        assert_eq!(reader.resume_point("none").unwrap(), None);
+    }
+
+    #[test]
+    fn a_line_number_that_a_row_was_made_from_is_known() {
+        let (_parent, _database, mut reader) = store_with(&[
+            chat("one", 1),
+            segment("s", "one", 1),
+            turn("s-9-turn", "s", 1),
+            message("s-10-message", "one", "s-9-turn", 1),
+            // Neither is a row of this segment's lines.
+            message("s2-70-message", "one", "s-9-turn", 2),
+            message("prompt-message", "one", "s-9-turn", 3),
+        ]);
+        let resume = reader.resume_point("one").unwrap().unwrap();
+        assert_eq!(resume.line_after_rows, 11);
     }
 
     #[test]
