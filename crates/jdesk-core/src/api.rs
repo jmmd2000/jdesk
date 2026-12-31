@@ -8,7 +8,7 @@ use ts_rs::TS;
 
 use crate::attachment::Attachment;
 use crate::options::{OptionKind, SessionOptions, SlashCommand};
-use crate::record::{Agent, Row};
+use crate::record::{Agent, Layout, PanelLayout, Row};
 use crate::trust::FolderRun;
 
 /// Goes up when a message or a row changes in a way that breaks an older interface.
@@ -278,6 +278,34 @@ pub struct ChangesSinceReply {
 impl Method for ChangesSinceParams {
     const NAME: &'static str = "changes.since";
     type Reply = ChangesSinceReply;
+}
+
+/// Asks for the saved layout of the panels.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct LayoutGetParams {}
+
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+pub struct LayoutGetReply {
+    /// Null until one is saved.
+    pub layout: Option<Layout>,
+}
+
+impl Method for LayoutGetParams {
+    const NAME: &'static str = "layout.get";
+    type Reply = LayoutGetReply;
+}
+
+/// Saves the layout of the panels, for every client.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct LayoutSetParams {
+    pub layout: PanelLayout,
+}
+
+impl Method for LayoutSetParams {
+    const NAME: &'static str = "layout.set";
+    type Reply = Done;
 }
 
 /// The reply of a method that has nothing to tell.

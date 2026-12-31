@@ -67,7 +67,8 @@ pub(crate) fn named_hashes(row: &Row) -> Vec<&str> {
         | Row::Subagent(_)
         | Row::Approval(_)
         | Row::Question(_)
-        | Row::Usage(_) => {}
+        | Row::Usage(_)
+        | Row::Layout(_) => {}
     }
     hashes.into_iter().map(String::as_str).collect()
 }

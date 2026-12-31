@@ -9,6 +9,8 @@ export interface Methods {
   "chats.list": { params: ChatsListParams; result: ChatsListReply };
   "chat.history": { params: ChatHistoryParams; result: ChatHistoryReply };
   "changes.since": { params: ChangesSinceParams; result: ChangesSinceReply };
+  "layout.get": { params: LayoutGetParams; result: LayoutGetReply };
+  "layout.set": { params: LayoutSetParams; result: Done };
   "agents.list": { params: AgentsListParams; result: AgentsListReply };
   "folder.inspect": { params: FolderInspectParams; result: FolderInspectReply };
   "folder.trust": { params: FolderTrustParams; result: Done };
@@ -99,6 +101,17 @@ export type ChangesSinceReply = {
   /** True when there are later changes to ask for now. */
   more: boolean;
 };
+
+/** Asks for the saved layout of the panels. */
+export type LayoutGetParams = Record<symbol, never>;
+
+export type LayoutGetReply = {
+  /** Null until one is saved. */
+  layout: Layout | null;
+};
+
+/** Saves the layout of the panels, for every client. */
+export type LayoutSetParams = { layout: PanelLayout };
 
 /** The reply of a method that has nothing to tell. */
 export type Done = Record<symbol, never>;
@@ -330,7 +343,8 @@ export type Row =
   | { table: "subagent"; row: Subagent }
   | { table: "approval"; row: Approval }
   | { table: "question"; row: Question }
-  | { table: "usage"; row: Usage };
+  | { table: "usage"; row: Usage }
+  | { table: "layout"; row: Layout };
 
 /**
  * `agent`, `queue` and `turn_started_at` are read from other tables with the row. The store sends the chat again
@@ -655,6 +669,20 @@ export type Usage = {
   cost: number | null;
   change: number;
   extra: { [key in string]: JsonValue };
+};
+
+/** Where the interface's panels are. There is one row, with the ID `layout`. */
+export type Layout = { id: string; layout: PanelLayout; change: number };
+
+/** The names are the interface's own, and the helper does not check them. */
+export type PanelLayout = { docks: Docks; folded: Array<string>; hidden: Array<string> };
+
+export type Docks = { left: Dock; right: Dock; bottom: Dock };
+
+export type Dock = {
+  is_open: boolean;
+  /** In the order they are shown. */
+  panels: Array<string>;
 };
 
 export type JsonValue = number | string | boolean | Array<JsonValue> | { [key in string]: JsonValue } | null;

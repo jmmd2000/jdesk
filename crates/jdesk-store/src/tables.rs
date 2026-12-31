@@ -22,7 +22,7 @@ use Kind::{Boolean, Integer, Json, Real, Text};
 pub(crate) type Column = (&'static str, Kind);
 
 /// The tables whose rows go to clients.
-pub(crate) const TABLES: [Table; 10] = [
+pub(crate) const TABLES: [Table; 11] = [
     Table::Chat,
     Table::Project,
     Table::Segment,
@@ -33,6 +33,7 @@ pub(crate) const TABLES: [Table; 10] = [
     Table::Approval,
     Table::Question,
     Table::Usage,
+    Table::Layout,
 ];
 
 /// The tables whose rows have a place in a chat's thread.
@@ -198,6 +199,7 @@ pub(crate) fn columns(table: Table) -> &'static [Column] {
             ("cost", Real),
             ("extra", Json),
         ],
+        Table::Layout => &[("layout", Json)],
         Table::QueuedPrompt => &[
             ("chat_id", Text),
             ("position", Integer),

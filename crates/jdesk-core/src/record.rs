@@ -24,6 +24,7 @@ pub enum Row {
     Approval(Approval),
     Question(Question),
     Usage(Usage),
+    Layout(Layout),
     /// The helper's own. A client reads the queue in the chat's row.
     #[ts(skip)]
     QueuedPrompt(QueuedPrompt),
@@ -42,6 +43,7 @@ impl Row {
             Row::Approval(row) => row.change,
             Row::Question(row) => row.change,
             Row::Usage(row) => row.change,
+            Row::Layout(row) => row.change,
             Row::QueuedPrompt(row) => row.change,
         }
     }
@@ -59,6 +61,7 @@ impl Row {
             | Row::Turn(_)
             | Row::Subagent(_)
             | Row::Usage(_)
+            | Row::Layout(_)
             | Row::QueuedPrompt(_) => None,
         }
     }
@@ -76,6 +79,7 @@ impl Row {
             | Row::Project(_)
             | Row::Segment(_)
             | Row::Turn(_)
+            | Row::Layout(_)
             | Row::QueuedPrompt(_) => None,
         }
     }
@@ -94,6 +98,7 @@ pub enum Table {
     Approval,
     Question,
     Usage,
+    Layout,
     QueuedPrompt,
 }
 
@@ -111,6 +116,7 @@ impl Table {
             Table::Approval => "approval",
             Table::Question => "question",
             Table::Usage => "usage",
+            Table::Layout => "layout",
             Table::QueuedPrompt => "queued_prompt",
         }
     }
@@ -506,6 +512,43 @@ pub struct Usage {
     pub cost: Option<f64>,
     pub change: i64,
     pub extra: Map<String, Value>,
+}
+
+/// Where the interface's panels are. There is one row, with the ID `layout`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+pub struct Layout {
+    pub id: String,
+    pub layout: PanelLayout,
+    pub change: i64,
+}
+
+impl Layout {
+    pub const ID: &'static str = "layout";
+}
+
+/// The names are the interface's own, and the helper does not check them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct PanelLayout {
+    pub docks: Docks,
+    pub folded: Vec<String>,
+    pub hidden: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct Docks {
+    pub left: Dock,
+    pub right: Dock,
+    pub bottom: Dock,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct Dock {
+    pub is_open: bool,
+    /// In the order they are shown.
+    pub panels: Vec<String>,
 }
 
 /// A prompt that waits to be sent. The row goes when it is sent or taken out of the queue.

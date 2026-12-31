@@ -21,6 +21,8 @@ fn main() {
     print_method::<ChatsListParams>(&config);
     print_method::<ChatHistoryParams>(&config);
     print_method::<ChangesSinceParams>(&config);
+    print_method::<LayoutGetParams>(&config);
+    print_method::<LayoutSetParams>(&config);
     print_method::<AgentsListParams>(&config);
     print_method::<FolderInspectParams>(&config);
     print_method::<FolderTrustParams>(&config);
@@ -44,6 +46,9 @@ fn main() {
     print_type::<ChatHistoryReply>(&config);
     print_type::<ChangesSinceParams>(&config);
     print_type::<ChangesSinceReply>(&config);
+    print_type::<LayoutGetParams>(&config);
+    print_type::<LayoutGetReply>(&config);
+    print_type::<LayoutSetParams>(&config);
     print_type::<Done>(&config);
     print_type::<AgentsListParams>(&config);
     print_type::<AgentsListReply>(&config);
@@ -110,6 +115,10 @@ fn main() {
     print_type::<Approval>(&config);
     print_type::<Question>(&config);
     print_type::<Usage>(&config);
+    print_type::<Layout>(&config);
+    print_type::<PanelLayout>(&config);
+    print_type::<Docks>(&config);
+    print_type::<Dock>(&config);
     print_type::<serde_json::Value>(&config);
 }
 

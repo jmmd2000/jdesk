@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 use std::time::Duration;
 
 use jdesk_core::api::{ChangesSinceReply, ChatHistoryReply, ChatsListReply};
-use jdesk_core::record::{Agent, Chat, QueuedPrompt, Row, Segment, Table};
+use jdesk_core::record::{Agent, Chat, Layout, QueuedPrompt, Row, Segment, Table};
 use jdesk_core::recorder::NextPositions;
 use rusqlite::{Connection, OpenFlags, OptionalExtension};
 use serde_json::Value;
@@ -217,6 +217,15 @@ impl Reader {
             rows,
             before: next,
         }))
+    }
+
+    /// The saved layout of the panels. `None` until there is one.
+    pub fn layout(&self) -> Result<Option<Layout>, StoreError> {
+        let row = read_rows(&self.connection, Table::Layout, "", [])?.pop();
+        Ok(match row {
+            Some(Row::Layout(layout)) => Some(layout),
+            _ => None,
+        })
     }
 
     /// What a chat that is about to wake has to know of its own past. `None` when there is no such chat.
@@ -477,6 +486,7 @@ mod tests {
             Row::Approval(row) => &row.id,
             Row::Question(row) => &row.id,
             Row::Usage(row) => &row.id,
+            Row::Layout(row) => &row.id,
             Row::QueuedPrompt(row) => &row.id,
         }
     }

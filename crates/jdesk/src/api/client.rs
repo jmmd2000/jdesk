@@ -5,14 +5,16 @@ use std::time::Duration;
 
 use axum::extract::ws::{CloseFrame, Message, WebSocket, close_code};
 use jdesk_core::api::{
-    API_VERSION, ChangesSinceParams, ChatHistoryParams, ChatHistoryReply, ChatsListParams,
+    API_VERSION, ChangesSinceParams, ChatHistoryParams, ChatHistoryReply, ChatsListParams, Done,
     ErrorBody, ErrorCode, ErrorData, ErrorMessage, HelloParams, HelloReply, HelperEvent,
-    HelperMessage, Method, Protocol, ReplyMessage, RequestID, RequestMessage,
+    HelperMessage, LayoutGetParams, LayoutGetReply, LayoutSetParams, Method, Protocol,
+    ReplyMessage, RequestID, RequestMessage,
 };
+use jdesk_core::record::{Layout, Patch, Table};
 use jdesk_store::ListPlace;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use tokio::sync::broadcast::Receiver;
 use tokio::sync::broadcast::error::{RecvError, TryRecvError};
 use tokio::time::{Instant, interval_at};
@@ -181,6 +183,23 @@ async fn call(
                 .read(move |reader| reader.changes(params.change, limit));
             let reply = read.await.map_err(|error| failed(api, &error))?;
             result::<ChangesSinceParams>(api, &reply)
+        }
+        LayoutGetParams::NAME => {
+            let LayoutGetParams {} = params(request)?;
+            let read = api.readers.read(|reader| reader.layout()).await;
+            let layout = read.map_err(|error| failed(api, &error))?;
+            result::<LayoutGetParams>(api, &LayoutGetReply { layout })
+        }
+        LayoutSetParams::NAME => {
+            let LayoutSetParams { layout } = params(request)?;
+            let row = Patch {
+                table: Table::Layout,
+                id: Layout::ID.to_string(),
+                fields: Map::from_iter([("layout".to_string(), json!(layout))]),
+            };
+            let written = api.writer.write(vec![row]).await;
+            written.map_err(|error| failed(api, &error))?;
+            result::<LayoutSetParams>(api, &Done {})
         }
         _ => chats::call(api, request).await,
     }

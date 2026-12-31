@@ -337,6 +337,42 @@ fn changes_since_a_number_are_the_rows_written_after_it() {
     assert_eq!(first_page["more"], true);
 }
 
+#[test]
+fn the_layout_is_one_row_that_every_client_gets_before_the_reply() {
+    let mut helper = Helper::start();
+    let mut client = helper.connect();
+    assert_eq!(
+        client.result("layout.get", json!({})),
+        json!({ "layout": null })
+    );
+
+    let dock = |panels: Value| json!({ "is_open": true, "panels": panels });
+    let layout = |hidden: Value| {
+        let docks = json!({ "left": dock(json!(["chats"])), "right": dock(json!(["usage", "a new one"])), "bottom": dock(json!([])) });
+        json!({ "docks": docks, "folded": [], "hidden": hidden })
+    };
+    for hidden in [json!([]), json!(["usage"])] {
+        let params = json!({ "layout": layout(hidden.clone()) });
+        let (reply, rows) = client.ask_and_hear("layout.set", params);
+        assert_eq!(reply["result"], json!({}));
+        assert_eq!(rows.len(), 1);
+        assert_eq!(
+            (&rows[0]["table"], &rows[0]["row"]["id"]),
+            (&json!("layout"), &json!("layout"))
+        );
+        assert_eq!(rows[0]["row"]["layout"], layout(hidden));
+    }
+    let broken = client.ask(
+        "layout.set",
+        json!({ "layout": { "docks": {}, "folded": [], "hidden": [] } }),
+    );
+    assert_eq!(broken["error"]["data"]["code"], "bad_params");
+
+    helper.restart();
+    let kept = helper.connect().result("layout.get", json!({}));
+    assert_eq!(kept["layout"]["layout"], layout(json!(["usage"])));
+}
+
 /// A client that was away while a chat was rebuilt. The rebuild's rows come before the chat's new generation,
 /// so dropping the chat's rows alone would lose them.
 #[test]
