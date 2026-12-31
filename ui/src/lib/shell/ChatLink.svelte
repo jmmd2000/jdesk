@@ -28,10 +28,10 @@
 
   const menuItems = $derived(chat ? chatMenuItems(chat) : sessionMenuItems(entry.id));
 
-  function openMenu(event: MouseEvent): void {
+  function openMenu(event: MouseEvent & { currentTarget: Element }): void {
     if (menuItems.length === 0) return;
     event.preventDefault();
-    menuPlace = { x: event.clientX, y: event.clientY };
+    menuPlace = { x: event.clientX, y: event.clientY, owner: event.currentTarget };
   }
 </script>
 

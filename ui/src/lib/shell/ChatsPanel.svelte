@@ -58,10 +58,10 @@
     ];
   };
 
-  function openMenu(event: MouseEvent, group: ChatGroup): void {
+  function openMenu(event: MouseEvent & { currentTarget: Element }, group: ChatGroup): void {
     if (!canMove) return;
     event.preventDefault();
-    menu = { group, place: { x: event.clientX, y: event.clientY } };
+    menu = { group, place: { x: event.clientX, y: event.clientY, owner: event.currentTarget } };
   }
 
   function closeMenu(): void {
