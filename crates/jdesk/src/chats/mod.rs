@@ -8,7 +8,7 @@ mod prompt;
 mod task;
 
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -29,6 +29,7 @@ use crate::clock;
 use crate::environment::Environment;
 use crate::error::HelperError;
 use crate::log::Log;
+use crate::projects;
 use crate::random;
 use crate::readers::Readers;
 use crate::scope::Scopes;
@@ -193,8 +194,8 @@ impl Chats {
     /// Makes a chat and sends its first prompt. Gives the chat's ID once the chat and the prompt are saved.
     pub async fn start(&self, params: ChatStartParams) -> Result<String, ChatError> {
         let prompt = NewPrompt {
-            text: params.text,
-            attachments: params.attachments.unwrap_or_default(),
+            text: params.text.clone(),
+            attachments: params.attachments.clone().unwrap_or_default(),
         };
         let prompt = prompt.check(&self.services.contents).await?;
         let folder = self.folder(&params.folder)?;
@@ -204,9 +205,32 @@ impl Chats {
         }
 
         let chat_id = random::uuid()?;
+        // The place comes first, because a chat that can't start is not saved.
+        self.services.places.take(&chat_id).await?;
+        if let Err(error) = self.save_new_chat(&chat_id, &folder, &params).await {
+            self.services.places.give_back(&chat_id);
+            return Err(error);
+        }
+        self.ask(&chat_id, |reply| Request::Prompt { prompt, reply })
+            .await?;
+        Ok(chat_id)
+    }
+
+    /// Writes the rows of a chat and starts its task.
+    async fn save_new_chat(
+        &self,
+        chat_id: &str,
+        folder: &Path,
+        params: &ChatStartParams,
+    ) -> Result<(), ChatError> {
+        let project_id = match projects::repo_of(folder).await {
+            Some(repo) => Some(self.services.writer.project_of(repo).await?),
+            None => None,
+        };
         let segment_id = random::uuid()?;
         let now = clock::now_milliseconds();
         let chat = json!({
+            "project_id": project_id,
             "folder": folder,
             "origin": "jdesk",
             "mode": params.mode,
@@ -222,23 +246,13 @@ impl Chats {
             "source": "live",
             "started_at": now,
         });
-        // The place comes first, because a chat that can't start is not saved.
-        self.services.places.take(&chat_id).await?;
         let rows = vec![
-            patch(Table::Chat, &chat_id, chat),
+            patch(Table::Chat, chat_id, chat),
             patch(Table::Segment, &segment_id, segment),
         ];
-        if let Err(error) = self.services.writer.write(rows).await {
-            self.services.places.give_back(&chat_id);
-            return Err(error.into());
-        }
-        if let Err(error) = self.task(&chat_id).await {
-            self.services.places.give_back(&chat_id);
-            return Err(error);
-        }
-        self.ask(&chat_id, |reply| Request::Prompt { prompt, reply })
-            .await?;
-        Ok(chat_id)
+        self.services.writer.write(rows).await?;
+        self.task(chat_id).await?;
+        Ok(())
     }
 
     /// Sends a prompt, or puts it in the queue of a chat that is busy. It wakes a chat that sleeps.

@@ -22,8 +22,9 @@ use Kind::{Boolean, Integer, Json, Real, Text};
 pub(crate) type Column = (&'static str, Kind);
 
 /// The tables whose rows go to clients.
-pub(crate) const TABLES: [Table; 9] = [
+pub(crate) const TABLES: [Table; 10] = [
     Table::Chat,
+    Table::Project,
     Table::Segment,
     Table::Turn,
     Table::Message,
@@ -67,6 +68,12 @@ pub(crate) fn columns(table: Table) -> &'static [Column] {
             ("generation", Integer),
             ("created_at", Integer),
             ("last_activity_at", Integer),
+            ("extra", Json),
+        ],
+        Table::Project => &[
+            ("name", Text),
+            ("remote", Text),
+            ("path", Text),
             ("extra", Json),
         ],
         Table::Segment => &[

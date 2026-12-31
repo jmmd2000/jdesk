@@ -56,7 +56,7 @@ export type ChatsListReply = {
   /** The change number of the snapshot the page was read from. */
   change: number;
   /**
-   * The chats in order. After them come each chat's newest segment, its newest turn with that turn's segment,
+   * The chats in order. After them come every project, on the first page only, and each chat's newest segment, its newest turn with that turn's segment,
    * and its approvals and questions that wait for an answer.
    */
   rows: Array<Row>;
@@ -322,6 +322,7 @@ export type Gone = { chat_id: string; generation: number; change: number };
 /** One row of any table, with the table's name beside it. */
 export type Row =
   | { table: "chat"; row: Chat }
+  | { table: "project"; row: Project }
   | { table: "segment"; row: Segment }
   | { table: "turn"; row: Turn }
   | { table: "message"; row: Message }
@@ -337,7 +338,7 @@ export type Row =
  */
 export type Chat = {
   id: string;
-  /** Null for a chat in no project. */
+  /** Null for a chat in a folder outside any repo. */
   project_id: string | null;
   /** The working folder. */
   folder: string;
@@ -378,6 +379,21 @@ export type Chat = {
   generation: number;
   created_at: number;
   last_activity_at: number;
+  change: number;
+  extra: { [key in string]: JsonValue };
+};
+
+/** A git repo, which its chats are grouped under. */
+export type Project = {
+  id: string;
+  name: string;
+  /**
+   * The address of the repo's remote, such as `example.com/team/lists`, whether it is reached by SSH or HTTPS.
+   * Null for a repo with no remote, which is known by its path.
+   */
+  remote: string | null;
+  /** Where the repo was when it was first found. */
+  path: string | null;
   change: number;
   extra: { [key in string]: JsonValue };
 };

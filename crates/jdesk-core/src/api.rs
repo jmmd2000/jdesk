@@ -215,7 +215,7 @@ pub struct ChatsListParams {
 pub struct ChatsListReply {
     /// The change number of the snapshot the page was read from.
     pub change: i64,
-    /// The chats in order. After them come each chat's newest segment, its newest turn with that turn's segment,
+    /// The chats in order. After them come every project, on the first page only, and each chat's newest segment, its newest turn with that turn's segment,
     /// and its approvals and questions that wait for an answer.
     pub rows: Vec<Row>,
     /// Where the next page starts. Null on the last page.

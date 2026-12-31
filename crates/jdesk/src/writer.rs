@@ -7,12 +7,13 @@ use std::time::{Duration, Instant};
 use jdesk_core::api::{Changed, HelperEvent, HelperMessage};
 use jdesk_core::change::RecordWrite;
 use jdesk_core::record::{Agent, Patch};
-use jdesk_store::{Applied, Database, RecordWriter, StoreError, Written};
+use jdesk_store::{Applied, Database, RecordWriter, Repo, StoreError, Written};
 use tokio::sync::{broadcast, oneshot};
 use tokio::task::JoinHandle;
 
 use crate::clock;
 use crate::error::HelperError;
+use crate::random;
 use crate::upkeep::Upkeep;
 
 /// How many messages a client may be behind before it has to catch up with `changes.since`.
@@ -39,6 +40,11 @@ enum Command {
         agent: Agent,
         listed: String,
         reply: oneshot::Sender<Result<(), StoreError>>,
+    },
+    Project {
+        repo: Repo,
+        new_id: String,
+        reply: oneshot::Sender<Result<String, StoreError>>,
     },
     Upkeep,
     Stop,
@@ -119,6 +125,19 @@ impl Writer {
         })?;
         saved.await.map_err(|_| HelperError::WriterStopped)??;
         Ok(())
+    }
+
+    /// The ID of the repo's project, which is made when the repo is new.
+    pub async fn project_of(&self, repo: Repo) -> Result<String, HelperError> {
+        let new_id = random::uuid()?;
+        let (reply, found) = oneshot::channel();
+        self.send(Command::Project {
+            repo,
+            new_id,
+            reply,
+        })?;
+        let id = found.await.map_err(|_| HelperError::WriterStopped)??;
+        Ok(id)
     }
 
     /// Asks for the background jobs that are due.
@@ -209,6 +228,17 @@ impl Work {
             } => {
                 let at = clock::now_milliseconds();
                 let _ = reply.send(self.database.trust_folder(&folder, agent, &listed, at));
+            }
+            Command::Project {
+                repo,
+                new_id,
+                reply,
+            } => {
+                let found = self.database.project_of(&repo, new_id);
+                let _ = reply.send(found.map(|(id, written)| {
+                    written.into_iter().for_each(|one| self.announce(one));
+                    id
+                }));
             }
             Command::Upkeep => self.upkeep.run(&mut self.database),
             Command::Stop => {}

@@ -20,6 +20,7 @@ mod install;
 mod lock;
 mod log;
 mod private_file;
+mod projects;
 mod random;
 mod readers;
 mod scope;

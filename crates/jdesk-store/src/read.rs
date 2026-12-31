@@ -123,6 +123,10 @@ impl Reader {
             at: i64::MAX,
             id: String::new(),
         };
+        let projects = match after {
+            None => read_rows(&snapshot, Table::Project, "ORDER BY name, id", [])?,
+            Some(_) => Vec::new(),
+        };
         let after = after.unwrap_or(&newest);
         // One more than the page holds, to see whether another page follows.
         let mut chats: Vec<Chat> = read_rows(
@@ -154,7 +158,12 @@ impl Reader {
         }
         Ok(ChatsListReply {
             change: change_number(&snapshot)?,
-            rows: chats.into_iter().map(Row::Chat).chain(related).collect(),
+            rows: chats
+                .into_iter()
+                .map(Row::Chat)
+                .chain(projects)
+                .chain(related)
+                .collect(),
             next,
         })
     }
@@ -459,6 +468,7 @@ mod tests {
     fn id(row: &Row) -> &str {
         match row {
             Row::Chat(row) => &row.id,
+            Row::Project(row) => &row.id,
             Row::Segment(row) => &row.id,
             Row::Turn(row) => &row.id,
             Row::Message(row) => &row.id,

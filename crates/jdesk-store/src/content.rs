@@ -61,6 +61,7 @@ pub(crate) fn named_hashes(row: &Row) -> Vec<&str> {
             hashes.extend(prompt.attachments.iter().map(|one| &one.hash));
         }
         Row::Chat(_)
+        | Row::Project(_)
         | Row::Segment(_)
         | Row::Turn(_)
         | Row::Subagent(_)

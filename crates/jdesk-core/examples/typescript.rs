@@ -84,6 +84,7 @@ fn main() {
 
     print_type::<Row>(&config);
     print_type::<Chat>(&config);
+    print_type::<Project>(&config);
     print_type::<WaitingPrompt>(&config);
     print_type::<ChatStatus>(&config);
     print_type::<HoldReason>(&config);

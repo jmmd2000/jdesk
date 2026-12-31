@@ -15,6 +15,7 @@ use crate::options::{SessionOptions, SlashCommand};
 #[serde(tag = "table", content = "row", rename_all = "snake_case")]
 pub enum Row {
     Chat(Chat),
+    Project(Project),
     Segment(Segment),
     Turn(Turn),
     Message(Message),
@@ -32,6 +33,7 @@ impl Row {
     pub fn change(&self) -> i64 {
         match self {
             Row::Chat(row) => row.change,
+            Row::Project(row) => row.change,
             Row::Segment(row) => row.change,
             Row::Turn(row) => row.change,
             Row::Message(row) => row.change,
@@ -52,6 +54,7 @@ impl Row {
             Row::Approval(row) => Some(row.position),
             Row::Question(row) => Some(row.position),
             Row::Chat(_)
+            | Row::Project(_)
             | Row::Segment(_)
             | Row::Turn(_)
             | Row::Subagent(_)
@@ -69,7 +72,11 @@ impl Row {
             Row::Question(row) => Some(&row.turn_id),
             Row::Subagent(row) => Some(&row.turn_id),
             Row::Usage(row) => Some(&row.turn_id),
-            Row::Chat(_) | Row::Segment(_) | Row::Turn(_) | Row::QueuedPrompt(_) => None,
+            Row::Chat(_)
+            | Row::Project(_)
+            | Row::Segment(_)
+            | Row::Turn(_)
+            | Row::QueuedPrompt(_) => None,
         }
     }
 }
@@ -78,6 +85,7 @@ impl Row {
 #[serde(rename_all = "snake_case")]
 pub enum Table {
     Chat,
+    Project,
     Segment,
     Turn,
     Message,
@@ -94,6 +102,7 @@ impl Table {
     pub fn name(self) -> &'static str {
         match self {
             Table::Chat => "chat",
+            Table::Project => "project",
             Table::Segment => "segment",
             Table::Turn => "turn",
             Table::Message => "message",
@@ -121,7 +130,7 @@ pub struct Patch {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 pub struct Chat {
     pub id: String,
-    /// Null for a chat in no project.
+    /// Null for a chat in a folder outside any repo.
     pub project_id: Option<String>,
     /// The working folder.
     pub folder: String,
@@ -160,6 +169,20 @@ pub struct Chat {
     pub generation: i64,
     pub created_at: i64,
     pub last_activity_at: i64,
+    pub change: i64,
+    pub extra: Map<String, Value>,
+}
+
+/// A git repo, which its chats are grouped under.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+pub struct Project {
+    pub id: String,
+    pub name: String,
+    /// The address of the repo's remote, such as `example.com/team/lists`, whether it is reached by SSH or HTTPS.
+    /// Null for a repo with no remote, which is known by its path.
+    pub remote: Option<String>,
+    /// Where the repo was when it was first found.
+    pub path: Option<String>,
     pub change: i64,
     pub extra: Map<String, Value>,
 }

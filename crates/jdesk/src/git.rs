@@ -27,3 +27,10 @@ pub async fn run(folder: &Path, arguments: &[&str]) -> Option<Vec<u8>> {
     let output = tokio::time::timeout(LIMIT, run).await.ok()?.ok()?;
     output.status.success().then_some(output.stdout)
 }
+
+/// Runs `git` for its text, without the last line ending. `None` when it prints nothing.
+pub async fn line(folder: &Path, arguments: &[&str]) -> Option<String> {
+    let output = String::from_utf8(run(folder, arguments).await?).ok()?;
+    let line = output.trim_end_matches('\n');
+    (!line.is_empty()).then(|| line.to_string())
+}

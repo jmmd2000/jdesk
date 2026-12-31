@@ -193,3 +193,70 @@ fn a_folder_that_is_no_repo_lists_what_is_in_it() {
     }
     desk.close();
 }
+
+#[test]
+fn chats_in_one_repo_share_a_project_and_a_chat_outside_any_has_none() {
+    let mut desk = Desk::open();
+    let script = json!({ "prompts": { "Hello": [ends()] } });
+    let parent = desk.helper.parent.path().to_path_buf();
+    let start = |desk: &mut Desk, folder: &Path| {
+        fs::create_dir_all(folder).unwrap();
+        fs::write(folder.join("fake-agent.json"), script.to_string()).unwrap();
+        let params = json!({ "folder": folder, "agent": "claude", "text": "Hello" });
+        let (reply, rows) = desk.client.ask_and_hear("chat.start", params);
+        let id = reply["result"]["chat_id"].as_str().unwrap().to_string();
+        desk.wait_until(|desk| desk.statuses(&id) == ["ended"]);
+        let tables: Vec<Value> = rows.iter().map(|row| row["table"].clone()).collect();
+        (desk.chat(&id)["project_id"].clone(), tables)
+    };
+    let clone = |name: &str, remote: &str| {
+        let folder = parent.join(name);
+        fs::create_dir_all(&folder).unwrap();
+        git(&folder, &["init", "--quiet"]);
+        git(&folder, &["remote", "add", "origin", remote]);
+        folder
+    };
+
+    let first = clone("first", "https://me:a-token@example.com/team/lists.git");
+    let (project, tables) = start(&mut desk, &first);
+    // A client has the project before the chat that names it.
+    assert_eq!(tables[..2], ["project", "chat"]);
+    let copy = clone("copy", "git@example.com:team/lists.git");
+    assert_eq!(start(&mut desk, &copy.join("src")).0, project);
+    let (outside, _) = start(&mut desk, &parent.join("plain"));
+    assert_eq!(outside, Value::Null);
+
+    let projects = desk.listed("project");
+    assert_eq!(projects.len(), 1);
+    assert_eq!(projects[0]["id"], project);
+    assert_eq!(projects[0]["name"], "lists");
+    // No token goes in the row.
+    assert_eq!(projects[0]["remote"], "example.com/team/lists");
+    assert_eq!(projects[0]["path"], json!(first.canonicalize().unwrap()));
+    desk.close();
+}
+
+#[test]
+fn a_repo_with_no_remote_is_one_project_for_all_its_working_copies() {
+    let mut desk = Desk::open();
+    let script = json!({ "prompts": { "Hello": [ends()] } });
+    let repo = desk.folder("repo", &script);
+    git(&repo, &["init", "--quiet"]);
+    git(&repo, &["add", "--all"]);
+    git(&repo, &["commit", "--quiet", "--message", "start"]);
+    git(&repo, &["worktree", "add", "--quiet", "../second"]);
+    let mut projects = Vec::new();
+    for folder in [repo.clone(), repo.with_file_name("second")] {
+        let params = json!({ "folder": folder, "agent": "claude", "text": "Hello" });
+        let id = desk.client.result("chat.start", params)["chat_id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        desk.wait_until(|desk| desk.statuses(&id) == ["ended"]);
+        projects.push(desk.chat(&id)["project_id"].clone());
+    }
+    assert!(projects[0].is_string());
+    assert_eq!(projects[0], projects[1]);
+    assert_eq!(desk.listed("project")[0]["name"], "repo");
+    desk.close();
+}
