@@ -14,7 +14,7 @@ use jdesk_core::api::{
     ServersSaveParams, SettingsGetParams, SettingsSetParams, UsageGetParams, UsageGetReply,
 };
 use jdesk_core::record::{Layout, Patch, Table};
-use jdesk_store::ListPlace;
+use jdesk_store::{ListPlace, SearchScope};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
@@ -283,12 +283,21 @@ async fn call(
             result::<ChangesSinceParams>(api, &reply)
         }
         SearchFindParams::NAME => {
-            let SearchFindParams { text, limit } = params(request)?;
+            let SearchFindParams {
+                text,
+                limit,
+                project_id,
+                agent,
+            } = params(request)?;
             let limit = page_size(limit, USUAL_PAGE)?;
-            let hidden_folder = api.hidden_folder.clone();
+            let scope = SearchScope {
+                hidden_folder: api.hidden_folder.clone(),
+                project_id,
+                agent,
+            };
             let read = api
                 .readers
-                .read(move |reader| reader.find_text(&text, limit, hidden_folder.as_deref()));
+                .read(move |reader| reader.find_text(&text, limit, &scope));
             let reply = read.await.map_err(|error| failed(api, &error))?;
             result::<SearchFindParams>(api, &reply)
         }

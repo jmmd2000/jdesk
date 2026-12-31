@@ -9,6 +9,7 @@ use std::io::ErrorKind;
 use std::path::PathBuf;
 
 use jdesk_core::api::{SearchFindReply, SearchHit, SearchResult, SnippetPiece};
+use jdesk_core::record::Agent;
 use jdesk_core::secrets::hide_secrets;
 use rusqlite::functions::FunctionFlags;
 use rusqlite::{Connection, ErrorCode, Row as SQLRow};
@@ -53,6 +54,17 @@ const TRIGGERS: &str = "
   CREATE TEMP TRIGGER message_removed AFTER DELETE ON main.message BEGIN
       DELETE FROM message_search WHERE rowid = old.rowid;
     END;";
+
+/// Which chats a search looks in. The usual one leaves nothing out.
+#[derive(Debug, Default)]
+pub struct SearchScope {
+    /// The chats in this folder are left out, as in the chat list.
+    pub hidden_folder: Option<String>,
+    /// Only the chats of this project.
+    pub project_id: Option<String>,
+    /// Only what was said in this agent's segments.
+    pub agent: Option<Agent>,
+}
 
 impl Database {
     /// Attaches the index, brings it up to date and keeps it so from then on.
@@ -139,12 +151,12 @@ impl Database {
 
 impl Reader {
     /// The chats in which a message has every word of the text, the latest activity first. The last word may be the start
-    /// of a longer one. The chats of `hidden_folder` are left out, as in the chat list.
+    /// of a longer one.
     pub fn find_text(
         &mut self,
         text: &str,
         limit: u32,
-        hidden_folder: Option<&str>,
+        scope: &SearchScope,
     ) -> Result<SearchFindReply, StoreError> {
         let mut reply = SearchFindReply {
             results: Vec::new(),
@@ -175,11 +187,19 @@ impl Reader {
                WHERE message_search MATCH ?1 AND NOT segment.hidden
                  AND NOT (turn.kind = 'note' AND message.role = 'user')
                  AND (?2 IS NULL OR substr(chat.folder || '/', 1, length(?2) + 1) != ?2 || '/')
+                 AND (?4 IS NULL OR chat.project_id = ?4)
+                 AND (?5 IS NULL OR segment.agent = ?5)
              )
-             SELECT * FROM found WHERE place <= ?3 
+             SELECT * FROM found WHERE place <= ?3
              ORDER BY activity_change DESC, last_activity_at DESC, chat_id DESC, place",
         )?;
-        let mut rows = statement.query((&wanted, hidden_folder, HITS_PER_CHAT))?;
+        let mut rows = statement.query((
+            &wanted,
+            &scope.hidden_folder,
+            HITS_PER_CHAT,
+            &scope.project_id,
+            scope.agent.map(Agent::name),
+        ))?;
         while let Some(row) = rows.next()? {
             let chat_id: String = row.get("chat_id")?;
             let is_new_chat = reply
@@ -329,7 +349,7 @@ mod tests {
 
     /// The IDs of the messages that are found, in order.
     fn found(reader: &mut Reader, text: &str) -> Vec<String> {
-        let reply = reader.find_text(text, 10, None).unwrap();
+        let reply = reader.find_text(text, 10, &SearchScope::default()).unwrap();
         let hits = reply.results.into_iter().flat_map(|result| result.hits);
         hits.map(|hit| hit.message_id).collect()
     }
@@ -394,6 +414,47 @@ mod tests {
     }
 
     #[test]
+    fn a_search_keeps_to_one_project_and_one_agent() {
+        let parent = tempfile::tempdir().unwrap();
+        let (mut database, mut reader) = open(&folder(&parent));
+        for id in ["filed", "loose"] {
+            database.write(&chat_that_says(id, &["The bed"])).unwrap();
+        }
+        let project = json!({ "name": "garden", "path": "/work/garden" });
+        let place = json!({ "project_id": "garden" });
+        database
+            .write(&[
+                patch(Table::Project, "garden", project),
+                patch(Table::Chat, "filed", place),
+                segment("filed-next", "filed", 2),
+                patch(Table::Segment, "filed-next", json!({ "agent": "codex" })),
+                turn("filed-turn", "filed-next", 1),
+                message("filed-2", "filed", "filed-turn", 2),
+                patch(
+                    Table::Message,
+                    "filed-2",
+                    json!({ "text": "Another bed", "final": true }),
+                ),
+            ])
+            .unwrap();
+        let mut found = |project_id: Option<&str>, agent| {
+            let scope = SearchScope {
+                project_id: project_id.map(str::to_string),
+                agent,
+                hidden_folder: None,
+            };
+            let results = reader.find_text("bed", 10, &scope).unwrap().results;
+            let hits = results.into_iter().flat_map(|result| result.hits);
+            hits.map(|hit| hit.message_id).collect::<Vec<String>>()
+        };
+        assert_eq!(found(None, None).len(), 3);
+        assert_eq!(found(Some("garden"), None), ["filed-2", "filed-1"]);
+        assert_eq!(found(Some("garden"), Some(Agent::Claude)), ["filed-1"]);
+        assert_eq!(found(None, Some(Agent::Codex)), ["filed-2"]);
+        assert_eq!(found(Some("gone"), None), [""; 0]);
+    }
+
+    #[test]
     fn a_reply_has_the_newest_hits_of_each_chat_and_says_what_it_leaves_out() {
         let parent = tempfile::tempdir().unwrap();
         let (mut database, mut reader) = open(&folder(&parent));
@@ -411,7 +472,11 @@ mod tests {
             .unwrap();
 
         let mut find = |limit| {
-            let reply = reader.find_text("bed", limit, Some("/work/scratch"));
+            let scope = SearchScope {
+                hidden_folder: Some("/work/scratch".to_string()),
+                ..SearchScope::default()
+            };
+            let reply = reader.find_text("bed", limit, &scope);
             let reply = reply.unwrap();
             let chats: Vec<(String, i64)> = reply
                 .results
@@ -455,7 +520,9 @@ mod tests {
             .write(&[patch(Table::Message, "two-1", fields)])
             .unwrap();
         assert_eq!(found(&mut reader, "abc123def"), [""; 0]);
-        let reply = reader.find_text("jars", 10, None).unwrap();
+        let reply = reader
+            .find_text("jars", 10, &SearchScope::default())
+            .unwrap();
         let text: String = reply.results[0].hits[0]
             .snippet
             .iter()

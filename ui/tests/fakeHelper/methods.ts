@@ -254,7 +254,7 @@ function partMethods(record: FakeRecord, turns: FakeTurns, news: News): Handlers
       await outside.fork(chatID);
       return done;
     },
-    "search.find": ({ text, limit }) => findText(record, text, checkLimit(limit)),
+    "search.find": ({ text, limit, project_id, agent }) => findText(record, text, checkLimit(limit), { projectID: project_id ?? null, agent: agent ?? null }),
     "servers.list": () => ({ servers: listServers() }),
     "servers.save": ({ server }) => {
       saveServer(server);

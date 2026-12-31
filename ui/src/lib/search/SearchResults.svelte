@@ -5,7 +5,11 @@
   import { helper } from "$lib/helper.svelte";
   import ChatLink from "$lib/shell/ChatLink.svelte";
   import ChatHits from "./ChatHits.svelte";
-  import { search } from "./search.svelte";
+  import { isKept } from "./filters";
+  import type { Search } from "./search.svelte";
+
+  /** The chats whose title matches, then the messages that do, by chat. */
+  let { search }: { search: Search } = $props();
 
   /** A search starts this long after the last letter. */
   const typingDelay = 150;
@@ -16,7 +20,7 @@
   /** Whether the text of the messages can be searched too, and not only the titles. */
   const hasMessages = $derived(helper.offers("search"));
   const text = $derived(search.text.trim());
-  const titles = $derived(matchTitles(listEntries(helper.rows.listChats(), helper.rows.listUnopenedSessions()), text));
+  const titles = $derived(matchTitles(listEntries(helper.rows.listChats(), helper.rows.listUnopenedSessions()), text).filter(entry => isKept(entry, search.filters)));
   const shownTitles = $derived(hasAllTitles ? titles : titles.slice(0, firstTitles));
   const results = $derived(
     (search.found?.results ?? []).flatMap(result => {
@@ -28,7 +32,8 @@
   $effect(() => {
     if (helper.status !== "ready" || !hasMessages) return;
     const wanted = text;
-    const timer = setTimeout(() => void search.find(wanted), typingDelay);
+    const { filters } = search;
+    const timer = setTimeout(() => void search.find(wanted, filters), typingDelay);
     return () => clearTimeout(timer);
   });
 
@@ -41,7 +46,7 @@
   $effect(() => () => (search.found = null));
 </script>
 
-<div class="results" data-results>
+<div data-results>
   {#if titles.length > 0}
     <section aria-label="Chats">
       <h2>Chats</h2>
@@ -66,20 +71,6 @@
 </div>
 
 <style>
-  .results {
-    flex: 0 1 auto;
-    min-height: 160px;
-    padding: 0 12px 12px;
-    border-top: 1px solid var(--border);
-    overflow: hidden auto;
-
-    @media (width < 720px) {
-      padding: 0 8px 12px;
-      border-top: 0;
-      overflow: visible;
-    }
-  }
-
   section + section {
     margin-top: 8px;
   }

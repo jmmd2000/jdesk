@@ -190,6 +190,10 @@ export type SearchFindParams = {
   text: string;
   /** How many chats to give, from 1 to 200. 50 when left out. */
   limit?: number | null;
+  /** Only the chats of this project. */
+  project_id?: string | null;
+  /** Only what was said in this agent's part of a chat. */
+  agent?: Agent | null;
 };
 
 export type SearchFindReply = {

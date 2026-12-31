@@ -412,6 +412,12 @@ fn a_search_names_the_chat_and_the_message_and_shows_the_words_around_the_match(
     });
     let result = json!({ "chat_id": "chat", "count": 1, "hits": [hit] });
     assert_eq!(found, json!({ "results": [result], "more": false }));
+    for filter in [json!({ "agent": "codex" }), json!({ "project_id": "gone" })] {
+        let mut params = filter;
+        params["text"] = json!("compost");
+        let none = client.result("search.find", params);
+        assert_eq!(none, json!({ "results": [], "more": false }));
+    }
     let refused = client.ask("search.find", json!({ "text": "compost", "limit": 0 }));
     assert_eq!(refused["error"]["data"]["code"], "bad_params");
 }

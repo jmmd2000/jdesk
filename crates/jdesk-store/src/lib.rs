@@ -42,6 +42,7 @@ pub use projects::Repo;
 pub use read::{ListPlace, OpenRequest, Reader, ResumePoint, StoredOffer, TableSize};
 pub use rebuild::{RebuildSource, RebuiltChat};
 pub use record_writer::{Applied, RecordWriter};
+pub use search::SearchScope;
 pub use sizes::{folder_bytes, free_bytes};
 pub use stop::StopSign;
 pub use time::Date;

@@ -469,6 +469,12 @@ pub struct SearchFindParams {
     /// How many chats to give, from 1 to 200. 50 when left out.
     #[ts(optional = nullable)]
     pub limit: Option<u32>,
+    /// Only the chats of this project.
+    #[ts(optional = nullable)]
+    pub project_id: Option<String>,
+    /// Only what was said in this agent's part of a chat.
+    #[ts(optional = nullable)]
+    pub agent: Option<Agent>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]

@@ -1,3 +1,4 @@
+import type { SearchFilters } from "../../src/lib/search/filters.ts";
 import type { FoundText, SearchHit } from "../../src/lib/messages/replies.ts";
 import type { MessageRow } from "../../src/lib/messages/rows.ts";
 import type { FakeRecord } from "./record.ts";
@@ -19,7 +20,7 @@ function snippet(text: string, start: number, length: number): SearchHit["snippe
 }
 
 /** Every message that holds the text, by chat. What the agent thought and the text of a handover are left out. */
-export function findText(record: FakeRecord, wanted: string, limit: number): FoundText {
+export function findText(record: FakeRecord, wanted: string, limit: number, { projectID, agent }: SearchFilters): FoundText {
   const needle = wanted.toLowerCase();
   const turns = new Map(record.list("turn").map(turn => [turn.id, turn]));
   const agents = new Map(record.list("segment").map(segment => [segment.id, segment]));
@@ -32,7 +33,7 @@ export function findText(record: FakeRecord, wanted: string, limit: number): Fou
   const toHit = (message: MessageRow): SearchHit[] => {
     const turn = turns.get(message.turn_id);
     const segment = agents.get(turn?.segment_id ?? "");
-    if (!turn || !segment || segment.hidden) return [];
+    if (!turn || !segment || segment.hidden || (agent && segment.agent !== agent)) return [];
     const start = message.text.toLowerCase().indexOf(needle);
     return [
       {
@@ -48,6 +49,7 @@ export function findText(record: FakeRecord, wanted: string, limit: number): Fou
   };
   const results = record
     .list("chat")
+    .filter(chat => !projectID || chat.project_id === projectID)
     .sort((first, second) => second.last_activity_at - first.last_activity_at)
     .flatMap(chat => {
       const hits = found.filter(message => message.chat_id === chat.id).flatMap(toHit);

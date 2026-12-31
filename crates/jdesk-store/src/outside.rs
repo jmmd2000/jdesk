@@ -369,7 +369,9 @@ mod tests {
                 ("old".to_string(), None)
             ]
         );
-        let found = reader.find_text("done", 10, None).unwrap();
+        let found = reader
+            .find_text("done", 10, &crate::SearchScope::default())
+            .unwrap();
         assert_eq!(found.results[0].count, 3);
         assert_eq!(fs::read_dir(folder.spool()).unwrap().count(), 0);
     }

@@ -72,6 +72,43 @@ test("a word is searched for, and a result opens at its place far above the load
   expect(problems).toEqual([]);
 });
 
+test("Enter in Find opens the search page with the text, and its filters and text are in the address", async ({ page }) => {
+  await page.goto("/desk");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.getByLabel("Find").fill("the bell");
+  await expect(page.getByRole("link", { name: "Open in search" })).toBeVisible();
+  await page.getByLabel("Find").press("Enter");
+  await expect(page).toHaveURL("/search?text=the+bell");
+  await expect(page.getByLabel("Find")).toHaveValue("");
+  const field = page.getByRole("searchbox", { name: "Search" });
+  await expect(field).toBeFocused();
+  await expect(field).toHaveValue("the bell");
+  const chats = page.locator("main").getByRole("article");
+  await expect(chats.first().locator("mark").first()).toHaveText(/the bell/i);
+  const all = await chats.count();
+
+  await page.getByRole("button", { name: /^Agent/ }).click();
+  await page.getByRole("menuitemradio", { name: "Codex" }).click();
+  await expect.poll(() => chats.count()).toBeLessThan(all);
+  await page.getByRole("button", { name: /^Project/ }).click();
+  await page.getByRole("menuitemradio", { name: "orchard" }).click();
+  await expect(page.locator("main").getByText("No matches")).toBeVisible();
+  await page.getByRole("button", { name: /^Project/ }).click();
+  await page.getByRole("menuitemradio", { name: "All projects" }).click();
+
+  await field.pressSequentially(" ");
+  await field.fill("the lamp");
+  await expect(page).toHaveURL("/search?text=the+lamp&agent=codex");
+  await chats.first().getByRole("link").first().click();
+  await expect(page).toHaveURL(/message=/);
+  await page.goBack();
+  await expect(field).toHaveValue("the lamp");
+  await expect(page.getByRole("button", { name: "Agent: Codex" })).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expectNoSidewaysScroll(page);
+  expect(problems).toEqual([]);
+});
+
 test("a search snippet and a session's title with a script in them are shown as text and run nothing", async ({ page }) => {
   await page.goto("/");
   await expect(page.locator("nav").getByText(hostileSessionTitle)).toBeVisible();
