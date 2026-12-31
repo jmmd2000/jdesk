@@ -54,13 +54,18 @@ export type Option = z.infer<typeof option>;
 export const sessionOptions = z.object({ models: z.array(option), efforts: z.array(option), modes: z.array(option) });
 export type SessionOptions = z.infer<typeof sessionOptions>;
 
-/** `options` is null until the agent's session is open. */
+/** A slash command as ACP gives it. `input` has a hint for what can follow the name. */
+export const slashCommand = z.object({ name: z.string(), description: z.string(), input: z.object({ hint: z.string() }).nullish() });
+export type SlashCommand = z.infer<typeof slashCommand>;
+
+/** `options` and `commands` are null until the agent's session is open. */
 const segmentRow = rowBase.extend({
   chat_id: z.string(),
   position: z.number().int(),
   agent,
   hidden: z.boolean(),
   options: sessionOptions.nullable(),
+  commands: z.array(slashCommand).nullable(),
   started_at: z.number(),
 });
 export type SegmentRow = z.infer<typeof segmentRow>;

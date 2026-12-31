@@ -77,7 +77,7 @@
 <div class="start">
   <div class="where"><FolderPicker {folder} bind:isOpen={isFolderOpen} choose={pickFolder} /></div>
   <TrustQuestion {trust} />
-  <Composer draftKey="new" placeholder="What should {agentNames[agent]} do?" hasFocus send={start} bind:problem>
+  <Composer draftKey="new" placeholder="What should {agentNames[agent]} do?" commands={choice?.commands ?? []} {folder} hasFocus send={start} bind:problem>
     {#snippet pickers()}
       <ModelPicker {agents} chosen={{ agent, model }} hasStarted={false} choose={pickModel} />
       <OptionPicker label="Effort" options={choice?.options.efforts ?? []} chosen={effort} suffix="effort" choose={value => (pickedEffort = value)} />

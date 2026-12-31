@@ -5,7 +5,7 @@ import { modelGroups, modelName, withSession } from "./models";
 
 function agentChoice(agent: Agent, models: Record<string, string>, columns: Partial<AgentChoice> = {}): AgentChoice {
   const options = { models: Object.entries(models).map(([value, name]) => ({ value, name })), efforts: [], modes: [] };
-  return { agent, is_available: true, options, model: null, effort: null, mode: null, ...columns };
+  return { agent, is_available: true, options, commands: [], model: null, effort: null, mode: null, ...columns };
 }
 
 const claude = agentChoice("claude", { opus: "Opus", shared: "Sonnet" });

@@ -1,5 +1,5 @@
 import type { Agent, ApprovalRow, ChatRow, QuestionRow, TurnRow } from "../../src/lib/messages/rows.ts";
-import { approvalOptions, firstChoices, homeFolder, sessionOptions } from "./agents.ts";
+import { approvalOptions, commands, firstChoices, homeFolder, sessionOptions } from "./agents.ts";
 import type { FakeRecord } from "./record.ts";
 
 // Made-up projects and chats. None of them is real.
@@ -46,6 +46,8 @@ export const chatIDs = {
 };
 /** HTML that would run a script, as a title from an agent. */
 export const hostileTitle = `<img src="x" onerror="document.title='run'"><script>document.title='run'</script>`;
+/** The same, as the description of a slash command. */
+export const hostileDescription = `Fold a boat <img src="x" onerror="document.title='run'">`;
 export const liveReply = `The export now writes one file per station. I'm checking three things before I call it done:
 
 - **Column order** matches the old export, so saved spreadsheets still open.
@@ -396,11 +398,21 @@ function saveTurn(record: FakeRecord, place: TurnPlace, turn: FakeTurn): number 
 
 function saveChat(record: FakeRecord, chat: FakeChat, now: number): void {
   let position = 1;
+  const extraCommands = chat.id === chatIDs.hostile ? [{ name: "fold", description: hostileDescription }] : [];
   chat.segments.forEach((segment, segmentIndex) => {
     const segmentID = `${chat.id}-segment-${segmentIndex}`;
     record.save({
       table: "segment",
-      row: { id: segmentID, chat_id: chat.id, position: segmentIndex, agent: segment.agent, hidden: false, options: sessionOptions(segment.agent), started_at: now - segment.age },
+      row: {
+        id: segmentID,
+        chat_id: chat.id,
+        position: segmentIndex,
+        agent: segment.agent,
+        hidden: false,
+        options: sessionOptions(segment.agent),
+        commands: [...commands[segment.agent], ...extraCommands],
+        started_at: now - segment.age,
+      },
     });
     segment.turns.forEach((turn, turnIndex) => {
       // A running turn started a moment ago, so its clock shows a short time.

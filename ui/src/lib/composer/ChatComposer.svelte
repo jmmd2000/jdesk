@@ -26,7 +26,8 @@
 
   const rows = $derived(helper.rows.chatRows(chat.id));
   const waiting = $derived(waitingMessages(chat, rows));
-  const options = $derived(rows.segments.at(-1)?.options);
+  const session = $derived(rows.segments.at(-1));
+  const options = $derived(session?.options);
   const agents = $derived(chat.agent ? withSession(agentList.agents, chat.agent, options) : agentList.agents);
   const isStopping = $derived(chat.state === "stopping");
   // Only the state when the chat opens matters.
@@ -89,7 +90,15 @@
     {#if waiting}
       <Queue {waiting} release={() => run(release())} remove={promptID => run(helper.actions.removePrompt(chat.id, promptID))} />
     {/if}
-    <Composer draftKey={chat.id} placeholder="Message {chat.agent ? agentNames[chat.agent] : ''}" {hasFocus} send={text => startTurn(() => helper.actions.sendPrompt(chat.id, text))} bind:problem>
+    <Composer
+      draftKey={chat.id}
+      placeholder="Message {chat.agent ? agentNames[chat.agent] : ''}"
+      commands={session?.commands ?? []}
+      folder={chat.folder}
+      {hasFocus}
+      send={text => startTurn(() => helper.actions.sendPrompt(chat.id, text))}
+      bind:problem
+    >
       {#snippet pickers()}
         {#if chat.agent}<ModelPicker {agents} chosen={{ agent: chat.agent, model: chat.model }} hasStarted choose={pickModel} />{/if}
         <OptionPicker label="Effort" options={options?.efforts ?? []} chosen={chat.effort} suffix="effort" choose={effort => run(helper.actions.setOption(chat.id, "effort", effort))} />

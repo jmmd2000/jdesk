@@ -12,7 +12,7 @@ const queue = [
 function rowsWithTurns(...turns: Partial<TurnRow>[]): ChatRows {
   const rows = turns.map((columns, index): TurnRow => ({ id: `turn-${index}`, change: 1, segment_id: "segment", status: "ended", stalled: false, error: null, started_at: index, ...columns }));
   return {
-    segments: [{ id: "segment", change: 1, chat_id: "chat-1", position: 0, agent: "codex", hidden: false, options: null, started_at: 0 }],
+    segments: [{ id: "segment", change: 1, chat_id: "chat-1", position: 0, agent: "codex", hidden: false, options: null, commands: null, started_at: 0 }],
     turns: new Map(rows.map(turn => [turn.id, turn])),
     ...{ messages: [], toolCalls: [], approvals: [], questions: [] },
   };

@@ -41,7 +41,7 @@ export function modelName(agents: AgentChoice[], { agent, model }: PickedModel):
 /** The agents with what a chat's own session offers in place of what its agent offered last. */
 export function withSession(agents: AgentChoice[], agent: Agent, options: AgentChoice["options"] | null | undefined): AgentChoice[] {
   if (!options) return agents;
-  const own: AgentChoice = { agent, is_available: true, options, model: null, effort: null, mode: null };
+  const own: AgentChoice = { agent, is_available: true, options, commands: [], model: null, effort: null, mode: null };
   if (!agents.some(choice => choice.agent === agent)) return [own, ...agents];
   return agents.map(choice => (choice.agent === agent ? own : choice));
 }

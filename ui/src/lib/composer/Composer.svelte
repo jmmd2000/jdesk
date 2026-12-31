@@ -1,14 +1,20 @@
 <script lang="ts">
-  import { onMount, type Snippet } from "svelte";
+  import { onMount, tick, type Snippet } from "svelte";
   import Button from "$lib/components/Button.svelte";
   import Icon from "$lib/components/Icon.svelte";
   import { describeProblem } from "$lib/data/problems";
+  import type { SlashCommand } from "$lib/messages/rows";
   import { drafts } from "./drafts";
+  import Suggestions from "./Suggestions.svelte";
 
   interface Props {
     /** Names the text that is kept while another screen is open. */
     draftKey: string;
     placeholder: string;
+    /** What `/` lists. */
+    commands: SlashCommand[];
+    /** The folder whose files `@` lists. */
+    folder: string;
     /** The box is ready to type in when it appears. A touch screen is left out, because its keyboard would cover the chat. */
     hasFocus: boolean;
     /** What went wrong with something other than sending. */
@@ -19,13 +25,18 @@
     actions?: Snippet;
   }
 
-  let { draftKey, placeholder, hasFocus, problem = $bindable(null), send, pickers, actions }: Props = $props();
+  let { draftKey, placeholder, commands, folder, hasFocus, problem = $bindable(null), send, pickers, actions }: Props = $props();
 
   // A box belongs to one chat for as long as it exists.
   // svelte-ignore state_referenced_locally
   let text = $state(drafts.get(draftKey) ?? "");
   let isSending = $state(false);
+  let isFocused = $state(false);
+  let cursor = $state(0);
+  let activeID = $state<string | null>(null);
   let box: HTMLTextAreaElement;
+  let suggestions = $state<Suggestions>();
+  const listID = $props.id();
   const isTouch = matchMedia("(pointer: coarse)").matches;
 
   $effect(() => {
@@ -61,17 +72,46 @@
     }
   }
 
+  function readCursor(): void {
+    cursor = box.selectionStart;
+  }
+
+  async function placeSuggestion(newText: string, newCursor: number): Promise<void> {
+    text = newText;
+    await tick();
+    box.setSelectionRange(newCursor, newCursor);
+    readCursor();
+  }
+
   /** Enter sends and Shift+Enter starts a new line. On a touch keyboard, which has no Shift+Enter, Enter starts a new line. */
   function handleKey(event: KeyboardEvent): void {
+    if (suggestions?.handleKey(event)) {
+      event.preventDefault();
+      return;
+    }
     if (event.key !== "Enter" || event.shiftKey || event.isComposing || isTouch) return;
     event.preventDefault();
     void submit();
   }
 </script>
 
+<svelte:document onselectionchange={readCursor} />
+
 {#if problem}<p role="alert">{problem}</p>{/if}
 <div class="box">
-  <textarea rows="1" aria-label="Message" {placeholder} bind:this={box} bind:value={text} onkeydown={handleKey}></textarea>
+  {#if isFocused}<Suggestions {text} {cursor} {commands} {folder} {listID} bind:activeID pick={placeSuggestion} bind:this={suggestions} />{/if}
+  <textarea
+    rows="1"
+    aria-label="Message"
+    aria-autocomplete="list"
+    aria-controls={activeID === null ? undefined : listID}
+    aria-activedescendant={activeID}
+    {placeholder}
+    bind:this={box}
+    bind:value={text}
+    bind:focused={isFocused}
+    oninput={readCursor}
+    onkeydown={handleKey}></textarea>
   <div class="actions">
     {@render actions?.()}
     <Button variant="primary" isSquare aria-label="Send" disabled={isSending} onclick={submit}><Icon name="up" /></Button>
@@ -81,6 +121,7 @@
 
 <style>
   .box {
+    position: relative;
     padding: 12px 10px 10px 14px;
     border: 1px solid var(--border-strong);
     border-radius: var(--radius-large);

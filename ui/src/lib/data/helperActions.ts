@@ -1,4 +1,4 @@
-import { agentsListReply, doneReply, folderInspectReply, startReply, type AgentChoice, type FolderInspection } from "$lib/messages/replies";
+import { agentsListReply, doneReply, folderFilesReply, folderInspectReply, startReply, type AgentChoice, type FolderFiles, type FolderInspection } from "$lib/messages/replies";
 import type { Agent, QuestionAnswer } from "$lib/messages/rows";
 import type { HelperClient } from "./helperClient";
 
@@ -57,6 +57,10 @@ export class HelperActions {
 
   async answerQuestion(questionID: string, answer: QuestionAnswer): Promise<void> {
     await this.client.request("question.answer", { id: questionID, answer }, doneReply);
+  }
+
+  async listFiles(folder: string): Promise<FolderFiles> {
+    return this.client.request("folder.files", { folder }, folderFilesReply);
   }
 
   async inspectFolder(folder: string, agent: Agent): Promise<FolderInspection> {

@@ -1,5 +1,5 @@
 import type { AgentChoice, FolderInspection } from "../../src/lib/messages/replies.ts";
-import type { Agent, ApprovalOption, Option, SessionOptions } from "../../src/lib/messages/rows.ts";
+import type { Agent, ApprovalOption, Option, SessionOptions, SlashCommand } from "../../src/lib/messages/rows.ts";
 
 // What each made-up agent offers, and what the made-up folders make it run.
 
@@ -137,7 +137,32 @@ export const approvalOptions: Record<Agent, ApprovalOption[]> = {
   ],
 };
 
-export const agentChoices: AgentChoice[] = (["claude", "codex", "antigravity"] as const).map(agent => ({ agent, is_available: true, options: sessionOptions(agent), ...firstChoices(agent) }));
+export const commands: Record<Agent, SlashCommand[]> = {
+  claude: [
+    { name: "compact", description: "Shorten the chat so far and keep a summary", input: { hint: "[what to keep]" } },
+    { name: "code-review", description: "Review the changes for mistakes", input: null },
+    { name: "init", description: "Write a file that describes the project", input: null },
+    { name: "log-tide", description: "Write today's tides to the log, with the height at each station and the time of the next high water", input: null },
+    { name: "review", description: "Review a pull request", input: { hint: "[number]" } },
+  ],
+  codex: [
+    { name: "plan", description: "Turn plan mode on", input: null },
+    { name: "mcp", description: "Show the MCP servers, or connect them again", input: { hint: "[reconnect]" } },
+    { name: "skills", description: "List the skills", input: null },
+  ],
+  antigravity: [
+    { name: "goal", description: "Run until a goal is reached" },
+    { name: "compact", description: "Shorten the chat so far" },
+  ],
+};
+
+export const agentChoices: AgentChoice[] = (["claude", "codex", "antigravity"] as const).map(agent => ({
+  agent,
+  is_available: true,
+  options: sessionOptions(agent),
+  commands: commands[agent],
+  ...firstChoices(agent),
+}));
 
 /** The one folder that makes an agent run something. */
 export const riskyFolder = `${homeFolder}/orchard`;

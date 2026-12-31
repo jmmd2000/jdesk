@@ -4,9 +4,10 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import path from "node:path";
 import { WebSocketServer, type WebSocket } from "ws";
 import type { Agent, QuestionAnswer } from "../../src/lib/messages/rows.ts";
-import { agentChoices, firstChoices, homeFolder, inspectFolder, sessionOptions } from "./agents.ts";
+import { agentChoices, commands, firstChoices, homeFolder, inspectFolder, sessionOptions } from "./agents.ts";
 import { ApiError } from "./apiError.ts";
 import { chatIDs, fillRecord, liveReply } from "./chats.ts";
+import { listFiles } from "./files.ts";
 import { FakeRecord } from "./record.ts";
 import { FakeTurns } from "./turns.ts";
 
@@ -95,7 +96,7 @@ function startChat(record: FakeRecord, turns: FakeTurns, { folder = "", agent = 
   checkTrust(path, agent);
   const id = turns.newID("chat");
   const project = record.list("project").find(row => row.path === path);
-  record.save({ table: "segment", row: { id: `${id}-segment`, chat_id: id, position: 0, agent, hidden: false, options: sessionOptions(agent), started_at: Date.now() } });
+  record.save({ table: "segment", row: { id: `${id}-segment`, chat_id: id, position: 0, agent, hidden: false, options: sessionOptions(agent), commands: commands[agent], started_at: Date.now() } });
   record.save({
     table: "chat",
     row: {
@@ -109,21 +110,23 @@ function startChat(record: FakeRecord, turns: FakeTurns, { folder = "", agent = 
 }
 
 function read(record: FakeRecord, { method, params }: Request): object | undefined {
-  const limit = params.limit ?? 100;
+  const { limit = 100, chat_id = "", folder = "" } = params;
   switch (method) {
     case "hello":
       return { version: "0.0.0", change: record.change };
     case "chats.list":
       return { change: record.change, rows: record.listChats(), next: null };
     case "chat.history":
-      record.findChat(params.chat_id ?? "");
-      return { change: record.change, ...record.historyPage(params.chat_id ?? "", params.before ?? null, limit) };
+      record.findChat(chat_id);
+      return { change: record.change, ...record.historyPage(chat_id, params.before ?? null, limit) };
     case "changes.since":
       return { ...record.changedSince(params.change ?? 0, limit), gone: [] };
     case "agents.list":
       return { agents: agentChoices };
     case "folder.inspect":
-      return inspectFolder(checkFolder(params.folder ?? ""), params.agent ?? "claude");
+      return inspectFolder(checkFolder(folder), params.agent ?? "claude");
+    case "folder.files":
+      return { files: listFiles(checkFolder(folder)), more: false };
     default:
       return undefined;
   }

@@ -4,7 +4,7 @@ import type { Agent, ApprovalRow, MessageRow, SegmentRow, ToolCallRow, TurnRow }
 import { buildThread } from "./thread";
 
 function segment(id: string, position: number, agent: Agent, columns: Partial<SegmentRow> = {}): SegmentRow {
-  return { id, change: 1, chat_id: "chat", position, agent, hidden: false, options: null, started_at: 0, ...columns };
+  return { id, change: 1, chat_id: "chat", position, agent, hidden: false, options: null, commands: null, started_at: 0, ...columns };
 }
 
 function turn(id: string, segmentID: string, columns: Partial<TurnRow> = {}): TurnRow {

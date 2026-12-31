@@ -5,7 +5,7 @@ import { baitChatID } from "./chats.ts";
 import type { FakeRecord } from "./record.ts";
 
 // Made-up agents that answer. What a prompt says decides what its turn does:
-// "command" asks for approval, "choose" asks a question, "wait" runs until it is stopped, and "fail" ends badly.
+// "command" asks for approval, "choose" asks a question, "wait" runs until it is stopped, and "fail" ends badly. A slash command is named in the reply.
 
 const wordInterval = 60;
 /** The whole row of a growing reply is sent once for this many words. */
@@ -130,6 +130,7 @@ export class FakeTurns {
   }
 
   private play(chatID: string, turnID: string, text: string): void {
+    if (text.startsWith("/")) return this.type(chatID, `The command \`${text.split(" ")[0]}\` is done.`, () => this.closeTurn(chatID, { status: "ended" }));
     if (text.includes("command")) return this.type(chatID, "I need to run one command for that.", () => this.askApproval(chatID, turnID));
     if (text.includes("choose")) return this.type(chatID, "There are two calendars.", () => this.askQuestion(chatID, turnID));
     if (text.includes("wait")) return this.type(chatID, "I'll watch the tide until you stop me.", () => this.startCall(chatID, turnID, "watch-tide --station 4"));
