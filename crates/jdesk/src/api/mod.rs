@@ -117,8 +117,9 @@ async fn connect(
     headers: HeaderMap,
     upgrade: Result<WebSocketUpgrade, WebSocketUpgradeRejection>,
 ) -> Response {
-    let signed_in = sign_in::cookie_value(&headers, api.port)
-        .is_some_and(|token| api.sign_in.knows(token, clock::now_milliseconds()));
+    let signed_in = sign_in::cookie_values(&headers, api.port)
+        .iter()
+        .any(|token| api.sign_in.knows(token, clock::now_milliseconds()));
     if !signed_in {
         let text = "Not signed in. Run `jdesk open` for a start address.";
         return (StatusCode::UNAUTHORIZED, text).into_response();

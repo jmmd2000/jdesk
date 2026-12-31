@@ -330,6 +330,18 @@ fn a_page_on_another_local_port_can_not_use_the_api() {
 }
 
 #[test]
+fn a_cookie_of_the_same_name_from_another_page_does_not_block_the_sign_in() {
+    let helper = Helper::start();
+    let origin = helper.origin();
+    let other = format!("jdesk_{}=other", helper.port);
+    let both = format!("{other}; {}", helper.sign_in());
+
+    let connect = |cookie: &str| helper.try_connect(&[("cookie", cookie), ("origin", &origin)]);
+    assert!(connect(&both).is_ok());
+    assert_eq!(connect(&other).err(), Some(401));
+}
+
+#[test]
 fn every_unknown_path_gets_the_page_with_its_content_policy() {
     let helper = Helper::start();
     for path in [

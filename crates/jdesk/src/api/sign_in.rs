@@ -126,8 +126,9 @@ pub fn cookie_to_set(port: u16, session: &str) -> String {
     format!("{name}={session}; Path=/; Max-Age={SIGN_IN_LASTS_SECONDS}; HttpOnly; SameSite=Strict")
 }
 
-/// The value of this copy's cookie, out of all the cookies in a request.
-pub fn cookie_value(headers: &HeaderMap, port: u16) -> Option<&str> {
+/// The value of every cookie in the request that has this copy's name. A page on another local port can set one
+/// with a longer path, and a browser sends that one first.
+pub fn cookie_values(headers: &HeaderMap, port: u16) -> Vec<&str> {
     let name = cookie_name(port);
     headers
         .get_all(header::COOKIE)
@@ -135,8 +136,9 @@ pub fn cookie_value(headers: &HeaderMap, port: u16) -> Option<&str> {
         .filter_map(|cookies| cookies.to_str().ok())
         .flat_map(|cookies| cookies.split(';'))
         .filter_map(|cookie| cookie.trim().split_once('='))
-        .find(|(found, _)| *found == name)
+        .filter(|(found, _)| *found == name)
         .map(|(_, value)| value)
+        .collect()
 }
 
 fn random_token() -> Result<String, HelperError> {
@@ -245,8 +247,8 @@ mod tests {
         let mut headers = HeaderMap::new();
         headers.append("cookie", "theme=dark; jdesk_4821=dev".parse().unwrap());
         headers.append("cookie", "jdesk_4820=daily; a=b=c".parse().unwrap());
-        assert_eq!(cookie_value(&headers, 4820), Some("daily"));
-        assert_eq!(cookie_value(&headers, 4821), Some("dev"));
-        assert_eq!(cookie_value(&headers, 482), None);
+        assert_eq!(cookie_values(&headers, 4820), ["daily"]);
+        assert_eq!(cookie_values(&headers, 4821), ["dev"]);
+        assert!(cookie_values(&headers, 482).is_empty());
     }
 }

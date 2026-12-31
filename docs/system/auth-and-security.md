@@ -35,6 +35,8 @@ The cookie is `jdesk_<port>`, with `HttpOnly`, `SameSite=Strict` and `Path=/`. I
 
 A browser sends a cookie for `127.0.0.1` to every port on it. The port in the name keeps the daily and development copies apart. It also means another web server on `127.0.0.1` that the same browser opens is sent the cookie.
 
+A page on another port can set a cookie of the same name. A request is signed in when any cookie of that name is a known session.
+
 ## Header checks
 
 These run on every request, before anything else. A request that fails one gets 403.
