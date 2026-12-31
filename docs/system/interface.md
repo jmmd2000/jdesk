@@ -290,8 +290,10 @@ A lane holds the work of one subagent. Closed, it has the subagent's title, mode
 An agent can start a whole chat in another agent. The chat it starts is a child: its `child` column names the parent's chat and turn, the prompt and how that prompt is going.
 
 - A child has a lane in the turn that started it, marked with its agent and its model. Its messages are loaded when the lane is opened. "Open chat" leads to the whole chat.
+- A child that waits for a place is "Queued".
 - A child is not in the chat list or on the Desk. What it asks shows in the parent, and the parent counts as waiting.
 - `groupByPrompt` finds the children of one turn that were given the same prompt. "Compare" shows their answers side by side, one column each. On a phone the columns are swiped.
+- The Usage panel names the agents of a chat's children. Their tokens are in the usage of their own chats.
 - An answer is the last reply of the child's first turn. What is asked in the child later doesn't change it.
 
 ## Commands and file names
@@ -349,7 +351,7 @@ sequenceDiagram
 
 - **New chats:** a model with its effort level, and a mode by its shared name. An effort level belongs to a model, so it can be set only with one.
 - **MCP servers:** see [MCP servers](mcp-servers.md). A secret that is set shows as "Set", and an empty field keeps it. A command is written as one line, and a part with a space goes in quotes. `commandLine.ts` splits it.
-- **Agents:** the version, and the name of the plan when it is known. An agent that is not signed in shows the command for it, and "Check" has the helper try again.
+- **Agents:** the version, and the name of the plan when it is known. An agent that is not signed in shows the command for it, and "Check" has the helper try again. One switch lets chats start [subagents in other agents](flows/cross-agent-subagents.md).
 - **Chats:** a limit that an environment variable sets can't be changed here, and names the variable.
 - **Appearance:** `theme.svelte.ts` keeps the theme in `localStorage` and sets `data-theme` on the root. A script in `app.html` does the same before the first paint. `loadingChoice.svelte.ts` keeps the [loading state](#the-loading-state) beside it.
 

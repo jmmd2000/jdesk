@@ -5,7 +5,7 @@ tags: [ai_made, jdesk, docs]
 
 # jdesk system docs
 
-jdesk is a desktop app for chatting with Claude Code, Codex and Antigravity from one window. A helper written in Rust runs as a service in WSL, and an interface built with SvelteKit runs in a browser or in a window of its own. The helper keeps a database with backups, serves the interface and answers its API. It can run a chat in each of the three agents. The interface starts chats, sends messages, answers approvals and questions, and shows usage, changed files and artefacts in panels that can be moved. It also has notes, handovers, search, an archive and the chats that were started outside jdesk. Its set-up check has only the fake helper to answer it so far.
+jdesk is a desktop app for chatting with Claude Code, Codex and Antigravity from one window. A helper written in Rust runs as a service in WSL, and an interface built with SvelteKit runs in a browser or in a window of its own. The helper keeps a database with backups, serves the interface and answers its API. It can run a chat in each of the three agents. The interface starts chats, sends messages, answers approvals and questions, and shows usage, changed files and artefacts in panels that can be moved. It also has notes, handovers, search, an archive and the chats that were started outside jdesk. A chat can start subagents in the other two agents. Its set-up check has only the fake helper to answer it so far.
 
 These docs describe the commit before the one that last changed them (2026-12-31, version 0.1.0). Where the code and an older doc disagree, the code wins.
 
@@ -50,6 +50,7 @@ The interface talks only to the helper. The helper uses the two libraries, and t
 - [Connecting](flows/connecting.md): the steps of a sign-in and of catching up.
 - [One turn](flows/one-turn.md): the steps of a prompt, its reply and an approval, and what happens when a chat wakes.
 - [Handover](flows/handover.md): how a chat goes on with another agent, and the text that goes with it.
+- [Subagents in other agents](flows/cross-agent-subagents.md): how a chat has another agent do a part of its work, and the limits on that.
 - [Chats from outside](flows/outside-chats.md): how a chat from a terminal is listed, read, followed and continued in a copy.
 - [The window](window.md): how the Windows window finds the helper, signs in and treats links.
 - [Config](config.md): every environment variable, the instances and what the data folder holds.

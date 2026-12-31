@@ -68,7 +68,7 @@ A turn is one of four kinds. A `prompt` turn starts when a prompt is sent. An `a
 
 - A prompt goes to the end of the queue. The first one is sent when the chat is idle and the queue is not held. Its message is saved before it goes to the agent.
 - A turn that does not end well holds the queue, and so does an agent that stops. The prompts then wait until the user releases them. Prompts left in the queue by an earlier run of the helper wait too.
-- `chat.queue_held` says that the queue is held, and `chat.queue_held_reason` says why: `turn_failed`, `cancelled`, `start_failed` or `agent_stopped`. A prompt that comes while a cancel is under way waits too. The chat's `state` is then `stopping`, and the queue is held as `cancelled` once the turn has ended.
+- `chat.queue_held` says that the queue is held, and `chat.queue_held_reason` says why: `turn_failed`, `cancelled`, `start_failed`, `agent_stopped` or `no_place`. The last one is for a [subagent in another agent](flows/cross-agent-subagents.md#places) that waits for a place, and the helper releases that queue by itself. A prompt that comes while a cancel is under way waits too. The chat's `state` is then `stopping`, and the queue is held as `cancelled` once the turn has ended.
 - A waiting prompt can be taken out of the queue. With none left, the queue is no longer held.
 - The mode, the model and the effort on the chat's row follow what the agent says is chosen. What a session opens with does not count, because the chat's own choices are set after that.
 - With no turn open, a message, a thought, a new tool call or a new subagent opens a late turn. Nothing else does. An update to a tool call belongs to a call from an earlier turn, and is written on that call's row.
@@ -86,6 +86,8 @@ A turn is one of four kinds. A `prompt` turn starts when a prompt is sent. An `a
 | The agent exits                                                      | `cut_short` | Yes             |
 
 An agent may stop with `cancelled` when the user refuses a tool call. The turn's row keeps the reason.
+
+A child is cancelled with the turn that started it. One whose agent is still starting has no turn yet, so its prompt is held as `cancelled` and never goes out.
 
 A turn with an open request does not end by silence. A prompt turn ends only with the reply to its prompt, and the agent's mark ends only a late turn. An agent may send its mark at the end of every turn, just before the reply.
 

@@ -121,6 +121,8 @@ The helper offers an agent no access to files and no terminal in `initialize`, s
 
 A chat takes a place before it wakes. The user's settings say how many places there are, or `JDESK_LIVE_LIMIT` when it is set. A new number counts at once, and a start also needs 1.3 GB of free memory: 300 MB for the chat and 1 GB in reserve. When either is short, the idle chat used least recently goes to sleep first. With no idle chat, the start is refused with `live_limit` or `low_memory`, and nothing is saved.
 
+A chat and one of its [subagents in other agents](flows/cross-agent-subagents.md#places) that work take one place together.
+
 A chat that has been idle for the time in the settings, or for `JDESK_IDLE_MINUTES` when it is set, goes to sleep too.
 
 An agent that works beside the chats, such as one that is asked for its models or its plan, takes a place too. It takes only a free one, and no chat goes to sleep for it. A chat that needs the place meanwhile waits until the agent is done. The agent that is asked for [chats from outside](flows/outside-chats.md) takes no place, because that can take long.

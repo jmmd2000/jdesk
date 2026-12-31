@@ -164,6 +164,7 @@ A folder is a full path, or one that starts with `~`.
 What the user has chosen for every window.
 
 - **`settings.get`** gives `settings` as they were saved, and the two limits that count now. A limit names the environment variable that sets it, and that variable wins over the settings. `backup` has the folder of the daily backup, its free space, and when the last one was made.
+- **`settings.subagents_in_other_agents`** is null until the user has set it, which counts as on.
 - **`settings.set`** replaces them all and counts at once, also for the chats that are awake. A limit out of range gets `bad_params`. `settings.new_chat` is for the client: it puts it in `chat.start`, and the helper adds nothing to a chat by itself.
 
 ### MCP servers

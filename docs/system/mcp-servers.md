@@ -16,6 +16,8 @@ flowchart TD
   session --> hidden["The trace gets their names only"]
 ```
 
+jdesk has a server of its own too, named `jdesk`, with which a chat starts [subagents in other agents](flows/cross-agent-subagents.md). It goes along with the servers that the agent lacks. It is not on the list, and no server on the list can have its name. When the agent's own config has a server of that name, Codex keeps its own one.
+
 A chat that is awake keeps the servers it started with. A change counts from the chat's next start.
 
 The sessions that belong to no chat, such as the one that asks an agent for its models, get no servers. Nothing there calls a tool.
@@ -63,4 +65,4 @@ A secret needs at least 8 characters, because a shorter one can't be told from o
 Two things are not covered:
 
 - A message arrives in pieces. A secret that an agent writes out in a message of its own, and that falls on the edge of two pieces, is not found. An agent gets to see one only when it opens a file that holds it.
-- An agent may keep what it is handed. Antigravity keeps the headers in its own database for the chat, as plain text.
+- An agent may keep what it is handed. Antigravity keeps the headers in its own database for the chat, as plain text. The token of jdesk's own server is there too, and is no use once the agent has ended.
