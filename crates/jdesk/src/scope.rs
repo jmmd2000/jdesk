@@ -125,14 +125,15 @@ async fn systemctl(arguments: &[&str]) -> Result<Option<String>, HelperError> {
 
 /// Tells whether a chat's scope holds a process that is neither the agent nor one of its MCP servers.
 ///
-/// The processes there before the first prompt are the agent's own. One that comes later and is still there when no
-/// turn is open was left running by a turn.
+/// The processes that come before the agent's first tool call are its own. A server may take seconds to start, so a
+/// prompt can be under way by then. A process that comes later and is still there when no turn is open was left running
+/// by a turn.
 #[derive(Debug)]
 pub struct ScopeWatch {
     /// The file that lists the processes of the scope.
     process_list: PathBuf,
     own: BTreeSet<i32>,
-    has_prompted: bool,
+    has_used_tools: bool,
     last_look: Option<bool>,
     /// What was last told. A new turn may leave tool calls behind, so `false` is told again after each.
     told: Option<bool>,
@@ -146,18 +147,22 @@ impl ScopeWatch {
         Some(ScopeWatch {
             process_list: Path::new("/sys/fs/cgroup").join(path).join("cgroup.procs"),
             own: BTreeSet::new(),
-            has_prompted: false,
+            has_used_tools: false,
             last_look: None,
             told: None,
         })
     }
 
-    /// Call it when a prompt goes out and when a turn is found open.
-    pub fn note_turn(&mut self) {
-        if !self.has_prompted {
+    /// Call it with each tool call, as soon as the agent tells of it.
+    pub fn note_tool_call(&mut self) {
+        if !self.has_used_tools {
             self.own.extend(self.processes());
-            self.has_prompted = true;
+            self.has_used_tools = true;
         }
+    }
+
+    /// Call it when a turn is found open.
+    pub fn note_turn(&mut self) {
         self.last_look = None;
         if self.told == Some(false) {
             self.told = None;
@@ -167,8 +172,7 @@ impl ScopeWatch {
     /// Looks at a scope with no turn open. Gives whether it is busy when that is news.
     /// A finding counts once two looks agree, because a process may be about to end.
     pub fn look(&mut self) -> Option<bool> {
-        if !self.has_prompted {
-            self.own.extend(self.processes());
+        if !self.has_used_tools {
             return None;
         }
         let is_busy = self.holds_others();
@@ -183,7 +187,7 @@ impl ScopeWatch {
 
     /// Whether the scope is busy at this moment. A yes counts as told.
     pub fn is_busy_now(&mut self) -> bool {
-        let is_busy = self.holds_others();
+        let is_busy = self.has_used_tools && self.holds_others();
         if is_busy {
             self.told = Some(true);
         }
@@ -192,7 +196,7 @@ impl ScopeWatch {
 
     fn holds_others(&self) -> bool {
         let processes = self.processes();
-        self.has_prompted && processes.iter().any(|process| !self.own.contains(process))
+        processes.iter().any(|process| !self.own.contains(process))
     }
 
     /// Empty for a scope that is gone.
@@ -258,7 +262,7 @@ mod tests {
         let mut watch = ScopeWatch {
             process_list: process_list.clone(),
             own: BTreeSet::new(),
-            has_prompted: false,
+            has_used_tools: false,
             last_look: None,
             told: None,
         };
@@ -266,9 +270,12 @@ mod tests {
 
         holds("10\n");
         assert_eq!(watch.look(), None);
-        // A server the agent starts for itself before the first prompt.
+        // A server that is slow to start, in a turn that has used no tool.
         holds("10\n11\n");
         watch.note_turn();
+        assert_eq!([watch.look(), watch.look()], [None, None]);
+        assert!(!watch.is_busy_now());
+        watch.note_tool_call();
         assert_eq!(
             [watch.look(), watch.look(), watch.look()],
             [None, Some(false), None]
@@ -276,6 +283,7 @@ mod tests {
 
         holds("10\n11\n12\n");
         watch.note_turn();
+        watch.note_tool_call();
         assert_eq!(
             [watch.look(), watch.look(), watch.look()],
             [None, Some(true), None]

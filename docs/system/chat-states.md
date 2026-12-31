@@ -38,11 +38,13 @@ stateDiagram-v2
 
 A turn is open exactly in `Running` and `Stopping`.
 
-A chat is **working** when it is starting, has a turn or an open request, or has a busy scope. A working chat can't be put to sleep.
+A chat is **working** when it is starting, has a turn or an open request, has a busy scope, or has a subagent at work. A working chat can't be put to sleep.
 
 A step that changes what others need to know ends with a report. `chat.state` holds the part the interface reads: `idle`, `working`, `stopping`, `approval` or `question`. A chat that is asleep is `idle` too, because the next prompt wakes it.
 
-The scope is the group of processes that the chat's agent started. It is busy while it holds a process that is neither the agent nor one of its MCP servers, such as a command left running in the background.
+The scope is the group of processes that the chat's agent started. It is busy while it holds a process that is neither the agent nor one of its MCP servers, such as a command left running in the background. The processes that are there when the agent first tells of a tool call count as its own, because a server may still be starting when the first turn begins.
+
+A subagent can outlive its turn too, and it is no process of its own. The chat works until the agent says that it is done, or until a cancel.
 
 ## Starting and stopping
 
@@ -110,7 +112,7 @@ A late turn of an agent that sends no end mark has nothing to report its end. Af
 
 A cancel names what it is for: a turn by its ID, or the work left in the background. It is refused when that no longer runs, because the chat may have moved on to a waiting prompt.
 
-A cancel of background work is taken only when no turn is open and the scope is busy. It ends the scope, and with it the background command and the agent.
+A cancel of background work is taken only when no turn is open and a command or a subagent still runs. It ends the scope, and with it all that runs there and the agent.
 
 ## Time
 

@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use jdesk_core::agent::Agent;
-use jdesk_core::change::RecordWrite;
+use jdesk_core::change::{Change, RecordWrite};
 use jdesk_core::chat::{ChatState, Effect, Event, Limits, Phase, Report, StartOptions, step};
 use jdesk_core::handover::{LONGEST_HANDOVER, handover_text};
 use jdesk_core::options::OptionKind;
@@ -161,6 +161,11 @@ impl ChatTask {
         match news {
             FromAgent::Event(event) => {
                 self.note_quota(&event).await;
+                if names_tool_call(&event)
+                    && let Some(scope) = self.awake.as_mut().and_then(|awake| awake.scope.as_mut())
+                {
+                    scope.note_tool_call();
+                }
                 self.step_or_log(event).await;
             }
             FromAgent::NewSegment { process, id } => {
@@ -820,6 +825,16 @@ fn start_options(chat: &Chat, agent: &dyn Agent) -> StartOptions {
             .unwrap_or_else(|| agent.ask_first_mode().to_string()),
         model: chat.model.clone(),
         effort: chat.effort.clone(),
+    }
+}
+
+fn names_tool_call(event: &Event) -> bool {
+    match event {
+        Event::Update { changes, .. } => changes
+            .iter()
+            .any(|change| matches!(change, Change::ToolCall(_))),
+        Event::RequestReceived { .. } => true,
+        _ => false,
     }
 }
 

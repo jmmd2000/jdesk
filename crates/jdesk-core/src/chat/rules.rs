@@ -6,7 +6,8 @@ use super::{
     StartOptions, SteadyTime, Step, ToolRun, TurnState,
 };
 use crate::change::{
-    Answer, Change, NewRequest, PromptEnd, ToolCallChange, TurnClose, UsageChange, Write,
+    Answer, Change, NewRequest, PromptEnd, SubagentChange, ToolCallChange, TurnClose, UsageChange,
+    Write,
 };
 use crate::line::LinePlace;
 use crate::record::{CancelStep, HoldReason, Table, TurnKind, TurnStatus};
@@ -171,6 +172,7 @@ impl Chat<'_> {
         self.state.open_requests.clear();
         self.state.tools_left_running.clear();
         self.state.subagents.clear();
+        self.state.subagents_running.clear();
         self.state.scope_busy = false;
         self.state.last_tick = None;
         self.state.phase = Phase::Asleep;
@@ -264,6 +266,7 @@ impl Chat<'_> {
         };
         let tools = std::mem::take(&mut turn.tools_running).into_keys();
         if status == TurnStatus::Cancelled {
+            self.state.subagents_running.clear();
             return tools.map(Change::ToolCallCancelled).collect();
         }
         self.state.tools_left_running.extend(tools);
@@ -285,10 +288,7 @@ impl Chat<'_> {
         for change in &changes {
             match change {
                 Change::ToolCall(tool_call) => self.follow_tool_call(tool_call),
-                Change::Subagent(subagent) if self.state.turn.is_some() => {
-                    let session_id = subagent.agent_session_id.clone();
-                    self.state.subagents.insert(session_id);
-                }
+                Change::Subagent(subagent) => self.follow_subagent(subagent),
                 _ => {}
             }
         }
@@ -334,6 +334,21 @@ impl Chat<'_> {
             turn.tools_running.entry(key).or_insert(run);
         } else {
             turn.tools_running.remove(&key);
+        }
+    }
+
+    /// A subagent with no row is not followed. It gets one only while a turn is open.
+    fn follow_subagent(&mut self, subagent: &SubagentChange) {
+        let session_id = &subagent.agent_session_id;
+        let is_new = !self.state.subagents.contains(session_id);
+        if is_new && self.state.turn.is_none() {
+            return;
+        }
+        self.state.subagents.insert(session_id.clone());
+        if is_new && subagent.is_running() || subagent.state.as_deref() == Some("running") {
+            self.state.subagents_running.insert(session_id.clone());
+        } else if subagent.state.is_some() {
+            self.state.subagents_running.remove(session_id);
         }
     }
 
@@ -519,7 +534,7 @@ impl Chat<'_> {
                 self.stop(CancelStep::CancelSent);
                 Ok(())
             }
-            (Phase::Idle, CancelTarget::BackgroundWork) if self.state.scope_busy => {
+            (Phase::Idle, CancelTarget::BackgroundWork) if self.state.has_background_work() => {
                 self.clean_up(HoldReason::Cancelled);
                 Ok(())
             }

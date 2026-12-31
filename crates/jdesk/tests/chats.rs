@@ -513,9 +513,10 @@ fn a_turn_that_never_returns_stalls_and_a_cancel_it_ignores_ends_the_scope() {
 #[test]
 fn a_command_left_in_the_background_keeps_the_chat_working_until_it_ends() {
     let mut desk = Desk::open();
+    let runs = json!({ "update": { "sessionUpdate": "tool_call", "toolCallId": "t-1", "title": "Run it" } });
     let script = json!({ "prompts": {
-        "Build": [{ "leave_running": 4 }, says("Building."), ends()],
-        "Serve": [{ "leave_running": 600 }, says("Serving."), ends()],
+        "Build": [runs, { "wait": 300 }, { "leave_running": 4 }, says("Building."), ends()],
+        "Serve": [runs, { "wait": 300 }, { "leave_running": 600 }, says("Serving."), ends()],
     }});
     let id = desk.start_chat(&script, "Build");
     desk.wait_until(|desk| desk.statuses(&id) == ["ended"]);
@@ -535,6 +536,26 @@ fn a_command_left_in_the_background_keeps_the_chat_working_until_it_ends() {
     assert_eq!(desk.chat(&id)["state"], "idle");
     assert_eq!(desk.scopes(), Vec::<String>::new());
     assert_eq!(desk.processes(), Vec::<String>::new());
+    desk.close();
+}
+
+#[test]
+fn a_subagent_left_at_work_keeps_the_chat_working_until_it_ends() {
+    let mut desk = Desk::open();
+    let news = |state: &str| {
+        json!({ "update": {
+            "sessionUpdate": "subagent_update", "sessionId": "child", "state": { "state": state },
+        }})
+    };
+    let script = json!({ "prompts": { "Look": [
+        news("running"), says("It looks."), ends(), { "wait": 2500 }, news("idle"),
+    ]}});
+    let id = desk.start_chat(&script, "Look");
+    desk.wait_until(|desk| desk.statuses(&id) == ["ended"]);
+    assert_eq!(desk.chat(&id)["state"], "working");
+    desk.wait_for_state(&id, "idle");
+    assert_eq!(desk.rows(&id, "subagent")[0]["state"], "idle");
+    assert_eq!(desk.statuses(&id), ["ended"]);
     desk.close();
 }
 

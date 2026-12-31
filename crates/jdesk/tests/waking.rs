@@ -65,6 +65,18 @@ fn an_idle_chat_sleeps_and_the_next_prompt_wakes_it_in_the_same_session() {
     desk.close();
 }
 
+/// An agent may start a server of its own when the first turn is already under way.
+#[test]
+fn a_chat_sleeps_with_a_server_that_was_slow_to_start() {
+    let mut desk = sleepy_desk();
+    let script =
+        json!({ "prompts": { "First": [{ "leave_running": 600 }, says("One."), ends()] } });
+    desk.start_chat(&script, "First");
+    wait_for_sleep(&mut desk);
+    assert_eq!(desk.processes(), Vec::<String>::new());
+    desk.close();
+}
+
 #[test]
 fn a_chat_whose_session_is_gone_goes_on_in_a_new_segment() {
     let mut desk = sleepy_desk();

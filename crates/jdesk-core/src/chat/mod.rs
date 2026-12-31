@@ -71,6 +71,8 @@ pub struct ChatState {
     pub tools_left_running: BTreeSet<ToolKey>,
     /// The session IDs of the subagents that have a row.
     pub subagents: BTreeSet<String>,
+    /// Those that are still at work. One can outlive the turn that started it.
+    pub subagents_running: BTreeSet<String>,
     pub last_tick: Option<Clocks>,
 }
 
@@ -88,6 +90,7 @@ impl ChatState {
             scope_busy: false,
             tools_left_running: BTreeSet::new(),
             subagents: BTreeSet::new(),
+            subagents_running: BTreeSet::new(),
             last_tick: None,
         }
     }
@@ -96,8 +99,13 @@ impl ChatState {
     pub fn is_working(&self) -> bool {
         self.turn.is_some()
             || !self.open_requests.is_empty()
-            || self.scope_busy
+            || self.has_background_work()
             || matches!(self.phase, Phase::Starting { .. })
+    }
+
+    /// Whether a command or a subagent runs that needs no turn to be open.
+    fn has_background_work(&self) -> bool {
+        self.scope_busy || !self.subagents_running.is_empty()
     }
 
     fn report(&self) -> Report {
@@ -243,7 +251,7 @@ pub enum Event {
 pub enum CancelTarget {
     /// The open turn, by its ID.
     Turn(String),
-    /// What still runs in the chat's scope with no turn open.
+    /// The commands and subagents that still run with no turn open.
     BackgroundWork,
 }
 

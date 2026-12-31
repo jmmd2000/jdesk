@@ -111,7 +111,7 @@ Each chat that is awake has one agent process, in a systemd scope of its own. Th
 
 The helper offers an agent no access to files and no terminal in `initialize`, so an agent's commands run in its own scope.
 
-**A busy scope.** The processes in the scope before the first prompt are the agent's own. A process that comes later and is still there with no turn open makes the scope busy, and the chat counts as working. The helper looks once a second and goes by two looks that agree.
+**A busy scope.** The processes in the scope when the agent first tells of a tool call are the agent's own. A process that comes later and is still there with no turn open makes the scope busy, and the chat counts as working. The helper looks once a second and goes by two looks that agree.
 
 ## Chats that are awake
 
