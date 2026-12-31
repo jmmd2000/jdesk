@@ -20,7 +20,8 @@ use crate::readers::Readers;
 
 pub use self::alerts::Links;
 pub use self::folders::{
-    BackupFolder, holds_only_backups, is_folder_on_a_drive, is_on_a_drive, linux_path, windows_path,
+    BackupFolder, has_windows_drives, holds_only_backups, is_folder_on_a_drive, is_on_a_drive,
+    linux_path, windows_path,
 };
 pub use self::power_shell::PowerShell;
 pub use self::screens::OnScreen;
