@@ -125,10 +125,16 @@ impl ChatState {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Phase {
     Asleep,
-    Starting { since: SteadyTime },
+    /// `since` is the first tick after the start was carried out.
+    Starting {
+        since: Option<SteadyTime>,
+    },
     Idle,
     Running,
-    Stopping { step: CancelStep, since: SteadyTime },
+    Stopping {
+        step: CancelStep,
+        since: SteadyTime,
+    },
 }
 
 /// What to set in the session before the agent counts as ready. Without a model or an effort, the agent's own choice stands.

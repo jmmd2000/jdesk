@@ -50,7 +50,7 @@ impl Scopes {
             "--full",
             &pattern,
         ];
-        let text = systemctl(&list).await?;
+        let text = systemctl(&list).await?.unwrap_or_default();
         let mut ended = 0;
         for name in text.lines().filter_map(|line| line.split(' ').next()) {
             if name.starts_with(&self.prefix) {
@@ -62,13 +62,14 @@ impl Scopes {
     }
 }
 
-/// Ends the scope with every process in it. Returns once they are gone.
-pub async fn end(name: &str) -> Result<(), HelperError> {
-    systemctl(&["stop", name]).await.map(|_| ())
+/// Ends the scope with every process in it. Returns once they are gone. Gives false when there was no such scope.
+pub async fn end(name: &str) -> Result<bool, HelperError> {
+    let stopped = systemctl(&["stop", name]).await?;
+    Ok(stopped.is_some())
 }
 
-/// Runs `systemctl --user` and gives what it printed. A unit that does not exist is no failure.
-async fn systemctl(arguments: &[&str]) -> Result<String, HelperError> {
+/// Runs `systemctl --user` and gives what it printed. `None` when it is about a unit that does not exist.
+async fn systemctl(arguments: &[&str]) -> Result<Option<String>, HelperError> {
     let failed = |reason: String| HelperError::Command {
         command: format!("systemctl --user {}", arguments.join(" ")),
         reason,
@@ -80,12 +81,14 @@ async fn systemctl(arguments: &[&str]) -> Result<String, HelperError> {
         .output()
         .await
         .map_err(|error| failed(error.to_string()))?;
-    let has_no_unit = output.status.code() == Some(NO_SUCH_UNIT);
-    if !output.status.success() && !has_no_unit {
+    if output.status.code() == Some(NO_SUCH_UNIT) {
+        return Ok(None);
+    }
+    if !output.status.success() {
         let reason = String::from_utf8_lossy(&output.stderr).trim().to_string();
         return Err(failed(reason));
     }
-    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+    Ok(Some(String::from_utf8_lossy(&output.stdout).into_owned()))
 }
 
 /// Tells whether a chat's scope holds a process that is neither the agent nor one of its MCP servers.

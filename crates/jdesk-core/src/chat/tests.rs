@@ -50,7 +50,7 @@ fn idle() -> ChatState {
 fn starting() -> ChatState {
     ChatState {
         phase: Phase::Starting {
-            since: SteadyTime(0),
+            since: Some(SteadyTime(0)),
         },
         ..idle()
     }
@@ -299,12 +299,7 @@ fn start_asked_while_asleep() {
     };
     let step = take(&asleep, Event::StartAsked(options()), 4);
     assert_eq!(step.state.process, 3);
-    assert_eq!(
-        step.state.phase,
-        Phase::Starting {
-            since: SteadyTime(4000)
-        }
-    );
+    assert_eq!(step.state.phase, Phase::Starting { since: None });
     assert_eq!(
         actions(&step),
         [Effect::StartAgent {
@@ -313,6 +308,17 @@ fn start_asked_while_asleep() {
         }]
     );
     assert_eq!(changes(&step), [Change::LastError(None)]);
+}
+
+#[test]
+fn a_start_has_its_whole_time_from_the_first_tick_after_it() {
+    let asleep = ChatState::asleep(Vec::new());
+    let started = take(&asleep, Event::StartAsked(options()), 4).state;
+    let ticked = tick(&started, 100, 0, &LIMITS);
+    assert_eq!(ticked.effects, []);
+    assert_eq!(tick(&ticked.state, 159, 0, &LIMITS).effects, []);
+    let step = tick(&ticked.state, 160, 0, &LIMITS);
+    assert_eq!(step.state.phase, Phase::Asleep);
 }
 
 #[test]
@@ -940,7 +946,7 @@ fn tick_after_the_pc_slept() {
 
     let step = tick(&starting(), steady, 61, &LIMITS);
     assert!(
-        matches!(step.state.phase, Phase::Starting { since, .. } if since == SteadyTime(steady * 1000))
+        matches!(step.state.phase, Phase::Starting { since } if since == Some(SteadyTime(steady * 1000)))
     );
     let step = tick(&stopping(CancelStep::CancelSent), steady, 61, &LIMITS);
     assert!(
@@ -965,7 +971,7 @@ fn sleep_of_the_pc_while_the_chat_was_asleep_is_not_its_turns() {
     let mut slept = tick(&started.state, 1000, 3661, &LIMITS);
     assert!(matches!(
         slept.state.phase,
-        Phase::Starting { since, .. } if since == SteadyTime(1_000_000)
+        Phase::Starting { since } if since == Some(SteadyTime(1_000_000))
     ));
     slept = tick(&slept.state, 1059, 3661, &LIMITS);
     assert!(matches!(slept.state.phase, Phase::Starting { .. }));

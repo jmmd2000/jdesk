@@ -32,6 +32,26 @@ fn fake_agent() -> String {
     program.display().to_string()
 }
 
+/// Settings that put a program of the test before the real one of that name, for the helper and for its login shell.
+/// The folder keeps the program.
+pub fn with_program(folder: &Path, name: &str, body: &str) -> Vec<(&'static str, String)> {
+    let path = format!("{}:/usr/bin:/bin", folder.display());
+    let shell = format!("PATH={path}\nexport PATH\neval \"$2\"");
+    for (name, body) in [(name, body), ("shell", &shell)] {
+        let text = folder.join(format!("{name}.text"));
+        fs::write(&text, format!("#!/bin/sh\n{body}\n")).unwrap();
+        // Linux refuses to run a file that is open for writing, and a process that another test starts at this moment
+        // would hold it open.
+        let installed = Command::new("install")
+            .args(["-m", "755"])
+            .args([text, folder.join(name)])
+            .status();
+        assert!(installed.unwrap().success());
+    }
+    let shell = folder.join("shell").display().to_string();
+    vec![("PATH", path), ("SHELL", shell)]
+}
+
 /// A helper with a signed-in client. When it goes, no scope and no process of its chats may be left.
 pub struct Desk {
     pub helper: Helper,

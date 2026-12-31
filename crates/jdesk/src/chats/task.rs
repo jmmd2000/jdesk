@@ -17,7 +17,7 @@ use tokio::sync::{mpsc, oneshot};
 use super::Services;
 use super::error::ChatError;
 use super::prompt::Prompt;
-use crate::acp::{self, Connection, FromAgent, LineLog};
+use crate::acp::{self, AgentProcess, Connection, FromAgent, LineLog};
 use crate::clock;
 use crate::error::HelperError;
 use crate::random;
@@ -101,6 +101,8 @@ struct Awake {
     artefacts: PathBuf,
     /// Set once the session is open. Dropping it closes the agent's input.
     connection: Option<Connection>,
+    /// Set once the start is carried out.
+    process: Option<AgentProcess>,
     scope: Option<ScopeWatch>,
     is_trace_whole: bool,
     /// Options chosen before the session was open.
@@ -416,14 +418,15 @@ impl ChatTask {
             start: resume,
             artefacts,
             connection: None,
+            process: None,
             scope: None,
             options_to_send: Vec::new(),
         });
         Ok(options)
     }
 
-    fn start_agent(&self, process: u32, options: StartOptions) {
-        let Some(awake) = &self.awake else {
+    fn start_agent(&mut self, process: u32, options: StartOptions) {
+        let Some(awake) = &mut self.awake else {
             return;
         };
         let services = &self.services;
@@ -432,7 +435,7 @@ impl ChatTask {
             ARTEFACTS_VARIABLE.to_string(),
             awake.artefacts.display().to_string(),
         );
-        acp::start(acp::Start {
+        awake.process = acp::start(acp::Start {
             agent: Arc::clone(&awake.agent),
             process,
             environment,
@@ -605,10 +608,7 @@ impl ChatTask {
             Effect::CloseInput => self.close_input(),
             Effect::EndScope { process } => {
                 self.close_input();
-                let scope = self.services.scopes.name(&self.id, process);
-                if let Err(error) = scope::end(&scope).await {
-                    self.log_failure("end a chat's scope", &error);
-                }
+                self.end_scope(process).await;
             }
             Effect::SendPrompt { turn_id } => self.send_prompt(&turn_id).await?,
             Effect::SendCancel => {
@@ -636,6 +636,22 @@ impl ChatTask {
             Effect::Report(report) => self.report(report).await?,
         }
         Ok(())
+    }
+
+    /// Ends the agent of this process number with everything it started, also when systemd has not made its scope yet.
+    async fn end_scope(&mut self, process: u32) {
+        let scope = self.services.scopes.name(&self.id, process);
+        let mut ended = scope::end(&scope).await;
+        if let Some(agent) = self.awake.as_mut().and_then(|awake| awake.process.as_mut()) {
+            // The process joins its scope first and then becomes the agent, so it can start nothing outside one.
+            agent.end().await;
+            if !matches!(ended, Ok(true)) {
+                ended = scope::end(&scope).await;
+            }
+        }
+        if let Err(error) = ended {
+            self.log_failure("end a chat's scope", &error);
+        }
     }
 
     async fn send_prompt(&mut self, turn_id: &str) -> Result<(), HelperError> {

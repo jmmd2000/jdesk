@@ -98,9 +98,7 @@ impl Chat<'_> {
             return Err(Refused::AlreadyAwake);
         }
         self.state.process += 1;
-        self.state.phase = Phase::Starting {
-            since: self.now.steady,
-        };
+        self.state.phase = Phase::Starting { since: None };
         self.state.last_tick = Some(self.now);
         self.write(None, vec![Change::LastError(None)]);
         self.effects.push(Effect::StartAgent {
@@ -550,7 +548,13 @@ impl Chat<'_> {
         }
 
         match self.state.phase {
-            Phase::Starting { since, .. } if self.has_passed(START_LIMIT, since) => {
+            // The effects of a step can take long, so the start may be younger than the step that asked for it.
+            Phase::Starting { since: None } => {
+                self.state.phase = Phase::Starting {
+                    since: Some(self.now.steady),
+                };
+            }
+            Phase::Starting { since: Some(since) } if self.has_passed(START_LIMIT, since) => {
                 let seconds = START_LIMIT.as_secs();
                 self.agent_failed(format!("The agent did not start in {seconds} seconds."));
             }
@@ -588,9 +592,10 @@ impl Chat<'_> {
     /// Restarts every timer, so that none fires for the time the PC slept. The turn goes on.
     fn pc_slept(&mut self) {
         let now = self.now.steady;
-        if let Phase::Starting { since, .. } | Phase::Stopping { since, .. } = &mut self.state.phase
-        {
-            *since = now;
+        match &mut self.state.phase {
+            Phase::Starting { since } => *since = Some(now),
+            Phase::Stopping { since, .. } => *since = now,
+            _ => {}
         }
         if let Some(turn) = &mut self.state.turn {
             turn.last_update = now;

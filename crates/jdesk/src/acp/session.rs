@@ -20,7 +20,7 @@ use jdesk_core::record::{Patch, Segment, Table};
 use jdesk_core::translate::error_text;
 use jdesk_store::{DataFolder, Direction, Trace, TraceFiles};
 use serde_json::{Map, Value, json};
-use tokio::process::{Child, ChildStderr, ChildStdin, ChildStdout};
+use tokio::process::{ChildStderr, ChildStdin, ChildStdout};
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
 use tokio::time::timeout;
@@ -28,7 +28,7 @@ use tokio::time::timeout;
 use super::answers::Answers;
 use super::connection::{Connection, ask, option_ids};
 use super::line_log::LineLog;
-use super::process::{self, LineReader};
+use super::process::{self, AgentProcess, ExitWatch, LineReader};
 use crate::clock;
 use crate::error::HelperError;
 use crate::random;
@@ -106,12 +106,10 @@ impl StartError {
     }
 }
 
-/// Starts the agent on tasks of its own. All news of it comes through `start.news`.
-pub fn start(start: Start) {
-    tokio::spawn(run(Arc::new(start)));
-}
-
-async fn run(start: Arc<Start>) {
+/// Starts the agent, and tasks that carry what passes between it and the chat. All news of it comes through
+/// `start.news`. `None` when there is no process.
+pub fn start(start: Start) -> Option<AgentProcess> {
+    let start = Arc::new(start);
     let started = process::start(
         &start.agent.command(),
         start.environment.clone(),
@@ -121,14 +119,14 @@ async fn run(start: Arc<Start>) {
     let mut child = match started {
         Ok(child) => child,
         Err(error) => {
-            start.tell_failure(&StartError::Helper(error)).await;
-            return;
+            tokio::spawn(async move { start.tell_failure(&StartError::Helper(error)).await });
+            return None;
         }
     };
     let (Some(input), Some(output), Some(errors)) =
         (child.stdin.take(), child.stdout.take(), child.stderr.take())
     else {
-        return;
+        return None;
     };
 
     let answers = Arc::new(Answers::default());
@@ -144,22 +142,26 @@ async fn run(start: Arc<Start>) {
     ));
     tokio::spawn(read_errors(errors, Arc::clone(&start.lines)));
     tokio::spawn(connect(transport, Arc::clone(&start), answers, child.id()));
-    let code = exit_code(child, reading).await;
-    let process = start.process;
-    start.tell(Event::AgentExited { process, code }).await;
+    let process = AgentProcess::hold(child);
+    tokio::spawn(tell_exit(start, process.exit(), reading));
+    Some(process)
 }
 
 /// Waits for the end of the agent's process, and then for what it said last.
-async fn exit_code(mut child: Child, mut reading: JoinHandle<()>) -> Option<i32> {
-    let status = tokio::select! {
-        status = child.wait() => {
+async fn tell_exit(start: Arc<Start>, mut exit: ExitWatch, mut reading: JoinHandle<()>) {
+    let code = tokio::select! {
+        ended = exit.wait() => {
             let _ = timeout(LAST_LINES_LIMIT, &mut reading).await;
-            status
+            ended.code
         }
         // An agent that can't be heard any more counts as gone, whether or not it exits.
-        _ = &mut reading => timeout(EXIT_LIMIT, child.wait()).await.ok()?,
+        _ = &mut reading => {
+            let ended = timeout(EXIT_LIMIT, exit.wait()).await.ok();
+            ended.and_then(|ended| ended.code)
+        }
     };
-    status.ok()?.code()
+    let process = start.process;
+    start.tell(Event::AgentExited { process, code }).await;
 }
 
 async fn write_input(

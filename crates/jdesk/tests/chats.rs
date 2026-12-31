@@ -12,7 +12,7 @@ mod common;
 use std::thread;
 use std::time::Duration;
 
-use agent::{Desk, ends, says};
+use agent::{Desk, ends, says, with_program};
 use serde_json::{Value, json};
 
 #[test]
@@ -338,6 +338,23 @@ fn an_agent_is_ended_and_its_place_is_free_when_the_end_of_its_turn_can_not_be_s
         desk.close_and_read_log()
             .contains("could not save what a chat did")
     );
+}
+
+#[test]
+fn an_agent_whose_scope_is_not_there_yet_is_ended_too() {
+    let programs = tempfile::tempdir().unwrap();
+    let slow = "sleep 1\nexec /usr/bin/systemd-run \"$@\"";
+    let mut desk = Desk::open_with(with_program(programs.path(), "systemd-run", slow));
+    let refuse = "CREATE TRIGGER refuse BEFORE UPDATE ON chat WHEN NEW.state = 'working'
+                  BEGIN SELECT RAISE(ABORT, 'refused'); END";
+    desk.database().execute_batch(refuse).unwrap();
+    let script = json!({ "ignores_closed_input": true, "prompts": {} });
+    desk.start_chat(&script, "Hello");
+    assert!(desk.status().contains("Chats awake    0"));
+    thread::sleep(Duration::from_secs(2));
+    assert_eq!(desk.scopes(), Vec::<String>::new());
+    assert_eq!(desk.processes(), Vec::<String>::new());
+    desk.close_and_read_log();
 }
 
 #[test]

@@ -48,7 +48,7 @@ The scope is the group of processes that the chat's agent started. It is busy wh
 
 - A start is taken only while the chat is asleep. It raises the chat's process number. An event about an older process is dropped, and so is any event about a process while the chat is asleep.
 - The agent is ready once its session is open and has the chat's mode, model and effort. Then the first waiting prompt goes out. An agent that refuses the mode has failed to start, so no prompt goes out in another one.
-- A start that fails, or takes 60 seconds, leaves its reason on the chat. The next start clears it.
+- A start that fails, or takes 60 seconds from the first tick after the process was started, leaves its reason on the chat. The next start clears it.
 - Sleep is taken only while the chat is idle and not working.
 
 **Clean-up** follows every way to `Asleep`. Each row of the chat still marked as running is marked as cut short, and each open request as cancelled. The scope is ended, by the number of the process it belongs to. Waiting prompts are held.
