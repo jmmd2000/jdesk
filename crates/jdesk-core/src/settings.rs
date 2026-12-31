@@ -1,4 +1,4 @@
-//! What the user has chosen for every window: how a new chat starts, and when a chat sleeps.
+//! What the user has chosen for every window: how a new chat starts, when a chat sleeps, and which alerts come.
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -13,7 +13,7 @@ const MOST_IDLE_MINUTES: u32 = 7 * 24 * 60;
 const HIGHEST_LIVE_LIMIT: u32 = 20;
 
 /// A field that is null has not been chosen.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(default)]
 pub struct Settings {
     pub new_chat: NewChatSettings,
@@ -21,6 +21,47 @@ pub struct Settings {
     pub idle_minutes: Option<u32>,
     /// How many chats may be awake at once.
     pub live_limit: Option<u32>,
+    /// Whether the PC stays awake while a chat works.
+    pub keep_awake: bool,
+    pub alerts: AlertSettings,
+}
+
+impl Default for Settings {
+    fn default() -> Settings {
+        Settings {
+            new_chat: NewChatSettings::default(),
+            idle_minutes: None,
+            live_limit: None,
+            keep_awake: true,
+            alerts: AlertSettings::default(),
+        }
+    }
+}
+
+/// Which news of a chat becomes a Windows alert.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(default)]
+pub struct AlertSettings {
+    pub needs_answer: bool,
+    pub finished: bool,
+    /// Also for a turn that has stalled.
+    pub failed: bool,
+}
+
+impl AlertSettings {
+    pub fn has_any(self) -> bool {
+        self.needs_answer || self.finished || self.failed
+    }
+}
+
+impl Default for AlertSettings {
+    fn default() -> AlertSettings {
+        AlertSettings {
+            needs_answer: true,
+            finished: true,
+            failed: true,
+        }
+    }
 }
 
 /// What a new chat starts with. A client puts it in `chat.start`.
@@ -72,5 +113,18 @@ impl Settings {
             return Err(SettingsError::LiveLimit);
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn settings_that_name_no_switch_have_every_switch_on() {
+        let settings: Settings = serde_json::from_str(r#"{ "idle_minutes": 45 }"#).unwrap();
+        assert!(settings.keep_awake);
+        assert_eq!(settings.alerts, AlertSettings::default());
+        assert!(settings.alerts.finished);
     }
 }

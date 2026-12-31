@@ -31,6 +31,7 @@ use crate::scope::Scopes;
 use crate::servers::Servers;
 use crate::status::Program;
 use crate::upkeep::{Jobs, Upkeep, check_database};
+use crate::windows::{Links, PowerShell, Windows};
 use crate::writer::Writer;
 
 const LOG_LIMIT_BYTES: u64 = 5 * 1024 * 1024;
@@ -148,6 +149,21 @@ pub async fn serve(config: Config) -> Result<(), HelperError> {
         live_limit: config.live_limit,
     };
     let chosen = readers.read(|reader| reader.settings()).await?;
+    let session_file = hold::session_file(Path::new(&runtime_folder));
+    let power_shell = PowerShell::new(
+        config.instance,
+        config.fake_power_shell,
+        login_environment.clone(),
+        session_file.clone(),
+    );
+    let (windows, news) = Windows::new(
+        readers.clone(),
+        log.clone(),
+        power_shell,
+        Links::new(config.instance, api::address(port)),
+        chosen.clone(),
+    );
+    let windows = Arc::new(windows);
     let chats = Arc::new(Chats::new(Settings {
         readers: readers.clone(),
         writer: writer.clone(),
@@ -155,7 +171,7 @@ pub async fn serve(config: Config) -> Result<(), HelperError> {
         data: folder.clone(),
         contents: contents.clone(),
         environment: login_environment,
-        session_file: hold::session_file(Path::new(&runtime_folder)),
+        session_file,
         agents,
         scopes: Scopes::new(config.instance, &config.data),
         servers: servers.clone(),
@@ -166,6 +182,7 @@ pub async fn serve(config: Config) -> Result<(), HelperError> {
             hidden: config.hidden_folder.clone(),
             only: config.outside_folder,
         },
+        windows: windows.clone(),
     }));
     chats.end_agents_left_running().await;
     if let Err(error) = chats.refresh_stored_offers().await {
@@ -187,6 +204,7 @@ pub async fn serve(config: Config) -> Result<(), HelperError> {
             backup_folder: backup_folder.clone(),
             changing: Mutex::default(),
         },
+        windows: windows.clone(),
         sign_in,
         pages: pages.clone(),
         interface: config.interface,
@@ -210,6 +228,9 @@ pub async fn serve(config: Config) -> Result<(), HelperError> {
     ));
     let artefacts_task = tokio::spawn(artefacts.run());
     let time_task = tokio::spawn(chats.clone().keep_time());
+    let alerts_task = tokio::spawn(windows.clone().show_alerts(news));
+    let working = chats.clone();
+    let awake_task = tokio::spawn(windows.keep_awake(move || working.is_working()));
     log.info(&format!(
         "ready: version {}, address {}, artefacts on port {artefact_port}, data in {}",
         env!("CARGO_PKG_VERSION"),
@@ -242,6 +263,9 @@ pub async fn serve(config: Config) -> Result<(), HelperError> {
     control_task.abort();
     time_task.abort();
     artefacts_task.abort();
+    // Before the agents end, because the user stopped them and needs no alert of it.
+    alerts_task.abort();
+    awake_task.abort();
     chats.stop().await;
     upkeep.stop().await;
     if is_writer_there {

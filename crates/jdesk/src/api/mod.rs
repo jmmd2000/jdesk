@@ -37,6 +37,7 @@ use crate::error::HelperError;
 use crate::log::Log;
 use crate::readers::Readers;
 use crate::servers::Servers;
+use crate::windows::Windows;
 use crate::writer::Writer;
 
 pub use self::connections::pause_after_failed_accept;
@@ -65,6 +66,7 @@ pub struct Api {
     pub chats: Arc<Chats>,
     pub servers: Arc<Servers>,
     pub settings: SettingsPlace,
+    pub windows: Arc<Windows>,
     pub sign_in: SignIn,
     /// The pages that the second port shows.
     pub pages: Arc<ArtefactPages>,
@@ -115,6 +117,20 @@ async fn check_headers(State(api): State<Arc<Api>>, request: Request, next: Next
 #[derive(Deserialize)]
 struct StartQuery {
     token: String,
+    /// The page that opens. The first one when it is not given.
+    to: Option<String>,
+}
+
+/// Whether this is the address of the Desk or of a chat. Any other could take the page secret in the fragment elsewhere.
+fn is_place(path: &str) -> bool {
+    const LONGEST_ID: usize = 64;
+    let is_id = |id: &str| {
+        (1..=LONGEST_ID).contains(&id.len())
+            && id
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+    };
+    path == "/desk" || path.strip_prefix("/chat/").is_some_and(is_id)
 }
 
 /// Swaps a one-time token for a sign-in, then opens the interface. The page secret goes in the fragment,
@@ -138,10 +154,12 @@ async fn start(
             "This start address has been used or is too old. Run `jdesk open` for a new one.";
         return Ok((StatusCode::FORBIDDEN, not_kept, text).into_response());
     };
+    let place = query.to.filter(|to| is_place(to));
+    let place = place.as_deref().unwrap_or("/");
     let to_interface = [
         (
             header::LOCATION,
-            format!("/#page_secret={}", session.page_secret),
+            format!("{place}#page_secret={}", session.page_secret),
         ),
         (
             header::SET_COOKIE,
@@ -193,5 +211,32 @@ impl IntoResponse for ServerError {
     fn into_response(self) -> Response {
         let text = "The helper failed. Its log has the reason.";
         (StatusCode::INTERNAL_SERVER_ERROR, text).into_response()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_sign_in_leads_only_to_the_desk_or_a_chat() {
+        for path in ["/desk", "/chat/0f3a-11"] {
+            assert!(is_place(path), "{path}");
+        }
+        for path in [
+            "",
+            "/",
+            "desk",
+            "//example.com",
+            "/chat/",
+            "/chat/..",
+            "/chat//example.com",
+            "/chat/a/b",
+            "/chat/a#b",
+            "/chat/a\r\nSet-Cookie: b",
+            "https://example.com/chat/a",
+        ] {
+            assert!(!is_place(path), "{path}");
+        }
     }
 }

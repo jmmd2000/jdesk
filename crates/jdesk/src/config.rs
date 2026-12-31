@@ -57,6 +57,8 @@ pub struct Config {
     pub stall: Duration,
     /// The program that stands in for every agent, for the test instance only.
     pub fake_agent: Option<PathBuf>,
+    /// The program that stands in for `powershell.exe`, for the test instance only.
+    pub fake_power_shell: Option<PathBuf>,
 }
 
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
@@ -158,19 +160,8 @@ impl Config {
         let idle = minutes(&variable, IDLE_VARIABLE)?;
         let stall = minutes(&variable, "JDESK_STALL_MINUTES")?.unwrap_or(USUAL_STALL);
 
-        let fake_agent = match variable("JDESK_FAKE_AGENT") {
-            Some(path) if instance == Instance::Test => {
-                Some(absolute_path("JDESK_FAKE_AGENT", path)?)
-            }
-            Some(value) => {
-                return Err(ConfigError::Invalid {
-                    name: "JDESK_FAKE_AGENT",
-                    value,
-                    expected: "left out, except for the test instance",
-                });
-            }
-            None => None,
-        };
+        let fake_agent = stand_in(&variable, instance, "JDESK_FAKE_AGENT")?;
+        let fake_power_shell = stand_in(&variable, instance, "JDESK_FAKE_POWERSHELL")?;
 
         Ok(Config {
             instance,
@@ -187,7 +178,25 @@ impl Config {
             idle,
             stall,
             fake_agent,
+            fake_power_shell,
         })
+    }
+}
+
+/// Reads the path of a program that takes the place of a real one in a test.
+fn stand_in(
+    variable: &impl Fn(&str) -> Option<String>,
+    instance: Instance,
+    name: &'static str,
+) -> Result<Option<PathBuf>, ConfigError> {
+    match variable(name) {
+        Some(path) if instance == Instance::Test => absolute_path(name, path).map(Some),
+        Some(value) => Err(ConfigError::Invalid {
+            name,
+            value,
+            expected: "left out, except for the test instance",
+        }),
+        None => Ok(None),
     }
 }
 

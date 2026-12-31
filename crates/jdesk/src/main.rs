@@ -34,6 +34,7 @@ mod skills;
 mod status;
 mod trust;
 mod upkeep;
+mod windows;
 mod writer;
 
 use std::path::{Path, PathBuf};

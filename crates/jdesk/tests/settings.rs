@@ -15,7 +15,11 @@ use serde_json::{Value, json};
 fn chosen(idle_minutes: Value, live_limit: Value) -> Value {
     let model = json!({ "agent": "codex", "model": "large" });
     let new_chat = json!({ "model": model, "effort": "high", "mode": "plan" });
-    json!({ "new_chat": new_chat, "idle_minutes": idle_minutes, "live_limit": live_limit })
+    let alerts = json!({ "needs_answer": true, "finished": false, "failed": true });
+    json!({
+        "new_chat": new_chat, "idle_minutes": idle_minutes, "live_limit": live_limit,
+        "keep_awake": false, "alerts": alerts,
+    })
 }
 
 fn set(desk: &mut Desk, settings: &Value) {

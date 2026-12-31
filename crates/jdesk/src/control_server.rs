@@ -86,10 +86,15 @@ impl ControlServer {
         let programs = self.programs.clone();
         let adapters = self.adapters.clone();
         let awake = self.api.chats.awake();
+        let alerts_problem = self.api.windows.alerts_problem();
         self.api
             .readers
             .read(move |reader| {
-                let found = Found { programs, adapters };
+                let found = Found {
+                    programs,
+                    adapters,
+                    alerts_problem,
+                };
                 Status::gather(reader, address, &folder, &backup_folder, found, awake)
             })
             .await

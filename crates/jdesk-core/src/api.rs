@@ -24,7 +24,7 @@ pub trait Method {
 }
 
 /// Every method that the helper answers. One that is not in the list is an unknown one.
-pub const METHODS: [&str; 44] = [
+pub const METHODS: [&str; 45] = [
     HelloParams::NAME,
     ChatsListParams::NAME,
     ChatHistoryParams::NAME,
@@ -67,6 +67,7 @@ pub const METHODS: [&str; 44] = [
     ServersRemoveParams::NAME,
     SettingsGetParams::NAME,
     SettingsSetParams::NAME,
+    ScreenSetParams::NAME,
     AgentsCheckParams::NAME,
     SetupGetParams::NAME,
 ];
@@ -632,6 +633,19 @@ pub struct SettingsSetParams {
 
 impl Method for SettingsSetParams {
     const NAME: &'static str = "settings.set";
+    type Reply = Done;
+}
+
+/// Says which chat the user is looking at, so no alert comes for it. It counts until the connection closes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct ScreenSetParams {
+    /// Null when no chat is on screen, and when the window does not have the focus.
+    pub chat_id: Option<String>,
+}
+
+impl Method for ScreenSetParams {
+    const NAME: &'static str = "screen.set";
     type Reply = Done;
 }
 

@@ -42,6 +42,7 @@ pub async fn call(api: &Api, request: &RequestMessage) -> Result<Value, ApiError
             let idle = place.limits.idle(&settings);
             api.chats
                 .set_limits(idle, place.limits.live_limit(&settings));
+            api.windows.choose(settings);
             api.writer.tell(HelperEvent::SettingsChanged);
             result::<SettingsSetParams>(api, &Done {})
         }

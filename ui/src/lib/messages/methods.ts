@@ -67,6 +67,7 @@ export const replySchemas = {
   "servers.remove": doneReply,
   "settings.get": settingsGetReply,
   "settings.set": doneReply,
+  "screen.set": doneReply,
   "agents.check": doneReply,
   "outside.refresh": outsideRefreshReply,
   "outside.read": outsideReadReply,

@@ -142,6 +142,7 @@ An agent that works beside the chats, such as one that is asked for its models o
 | `acp`             | One connection to one agent: starts the process, opens the session, traces each line and gives its events. An agent that works beside the chats has a process there too, with no trace |
 | `servers`         | The user's list of MCP servers, and what each agent gets of it. See [MCP servers](mcp-servers.md)                                                                                      |
 | `setup`           | Reads what the user has set up in each agent, for the set-up check                                                                                                                     |
+| `windows`         | Shows the Windows alerts and keeps the PC awake. See [Alerts](alerts.md)                                                                                                               |
 | `trust`           | Lists what a folder would make an agent run, and compares it with what the user allowed                                                                                                |
 | `git`             | Runs `git` in a folder, with a time limit                                                                                                                                              |
 | `projects`        | Finds the repo that a folder is in                                                                                                                                                     |
@@ -166,6 +167,7 @@ An agent that works beside the chats, such as one that is asked for its models o
 | `record`               | The rows of the record, and the patch that changes one                                        |
 | `api`                  | The messages of the API                                                                       |
 | `chat`                 | A chat's state and the rules that move it. See [Chat states](chat-states.md)                  |
+| `alert`                | Which news of a chat becomes an alert, and what it says. See [Alerts](alerts.md)              |
 | `agent`                | What differs between agents, and a standard agent. See [Agents](agents.md)                    |
 | `claude`               | Claude's own messages and ways                                                                |
 | `codex`                | Codex's own messages and ways                                                                 |

@@ -181,7 +181,12 @@ const newChatSettings = z.object({
 });
 export type NewChatSettings = z.infer<typeof newChatSettings>;
 
-const settings = z.object({ new_chat: newChatSettings, idle_minutes: z.number().nullable(), live_limit: z.number().nullable() });
+/** The news of a chat that becomes a Windows alert. */
+const alertSettings = z.object({ needs_answer: z.boolean(), finished: z.boolean(), failed: z.boolean() });
+export type AlertSettings = z.infer<typeof alertSettings>;
+
+/** `keep_awake` keeps the PC awake while a chat works. */
+const settings = z.object({ new_chat: newChatSettings, idle_minutes: z.number().nullable(), live_limit: z.number().nullable(), keep_awake: z.boolean(), alerts: alertSettings });
 export type Settings = z.infer<typeof settings>;
 
 /** A limit that counts now. `variable` names the environment variable that sets it, whatever the settings say. */

@@ -245,6 +245,14 @@ impl Places {
         chats
     }
 
+    /// Whether a chat works now. An agent beside the chats doesn't count.
+    pub fn is_chat_working(&self) -> bool {
+        let awake = self.lock();
+        awake
+            .values()
+            .any(|chat| chat.is_working && !chat.is_asked_to_sleep)
+    }
+
     fn lock(&self) -> MutexGuard<'_, HashMap<String, Awake>> {
         self.awake.lock().unwrap_or_else(PoisonError::into_inner)
     }

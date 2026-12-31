@@ -10,8 +10,9 @@ use jdesk_core::api::{
     ChatHistoryReply, ChatSubagentsParams, ChatsListParams, Done, ErrorBody, ErrorCode, ErrorData,
     ErrorMessage, HelloParams, HelloReply, HelperEvent, HelperMessage, LayoutGetParams,
     LayoutGetReply, LayoutSetParams, METHODS, Method, OutsideFollowParams, Protocol, ReplyMessage,
-    RequestID, RequestMessage, SearchFindParams, ServersListParams, ServersRemoveParams,
-    ServersSaveParams, SettingsGetParams, SettingsSetParams, UsageGetParams, UsageGetReply,
+    RequestID, RequestMessage, ScreenSetParams, SearchFindParams, ServersListParams,
+    ServersRemoveParams, ServersSaveParams, SettingsGetParams, SettingsSetParams, UsageGetParams,
+    UsageGetReply,
 };
 use jdesk_core::record::{Layout, Patch, Table};
 use jdesk_store::ListPlace;
@@ -31,21 +32,45 @@ use super::settings;
 use super::sign_in::Session;
 use crate::chats::Following;
 use crate::error::HelperError;
+use crate::windows::OnScreen;
 
 /// What the requests of one client share.
 struct Client {
     /// The sign-ins that its cookies belong to.
     sessions: Vec<Session>,
-    followed: Mutex<Followed>,
+    /// The chat from outside that the client has on screen.
+    followed: Mutex<Newest<Following>>,
+    /// The chat that the user looks at.
+    looked_at: Mutex<Newest<OnScreen>>,
 }
 
-/// The chat from outside that the client has on screen.
-#[derive(Default)]
-struct Followed {
-    /// The number of the request that chose it. Requests run at the same time, so an older one may come later.
+/// What the newest request of its kind chose. It ends when it is dropped.
+struct Newest<Chosen> {
+    /// The number of that request. Requests run at the same time, so an older one may come later.
     request: u64,
-    /// Dropping it ends it.
-    _following: Option<Following>,
+    chosen: Option<Chosen>,
+}
+
+impl<Chosen> Default for Newest<Chosen> {
+    fn default() -> Newest<Chosen> {
+        Newest {
+            request: 0,
+            chosen: None,
+        }
+    }
+}
+
+/// Puts what `choose` gives in the place of the last choice, unless a later request has chosen already.
+fn replace<Chosen>(
+    newest: &Mutex<Newest<Chosen>>,
+    request: u64,
+    choose: impl FnOnce() -> Option<Chosen>,
+) {
+    let mut newest = newest.lock().unwrap_or_else(PoisonError::into_inner);
+    if request > newest.request {
+        newest.request = request;
+        newest.chosen = choose();
+    }
 }
 
 const HEARTBEAT_EVERY: Duration = Duration::from_secs(5);
@@ -78,6 +103,7 @@ pub async fn talk(mut socket: WebSocket, api: Arc<Api>, sessions: Vec<Session>) 
     let client = Arc::new(Client {
         sessions,
         followed: Mutex::default(),
+        looked_at: Mutex::default(),
     });
     let mut request_number = 0;
     let mut requests = JoinSet::new();
@@ -188,6 +214,7 @@ async fn answer(api: &Api, client: &Client, number: u64, text: &str) -> String {
     };
     let answered = match request.method.as_str() {
         OutsideFollowParams::NAME => follow(api, client, number, &request),
+        ScreenSetParams::NAME => set_screen(api, client, number, &request),
         _ => call(api, &client.sessions, &request).await,
     };
     match answered {
@@ -204,17 +231,23 @@ fn follow(
     request: &RequestMessage,
 ) -> Result<Value, ApiError> {
     let OutsideFollowParams { chat_id } = params(request)?;
-    let mut followed = client
-        .followed
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner);
-    if number > followed.request {
-        *followed = Followed {
-            request: number,
-            _following: chat_id.map(|id| api.chats.follow_outside(id)),
-        };
-    }
+    replace(&client.followed, number, || {
+        chat_id.map(|id| api.chats.follow_outside(id))
+    });
     result::<OutsideFollowParams>(api, &Done {})
+}
+
+fn set_screen(
+    api: &Api,
+    client: &Client,
+    number: u64,
+    request: &RequestMessage,
+) -> Result<Value, ApiError> {
+    let ScreenSetParams { chat_id } = params(request)?;
+    replace(&client.looked_at, number, || {
+        chat_id.map(|id| api.windows.show_on_screen(id))
+    });
+    result::<ScreenSetParams>(api, &Done {})
 }
 
 fn read_request(text: &str) -> Result<RequestMessage, ApiError> {
