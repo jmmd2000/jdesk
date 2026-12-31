@@ -15,20 +15,37 @@ pnpm install
 
 `pnpm install` also installs the commit hooks.
 
+## Running the helper
+
+The helper needs `JDESK_INSTANCE`. See [Config](config.md).
+
+```bash
+JDESK_INSTANCE=dev cargo run -p jdesk -- serve
+```
+
+In a second terminal:
+
+```bash
+JDESK_INSTANCE=dev cargo run -p jdesk -- status
+```
+
+`status` prints the size of the database and its tables, the backups and the logs, the free space, the last backup and check, the programs found on the login shell's `PATH`, and any warnings. It needs a running helper.
+
 ## Commands
 
 Run these from the repo root. `make <name>` runs the same command.
 
-| Command             | What it runs                                                           |
-| ------------------- | ---------------------------------------------------------------------- |
-| `pnpm build`        | `cargo build --release` for the workspace, then the interface's build  |
-| `pnpm lint`         | Clippy with warnings as errors, then ESLint                            |
-| `pnpm format`       | rustfmt, then Prettier, then ESLint's fixes                            |
-| `pnpm format:check` | The same three, changing nothing                                       |
-| `pnpm typecheck`    | `cargo check` for the workspace, then `svelte-check` for the interface |
-| `pnpm test:unit`    | `cargo test` for the workspace                                         |
-| `pnpm test`         | Every test tier. Today that is the unit tests                          |
-| `pnpm deadcode`     | knip, which lists unused files, exports and packages                   |
+| Command                 | What it runs                                                           |
+| ----------------------- | ---------------------------------------------------------------------- |
+| `pnpm build`            | `cargo build --release` for the workspace, then the interface's build  |
+| `pnpm lint`             | Clippy with warnings as errors, then ESLint                            |
+| `pnpm format`           | rustfmt, then Prettier, then ESLint's fixes                            |
+| `pnpm format:check`     | The same three, changing nothing                                       |
+| `pnpm typecheck`        | `cargo check` for the workspace, then `svelte-check` for the interface |
+| `pnpm test:unit`        | The tests beside the code                                              |
+| `pnpm test:integration` | The tests that run the helper as a process                             |
+| `pnpm test`             | Both tiers                                                             |
+| `pnpm deadcode`         | knip, which lists unused files, exports and packages                   |
 
 ## Commit hooks
 
@@ -57,4 +74,9 @@ With no list set, the check prints a line and lets the commit through.
 
 ## Tests
 
-One tier exists: Rust unit tests beside the code, run by `pnpm test:unit`. No test is written yet, because no logic is.
+Two tiers exist.
+
+- **Unit tests** sit beside the code and run in the commit hook. The backup keep rule also has a property test, which checks the rule against made-up sets of dates.
+- **Integration tests** are in `crates/jdesk/tests`. Each starts `jdesk serve` as a process on a data folder in a temporary place, then stops it. They stay out of the commit hook.
+
+Every test uses a temporary folder whose name ends in `_test`. No test can open the daily or the development data, because the helper refuses a folder that does not fit its instance.

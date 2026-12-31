@@ -2,11 +2,12 @@
 
 jdesk is a desktop app for chatting with Claude Code, Codex and Antigravity from one window. Each agent runs through the Agent Client Protocol (ACP), signed in with its own subscription. It is built for one person on Windows with WSL.
 
-The build has just started. The repo holds the project skeleton and no working app yet.
+The build has just started. The helper starts and looks after its own database, and it runs no agents yet.
 
 ## Features
 
-None yet.
+- **Backups:** the helper copies its database once a day and before every change to its layout.
+- **Status:** `jdesk status` prints sizes, free space, the last backup and anything that needs attention.
 
 ## Stack
 
@@ -31,16 +32,17 @@ pnpm build
 
 Run these from the repo root. `make <name>` runs the same command.
 
-| Command             | Purpose                                                                  |
-| ------------------- | ------------------------------------------------------------------------ |
-| `pnpm build`        | Builds the helper and the interface                                      |
-| `pnpm lint`         | Runs Clippy and ESLint                                                   |
-| `pnpm format`       | Formats every file with rustfmt and Prettier, and applies ESLint's fixes |
-| `pnpm format:check` | Checks the formatting and runs ESLint, and changes nothing               |
-| `pnpm typecheck`    | Checks the Rust and TypeScript types                                     |
-| `pnpm test:unit`    | Runs the unit tests                                                      |
-| `pnpm test`         | Runs every test tier                                                     |
-| `pnpm deadcode`     | Lists unused files, exports and packages in the interface                |
+| Command                 | Purpose                                                                  |
+| ----------------------- | ------------------------------------------------------------------------ |
+| `pnpm build`            | Builds the helper and the interface                                      |
+| `pnpm lint`             | Runs Clippy and ESLint                                                   |
+| `pnpm format`           | Formats every file with rustfmt and Prettier, and applies ESLint's fixes |
+| `pnpm format:check`     | Checks the formatting and runs ESLint, and changes nothing               |
+| `pnpm typecheck`        | Checks the Rust and TypeScript types                                     |
+| `pnpm test:unit`        | Runs the unit tests                                                      |
+| `pnpm test:integration` | Runs the tests that start the helper as a process                        |
+| `pnpm test`             | Runs every test tier                                                     |
+| `pnpm deadcode`         | Lists unused files, exports and packages in the interface                |
 
 ## Deployment
 
