@@ -6,7 +6,7 @@
   let { status }: { status: LaneStatus } = $props();
 </script>
 
-<span>{status.label} · {formatDuration((status.endedAt ?? clock.now) - status.startedAt)}</span>
+<span class={status.tone}>{status.label} · {formatDuration((status.endedAt ?? clock.now) - status.startedAt)}</span>
 
 <style>
   span {
@@ -19,5 +19,17 @@
     @media (width < 720px) {
       font-size: 13px;
     }
+  }
+
+  .working {
+    color: var(--accent);
+  }
+
+  .waiting {
+    color: var(--warning);
+  }
+
+  .failed {
+    color: var(--removed);
   }
 </style>

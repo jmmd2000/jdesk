@@ -184,6 +184,7 @@ const subagentRow = rowColumns.extend({
   chat_id: z.string(),
   turn_id: z.string(),
   agent_tool_id: z.string().nullable(),
+  parent_subagent_id: z.string().nullable(),
   title: z.string().nullable(),
   kind: z.string().nullable(),
   model: z.string().nullable(),

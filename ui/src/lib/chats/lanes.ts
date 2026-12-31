@@ -16,10 +16,14 @@ export interface LaneWork {
 }
 
 /** The work of one subagent. A child is a whole chat, which is loaded when its lane is opened. */
-export type Lane = { type: "subagent"; id: string; agent: Agent | null; subagent: SubagentRow; work: LaneWork } | { type: "child"; id: string; agent: Agent | null; chat: ChildChat };
+export type Lane =
+  { type: "subagent"; id: string; agent: Agent | null; subagent: SubagentRow; work: LaneWork; isWaiting: boolean } | { type: "child"; id: string; agent: Agent | null; chat: ChildChat };
+
+export type LaneTone = "working" | "waiting" | "failed" | "over";
 
 export interface LaneStatus {
   label: string;
+  tone: LaneTone;
   startedAt: number;
   /** Null while it still works, or waits. */
   endedAt: number | null;
@@ -58,16 +62,18 @@ export function laneWork(messages: MessageRow[], toolCalls: ToolCallRow[], isDon
   return { prompt: prompt?.text ?? "", steps: laneEntries(others, toolCalls), answer: answer?.text ?? "", toolCalls };
 }
 
-type LaneRows = Pick<ChatRows, "subagents" | "children" | "messages" | "toolCalls" | "turns" | "segments">;
+type LaneRows = Pick<ChatRows, "subagents" | "children" | "messages" | "toolCalls" | "turns" | "segments" | "approvals" | "questions">;
 
 /** A lane for each subagent and each child chat, oldest first. A subagent runs in the agent of its turn. */
-export function chatLanes({ subagents, children, messages, toolCalls, turns, segments }: LaneRows): Lane[] {
+export function chatLanes({ subagents, children, messages, toolCalls, turns, segments, approvals, questions }: LaneRows): Lane[] {
+  const askingCallIDs = new Set([...approvals, ...questions].filter(request => request.answered_at === null).map(request => request.tool_call_id));
   const lanes = [
     ...subagents.map((subagent): Lane => {
       const isOwn = (row: { subagent_id: string | null }) => row.subagent_id === subagent.id;
       const work = laneWork(messages.filter(isOwn), toolCalls.filter(isOwn), subagent.state !== "running");
       const segmentID = turns.get(subagent.turn_id)?.segment_id;
-      return { type: "subagent", id: subagent.id, agent: segments.find(segment => segment.id === segmentID)?.agent ?? null, subagent, work };
+      const isWaiting = subagent.state === "running" && work.toolCalls.some(toolCall => askingCallIDs.has(toolCall.id));
+      return { type: "subagent", id: subagent.id, agent: segments.find(segment => segment.id === segmentID)?.agent ?? null, subagent, work, isWaiting };
     }),
     ...children.map((chat): Lane => ({ type: "child", id: chat.id, agent: chat.agent, chat })),
   ];
@@ -123,21 +129,30 @@ export function subagentLine({ state, title }: SubagentRow, { prompt, steps, ans
   return title ? plainLine(prompt) : "";
 }
 
-export function subagentStatus({ state, stop_reason, started_at, ended_at }: SubagentRow): LaneStatus {
-  if (state === "running") return { label: "Working", startedAt: started_at, endedAt: null };
+const working = { label: "Working", tone: "working" } as const;
+const waiting = { label: "Waiting", tone: "waiting" } as const;
+
+export function subagentStatus({ state, stop_reason, started_at, ended_at }: SubagentRow, isWaiting: boolean): LaneStatus {
+  if (state === "running") return { ...(isWaiting ? waiting : working), startedAt: started_at, endedAt: null };
   const isDone = stop_reason === null || stop_reason === "end_turn";
-  return { label: isDone ? "Done" : "Stopped", startedAt: started_at, endedAt: ended_at };
+  return { label: isDone ? "Done" : "Stopped", tone: "over", startedAt: started_at, endedAt: ended_at };
 }
 
-const childLabels = { running: "Working", ended: "Done", failed: "Failed", cancelled: "Cancelled", cut_short: "Cut short" };
+const childStatuses = {
+  running: working,
+  ended: { label: "Done", tone: "over" },
+  failed: { label: "Failed", tone: "failed" },
+  cancelled: { label: "Cancelled", tone: "over" },
+  cut_short: { label: "Cut short", tone: "over" },
+} as const;
 
 export function childStatus({ state, child }: ChildChat): LaneStatus {
   const isWaiting = child.status === "running" && (state === "approval" || state === "question");
-  return { label: isWaiting ? "Waiting" : childLabels[child.status], startedAt: child.started_at, endedAt: child.ended_at };
+  return { ...(isWaiting ? waiting : childStatuses[child.status]), startedAt: child.started_at, endedAt: child.ended_at };
 }
 
 export function laneStatus(lane: Lane): LaneStatus {
-  return lane.type === "subagent" ? subagentStatus(lane.subagent) : childStatus(lane.chat);
+  return lane.type === "subagent" ? subagentStatus(lane.subagent, lane.isWaiting) : childStatus(lane.chat);
 }
 
 /** From the first start to the last end, for the bars that show which lanes worked at the same time. */

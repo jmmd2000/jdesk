@@ -3,9 +3,8 @@
   import { laneStatus, type Lane, type LaneSpan } from "$lib/chats/lanes";
   import AgentMark from "$lib/components/AgentMark.svelte";
   import Icon from "$lib/components/Icon.svelte";
-  import ChildEntries from "./ChildEntries.svelte";
   import LaneBar from "./LaneBar.svelte";
-  import LaneBody from "./LaneBody.svelte";
+  import LaneDetail from "./LaneDetail.svelte";
   import LaneTime from "./LaneTime.svelte";
   import { describeLane } from "./describeLane";
 
@@ -36,18 +35,12 @@
     >
     {#if line}<span class="line">{showUnseen(line)}</span>{/if}
   </span>
-  {#if span}<LaneBar {status} {span} />{/if}
+  {#if span}<span class="bar"><LaneBar {status} {span} /></span>{/if}
   <span class="time"><LaneTime {status} /></span>
   <span class={["arrow", { isOpen }]}><Icon name="right" /></span>
 </button>
 {#if isOpen}
-  <div>
-    {#if lane.type === "child"}
-      <ChildEntries chat={lane.chat} />
-    {:else}
-      <LaneBody work={lane.work} note={[lane.subagent.kind, lane.subagent.effort && `${lane.subagent.effort} effort`].filter(Boolean).join(", ")} {wantedCallID} />
-    {/if}
-  </div>
+  <div><LaneDetail {lane} {wantedCallID} /></div>
 {/if}
 
 <style>
@@ -111,6 +104,15 @@
   .line {
     font-size: 13px;
     color: var(--text-secondary);
+  }
+
+  .bar {
+    flex: none;
+    width: 120px;
+
+    @container (width < 560px) {
+      display: none;
+    }
   }
 
   /* As wide as the longest one, so the bars are under each other. */

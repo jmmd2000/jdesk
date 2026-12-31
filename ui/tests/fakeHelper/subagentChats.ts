@@ -5,7 +5,7 @@ import { diffs } from "./diffs.ts";
 
 const minute = 60_000;
 
-export const subagentChatIDs = { compared: "fog-range", waitingSubagents: "bell-tower", idleSubagent: "oil-use", callsOnly: "crane-folds" };
+export const subagentChatIDs = { compared: "fog-range", waitingSubagents: "bell-tower", idleSubagent: "oil-use", callsOnly: "crane-folds", manySubagents: "alert-tries" };
 /** The prompt that two children were given. */
 export const sharedPrompt = "How far does the fog bell carry over still water? Give one distance, and how sure you are.";
 
@@ -59,7 +59,53 @@ const foldCounter: FakeSubagent = {
   steps: [{ prompt: "Count the folds of the crane and the boat, and give both numbers." }],
 };
 
+/** A turn with subagents of its own, one of which started another, and with children in other agents. */
+const tries: FakeSubagent[] = [
+  {
+    ...{ id: "tries-callers", title: "Read how alerts are sent", kind: "Explore", model: "haiku", after: 1, seconds: 12, call: "Agent" },
+    steps: [{ prompt: "Read how an alert is sent. Change nothing." }, readStep("src/alerts/queue.ts", 2), { reply: "The queue sends each alert once, and drops it when it fails." }],
+  },
+  {
+    ...{ id: "tries-tests", title: "Write the sender tests", kind: "general-purpose", model: "opus", after: 3, seconds: 31, call: "Agent" },
+    steps: [
+      { prompt: "Write tests for the sender. Cover a send that fails three times." },
+      readStep("src/alerts/sender.ts", 4),
+      { kind: "execute", title: "npm test -- sender", seconds: 26 },
+      { reply: "42 tests pass, and 6 of them are new." },
+    ],
+  },
+  {
+    ...{ id: "tries-cases", title: "List the edge cases", kind: "Explore", model: "haiku", parentID: "tries-tests", after: 7, seconds: 11 },
+    steps: [{ prompt: "List the edge cases of a retry around midnight." }, readStep("docs/time.md", 6), { reply: "6 cases, the time zone change among them." }],
+  },
+  {
+    ...{ id: "tries-format", title: "Look up the tide table format", kind: "Explore", model: "haiku", after: 19, call: "Agent" },
+    steps: [{ prompt: "Find how the tide table marks a missing reading." }, readStep("docs/tides.md", 5), { kind: "fetch", title: "Fetch tides.example.org/format" }],
+  },
+];
+
 export const subagentChats: FakeChat[] = [
+  {
+    ...{ id: subagentChatIDs.manySubagents, title: "Alert tries", project: "lighthouse", age: 3 * minute, state: "working" },
+    segments: [
+      {
+        agent: "claude",
+        age: 3 * minute,
+        turns: [
+          {
+            prompt: "Send a failed tide alert again, three times at most. Check it before you finish.",
+            status: "running",
+            steps: [{ reply: "I'll split this up." }, ...tries.map(subagent => ({ subagent }))],
+          },
+        ],
+      },
+    ],
+  },
+  {
+    ...{ id: "alert-tries-codex", title: "Lint the queue", project: "lighthouse", age: 2 * minute, activity: "eslint isn't installed in this folder", model: "gpt-5-codex" },
+    child: { parentID: subagentChatIDs.manySubagents, status: "failed", seconds: 18 },
+    segments: [{ agent: "codex", age: 2 * minute, turns: [{ prompt: "Run the linter on the alerts.", status: "failed", error: "eslint isn't installed in this folder", steps: [] }] }],
+  },
   {
     ...{ id: subagentChatIDs.compared, title: "Fog bell range", project: "lighthouse", age: 34 * minute, activity: "Both say about two miles" },
     segments: [

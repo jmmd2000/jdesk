@@ -722,6 +722,60 @@ mod tests {
     }
 
     #[test]
+    fn a_subagent_names_the_one_that_started_it() {
+        let subagent = |id: &str, chat_id: &str, turn_id: &str, session_id: &str, extra: Value| {
+            patch(
+                Table::Subagent,
+                id,
+                json!({ "chat_id": chat_id, "turn_id": turn_id, "agent_session_id": session_id, "state": "running",
+                        "started_at": 1, "extra": extra }),
+            )
+        };
+        let (_parent, _database, mut reader) = store_with(&[
+            chat("one", 1),
+            chat("two", 2),
+            segment("s", "one", 1),
+            turn("t1", "s", 1),
+            message("m1", "one", "t1", 1),
+            segment("s2", "two", 1),
+            turn("t2", "s2", 1),
+            subagent("same-name-elsewhere", "two", "t2", "outer", json!({})),
+            subagent(
+                "outer",
+                "one",
+                "t1",
+                "outer",
+                json!({ "chosen": { "model": "opus" } }),
+            ),
+            subagent(
+                "inner",
+                "one",
+                "t1",
+                "inner",
+                json!({ "parentSessionId": "outer" }),
+            ),
+        ]);
+
+        let page = reader.history("one", None, 10).unwrap().unwrap();
+        let mut subagents: Vec<_> = page
+            .rows
+            .into_iter()
+            .filter_map(|row| match row {
+                Row::Subagent(row) => Some((row.id, row.parent_subagent_id, row.model)),
+                _ => None,
+            })
+            .collect();
+        subagents.sort();
+        assert_eq!(
+            subagents,
+            [
+                ("inner".to_string(), Some("outer".to_string()), None),
+                ("outer".to_string(), None, Some("opus".to_string())),
+            ]
+        );
+    }
+
+    #[test]
     fn a_chat_that_does_not_exist_has_no_history_and_an_empty_one_has_an_empty_page() {
         let (_parent, _database, mut reader) = store_with(&[chat("one", 1)]);
         assert_eq!(reader.history("none", None, 10).unwrap(), None);

@@ -460,6 +460,8 @@ pub struct Subagent {
     pub agent_session_id: Option<String>,
     /// The ID of the tool call that started the subagent.
     pub agent_tool_id: Option<String>,
+    /// The subagent that started this one. `None` when the chat's own agent did.
+    pub parent_subagent_id: Option<String>,
     pub title: Option<String>,
     pub kind: Option<String>,
     /// The model that runs it, by the agent's own name.

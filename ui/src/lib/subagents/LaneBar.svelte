@@ -11,20 +11,16 @@
   const end = $derived(percent(status.endedAt ?? clock.now));
 </script>
 
-<span aria-hidden="true"><i class={{ isWorking: status.endedAt === null }} style:left="{start}%" style:width="{end - start}%"></i></span>
+<span aria-hidden="true"><i class={status.tone} style:left="{start}%" style:width="{end - start}%"></i></span>
 
 <style>
   span {
     flex: none;
     position: relative;
-    width: 120px;
+    display: block;
     height: 4px;
     border-radius: 2px;
     background: var(--fill);
-
-    @container (width < 560px) {
-      display: none;
-    }
   }
 
   i {
@@ -34,8 +30,16 @@
     border-radius: 2px;
     background: var(--text-tertiary);
 
-    &.isWorking {
+    &.working {
       background: var(--accent);
+    }
+
+    &.waiting {
+      background: var(--warning);
+    }
+
+    &.failed {
+      background: var(--removed);
     }
   }
 </style>

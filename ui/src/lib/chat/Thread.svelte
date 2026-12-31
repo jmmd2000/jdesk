@@ -50,7 +50,7 @@
     {:else if item.type === "tools"}
       <ToolGroup toolCalls={item.toolCalls} wantedCallID={item.key === wantedKey ? wantedCall?.id : undefined} />
     {:else if item.type === "lanes"}
-      <LaneList {chat} lanes={item.lanes} comparisons={item.comparisons} {wantedLaneID} wantedCallID={wantedCall?.id} />
+      <LaneList {chat} turn={item.turn} reply={item.reply} lanes={item.lanes} comparisons={item.comparisons} {wantedLaneID} wantedCallID={wantedCall?.id} />
     {:else if item.type === "artefact"}
       <ArtefactLine artefact={item.artefact.row} version={item.version} />
     {:else if item.type === "runningTool"}

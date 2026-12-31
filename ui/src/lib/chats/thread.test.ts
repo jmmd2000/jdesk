@@ -26,7 +26,7 @@ function toolCall(id: string, turnID: string, position: number, columns: Partial
 
 function subagent(id: string, columns: Partial<SubagentRow> = {}): SubagentRow {
   return {
-    ...{ id, change: 1, chat_id: "chat", turn_id: "one", agent_tool_id: null, title: id, kind: null },
+    ...{ id, change: 1, chat_id: "chat", turn_id: "one", agent_tool_id: null, parent_subagent_id: null, title: id, kind: null },
     ...{ state: "idle", stop_reason: null, model: null, effort: null, position: null, started_at: 0, ended_at: 1 },
     ...columns,
   };

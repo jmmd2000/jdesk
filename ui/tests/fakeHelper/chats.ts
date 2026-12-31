@@ -32,6 +32,8 @@ export interface FakeSubagent {
   after?: number;
   /** How long it worked. With none, it is still running. */
   seconds?: number;
+  /** The ID of the subagent that started it. The main agent did when there is none. */
+  parentID?: string;
   /** The title of the call that started it, when the agent has one. */
   call?: string;
   stopReason?: string;
@@ -468,7 +470,7 @@ function saveTurn(record: FakeRecord, place: TurnPlace, turn: FakeTurn): number 
 /** Saves a subagent after the call that starts it, then what it did. */
 function saveSubagent(record: FakeRecord, place: TurnPlace, subagent: FakeSubagent): number {
   const { chatID, turnID, startedAt } = place;
-  const { id, title, kind, seconds, call, stopReason = "end_turn", model = null, after = 0 } = subagent;
+  const { id, title, kind, seconds, call, stopReason = "end_turn", model = null, after = 0, parentID = null } = subagent;
   let { position } = place;
   let agentToolID: string | null = null;
   if (call !== undefined) {
@@ -482,7 +484,7 @@ function saveSubagent(record: FakeRecord, place: TurnPlace, subagent: FakeSubage
   record.save({
     table: "subagent",
     row: {
-      ...{ id, chat_id: chatID, turn_id: turnID, position, agent_tool_id: agentToolID, title, kind, model, effort: null },
+      ...{ id, chat_id: chatID, turn_id: turnID, position, agent_tool_id: agentToolID, parent_subagent_id: parentID, title, kind, model, effort: null },
       ...{ state: isRunning ? "running" : "idle", stop_reason: isRunning ? null : stopReason, started_at: start, ended_at: isRunning ? null : start + seconds * 1000 },
     },
   });

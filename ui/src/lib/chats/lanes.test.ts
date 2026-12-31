@@ -17,7 +17,7 @@ function toolCall(id: string, position: number, columns: Partial<ToolCallRow> = 
 
 function subagent(id: string, columns: Partial<SubagentRow> = {}): SubagentRow {
   return {
-    ...{ id, change: 1, chat_id: "chat", turn_id: "turn", agent_tool_id: null, title: id, kind: null },
+    ...{ id, change: 1, chat_id: "chat", turn_id: "turn", agent_tool_id: null, parent_subagent_id: null, title: id, kind: null },
     ...{ state: "idle", stop_reason: null, model: null, effort: null, position: null, started_at: 0, ended_at: 1 },
     ...columns,
   };
@@ -32,7 +32,7 @@ test("messages and calls keep their order, and calls that follow each other are 
 test("each row goes to the lane of its own subagent, in the turn that started it", () => {
   const own = { subagent_id: "late" };
   const rows = {
-    ...{ segments: [], turns: new Map() },
+    ...{ segments: [], turns: new Map(), approvals: [], questions: [] },
     subagents: [subagent("late", { started_at: 9 }), subagent("early", { started_at: 1 }), subagent("other", { turn_id: "another" })],
     children: [childChat("child", { parent_turn_id: "turn", started_at: 5 }), childChat("stranger", { parent_turn_id: "another" })],
     messages: [message("parent", 1), message("inner", 2, own)],
@@ -57,7 +57,7 @@ test("the answer is the last reply of the child's first turn, whatever was asked
 });
 
 test("an idle subagent is done unless the agent gives another reason", () => {
-  const label = (columns: Partial<SubagentRow>) => subagentStatus(subagent("a", columns)).label;
+  const label = (columns: Partial<SubagentRow>) => subagentStatus(subagent("a", columns), false).label;
   expect([label({}), label({ stop_reason: "end_turn" }), label({ stop_reason: "cancelled" }), label({ state: "running" })]).toEqual(["Done", "Done", "Stopped", "Working"]);
 });
 

@@ -90,7 +90,7 @@ A chat, a segment, a project, an artefact and a version get a random UUID.
 
 Fixed sets of values, such as a turn's `status`, are checked when a row is written. The `kind` and `status` of a tool call and the `state` of a subagent are kept as the agent sent them. The helper adds two values of its own: `cut_short`, for a call or a subagent whose agent stopped first, and `cancelled`, for a call that still ran when its turn was cancelled.
 
-Some fields of a row are read from other tables with it: `chat.agent`, `chat.queue`, `chat.turn_started_at`, `subagent_title` in `tool_call`, `approval` and `question`, and `subagent.model` and `subagent.effort`, which come from its own `extra`.
+Some fields of a row are read from other tables with it: `chat.agent`, `chat.queue`, `chat.turn_started_at`, `subagent_title` in `tool_call`, `approval` and `question`, and `subagent.parent_subagent_id`, `subagent.model` and `subagent.effort`, which come from the `extra` of the subagent.
 
 `chat.activity` is one line on what the chat does or did last: the title of the newest tool call, or the first line of the newest reply. A subagent's work does not show there.
 

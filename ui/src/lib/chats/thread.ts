@@ -20,8 +20,8 @@ export type ThreadItem =
   | { type: "shortened"; key: string }
   | MessageItem
   | { type: "tools"; key: string; toolCalls: ToolCallRow[] }
-  /** The subagents and child chats of the turn. `comparisons` are the children that share a prompt. */
-  | { type: "lanes"; key: string; lanes: Lane[]; comparisons: ChildChat[][] }
+  /** The subagents and child chats of the turn. `comparisons` are the children that share a prompt, and `reply` is what the agent itself wrote last. */
+  | { type: "lanes"; key: string; turn: TurnRow | undefined; reply: string; lanes: Lane[]; comparisons: ChildChat[][] }
   /** An artefact that the turn made or changed, at the last version it left. */
   | { type: "artefact"; key: string; artefact: Artefact; version: ArtefactVersionRow }
   | { type: "runningTool"; key: string; toolCall: ToolCallRow }
@@ -174,8 +174,9 @@ function turnItems(loaded: LoadedTurn, rows: ChatRows, { isStopping, keptIDs }: 
   const placed = requests.filter(isAnswered).map(item => ({ position: requestPosition(item, id), item }));
   if (lanes.length > 0) {
     const starts = toolCalls.filter(toolCall => startingIDs.has(toolCall.agent_tool_id)).map(toolCall => toolCall.position);
+    const reply = messages.findLast(message => message.role === "agent" && message.subagent_id === null)?.text ?? "";
     const comparisons = groupByPrompt(lanes.flatMap(lane => (lane.type === "child" ? lane.chat : [])));
-    placed.push({ position: Math.min(...starts, Infinity), item: { type: "lanes", key: `${id}-lanes`, lanes, comparisons } });
+    placed.push({ position: Math.min(...starts, Infinity), item: { type: "lanes", key: `${id}-lanes`, turn, reply, lanes, comparisons } });
   }
   // What an answer was sent as is on the line of its question already.
   const isAnswer = (message: MessageRow) => turn?.kind === "answer" && message.role === "user";

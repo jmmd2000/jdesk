@@ -745,6 +745,8 @@ export type Subagent = {
   agent_session_id: string | null;
   /** The ID of the tool call that started the subagent. */
   agent_tool_id: string | null;
+  /** The subagent that started this one. `None` when the chat's own agent did. */
+  parent_subagent_id: string | null;
   title: string | null;
   kind: string | null;
   /** The model that runs it, by the agent's own name. */
