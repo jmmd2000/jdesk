@@ -47,6 +47,12 @@ pub trait Agent: Send + Sync {
     /// Whether the agent tells how much of the plan is used in the reply to `quota/status`.
     fn answers_quota_status(&self) -> bool;
 
+    /// Adds a text to the agent's own instructions, in the request that opens a session.
+    fn add_instructions(&self, params: &mut Value, text: &str) {
+        let content = json!([{ "type": "text", "text": text }]);
+        params["systemPrompt"] = json!({ "mode": "append", "content": content });
+    }
+
     /// The `_meta` of a session that is only opened to ask about the plan, so it starts without the user's own set-up.
     fn bare_session(&self) -> Option<Value>;
 

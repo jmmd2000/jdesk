@@ -15,6 +15,7 @@ use futures_channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use futures_util::{SinkExt, StreamExt};
 use jdesk_core::agent::Agent;
 use jdesk_core::chat::{Clocks, Event, StartOptions};
+use jdesk_core::introduction::introduction;
 use jdesk_core::options::{ChosenOptions, OptionKind, chosen_options, option_id, session_options};
 use jdesk_core::record::{Patch, Segment, Table};
 use jdesk_store::{DataFolder, Trace, TraceFiles};
@@ -413,11 +414,14 @@ impl Start {
     }
 
     fn session_params(&self) -> Value {
-        json!({
+        let mut params = json!({
             "cwd": self.folder,
             "mcpServers": self.servers,
             "additionalDirectories": [self.artefacts],
-        })
+        });
+        let text = introduction(&self.artefacts);
+        self.agent.add_instructions(&mut params, &text);
+        params
     }
 
     /// Opens a session that the agent has, or a copy of it. `None` when the agent no longer has it.

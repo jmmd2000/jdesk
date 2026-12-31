@@ -253,3 +253,14 @@ Each adapter carries its own engine and does not use a `claude` or `codex` comma
 `JDESK_ADAPTERS` names the folder whose `node_modules` holds them. `node` comes from the login shell's `PATH`.
 
 Some of what the helper reads belongs to the adapters and not to ACP, so a new version can change it: `_session/read`, the `_meta` fields and `cumulativeUsage`.
+
+## The introduction
+
+An agent knows nothing of jdesk by itself, and Claude Code takes the session for one with nobody there. So each request that opens a chat's session adds a short text to the agent's own instructions. `introduction` in `crates/jdesk-core/src/introduction.rs` has it. It says that the user is there, what the interface can draw, and where to put a file for the user to look at. It goes out again when a chat wakes.
+
+| Agent            | Where the text goes                                                    |
+| ---------------- | ---------------------------------------------------------------------- |
+| Claude and Codex | `systemPrompt` with the mode `append`                                  |
+| Antigravity      | `_meta.antigravity.systemPrompt.append`. It passes over the other form |
+
+A session that belongs to no chat gets none. No file of an agent is changed.

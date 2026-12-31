@@ -130,6 +130,8 @@ fn each_content_of_a_file_is_a_version_with_the_turn_that_made_it() {
 
     let sent = format!("\"additionalDirectories\":[{}]", json!(folder(&desk, &id)));
     assert!(desk.trace_has(&id, "to_agent", &sent), "{sent}");
+    let told = "This chat runs in jdesk";
+    assert!(desk.trace_has(&id, "to_agent", told), "{told}");
     desk.close();
 }
 

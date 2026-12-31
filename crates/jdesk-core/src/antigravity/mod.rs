@@ -124,6 +124,10 @@ impl Agent for AntigravityAgent {
         false
     }
 
+    fn add_instructions(&self, params: &mut Value, text: &str) {
+        params["_meta"]["antigravity"]["systemPrompt"] = json!({ "append": text });
+    }
+
     fn bare_session(&self) -> Option<Value> {
         None
     }
