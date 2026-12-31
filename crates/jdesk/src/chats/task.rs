@@ -34,6 +34,7 @@ use crate::clock;
 use crate::error::HelperError;
 use crate::random;
 use crate::scope::{self, ScopeWatch};
+use crate::servers::HandedServers;
 
 /// The variable that names the chat's artefacts folder to its agent and to what the agent runs.
 const ARTEFACTS_VARIABLE: &str = "JDESK_ARTEFACTS";
@@ -141,6 +142,8 @@ struct Awake {
     start: ResumePoint,
     /// Where the agent may put files for the user to look at.
     artefacts: PathBuf,
+    /// The MCP servers that the agent lacks. They stay the same until the chat sleeps.
+    servers: Vec<Value>,
     /// Set once the session is open. Dropping it closes the agent's input.
     connection: Option<Connection>,
     /// Set once the start is carried out.
@@ -695,15 +698,19 @@ impl ChatTask {
             .data
             .open_chat_artefacts(&self.id)
             .map_err(HelperError::Store)?;
+        let folder = Path::new(&resume.chat.folder);
+        let HandedServers { servers, secrets } =
+            self.services.servers.hand_to(&agent, folder).await?;
         let options = start_options(&resume.chat, agent.as_ref());
         self.recorder = recorder(&resume);
         self.awake = Some(Awake {
             agent,
-            lines: Arc::new(LineLog::new(resume.segment.id.clone(), trace)),
+            lines: Arc::new(LineLog::new(resume.segment.id.clone(), trace, secrets)),
             is_trace_whole: resume.chat.trace_whole,
             quota_reply: QuotaReply::default(),
             start: resume,
             artefacts,
+            servers,
             connection: None,
             running: None,
             scope: None,
@@ -732,6 +739,7 @@ impl ChatTask {
             environment,
             folder: awake.start.chat.folder.clone().into(),
             artefacts: awake.artefacts.clone(),
+            servers: awake.servers.clone(),
             home: services.environment.home(),
             scope: services.scopes.name(&self.id, process),
             options,

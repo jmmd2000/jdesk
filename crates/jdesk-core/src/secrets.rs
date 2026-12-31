@@ -1,8 +1,10 @@
 //! Hides secrets in text that is about to be sent somewhere.
 
+use std::borrow::Cow;
 use std::sync::LazyLock;
 
 use regex::Regex;
+use serde_json::Value;
 
 /// What a client looks for to show where a secret was.
 const HIDDEN: &str = "[secret hidden]";
@@ -46,6 +48,52 @@ pub fn hide_secrets(text: &str) -> String {
     text
 }
 
+/// Secrets whose text is known. It has no `Debug`, so that none can be printed by mistake.
+#[derive(Clone, Default)]
+pub struct KnownSecrets {
+    /// Every way a secret can be written in a line, the longest first.
+    forms: Vec<String>,
+}
+
+impl KnownSecrets {
+    pub fn new<'a>(secrets: impl IntoIterator<Item = &'a str>) -> KnownSecrets {
+        let mut forms: Vec<String> = secrets.into_iter().flat_map(forms).collect();
+        // A secret can be a part of another one.
+        forms.sort_by_key(|form| std::cmp::Reverse(form.len()));
+        forms.dedup();
+        KnownSecrets { forms }
+    }
+
+    /// The text with each of the secrets replaced. A line of JSON stays a line of JSON.
+    pub fn hide<'a>(&self, text: &'a str) -> Cow<'a, str> {
+        let mut text = Cow::Borrowed(text);
+        for form in &self.forms {
+            if text.contains(form.as_str()) {
+                text = Cow::Owned(text.replace(form.as_str(), HIDDEN));
+            }
+        }
+        text
+    }
+}
+
+/// A text as it is, and as it stands in JSON. An agent may put JSON inside the text of other JSON, so that is done more
+/// than once. A Go program also writes three characters more as codes.
+fn forms(secret: &str) -> Vec<String> {
+    const DEEPEST: usize = 3;
+    let mut forms = vec![secret.to_string()];
+    let mut text = secret.to_string();
+    for _ in 0..DEEPEST {
+        let quoted = Value::from(text).to_string();
+        text = quoted[1..quoted.len() - 1].to_string();
+        let from_go = text
+            .replace('&', "\\u0026")
+            .replace('<', "\\u003c")
+            .replace('>', "\\u003e");
+        forms.extend([text.clone(), from_go]);
+    }
+    forms
+}
+
 /// How many secrets were hidden in a text.
 pub fn count_hidden(text: &str) -> usize {
     text.matches(HIDDEN).count()
@@ -54,6 +102,7 @@ pub fn count_hidden(text: &str) -> usize {
 #[cfg(test)]
 mod tests {
     use proptest::prelude::*;
+    use serde_json::json;
 
     use super::*;
 
@@ -95,6 +144,32 @@ mod tests {
             prop_assert_eq!(count_hidden(&hidden), 1);
             prop_assert_eq!(hide_secrets(&hidden), hidden);
         }
+    }
+
+    proptest! {
+        #[test]
+        fn a_known_secret_leaves_a_line_of_json_that_can_be_read(
+            secret in "[ -~]{8,30}",
+            before in "[ -~]{0,20}",
+            after in "[ -~]{0,20}",
+        ) {
+            let known = KnownSecrets::new([secret.as_str()]);
+            let line = json!({ "text": format!("{before}{secret}{after}") }).to_string();
+            let from_go = line.replace('&', "\\u0026").replace('<', "\\u003c").replace('>', "\\u003e");
+            let nested = json!({ "text": line }).to_string();
+            for line in [line, from_go, nested] {
+                let hidden: Value = serde_json::from_str(&known.hide(&line)).unwrap();
+                let text = hidden["text"].as_str().unwrap();
+                prop_assert!(text.contains(HIDDEN), "{text}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_secret_inside_another_one_leaves_none_of_it() {
+        let known = KnownSecrets::new(["abcdefgh", "abcdefgh-and-more"]);
+        assert_eq!(known.hide("x abcdefgh-and-more y"), format!("x {HIDDEN} y"));
+        assert_eq!(known.hide("nothing here"), "nothing here");
     }
 
     #[test]

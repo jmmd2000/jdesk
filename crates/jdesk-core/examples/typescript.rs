@@ -3,6 +3,7 @@
 use jdesk_core::api::*;
 use jdesk_core::artefact::*;
 use jdesk_core::attachment::*;
+use jdesk_core::mcp_server::*;
 use jdesk_core::options::*;
 use jdesk_core::quota::*;
 use jdesk_core::record::*;
@@ -51,6 +52,9 @@ fn main() {
     print_method::<ApprovalAnswerParams>(&config);
     print_method::<QuestionAnswerParams>(&config);
     print_method::<NoteWriteParams>(&config);
+    print_method::<ServersListParams>(&config);
+    print_method::<ServersSaveParams>(&config);
+    print_method::<ServersRemoveParams>(&config);
     println!("}}\n");
 
     print_type::<HelloParams>(&config);
@@ -112,6 +116,13 @@ fn main() {
     print_type::<QuestionAnswerParams>(&config);
     print_type::<QuestionAnswer>(&config);
     print_type::<NoteWriteParams>(&config);
+    print_type::<ServersListParams>(&config);
+    print_type::<ServersListReply>(&config);
+    print_type::<ServersSaveParams>(&config);
+    print_type::<ServersRemoveParams>(&config);
+    print_type::<McpServer>(&config);
+    print_type::<ServerConnection>(&config);
+    print_type::<ServerValue>(&config);
 
     print_type::<Protocol>(&config);
     print_type::<RequestID>(&config);

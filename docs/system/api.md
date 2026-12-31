@@ -66,6 +66,9 @@ The first message must be `hello`. After an error to it, the helper closes the s
 | `approval.answer`      | `id`, `option_id`                                                                                        | Nothing                                                 |
 | `question.answer`      | `id`, `answer`                                                                                           | Nothing                                                 |
 | `note.write`           | `chat_id`                                                                                                | Nothing                                                 |
+| `servers.list`         | None                                                                                                     | `servers`                                               |
+| `servers.save`         | `server`                                                                                                 | Nothing                                                 |
+| `servers.remove`       | `server_id`                                                                                              | Nothing                                                 |
 
 - **Rows** come as `{ "table": "message", "row": { ... } }`. [Data model](data-model.md) lists the tables.
 - **`change`** in `chats.list` and `chat.history` is the change number of the snapshot the page was read from. A client keeps the copy of a row with the higher change number.
@@ -144,6 +147,14 @@ A folder is a full path, or one that starts with `~`.
 - **`folder.trust`** allows it. It fails with `folder_changed` when the folder has another list by now.
 - **`folder.files`** gives paths from the folder. In a git repo they are the files that the repo has or does not ignore. Elsewhere hidden folders and `node_modules` are left out. A link that leads out of the folder is left out everywhere. The list stops at 5,000 files, and `more` is then true.
 
+### MCP servers
+
+The user's own list. See [MCP servers](mcp-servers.md) for what an agent gets of it.
+
+- **`servers.list`** gives the servers in the order they were added. The `value` of a secret is null.
+- **`servers.save`** adds a server, or replaces the one with the same `id`. The client makes the ID of a new one. A `value` of null keeps the text that the server has under that name. A server that can't be used gets `bad_params` with the reason in words.
+- **`servers.remove`** takes one off the list. One that is not there changes nothing.
+
 ### Usage figures
 
 `usage.get` gives the newest figure of each meter of each plan, and what one chat has used. An agent that tells of its plan only when it is asked is asked in the background when its figures are old, and `quota_changed` follows. See [Agents](agents.md#quota-1). `context_used` and `context_size` are of the chat's newest turn that has them. `tokens` adds up every turn, by agent. `input` counts what was read for the first time, also what was then written to the cache. `cached` counts what came from the cache.
@@ -159,15 +170,16 @@ A folder is a full path, or one that starts with `~`.
 
 ### Messages from the helper
 
-| Method           | Parameters                        | Meaning                                                                                                           |
-| ---------------- | --------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| `changed`        | `change`, `rows`                  | One write. Each row is whole, as it is after the write                                                            |
-| `stream`         | `id`, `offset`, `text`            | New text of a message that is still being written. See [Text as it is written](#text-as-it-is-written)            |
-| `gone`           | `chat_id`, `generation`, `change` | The chat was rebuilt or deleted. See [A new generation](#a-new-generation). The `changed` of the write comes next |
-| `behind`         | None                              | The client missed messages. It asks for `changes.since` the last number it had before this                        |
-| `agents_changed` | None                              | `agents.list` has something new to give                                                                           |
-| `quota_changed`  | None                              | The figures of a plan in `usage.get` are new                                                                      |
-| `heartbeat`      | None                              | Sent every 5 seconds                                                                                              |
+| Method             | Parameters                        | Meaning                                                                                                           |
+| ------------------ | --------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `changed`          | `change`, `rows`                  | One write. Each row is whole, as it is after the write                                                            |
+| `stream`           | `id`, `offset`, `text`            | New text of a message that is still being written. See [Text as it is written](#text-as-it-is-written)            |
+| `gone`             | `chat_id`, `generation`, `change` | The chat was rebuilt or deleted. See [A new generation](#a-new-generation). The `changed` of the write comes next |
+| `behind`           | None                              | The client missed messages. It asks for `changes.since` the last number it had before this                        |
+| `agents_changed`   | None                              | `agents.list` has something new to give                                                                           |
+| `quota_changed`    | None                              | The figures of a plan in `usage.get` are new                                                                      |
+| `settings_changed` | None                              | `servers.list` has something new to give                                                                          |
+| `heartbeat`        | None                              | Sent every 5 seconds                                                                                              |
 
 A client may be 256 messages behind before it gets `behind`.
 

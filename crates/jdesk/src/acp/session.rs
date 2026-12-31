@@ -49,6 +49,8 @@ pub struct Start {
     pub folder: PathBuf,
     /// Where the agent may put files for the user to look at.
     pub artefacts: PathBuf,
+    /// The MCP servers that the agent lacks, as ACP names them.
+    pub servers: Vec<Value>,
     /// The user's home folder.
     pub home: Option<PathBuf>,
     pub scope: String,
@@ -203,6 +205,7 @@ async fn read_output(
 ) {
     let mut reader = LineReader::new(output, exit);
     while let Some(text) = reader.next().await {
+        let text = start.lines.hide(&text).into_owned();
         let agent = start.agent.as_ref();
         let at = clock::now();
         let mut events = start.lines.heard(&text, at, agent, start.process);
@@ -392,7 +395,7 @@ impl Start {
     fn session_params(&self) -> Value {
         json!({
             "cwd": self.folder,
-            "mcpServers": [],
+            "mcpServers": self.servers,
             "additionalDirectories": [self.artefacts],
         })
     }

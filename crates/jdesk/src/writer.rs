@@ -235,6 +235,12 @@ impl Writer {
         self.events.subscribe()
     }
 
+    /// Tells every client something that is no write to the database.
+    pub fn tell(&self, event: HelperEvent) {
+        // Sending fails only when no client is connected.
+        let _ = self.events.send(Arc::new(HelperMessage::new(event)));
+    }
+
     fn send(&self, command: Command) -> Result<(), HelperError> {
         self.commands
             .send(command)

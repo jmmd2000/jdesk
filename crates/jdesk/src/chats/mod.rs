@@ -48,6 +48,7 @@ use crate::projects;
 use crate::random;
 use crate::readers::Readers;
 use crate::scope::Scopes;
+use crate::servers::Servers;
 use crate::skills;
 use crate::trust::{Inspection, Trust};
 use crate::writer::Writer;
@@ -86,6 +87,7 @@ pub struct Settings {
     pub session_file: PathBuf,
     pub agents: Agents,
     pub scopes: Scopes,
+    pub servers: Arc<Servers>,
     pub live_limit: usize,
     pub idle: Duration,
     pub stall: Duration,
@@ -102,6 +104,7 @@ pub struct Services {
     session_file: PathBuf,
     agents: Agents,
     scopes: Scopes,
+    servers: Arc<Servers>,
     stall: Duration,
     places: Arc<Places>,
     trust: Trust,
@@ -221,6 +224,7 @@ impl Chats {
             session_file: settings.session_file,
             agents: settings.agents,
             scopes: settings.scopes,
+            servers: settings.servers,
             stall: settings.stall,
             places: Arc::new(Places::new(
                 settings.live_limit,
@@ -893,6 +897,7 @@ mod tests {
         let no_shell = Path::new("/usr/bin/false");
         let limit = Duration::from_secs(5);
         let (environment, _) = environment::read(no_shell, limit, &parent.join("none")).await;
+        let servers = Servers::new(&data, None, writer.clone(), log.clone());
         Chats::new(Settings {
             readers: Arc::new(Readers::new(data.clone())),
             writer,
@@ -905,6 +910,7 @@ mod tests {
                 fake: None,
             },
             scopes: Scopes::new(Instance::Test, data.root()),
+            servers: Arc::new(servers),
             data,
             live_limit: 1,
             idle: Duration::from_secs(60),

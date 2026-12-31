@@ -137,6 +137,7 @@ An agent that works beside the chats, such as one that is asked for its models o
 | `writer`          | The writer thread, and the messages it sends to every client                                                                                                                           |
 | `chats`           | The supervisor: the task of each chat, the places for chats that are awake, and the tick                                                                                               |
 | `acp`             | One connection to one agent: starts the process, opens the session, traces each line and gives its events. An agent that works beside the chats has a process there too, with no trace |
+| `servers`         | The user's list of MCP servers, and what each agent gets of it. See [MCP servers](mcp-servers.md)                                                                                      |
 | `trust`           | Lists what a folder would make an agent run, and compares it with what the user allowed                                                                                                |
 | `git`             | Runs `git` in a folder, with a time limit                                                                                                                                              |
 | `projects`        | Finds the repo that a folder is in                                                                                                                                                     |
@@ -156,31 +157,33 @@ An agent that works beside the chats, such as one that is asked for its models o
 | `hold`            | Passes a WSL session's variables to the service, starts it and keeps the session open                                                                                                  |
 | `install`         | `jdesk install` and `jdesk uninstall`, with the record of what was changed                                                                                                             |
 
-| Module in `jdesk-core` | Job                                                                          |
-| ---------------------- | ---------------------------------------------------------------------------- |
-| `record`               | The rows of the record, and the patch that changes one                       |
-| `api`                  | The messages of the API                                                      |
-| `chat`                 | A chat's state and the rules that move it. See [Chat states](chat-states.md) |
-| `agent`                | What differs between agents, and a standard agent. See [Agents](agents.md)   |
-| `claude`               | Claude's own messages and ways                                               |
-| `codex`                | Codex's own messages and ways                                                |
-| `antigravity`          | Antigravity's own messages and ways                                          |
-| `adapter`              | What the adapters for Claude and Codex have in common                        |
-| `subagents`            | Reads what is said of subagents that have a session of their own             |
-| `options`              | The models, effort levels, modes and commands of a session                   |
-| `attachment`           | The kinds and limits of the files that go with a prompt                      |
-| `artefact`             | The rows and kinds of artefacts                                              |
-| `quota`                | Reads the figures of a plan                                                  |
-| `project`              | The one form of a repo's remote address                                      |
-| `trust`                | Reads the hooks and servers in a settings file                               |
-| `note`                 | What an agent is asked for a note                                            |
-| `handover`             | The text that tells a new session what was said before it                    |
-| `secrets`              | Hides secrets in a handover, a note and the search                           |
-| `replay`               | Runs a trace through the rules again, for a rebuild                          |
-| `translate`            | Reads the standard ACP messages                                              |
-| `line`                 | A line from an agent, its row IDs, and the requests that wait for a reply    |
-| `change`               | What a line or a step changes in the record                                  |
-| `recorder`             | Turns changes into writes to rows                                            |
+| Module in `jdesk-core` | Job                                                                                           |
+| ---------------------- | --------------------------------------------------------------------------------------------- |
+| `record`               | The rows of the record, and the patch that changes one                                        |
+| `api`                  | The messages of the API                                                                       |
+| `chat`                 | A chat's state and the rules that move it. See [Chat states](chat-states.md)                  |
+| `agent`                | What differs between agents, and a standard agent. See [Agents](agents.md)                    |
+| `claude`               | Claude's own messages and ways                                                                |
+| `codex`                | Codex's own messages and ways                                                                 |
+| `antigravity`          | Antigravity's own messages and ways                                                           |
+| `adapter`              | What the adapters for Claude and Codex have in common                                         |
+| `subagents`            | Reads what is said of subagents that have a session of their own                              |
+| `options`              | The models, effort levels, modes and commands of a session                                    |
+| `attachment`           | The kinds and limits of the files that go with a prompt                                       |
+| `artefact`             | The rows and kinds of artefacts                                                               |
+| `quota`                | Reads the figures of a plan                                                                   |
+| `project`              | The one form of a repo's remote address                                                       |
+| `mcp_server`           | One of the user's MCP servers: its check, and what a client, an agent and the trace get of it |
+| `own_server`           | Reads the MCP servers in an agent's own config                                                |
+| `trust`                | Reads the hooks and servers in a settings file                                                |
+| `note`                 | What an agent is asked for a note                                                             |
+| `handover`             | The text that tells a new session what was said before it                                     |
+| `secrets`              | Hides secrets in a handover, a note, the search and the lines of an agent                     |
+| `replay`               | Runs a trace through the rules again, for a rebuild                                           |
+| `translate`            | Reads the standard ACP messages                                                               |
+| `line`                 | A line from an agent, its row IDs, and the requests that wait for a reply                     |
+| `change`               | What a line or a step changes in the record                                                   |
+| `recorder`             | Turns changes into writes to rows                                                             |
 
 | Module in `jdesk-store` | Job                                                                  |
 | ----------------------- | -------------------------------------------------------------------- |

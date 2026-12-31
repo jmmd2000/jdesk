@@ -42,6 +42,7 @@ The interface talks only to the helper. The helper uses the two libraries, and t
 - [Data model](data-model.md): the tables, how rows are written and read, and the migrations.
 - [Chat states](chat-states.md): the phases of a chat, its rules, and the way from an agent's line to a row.
 - [Agents](agents.md): what the standard agent covers, what each of the three adds, sign-in, modes and the pinned adapters.
+- [MCP servers](mcp-servers.md): the list that every agent gets, what an agent has already, and where the tokens are.
 - [API](api.md): the routes, and every message on the WebSocket.
 - [Auth and security](auth-and-security.md): sign-in, the cookie, the header checks and the content policy.
 - [Artefacts](artefacts.md): the files agents make to be looked at, their versions, and the port that shows a page.

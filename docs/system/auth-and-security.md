@@ -19,7 +19,8 @@ jdesk has one user. A browser signs in with a start address from the command lin
 | A page that an agent made                                  | A port of its own, a sandbox and no network. See [Artefacts](artefacts.md#html-pages) |
 | A folder that makes an agent run something                 | The user is asked first. See [Trusted folders](#trusted-folders)                      |
 | An agent that asks for a start address by mistake          | The helper refuses a caller inside a chat's scope                                     |
-| A copy of the data folder                                  | The folder is private to its owner, and holds only hashes of the tokens               |
+| A copy of the data folder                                  | The folder is private to its owner, and holds only hashes of the tokens of a sign-in  |
+| A token of an MCP server that ends up in a chat's record   | It is hidden in every line first. See [MCP servers](mcp-servers.md#secrets)           |
 
 These guards don't stop a program that runs as the same user and means to get in. It can read the data folder and the browser's own files. They also don't stop a program that takes the helper's port while the helper is stopped. A browser gives that program's page the same storage and cookie.
 

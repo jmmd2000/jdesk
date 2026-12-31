@@ -1,0 +1,66 @@
+---
+title: MCP servers
+tags: [ai_made, jdesk, docs]
+---
+
+# MCP servers
+
+The helper keeps one list of the user's MCP servers and hands each agent the ones it lacks. No file of an agent is changed. A chat in a terminal has only what that agent's own config holds.
+
+```mermaid
+flowchart TD
+  open["A chat starts or wakes"] --> list[Read servers.json]
+  list --> own["Read the names and addresses in the agent's own config"]
+  own --> lacks[Keep the servers that are on and that the agent lacks]
+  lacks --> session["session/new or session/resume, with those servers"]
+  session --> hidden["The trace gets their names only"]
+```
+
+A chat that is awake keeps the servers it started with. A change counts from the chat's next start.
+
+The sessions that belong to no chat, such as the one that asks an agent for its models, get no servers. Nothing there calls a tool.
+
+## The list
+
+`servers.json` in the data folder has the list. Only its owner can read it, and no backup has it. `servers.list`, `servers.save` and `servers.remove` in the [API](api.md#mcp-servers) read and change it.
+
+A server is one of two kinds:
+
+| Kind      | Has                                                    |
+| --------- | ------------------------------------------------------ |
+| `command` | A program, its arguments and its environment variables |
+| `http`    | An address and its headers                             |
+
+Each variable and header is secret or not. A list that can't be understood is left as it is. A chat then starts with no servers from jdesk, and the log says so.
+
+## What an agent has already
+
+A server is left out when the agent has one of the same name, or one with the same address under another name. The case of a name does not count. In an address, the case of the scheme and host, the usual port and a slash at the end don't count either.
+
+| Agent       | The user's servers                               | The servers of a folder   |
+| ----------- | ------------------------------------------------ | ------------------------- |
+| Claude      | `~/.claude.json`, also those kept for the folder | `.mcp.json`               |
+| Codex       | `~/.codex/config.toml`                           | `.codex/config.toml`      |
+| Antigravity | `~/.gemini/config/mcp_config.json`               | `.agents/mcp_config.json` |
+
+- `server_files` in the agent's trait names them, and `own_servers` reads them. The parsers take the names and addresses of servers and skip the rest. No file with a sign-in is opened.
+- In a git repo, the folders above the chat's folder count too, up to the repo's own.
+- A server that the agent's config has switched off counts as one that it has.
+- Servers that come with a plugin of an agent are not looked for. A server that is there too can then show twice.
+- A file that can't be read or understood counts as one with no servers. The log names it, without its text.
+
+## Secrets
+
+A secret leaves `servers.json` for one place only: the request that opens a session.
+
+- **The API.** A reply has a secret's name and no text. A save that leaves the text out keeps the old one. A secret that is no longer marked as one needs its text again. An error never quotes what was sent.
+- **The trace.** `without_server_details` leaves only the names of the servers in the line that hands them over.
+- **What the agent repeats.** `LineLog` hides the text of every secret on the list in each line of the agent, also in its error output, before anything reads the line. So none reaches the trace, a row, the search, a content file or an error. The secret of a header such as `Bearer abc` is also hidden without its first word.
+- **The code.** The types that hold a secret have no `Debug`, so none can be printed by mistake.
+
+A secret needs at least 8 characters, because a shorter one can't be told from ordinary text. An address, a command or an argument that holds something shaped like a secret is refused, and so is a value that looks like one and is not marked.
+
+Two things are not covered:
+
+- A message arrives in pieces. A secret that an agent writes out in a message of its own, and that falls on the edge of two pieces, is not found. An agent gets to see one only when it opens a file that holds it.
+- An agent may keep what it is handed. Antigravity keeps the headers in its own database for the chat, as plain text.

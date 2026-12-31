@@ -37,6 +37,9 @@ export interface Methods {
   "approval.answer": { params: ApprovalAnswerParams; result: Done };
   "question.answer": { params: QuestionAnswerParams; result: Done };
   "note.write": { params: NoteWriteParams; result: Done };
+  "servers.list": { params: ServersListParams; result: ServersListReply };
+  "servers.save": { params: ServersSaveParams; result: Done };
+  "servers.remove": { params: ServersRemoveParams; result: Done };
 }
 
 /** The first message on every connection. */
@@ -460,6 +463,42 @@ export type QuestionAnswer = { action: "accept"; content: { [key in string]: Jso
  */
 export type NoteWriteParams = { chat_id: string };
 
+/** Asks for the user's list of MCP servers. */
+export type ServersListParams = Record<symbol, never>;
+
+export type ServersListReply = {
+  /** In the order they were added. A secret has no text in it. */
+  servers: Array<McpServer>;
+};
+
+/** Adds a server, or replaces the one with the same ID. A chat gets it from its next start on. */
+export type ServersSaveParams = { server: McpServer };
+
+/** Takes a server off the list. One that is not there changes nothing. */
+export type ServersRemoveParams = { server_id: string };
+
+/** One MCP server. */
+export type McpServer = {
+  /** A UUID that the client makes for a new server. */
+  id: string;
+  /** Letters, digits, `-` and `_`. No two servers have the same one. */
+  name: string;
+  /** False for a server that no agent gets. */
+  is_on: boolean;
+  connection: ServerConnection;
+};
+
+/** How an agent reaches a server. */
+export type ServerConnection = { kind: "command"; command: string; arguments: Array<string>; variables: Array<ServerValue> } | { kind: "http"; address: string; headers: Array<ServerValue> };
+
+/** An environment variable of a command, or a header of an address. */
+export type ServerValue = {
+  name: string;
+  /** Null in a reply when the value is secret. Null in `servers.save` keeps the value that the server has. */
+  value: string | null;
+  is_secret: boolean;
+};
+
 /** The protocol's own version, `"2.0"` in every message. */
 export type Protocol = "2.0";
 
@@ -521,6 +560,7 @@ export type HelperMessage = { jsonrpc: Protocol } & (
   | { method: "behind" }
   | { method: "agents_changed" }
   | { method: "quota_changed" }
+  | { method: "settings_changed" }
   | { method: "heartbeat" }
 );
 
@@ -531,6 +571,7 @@ export type HelperEvent =
   | { method: "behind" }
   | { method: "agents_changed" }
   | { method: "quota_changed" }
+  | { method: "settings_changed" }
   | { method: "heartbeat" };
 
 /** The rows of one write, each as it is after the write. */

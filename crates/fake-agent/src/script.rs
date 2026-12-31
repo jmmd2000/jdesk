@@ -22,6 +22,9 @@ pub struct Script {
     /// Exits in the middle of a `session/resume` while the file `crash` is in the working folder.
     #[serde(default)]
     pub crashes_at_resume: bool,
+    /// Refuses `session/new` with an error that repeats what it was sent.
+    #[serde(default)]
+    pub refuses_sessions: bool,
     #[serde(default)]
     pub refuses_mode: bool,
     /// Never answers a new model or effort level.
@@ -61,6 +64,8 @@ pub enum Step {
         path: String,
         text: String,
     },
+    /// Repeats the MCP servers it was given: in a message, in the output of a tool call and in its error output.
+    TellServers,
     /// Waits for some milliseconds.
     Wait(u64),
     WaitForCancel,

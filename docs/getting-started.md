@@ -98,7 +98,11 @@ An `@file` line in `CLAUDE.md` pulls in another file. That is Claude Code's own 
 
 ### MCP servers
 
-Add each server to each agent with that agent's command. A server that signs in through a browser needs that sign-in once for each agent. Start the CLI in a terminal to do it.
+jdesk keeps one list of servers and hands each agent the ones that its own config lacks, when a chat starts. The agents' own files stay as they are.
+
+- A server that signs in through a browser can't be on the list. When it takes an API token, put that in a header, such as `Authorization` with `Bearer <token>`. Otherwise add it with each agent's own command, and sign in once in each CLI.
+- A chat in a terminal has only the servers in that CLI's own config. To have a server there too, add it with the command in the table above.
+- Antigravity keeps a token that it is handed as plain text in its own database.
 
 ## Installing it
 

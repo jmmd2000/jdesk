@@ -174,6 +174,8 @@ The raw lines of a segment are kept in `trace/<chat>/`. Only the owner can read 
 | `<segment>.jsonl`     | Lines since the chat last woke. New lines go at the end       |
 | `<segment>.jsonl.zst` | The lines before that, compressed when the chat went to sleep |
 
+A line that hands MCP servers to an agent has only their names, and the tokens of the servers are hidden in every line. See [MCP servers](mcp-servers.md#secrets).
+
 Each line is a JSON object:
 
 | Field       | Meaning                                                                                                   |

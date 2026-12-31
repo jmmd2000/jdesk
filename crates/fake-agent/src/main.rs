@@ -1,8 +1,9 @@
 //! An agent for tests. It speaks ACP on its standard input and output, and does what a script file says.
 //!
 //! The script is `fake-agent.json` in the working folder. With none there, it is the one in the folder that
-//! `FAKE_AGENT_HOME` names. With none there either, the agent knows no prompt. That folder also gets the file
-//! `prompts.txt`, with a line for each prompt that comes.
+//! `FAKE_AGENT_HOME` names. With none there either, the agent knows no prompt. That folder also gets two files:
+//! `prompts.txt`, with a line for each prompt that comes, and `servers.txt`, with a line of JSON for each session that is
+//! opened: the MCP servers that came with it.
 
 mod script;
 
@@ -79,6 +80,8 @@ struct Heard {
     last_request: u64,
     /// What the client chose, by the option's ID.
     chosen: HashMap<String, Value>,
+    /// The MCP servers that came with the session.
+    servers: Value,
 }
 
 impl Agent {
@@ -95,6 +98,10 @@ impl Agent {
         };
         if let Some(code) = self.script.exit_at_start {
             std::process::exit(code);
+        }
+        if matches!(method, "session/new" | "session/resume") {
+            add_line("servers.txt", &params["mcpServers"].to_string());
+            self.heard(|heard| heard.servers = params["mcpServers"].clone());
         }
         match method {
             "initialize" => reply(
@@ -116,6 +123,9 @@ impl Agent {
             "session/resume" if self.crashes_now() => std::process::exit(9),
             "session/resume" if self.script.forgets_sessions => {
                 refuse(id, RESOURCE_NOT_FOUND, "Session not found");
+            }
+            "session/new" if self.script.refuses_sessions => {
+                refuse(id, INVALID_REQUEST, &format!("Not these: {params}"));
             }
             "session/new" => {
                 let mut session = self.options();
@@ -267,6 +277,7 @@ impl Agent {
                 let update = json!({ "sessionUpdate": "agent_message_chunk", "content": content });
                 send_update(session_id, &update);
             }
+            Step::TellServers => self.tell_servers(session_id),
             Step::WriteArtefact { path, text } => write_artefact(path, text),
             Step::Wait(milliseconds) => thread::sleep(Duration::from_millis(*milliseconds)),
             Step::WaitForCancel => self.wait_for(|heard| heard.is_cancelled.then_some(())),
@@ -277,6 +288,25 @@ impl Agent {
             }
             Step::Exit(code) => std::process::exit(*code),
         }
+    }
+
+    fn tell_servers(&self, session_id: &Value) {
+        let mut servers = Value::Null;
+        self.heard(|heard| servers = heard.servers.clone());
+        eprintln!("fake-agent: the servers are {servers}");
+        let content = json!({ "type": "text", "text": format!("I have {servers}.") });
+        let message = json!({ "sessionUpdate": "agent_message_chunk", "content": content });
+        send_update(session_id, &message);
+        let call = json!({
+            "sessionUpdate": "tool_call",
+            "toolCallId": "servers",
+            "title": "List the servers",
+            "kind": "execute",
+            "status": "completed",
+            "rawInput": { "command": format!("echo '{servers}'") },
+            "rawOutput": servers,
+        });
+        send_update(session_id, &call);
     }
 
     fn ask(&self, method: &str, params: &Value, session_id: &Value) -> Value {
@@ -307,17 +337,21 @@ fn write_artefact(path: &str, text: &str) {
 
 /// Adds the first line of each text of a prompt to the file, for a test that looks at what was sent.
 fn note_prompts(params: &Value) {
+    for block in params["prompt"].as_array().into_iter().flatten() {
+        let first_line = block["text"].as_str().unwrap_or_default().lines().next();
+        add_line("prompts.txt", first_line.unwrap_or_default());
+    }
+}
+
+/// Adds a line to a file in the folder that `FAKE_AGENT_HOME` names. With no such folder there is no test that reads it.
+fn add_line(file: &str, line: &str) {
     let Some(home) = std::env::var_os("FAKE_AGENT_HOME") else {
         return;
     };
-    let file = Path::new(&home).join("prompts.txt");
+    let file = Path::new(&home).join(file);
     let opened = fs::OpenOptions::new().create(true).append(true).open(file);
-    let Ok(mut file) = opened else {
-        return;
-    };
-    for block in params["prompt"].as_array().into_iter().flatten() {
-        let first_line = block["text"].as_str().unwrap_or_default().lines().next();
-        let _ = writeln!(file, "{}", first_line.unwrap_or_default());
+    if let Ok(mut file) = opened {
+        let _ = writeln!(file, "{line}");
     }
 }
 

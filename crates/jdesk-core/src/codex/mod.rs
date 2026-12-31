@@ -18,6 +18,7 @@ use crate::agent::{
 };
 use crate::line::{RawLine, SentRequests};
 use crate::options::OptionChoice;
+use crate::own_server::{OwnServer, ServerFiles, own_servers_in_toml};
 use crate::quota::MeterNews;
 use crate::record::Agent as AgentKind;
 use crate::trust::{RunKind, runs_in_toml};
@@ -60,6 +61,10 @@ impl CodexAgent {
                 sign_in_command: "codex login",
                 // The file can name MCP servers and commands.
                 trust_files: vec![".codex/config.toml"],
+                server_files: ServerFiles {
+                    in_home: ".codex/config.toml",
+                    in_folder: ".codex/config.toml",
+                },
             },
             calls: Mutex::default(),
             plan_mode: Mutex::default(),
@@ -163,5 +168,13 @@ impl Agent for CodexAgent {
 
     fn folder_runs(&self, text: &str) -> Option<Vec<(RunKind, String)>> {
         runs_in_toml(text)
+    }
+
+    fn server_files(&self) -> ServerFiles {
+        self.standard.server_files()
+    }
+
+    fn own_servers(&self, text: &str, _folders: &[String]) -> Option<Vec<OwnServer>> {
+        own_servers_in_toml(text)
     }
 }

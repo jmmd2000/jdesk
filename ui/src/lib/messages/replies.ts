@@ -148,6 +148,24 @@ export type FolderInspection = z.infer<typeof folderInspectReply>;
 export const folderFilesReply = z.object({ files: z.array(z.string()), more: z.boolean() });
 export type FolderFiles = z.infer<typeof folderFilesReply>;
 
+/** A variable of a command, or a header of an address. `value` is null for a secret, whose text the helper never sends. */
+const serverValue = z.object({ name: z.string(), value: z.string().nullable(), is_secret: z.boolean() });
+export type ServerValue = z.infer<typeof serverValue>;
+
+/** An MCP server on the user's own list, which each agent without it gets when a chat starts. */
+const mcpServer = z.object({
+  id: z.string(),
+  name: z.string(),
+  is_on: z.boolean(),
+  connection: z.discriminatedUnion("kind", [
+    z.object({ kind: z.literal("command"), command: z.string(), arguments: z.array(z.string()), variables: z.array(serverValue) }),
+    z.object({ kind: z.literal("http"), address: z.string(), headers: z.array(serverValue) }),
+  ]),
+});
+export type McpServer = z.infer<typeof mcpServer>;
+
+export const serversListReply = z.object({ servers: z.array(mcpServer) });
+
 /** The reply to `POST /content`, which is not a message on the socket. */
 export const contentReply = z.object({ hash: z.string() });
 

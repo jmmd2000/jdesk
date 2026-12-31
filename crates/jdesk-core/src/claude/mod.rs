@@ -16,6 +16,7 @@ use crate::agent::{
 };
 use crate::line::{RawLine, SentRequests};
 use crate::options::OptionChoice;
+use crate::own_server::{OwnServer, ServerFiles};
 use crate::quota::MeterNews;
 use crate::record::Agent as AgentKind;
 use crate::trust::RunKind;
@@ -58,6 +59,10 @@ impl ClaudeAgent {
                     ".claude/settings.local.json",
                     ".mcp.json",
                 ],
+                server_files: ServerFiles {
+                    in_home: ".claude.json",
+                    in_folder: ".mcp.json",
+                },
             },
             subagents: Mutex::default(),
         }
@@ -149,5 +154,13 @@ impl Agent for ClaudeAgent {
 
     fn folder_runs(&self, text: &str) -> Option<Vec<(RunKind, String)>> {
         self.standard.folder_runs(text)
+    }
+
+    fn server_files(&self) -> ServerFiles {
+        self.standard.server_files()
+    }
+
+    fn own_servers(&self, text: &str, folders: &[String]) -> Option<Vec<OwnServer>> {
+        self.standard.own_servers(text, folders)
     }
 }

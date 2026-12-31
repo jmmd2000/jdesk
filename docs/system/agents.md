@@ -33,27 +33,28 @@ A field or a kind of update that is not known is kept in a row's `extra`.
 
 Each of the three agents holds a standard agent and asks it for everything it does by the standard. The rest is in a folder of its own under `crates/jdesk-core/src/`: `claude/`, `codex/` and `antigravity/`.
 
-| Item                          | Claude                                                              | Codex                                                       | Antigravity                                        |
-| ----------------------------- | ------------------------------------------------------------------- | ----------------------------------------------------------- | -------------------------------------------------- |
-| Command                       | `node` with the adapter `claude-agent-acp`                          | `node` with the adapter `codex-acp`                         | `agy acp`                                          |
-| Declared in `initialize`      | Question forms, subagents and session cursors                       | The same                                                    | None of these                                      |
-| Sign-in                       | Uses its stored sign-in, with no step to do                         | Needs `authenticate` before a session opens                 | Uses its stored sign-in, with no step to do        |
-| `auth/status`                 | Tells whether it is signed in                                       | Says `unknown` until `authenticate` has been sent           | Not there                                          |
-| Mode that asks first          | `default`                                                           | `read-only`                                                 | `default`                                          |
-| Settings a chat can change    | `model`, `effort`, `mode`                                           | `model`, `reasoning_effort`, `mode`                         | `model`, `thought_level`, `mode`                   |
-| Settings left as they are     | `agent`, `ultracode`                                                | `collaboration_mode`                                        | None                                               |
-| User's own skills             | Marked in the description                                           | By name                                                     | By name                                            |
-| Quota                         | `quota/status_update`                                               | `quota/status_update`                                       | The text of `/usage`                               |
-| Subagents                     | A session of their own, or calls that name the parent's call        | A session of their own                                      | Calls with the subagent's ID in front of their own |
-| A question                    | A form                                                              | A form                                                      | A tool call. The answer is the next prompt         |
-| A refused approval            | The turn goes on                                                    | The turn ends as `cancelled`                                | The turn goes on                                   |
-| A background command          | Can outlive its turn. Claude then starts a turn by itself           | Can outlive its turn. Its end is one update to the old call | The turn stays open until it ends                  |
-| End of a late turn            | A `usage_update` with `cumulativeUsage`                             | It starts none                                              | It starts none                                     |
-| Session that is gone          | Error code -32002 from `session/resume`                             | Error code -32002 from `session/resume`                     | Any failed `session/resume`                        |
-| Second program on one session | Allowed                                                             | Refused                                                     | Allowed                                            |
-| Files that can run things     | `.claude/settings.json`, `.claude/settings.local.json`, `.mcp.json` | `.codex/config.toml`                                        | None known                                         |
+| Item                          | Claude                                                              | Codex                                                       | Antigravity                                                   |
+| ----------------------------- | ------------------------------------------------------------------- | ----------------------------------------------------------- | ------------------------------------------------------------- |
+| Command                       | `node` with the adapter `claude-agent-acp`                          | `node` with the adapter `codex-acp`                         | `agy acp`                                                     |
+| Declared in `initialize`      | Question forms, subagents and session cursors                       | The same                                                    | None of these                                                 |
+| Sign-in                       | Uses its stored sign-in, with no step to do                         | Needs `authenticate` before a session opens                 | Uses its stored sign-in, with no step to do                   |
+| `auth/status`                 | Tells whether it is signed in                                       | Says `unknown` until `authenticate` has been sent           | Not there                                                     |
+| Mode that asks first          | `default`                                                           | `read-only`                                                 | `default`                                                     |
+| Settings a chat can change    | `model`, `effort`, `mode`                                           | `model`, `reasoning_effort`, `mode`                         | `model`, `thought_level`, `mode`                              |
+| Settings left as they are     | `agent`, `ultracode`                                                | `collaboration_mode`                                        | None                                                          |
+| User's own skills             | Marked in the description                                           | By name                                                     | By name                                                       |
+| Quota                         | `quota/status_update`                                               | `quota/status_update`                                       | The text of `/usage`                                          |
+| Subagents                     | A session of their own, or calls that name the parent's call        | A session of their own                                      | Calls with the subagent's ID in front of their own            |
+| A question                    | A form                                                              | A form                                                      | A tool call. The answer is the next prompt                    |
+| A refused approval            | The turn goes on                                                    | The turn ends as `cancelled`                                | The turn goes on                                              |
+| A background command          | Can outlive its turn. Claude then starts a turn by itself           | Can outlive its turn. Its end is one update to the old call | The turn stays open until it ends                             |
+| End of a late turn            | A `usage_update` with `cumulativeUsage`                             | It starts none                                              | It starts none                                                |
+| Session that is gone          | Error code -32002 from `session/resume`                             | Error code -32002 from `session/resume`                     | Any failed `session/resume`                                   |
+| Second program on one session | Allowed                                                             | Refused                                                     | Allowed                                                       |
+| Its own MCP servers           | `~/.claude.json`, `.mcp.json`                                       | `~/.codex/config.toml`, `.codex/config.toml`                | `~/.gemini/config/mcp_config.json`, `.agents/mcp_config.json` |
+| Files that can run things     | `.claude/settings.json`, `.claude/settings.local.json`, `.mcp.json` | `.codex/config.toml`                                        | None known                                                    |
 
-No agent is offered files or a terminal.
+No agent is offered files or a terminal. Each gets the user's [MCP servers](mcp-servers.md) that its own config lacks.
 
 A **late turn** is work that an agent starts by itself, as when a background command has finished. Claude sends its mark at the end of a prompt's turn too, where the reply to the prompt ends the turn.
 

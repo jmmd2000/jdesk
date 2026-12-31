@@ -8,13 +8,13 @@ const numbers: Partial<Record<ErrorCode | PlannedErrorCode, number>> = { bad_req
 export class ApiError extends Error {
   readonly code: ErrorCode | PlannedErrorCode;
 
-  constructor(code: ErrorCode | PlannedErrorCode) {
-    super(code);
+  constructor(code: ErrorCode | PlannedErrorCode, message: string = code) {
+    super(message);
     this.code = code;
   }
 }
 
 export function errorBody(error: unknown): ErrorBody {
   const code = error instanceof ApiError ? error.code : "internal";
-  return { code: numbers[code] ?? -32000, message: String(error), data: { code: code as ErrorCode } };
+  return { code: numbers[code] ?? -32000, message: error instanceof Error ? error.message : String(error), data: { code: code as ErrorCode } };
 }

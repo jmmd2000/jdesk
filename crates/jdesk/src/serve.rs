@@ -26,6 +26,7 @@ use crate::log::Log;
 use crate::random;
 use crate::readers::Readers;
 use crate::scope::Scopes;
+use crate::servers::Servers;
 use crate::status::Program;
 use crate::upkeep::{Jobs, Upkeep, check_database};
 use crate::writer::Writer;
@@ -134,6 +135,12 @@ pub async fn serve(config: Config) -> Result<(), HelperError> {
         Writer::start(database, record, contents.clone(), log.clone());
     let readers = Arc::new(Readers::new(folder.clone()));
     let runtime_folder = std::env::var("XDG_RUNTIME_DIR").unwrap_or_default();
+    let servers = Arc::new(Servers::new(
+        &folder,
+        login_environment.home(),
+        writer.clone(),
+        log.clone(),
+    ));
     let chats = Arc::new(Chats::new(Settings {
         readers: readers.clone(),
         writer: writer.clone(),
@@ -144,6 +151,7 @@ pub async fn serve(config: Config) -> Result<(), HelperError> {
         session_file: hold::session_file(Path::new(&runtime_folder)),
         agents,
         scopes: Scopes::new(config.instance, &config.data),
+        servers: servers.clone(),
         live_limit: config.live_limit,
         idle: config.idle,
         stall: config.stall,
@@ -161,6 +169,7 @@ pub async fn serve(config: Config) -> Result<(), HelperError> {
         contents: contents.clone(),
         hidden_folder: config.hidden_folder,
         chats: chats.clone(),
+        servers,
         sign_in,
         pages: pages.clone(),
         interface: config.interface,

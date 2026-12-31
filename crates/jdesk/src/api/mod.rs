@@ -8,6 +8,7 @@ mod content;
 mod headers;
 mod health;
 mod interface;
+mod servers;
 mod sign_in;
 
 use std::net::Ipv4Addr;
@@ -34,6 +35,7 @@ use crate::clock;
 use crate::error::HelperError;
 use crate::log::Log;
 use crate::readers::Readers;
+use crate::servers::Servers;
 use crate::writer::Writer;
 
 pub use self::connections::pause_after_failed_accept;
@@ -59,6 +61,7 @@ pub struct Api {
     /// The chats in this folder are left out of the chat list.
     pub hidden_folder: Option<String>,
     pub chats: Arc<Chats>,
+    pub servers: Arc<Servers>,
     pub sign_in: SignIn,
     /// The pages that the second port shows.
     pub pages: Arc<ArtefactPages>,

@@ -73,6 +73,7 @@ Only its owner can read the folder.
 | `logs/helper.log`        | The helper's log, and `helper.log.1` before it. 5 MB each at most                                   |
 | `crashes/`               | One small JSON file for each crash                                                                  |
 | `environment.json`       | The login shell's last good environment. It can hold secrets                                        |
+| `servers.json`           | The user's MCP servers, with their tokens. No backup has it. See [MCP servers](mcp-servers.md)      |
 | `sessions.json`          | Hashes of each signed-in browser's cookie and page secret                                           |
 | `helper.lock`            | The lock that stops a second helper on the same folder                                              |
 | `helper.sock`            | The socket `jdesk status` and `jdesk open` talk to                                                  |

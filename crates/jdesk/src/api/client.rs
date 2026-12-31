@@ -10,7 +10,8 @@ use jdesk_core::api::{
     ChatHistoryReply, ChatsListParams, Done, ErrorBody, ErrorCode, ErrorData, ErrorMessage,
     HelloParams, HelloReply, HelperEvent, HelperMessage, LayoutGetParams, LayoutGetReply,
     LayoutSetParams, METHODS, Method, Protocol, ReplyMessage, RequestID, RequestMessage,
-    SearchFindParams, UsageGetParams, UsageGetReply,
+    SearchFindParams, ServersListParams, ServersRemoveParams, ServersSaveParams, UsageGetParams,
+    UsageGetReply,
 };
 use jdesk_core::record::{Layout, Patch, Table};
 use jdesk_store::ListPlace;
@@ -25,6 +26,7 @@ use tokio::time::{Instant, interval_at};
 use super::Api;
 use super::artefacts;
 use super::chats;
+use super::servers;
 use super::sign_in::Session;
 use crate::error::HelperError;
 
@@ -234,6 +236,9 @@ async fn call(
         UsageGetParams::NAME => {
             let reply = usage(api, params(request)?).await?;
             result::<UsageGetParams>(api, &reply)
+        }
+        ServersListParams::NAME | ServersSaveParams::NAME | ServersRemoveParams::NAME => {
+            servers::call(api, request).await
         }
         LayoutGetParams::NAME => {
             let LayoutGetParams {} = params(request)?;

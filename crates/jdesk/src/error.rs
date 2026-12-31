@@ -28,6 +28,10 @@ pub enum HelperError {
     #[error("no jdesk is running on {0}")]
     NotRunning(PathBuf),
 
+    /// It has no reason, because the parser's own text can quote the file, which holds tokens.
+    #[error("the list of MCP servers in {0} can't be understood")]
+    BadServerList(PathBuf),
+
     #[error("the helper and this command disagree about a message: {0}")]
     Protocol(#[source] serde_json::Error),
 

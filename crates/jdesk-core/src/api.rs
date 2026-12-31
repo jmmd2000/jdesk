@@ -7,6 +7,7 @@ use serde_json::{Map, Value};
 use ts_rs::TS;
 
 use crate::attachment::Attachment;
+use crate::mcp_server::McpServer;
 use crate::options::{OptionKind, SessionOptions, SlashCommand};
 use crate::quota::QuotaMeter;
 use crate::record::{Agent, Layout, PanelLayout, Role, Row};
@@ -22,7 +23,7 @@ pub trait Method {
 }
 
 /// Every method that the helper answers. One that is not in the list is an unknown one.
-pub const METHODS: [&str; 32] = [
+pub const METHODS: [&str; 35] = [
     HelloParams::NAME,
     ChatsListParams::NAME,
     ChatHistoryParams::NAME,
@@ -55,6 +56,9 @@ pub const METHODS: [&str; 32] = [
     QuestionAnswerParams::NAME,
     NoteWriteParams::NAME,
     SearchFindParams::NAME,
+    ServersListParams::NAME,
+    ServersSaveParams::NAME,
+    ServersRemoveParams::NAME,
 ];
 
 /// The protocol's own version, `"2.0"` in every message.
@@ -188,6 +192,8 @@ pub enum HelperEvent {
     AgentsChanged,
     /// The figures of a plan in `usage.get` are new.
     QuotaChanged,
+    /// `servers.list` has something new to give.
+    SettingsChanged,
     /// Sent every five seconds.
     Heartbeat,
 }
@@ -548,6 +554,46 @@ pub struct AgentTokens {
 impl Method for UsageGetParams {
     const NAME: &'static str = "usage.get";
     type Reply = UsageGetReply;
+}
+
+/// Asks for the user's list of MCP servers.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct ServersListParams {}
+
+#[derive(Clone, PartialEq, Eq, Serialize, TS)]
+pub struct ServersListReply {
+    /// In the order they were added. A secret has no text in it.
+    pub servers: Vec<McpServer>,
+}
+
+impl Method for ServersListParams {
+    const NAME: &'static str = "servers.list";
+    type Reply = ServersListReply;
+}
+
+/// Adds a server, or replaces the one with the same ID. A chat gets it from its next start on.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct ServersSaveParams {
+    pub server: McpServer,
+}
+
+impl Method for ServersSaveParams {
+    const NAME: &'static str = "servers.save";
+    type Reply = Done;
+}
+
+/// Takes a server off the list. One that is not there changes nothing.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct ServersRemoveParams {
+    pub server_id: String,
+}
+
+impl Method for ServersRemoveParams {
+    const NAME: &'static str = "servers.remove";
+    type Reply = Done;
 }
 
 /// The reply of a method that has nothing to tell.
