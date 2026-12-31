@@ -8,6 +8,9 @@ The build has just started. The helper starts with Windows and looks after its o
 
 - **Chats:** messages, a queue while the agent works, approvals, questions and a way to stop a turn.
 - **Message box:** one picker for every agent's models, effort levels, slash commands, images, files and `@` file names.
+- **Handover:** a chat continues in another agent, after a look at the exact text that goes out, with secrets hidden.
+- **Notes:** an agent sums up a chat, and the next chat in the project starts with it.
+- **Subagents:** what each one did, also in another agent, with answers to one prompt side by side.
 - **Desk:** every chat in one table, with the ones that wait for an answer first.
 - **Backups:** the helper copies its database once a day and before every change to its layout.
 - **Starts at sign-in:** a Windows task starts WSL and the helper, with no terminal open.

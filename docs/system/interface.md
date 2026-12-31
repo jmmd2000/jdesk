@@ -11,24 +11,27 @@ The helper's side of the API is not built yet. Until it is, the interface runs a
 
 ## Folders
 
-| Folder in `ui/src` | Holds                                                                                                                                               | Rule                       |
-| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- |
-| `lib/messages`     | A Zod schema for each message and row the helper sends                                                                                              | The only place they are    |
-| `lib/data`         | The connection, the row store and what keeps them in step                                                                                           | No Svelte                  |
-| `lib/chats`        | Groups, the thread, the queue, models, suggestions, attachments, approvals, question forms, times, and the Markdown cleaner                         | Plain functions, no Svelte |
-| `lib/components`   | Buttons, badges, icons, menus, notices and the chip of an attached file                                                                             | Know nothing about chats   |
-| `lib/shell`        | The docks, the rules of the layout, the top bar, the chat list panel and the not-connected screen                                                   |                            |
-| `lib/usage`        | The Usage panel and what it reads from a plan's figures                                                                                             |                            |
-| `lib/changes`      | The Changes panel, the full view and the reader of diffs                                                                                            |                            |
-| `lib/artefacts`    | The Artefacts panel, the pane that shows one, its versions, the frame for HTML and the gallery                                                      |                            |
-| `lib/chat`         | The chat view and what it draws                                                                                                                     |                            |
-| `lib/composer`     | The message box, its pickers and lists, and the messages that wait                                                                                  |                            |
-| `lib/requests`     | The cards for an approval and a question                                                                                                            |                            |
-| `lib/newChat`      | The new chat screen and its folder picker                                                                                                           |                            |
-| `lib/trust`        | The question about a folder that would run something                                                                                                |                            |
-| `lib/desk`         | The Desk                                                                                                                                            |                            |
-| `lib/styles`       | Colours, sizes and base styles                                                                                                                      |                            |
-| `routes`           | `/` and `/desk` for the Desk, `/new` for a new chat, `/artefacts` for the gallery, `/chat/[id]` for a chat and `/chat/[id]/changes` for its changes |                            |
+| Folder in `ui/src` | Holds                                                                                                                                                                                              | Rule                       |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- |
+| `lib/messages`     | A Zod schema for each message and row the helper sends                                                                                                                                             | The only place they are    |
+| `lib/data`         | The connection, the row store and what keeps them in step                                                                                                                                          | No Svelte                  |
+| `lib/chats`        | Groups, the thread, the lanes, the sections of a note, the queue, models, suggestions, attachments, approvals, question forms, times, and the Markdown cleaner                                     | Plain functions, no Svelte |
+| `lib/components`   | Buttons, badges, icons, menus, notices and the chip of an attached file                                                                                                                            | Know nothing about chats   |
+| `lib/shell`        | The docks, the rules of the layout, the top bar, the chat list panel and the not-connected screen                                                                                                  |                            |
+| `lib/usage`        | The Usage panel and what it reads from a plan's figures                                                                                                                                            |                            |
+| `lib/changes`      | The Changes panel, the full view and the reader of diffs                                                                                                                                           |                            |
+| `lib/artefacts`    | The Artefacts panel, the pane that shows one, its versions, the frame for HTML and the gallery                                                                                                     |                            |
+| `lib/chat`         | The chat view and what it draws                                                                                                                                                                    |                            |
+| `lib/composer`     | The message box, its pickers and lists, and the messages that wait                                                                                                                                 |                            |
+| `lib/requests`     | The cards for an approval and a question                                                                                                                                                           |                            |
+| `lib/subagents`    | The Subagents panel, the lanes in the thread and the view of answers side by side                                                                                                                  |                            |
+| `lib/notes`        | The Note panel and the note of a new chat                                                                                                                                                          |                            |
+| `lib/handover`     | The preview of a handover                                                                                                                                                                          |                            |
+| `lib/newChat`      | The new chat screen and its folder picker                                                                                                                                                          |                            |
+| `lib/trust`        | The question about a folder that would run something                                                                                                                                               |                            |
+| `lib/desk`         | The Desk                                                                                                                                                                                           |                            |
+| `lib/styles`       | Colours, sizes and base styles                                                                                                                                                                     |                            |
+| `routes`           | `/` and `/desk` for the Desk, `/new` for a new chat, `/artefacts` for the gallery, `/chat/[id]` for a chat, `/chat/[id]/changes` for its changes and `/chat/[id]/answers` for answers side by side |                            |
 
 ```mermaid
 flowchart LR
@@ -76,9 +79,10 @@ Each message is checked with its schema. A message or a row that fails is report
 ## Rows
 
 - Every row has a change number. A copy that is not newer than the one held is dropped, so rows can arrive in any order and more than once.
-- Messages and tool calls are held only for chats that have been opened. Approvals and questions are held for every chat, because `chats.list` brings the open ones for the Desk. Artefacts are too, for the gallery.
+- Messages, tool calls and subagents are held only for chats that have been opened. Approvals and questions are held for every chat, because `chats.list` brings the open ones for the Desk. Artefacts are too, for the gallery. So are notes: `chats.list` brings the newest note of each chat.
 - A changed row from before the loaded pages is held and stays out of the thread until its page is loaded.
 - `chat.changes` brings every tool call of a chat that changed a file, however old. The Changes panel shows them all, and the thread waits for their page.
+- `chat.subagents` brings every subagent of a chat, however old, without its messages and calls. `chat.history` brings the subagents of the turns in its page.
 - `chat.artefacts` brings a chat's artefacts with all their versions, and `artefacts.list` those of every chat, page by page. Neither has a file's content.
 - `stream` adds text to a reply at an offset. Text already held is ignored. Text past the end of the copy held is dropped, and the next `changed` brings the whole row.
 - `gone` drops a chat's rows. The list is read again, and the chat too if it is open and still exists.
@@ -87,11 +91,12 @@ Each message is checked with its schema. A message or a row that fails is report
 
 `buildThread` turns a chat's rows into the list the chat view draws.
 
-- A line marks where the chat starts and where another agent takes over.
+- A line marks where the chat starts and where another agent takes over. After a handover it shows before the first message to the new agent.
 - Thoughts are folded under the reply that follows them.
 - A turn's finished tool calls are one line that opens to the calls. A call that is still running has its own row with a clock.
 - A turn that is running with no call in progress ends with "Working" and its time. One that failed, was cancelled or was cut short says so.
-- What a subagent wrote is counted and not drawn.
+- What a subagent wrote and did is in its [lane](#subagents), under the tool calls.
+- A turn that writes a [note](#notes) shows only that it runs, what it asks and whether it failed.
 - An artefact that the turn made or changed has a line after the tool calls, at the last version of that turn.
 - An approval or a question that waits is a card at the end of its turn. The call it is for is not drawn beside it.
 - Once answered, it is one line. When the turn ends, the line of an approval that was allowed goes, because its call is with the others. A denied one stays.
@@ -122,9 +127,66 @@ Stop asks the helper to cancel the turn. The chat shows "Stopping" until the tur
 The message box has one picker each for the model, the effort and the mode. What they list comes from the `options` of the chat's newest segment. The helper gives each agent's options the same names, such as `efforts` for what Codex calls `reasoning_effort`.
 
 - The model picker lists every model under the agent that runs it. The other agents' models come from `agents.list`, which holds what each agent offered in its last session.
-- Picking a model of the chat's own agent changes the model. Picking one that another agent runs says that the chat would continue there, and changes nothing.
+- Picking a model of the chat's own agent changes the model. Picking one that another agent runs starts a [handover](#handover).
 - In a new chat the picked model decides the agent. An agent that has not listed its models yet offers "Default model".
 - An agent that offers no effort levels or no modes gets no picker for them.
+
+## Handover
+
+A chat is handed over when a model of another agent is picked. The chat stays one chat, with a segment for each agent.
+
+```mermaid
+sequenceDiagram
+  participant Interface
+  participant Helper
+  Interface->>Helper: chat.previewHandover, with the agent and the model
+  Helper-->>Interface: the text, the number of hidden secrets and the preview's ID
+  Note over Interface: Hand over or Cancel
+  Interface->>Helper: chat.handover, with the preview's ID
+  alt the text is still the same
+    Helper-->>Interface: changed, with the new segment and the chat
+  else the chat changed meanwhile
+    Helper-->>Interface: error: preview_changed
+    Interface->>Helper: chat.previewHandover
+  end
+```
+
+- The card shows the exact text, which is the chat's newest note and its recent turns, and names the company it goes to. Unseen characters are written out.
+- The helper replaces each secret with `[secret hidden]` before it sends the preview, so the interface never has it. The card draws those words as a label and says how many there are.
+- The preview's ID stands for one text. A yes can't cover a text that was not shown.
+- The text goes out with the next message. It is then in the thread, folded under "Handover".
+- A chat can't be handed over while a turn runs.
+- Until the new agent's session is open, the pickers list what that agent offered in its last one.
+
+## Notes
+
+"Write" in the Note panel asks the chat's agent for a note. The agent writes it in a turn of its own kind, `note`, and the panel says so while it runs. Each note is a new row, and the panel shows the newest one of the chat.
+
+`readNote` splits a note into Done, Decided and Left. A note is shown whole when a heading is missing or comes twice, or when there is text before the first one, so nothing in it is left out. A heading can be `## Done`, `**Done**` or `Done:`, alone on its line.
+
+A new chat in a project shows the project's newest note over the message box, from whichever chat wrote it. It goes out with the first message, unless it is removed. It is then in the thread, folded under "Note". The helper hides the secrets in a note when it saves it.
+
+## Subagents
+
+A lane holds the work of one subagent. It has the subagent's title, kind, state and time, and opens to its messages and calls in the order they came. The call that started it is not drawn beside it.
+
+| Agent       | What it reports                       | What the lane holds                  |
+| ----------- | ------------------------------------- | ------------------------------------ |
+| Claude Code | A child session, started by a call    | The prompt, the calls and the answer |
+| Codex       | A child session, with no call named   | The prompt, the calls and the answer |
+| Antigravity | The subagent's calls, and no messages | The calls                            |
+
+- An approval or a question of a subagent is a card in the chat, with the subagent's title on it.
+- The Subagents panel lists every subagent of the open chat with its last three lines. A link leads to the lane, and loads older pages until its turn is in.
+
+### Children in other agents
+
+An agent can start a whole chat in another agent. The chat it starts is a child: its `child` column names the parent's chat and turn, the prompt and how that prompt is going.
+
+- A child has a lane in the turn that started it, marked with its agent and its model. Its messages are loaded when the lane is opened. "Open chat" leads to the whole chat.
+- A child is not in the chat list or on the Desk. What it asks shows in the parent, and the parent counts as waiting.
+- `groupByPrompt` finds the children of one turn that were given the same prompt. "Compare" shows their answers side by side, one column each. On a phone the columns are swiped.
+- An answer is the last reply of the child's first turn. What is asked in the child later doesn't change it.
 
 ## Commands and file names
 
@@ -206,7 +268,7 @@ An open chat is marked as seen up to its latest change, when its turn has ended 
 
 ## Panels
 
-A panel is one component that draws itself inside `Panel`. There are four: Chats, Usage, Changes and Artefacts. Each one sits in the left, right or bottom dock.
+A panel is one component that draws itself inside `Panel`. There are six: Chats, Usage, Subagents, Changes, Artefacts and Note. Each one sits in the left, right or bottom dock.
 
 | Action           | With the pointer              | With the keyboard or by touch                                               |
 | ---------------- | ----------------------------- | --------------------------------------------------------------------------- |
@@ -277,7 +339,7 @@ sequenceDiagram
 - `parseDiff` reads a unified diff. It counts the lines each part's header promises, so a changed line that looks like a header is still read as a line.
 - A long change is drawn 500 lines at a time.
 - Unseen characters in a path or a line are written out, as in an approval.
-- "Show in chat" opens the chat at the call, and loads older pages until the call is among them. A subagent's call is not drawn in the thread, so the link leads to the tool calls of its turn.
+- "Show in chat" opens the chat at the call, and loads older pages until the call is among them. For a subagent's call it opens the lane.
 - On a phone the list and a file are separate screens.
 
 ## Artefacts
@@ -374,9 +436,11 @@ Vite is told never to put a small file inside the stylesheet, because the policy
 
 A slash command, or a message with files, gets a reply that names them. Sonnet 5.6 is offered by two agents. The chat with a script for a title also has a command and a file with one.
 
-The chat "Tide alerts" has changes to three files, one of them by a subagent, and tokens of two agents. The first turn of "Station names" has a change of 1,200 lines. The saved layout is kept until the fake helper stops.
+The chat "Tide alerts" has changes to three files, one of them by a subagent, tokens of two agents, two subagents and a note in sections. "Station names" has a note without them. The first turn of "Station names" has a change of 1,200 lines. The saved layout is kept until the fake helper stops.
 
 The chat "Tide alerts" has an HTML, a Markdown and an image artefact, each with several versions. The chat with a script for a title has an HTML artefact that tries to get out of its frame. HTML artefacts are served from the port after the API's.
+
+"Log service" has a made-up secret, for the preview of a handover. "Oil use" and "Crane folds" have a subagent as Codex and Antigravity report one. In "Bell tower" a subagent and a child both ask for approval. "Fog bell range" has two children with one prompt. "Write" ends with the same note in every chat.
 
 A new chat in `~/orchard` with Claude Code asks for trust first. In the chat "Fog bell" another window always answers first. The fake helper is a test tool and is not part of the build.
 
