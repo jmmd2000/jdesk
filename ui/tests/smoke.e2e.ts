@@ -216,6 +216,22 @@ test("a title with a script in it is shown as text and runs nothing", async ({ p
 /** The smallest PNG: one pixel. */
 const pixel = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
 
+test("a favourite model is at the top of the picker, also after a reload", async ({ page }) => {
+  await page.goto(`/chat/${chatIDs.guide}`);
+  const names = page.getByRole("menuitemradio");
+  await page.getByRole("button", { name: /^Model:/ }).click();
+  await expect(names.first()).not.toHaveText("Haiku 5.5");
+  await page.getByRole("menuitemradio", { name: "Haiku 5.5" }).focus();
+  await page.keyboard.press("f");
+  await expect(names.first()).toContainText("Haiku 5.5");
+  await page.reload();
+  await page.getByRole("button", { name: /^Model:/ }).click();
+  await expect(names.first()).toContainText("Haiku 5.5");
+  await page.getByRole("menuitemcheckbox", { name: "Favourite Haiku 5.5" }).click({ force: true });
+  await expect(page.getByText("Favourites")).toBeHidden();
+  expect(problems).toEqual([]);
+});
+
 test("a model of the chat's own agent and an effort are picked", async ({ page }) => {
   await page.goto(`/chat/${chatIDs.guide}`);
   await page.getByRole("button", { name: "Model: Opus 5.6, Claude Code" }).click();

@@ -7,7 +7,7 @@ export interface PickedModel {
   model: string | null;
 }
 
-interface ModelGroup {
+export interface ModelGroup {
   agent: Agent;
   note?: string;
   models: { value: string | null; name: string; isChosen: boolean }[];
@@ -31,6 +31,25 @@ export function modelGroups(agents: AgentChoice[], chosen: PickedModel, hasStart
       models: models.map(({ value, name }) => ({ value, name, isChosen: choice.agent === chosen.agent && value === chosen.model })),
     };
   });
+}
+
+/** Such as "claude opus". Two agents can offer the same model, and each is a favourite by itself. */
+export function favouriteKey(agent: Agent, model: string): string {
+  return `${agent} ${model}`;
+}
+
+/** Takes the favourites out of their groups, in the order the agents list them. A group with nothing left has no heading unless it has something to say. */
+export function splitFavourites(
+  groups: ModelGroup[],
+  favourites: ReadonlySet<string>
+): { favourites: (Pick<ModelGroup, "agent" | "note"> & { model: ModelGroup["models"][number] })[]; groups: ModelGroup[] } {
+  const isFavourite = (agent: Agent, value: string | null) => value !== null && favourites.has(favouriteKey(agent, value));
+  return {
+    favourites: groups.flatMap(({ agent, note, models }) => models.filter(({ value }) => isFavourite(agent, value)).map(model => ({ agent, note, model }))),
+    groups: groups
+      .map(group => ({ ...group, models: group.models.filter(({ value }) => !isFavourite(group.agent, value)) }))
+      .filter((group, index) => group.models.length > 0 || groups[index].models.length === 0),
+  };
 }
 
 export function modelName(agents: AgentChoice[], { agent, model }: PickedModel): string {

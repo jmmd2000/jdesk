@@ -6,7 +6,17 @@
     | { type: "heading"; label: string; agent?: Agent; note?: string }
     | { type: "line" }
     /** One of a group. */
-    | { type: "choice"; label: string; isChosen: boolean; note?: string; isDisabled?: boolean; choose: () => void }
+    | {
+        type: "choice";
+        label: string;
+        isChosen: boolean;
+        agent?: Agent;
+        note?: string;
+        isDisabled?: boolean;
+        /** A star beside the choice. It leaves the menu open. */
+        favourite?: { isOn: boolean; toggle: () => void };
+        choose: () => void;
+      }
     /** On or off by itself. */
     | { type: "toggle"; label: string; isOn: boolean; toggle: () => void }
     | { type: "action"; label: string; icon: IconName; isDisabled: boolean; run: () => void };
@@ -27,7 +37,7 @@
     close: () => void;
   }
 
-  /** Arrow keys move, Escape closes. The menu sits under or over the element it is put in, which needs a position. */
+  /** Arrow keys move, F turns the star of the choice on or off, and Escape closes. The menu sits under or over the element it is put in, which needs a position. */
   let { label, items, side = "below", isWide = false, isAtEnd = false, close }: Props = $props();
 
   function focusChosen(menu: HTMLElement): void {
@@ -36,7 +46,7 @@
   }
 
   function moveFocus(menu: HTMLElement, step: 1 | -1): void {
-    const buttons = [...menu.querySelectorAll<HTMLElement>("button:enabled")];
+    const buttons = [...menu.querySelectorAll<HTMLElement>("button:enabled:not(.star)")];
     const current = buttons.findIndex(button => button === document.activeElement);
     buttons[(current + step + buttons.length) % buttons.length]?.focus();
   }
@@ -45,6 +55,7 @@
     if (event.key === "ArrowDown") moveFocus(event.currentTarget, 1);
     else if (event.key === "ArrowUp") moveFocus(event.currentTarget, -1);
     else if (event.key === "Escape") close();
+    else if (event.key === "f" && document.activeElement?.nextElementSibling instanceof HTMLButtonElement) document.activeElement.nextElementSibling.click();
     else return;
     event.preventDefault();
   }
@@ -64,11 +75,18 @@
     {:else if item.type === "line"}
       <hr />
     {:else if item.type === "choice"}
-      <button type="button" role="menuitemradio" aria-checked={item.isChosen} disabled={item.isDisabled} onclick={() => handleClick(item.choose)}>
-        <span class="check"
-          >{#if item.isChosen}<Icon name="check" />{/if}</span
-        >{item.label}{#if item.note}<small>{item.note}</small>{/if}
-      </button>
+      <div class="row" role="none">
+        <button type="button" role="menuitemradio" aria-checked={item.isChosen} disabled={item.isDisabled} onclick={() => handleClick(item.choose)}>
+          <span class="check"
+            >{#if item.isChosen}<Icon name="check" />{/if}</span
+          >{#if item.agent}<span class="mark"><AgentMark agent={item.agent} /></span>{/if}{item.label}{#if item.note}<small>{item.note}</small>{/if}
+        </button>
+        {#if item.favourite}
+          <button type="button" role="menuitemcheckbox" class="star" tabindex="-1" aria-checked={item.favourite.isOn} aria-label="Favourite {item.label}" onclick={item.favourite.toggle}
+            ><Icon name="star" /></button
+          >
+        {/if}
+      </div>
     {:else if item.type === "toggle"}
       <button type="button" role="menuitemcheckbox" aria-checked={item.isOn} onclick={() => handleClick(item.toggle)}>
         <span class="check"
@@ -152,6 +170,43 @@
     }
   }
 
+  .row {
+    position: relative;
+  }
+
+  .star {
+    position: absolute;
+    top: 0;
+    right: 0;
+    width: 32px;
+    padding: 0;
+    justify-content: center;
+    opacity: 0;
+
+    &[aria-checked="true"] {
+      opacity: 1;
+
+      & :global(svg) {
+        color: var(--text);
+        fill: currentColor;
+      }
+    }
+
+    .row:hover &,
+    .row:focus-within & {
+      opacity: 1;
+    }
+
+    &:hover :global(svg) {
+      color: var(--text);
+    }
+
+    @media (pointer: coarse) {
+      width: 44px;
+      opacity: 1;
+    }
+  }
+
   .check {
     width: 16px;
     height: 16px;
@@ -190,7 +245,7 @@
 
     & button {
       height: 32px;
-      padding-left: 26px;
+      padding-left: 30px;
       font-size: 13.5px;
 
       &[aria-checked="true"] {
@@ -207,6 +262,31 @@
     & .check {
       order: 1;
       margin-left: auto;
+
+      &:empty {
+        display: none;
+      }
+    }
+
+    & button:has(small) .check {
+      margin-left: 0;
+    }
+
+    /* The star has its own place at the end of the row. */
+    & .row:has(.star) button:first-child {
+      padding-right: 34px;
+    }
+
+    & .star {
+      padding: 0;
+
+      &[aria-checked="true"] {
+        background: none;
+      }
+    }
+
+    & .mark {
+      margin-left: -22px;
     }
   }
 
