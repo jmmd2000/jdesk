@@ -1,15 +1,15 @@
 import {
   agentsListReply,
   artefactOpenReply,
+  chatPreviewHandoverReply,
+  chatStartReply,
   doneReply,
   folderFilesReply,
   folderInspectReply,
   outsideReadReply,
   outsideRefreshReply,
-  previewHandoverReply,
   searchFindReply,
   setupGetReply,
-  startReply,
   usageGetReply,
   type AgentChoice,
   type AgentSetup,
@@ -52,7 +52,7 @@ export class HelperActions {
 
   /** Starts a chat with its first message and returns the chat's ID. */
   async startChat(chat: NewChat): Promise<string> {
-    const reply = await this.client.request("chat.start", chat, startReply);
+    const reply = await this.client.request("chat.start", chat, chatStartReply);
     return reply.chat_id;
   }
 
@@ -78,7 +78,7 @@ export class HelperActions {
 
   /** Asks what a handover to another agent's model would send. Nothing is sent. */
   async previewHandover(chatID: string, { agent, model }: PickedModel): Promise<HandoverPreview> {
-    return this.client.request("chat.previewHandover", { chat_id: chatID, agent, model }, previewHandoverReply);
+    return this.client.request("chat.previewHandover", { chat_id: chatID, agent, model }, chatPreviewHandoverReply);
   }
 
   /** Hands the chat over. The text of the preview goes out with the next message. */

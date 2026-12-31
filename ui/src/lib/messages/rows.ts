@@ -4,7 +4,7 @@ import { z } from "zod";
 // Times are UTC milliseconds.
 
 /** The columns every row has. `change` is the helper-wide change number of the row's last write. */
-const rowBase = z.object({ id: z.string(), change: z.number().int() });
+const rowColumns = z.object({ id: z.string(), change: z.number().int() });
 
 export const agent = z.enum(["claude", "codex", "antigravity"]);
 export type Agent = z.infer<typeof agent>;
@@ -41,7 +41,7 @@ const segmentSource = z.enum(["live", "read", "load"]);
  * - `turn_started_at`: when the running turn started.
  * - `child`: where a chat that another chat started comes from, and null for any other chat.
  */
-const chatRow = rowBase.extend({
+const chatRow = rowColumns.extend({
   project_id: z.string().nullable(),
   folder: z.string(),
   title: z.string().nullable(),
@@ -67,7 +67,7 @@ export type ChatRow = z.infer<typeof chatRow>;
 /** A chat that another chat started. */
 export type ChildChat = ChatRow & { child: z.infer<typeof childOrigin> };
 
-const projectRow = rowBase.extend({ name: z.string(), path: z.string().nullable() });
+const projectRow = rowColumns.extend({ name: z.string(), path: z.string().nullable() });
 export type ProjectRow = z.infer<typeof projectRow>;
 
 /** A model, an effort level or a permission mode, as the agent offers it. */
@@ -83,7 +83,7 @@ export const slashCommand = z.object({ name: z.string(), description: z.string()
 export type SlashCommand = z.infer<typeof slashCommand>;
 
 /** `options` and `commands` are null until the agent's session is open. `read_short` is true when the agent gave a history without its first message. */
-const segmentRow = rowBase.extend({
+const segmentRow = rowColumns.extend({
   chat_id: z.string(),
   position: z.number().int(),
   agent,
@@ -103,7 +103,7 @@ export type SegmentRow = z.infer<typeof segmentRow>;
  * - `chat_id`: the chat it became, and null until it is opened.
  * - `hidden`: true once its chat is deleted or the agent no longer lists it.
  */
-const outsideSessionRow = rowBase.extend({
+const outsideSessionRow = rowColumns.extend({
   agent,
   project_id: z.string().nullable(),
   folder: z.string(),
@@ -116,7 +116,7 @@ const outsideSessionRow = rowBase.extend({
 export type OutsideSessionRow = z.infer<typeof outsideSessionRow>;
 
 /** `kind` is `prompt` for a message, `late` for a turn the agent started by itself, and `note` for one that writes the chat's note. */
-const turnRow = rowBase.extend({
+const turnRow = rowColumns.extend({
   segment_id: z.string(),
   kind: z.enum(["prompt", "late", "note"]),
   status: turnStatus,
@@ -128,7 +128,7 @@ export type TurnRow = z.infer<typeof turnRow>;
 
 export const messageRole = z.enum(["user", "agent", "thought", "handover"]);
 
-const messageRow = rowBase.extend({
+const messageRow = rowColumns.extend({
   turn_id: z.string(),
   chat_id: z.string(),
   position: z.number().int(),
@@ -144,7 +144,7 @@ export type MessageRow = z.infer<typeof messageRow>;
 const fileDiff = z.object({ path: z.string(), added: z.number().int().nonnegative(), removed: z.number().int().nonnegative(), diff_hash: contentHash });
 
 /** `kind` and `status` are kept as the agent sent them, so an unknown value is allowed. `subagent_title` is the name of the subagent that made the call. */
-const toolCallRow = rowBase.extend({
+const toolCallRow = rowColumns.extend({
   turn_id: z.string(),
   chat_id: z.string(),
   position: z.number().int(),
@@ -168,7 +168,7 @@ export type ToolCallRow = z.infer<typeof toolCallRow>;
  * - `state` and `stop_reason`: as sent. An idle one with no reason, or with `end_turn`, is done.
  * - `recent`: up to three lines on what it did last, oldest first.
  */
-const subagentRow = rowBase.extend({
+const subagentRow = rowColumns.extend({
   chat_id: z.string(),
   turn_id: z.string(),
   position: z.number().int(),
@@ -184,11 +184,11 @@ const subagentRow = rowBase.extend({
 export type SubagentRow = z.infer<typeof subagentRow>;
 
 /** What an agent wrote when it was asked for a note. `raw` is the whole reply, with each secret replaced by the helper. `readNote` finds its sections. */
-const noteRow = rowBase.extend({ chat_id: z.string(), project_id: z.string().nullable(), agent, raw: z.string(), written_at: z.number() });
+const noteRow = rowColumns.extend({ chat_id: z.string(), project_id: z.string().nullable(), agent, raw: z.string(), written_at: z.number() });
 export type NoteRow = z.infer<typeof noteRow>;
 
 /** What an approval and a question share. `subagent_title` is the name of the subagent that asks. */
-const requestRow = rowBase.extend({
+const requestColumns = rowColumns.extend({
   turn_id: z.string(),
   chat_id: z.string(),
   position: z.number().int(),
@@ -203,7 +203,7 @@ const approvalOption = z.object({ optionId: z.string(), name: z.string(), kind: 
 export type ApprovalOption = z.infer<typeof approvalOption>;
 
 /** `kind`, `title`, `command` and `locations` come from the tool call it is for. `answer` is an option's ID, or "cancelled". */
-const approvalRow = requestRow.extend({
+const approvalRow = requestColumns.extend({
   kind: z.string(),
   title: z.string(),
   command: z.string().nullable(),
@@ -218,7 +218,7 @@ const questionAnswer = z.discriminatedUnion("action", [z.object({ action: z.lite
 export type QuestionAnswer = z.infer<typeof questionAnswer>;
 
 /** `options` is the form's JSON schema. `readForm` checks it. */
-const questionRow = requestRow.extend({
+const questionRow = requestColumns.extend({
   message: z.string(),
   options: z.unknown(),
   answer: z.union([questionAnswer, z.literal("cancelled")]).nullable(),
@@ -232,14 +232,14 @@ const savedLayout = z.object({ docks: z.object({ left: savedDock, right: savedDo
 export type SavedLayout = z.infer<typeof savedLayout>;
 
 /** The helper keeps one layout, so there is one row. */
-export const layoutRow = rowBase.extend({ layout: savedLayout });
+export const layoutRow = rowColumns.extend({ layout: savedLayout });
 export type LayoutRow = z.infer<typeof layoutRow>;
 
 /**
  * A file that an agent made to be looked at. `path` is its path in the chat's artefacts folder. A kind that is not known here counts as `other`.
  * `scripts_allowed` is for a page only.
  */
-const artefactRow = rowBase.extend({
+const artefactRow = rowColumns.extend({
   chat_id: z.string(),
   path: z.string(),
   kind: z.enum(["markdown", "image", "text", "html", "other"]).catch("other"),
@@ -249,7 +249,7 @@ const artefactRow = rowBase.extend({
 export type ArtefactRow = z.infer<typeof artefactRow>;
 
 /** `position` counts an artefact's versions from 1. `turn_id` is the turn that ran when the file changed, and null when none did. */
-const artefactVersionRow = rowBase.extend({
+const artefactVersionRow = rowColumns.extend({
   artefact_id: z.string(),
   turn_id: z.string().nullable(),
   position: z.number().int(),

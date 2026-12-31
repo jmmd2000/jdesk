@@ -81,8 +81,8 @@ export const doneReply = z.object({});
  * What a handover would send to the other agent: the chat's note and its recent turns. `text` is exact, with each secret already replaced
  * by `[secret hidden]`. `hidden_count` says how many were. `preview_id` stands for this text, so a yes can't cover another one.
  */
-export const previewHandoverReply = z.object({ text: z.string(), hidden_count: z.number().int().nonnegative(), preview_id: z.string() });
-export type HandoverPreview = z.infer<typeof previewHandoverReply>;
+export const chatPreviewHandoverReply = z.object({ text: z.string(), hidden_count: z.number().int().nonnegative(), preview_id: z.string() });
+export type HandoverPreview = z.infer<typeof chatPreviewHandoverReply>;
 
 /**
  * A message that holds the text looked for.
@@ -116,7 +116,7 @@ export const outsideRefreshReply = z.object({ failed: z.array(agent) });
 /** The chat that a session from outside jdesk became. Its rows go out before the reply. */
 export const outsideReadReply = z.object({ chat_id: z.string() });
 
-export const startReply = z.object({ chat_id: z.string() });
+export const chatStartReply = z.object({ chat_id: z.string() });
 
 /**
  * `options` and `commands` are what the agent offered in its last session, with empty lists before the first one. `model`, `effort` and `mode`
