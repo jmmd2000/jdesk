@@ -5,7 +5,10 @@ use rusqlite::{Connection, OptionalExtension};
 use crate::{DataFolder, StoreError, backup};
 
 /// Each entry takes the schema from one version to the next. Never change or remove one: add another.
-const MIGRATIONS: &[&str] = &[include_str!("migrations/0001_meta.sql")];
+const MIGRATIONS: &[&str] = &[
+    include_str!("migrations/0001_meta.sql"),
+    include_str!("migrations/0002_record.sql"),
+];
 
 /// A single value the helper keeps about itself, in the `meta` table.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -34,14 +37,7 @@ impl MetaKey {
     }
 }
 
-/// How much room one table or index takes in the database file.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct TableSize {
-    pub name: String,
-    pub bytes: u64,
-}
-
-/// The open database.
+/// The open database, on the one connection that writes.
 pub struct Database {
     pub(crate) connection: Connection,
 }
@@ -101,15 +97,7 @@ impl Database {
 
     /// Reads a time the helper stored, in UTC milliseconds.
     pub fn meta_time(&self, key: MetaKey) -> Result<Option<i64>, StoreError> {
-        let value: Option<String> = self
-            .connection
-            .query_row(
-                "SELECT value FROM meta WHERE key = ?1",
-                [key.name()],
-                |row| row.get(0),
-            )
-            .optional()?;
-        Ok(value.and_then(|text| text.parse().ok()))
+        meta_time(&self.connection, key)
     }
 
     /// Stores a time, in UTC milliseconds.
@@ -126,21 +114,17 @@ impl Database {
             .execute("DELETE FROM meta WHERE key = ?1", [key.name()])?;
         Ok(())
     }
+}
 
-    /// The size of every table and index, largest first.
-    pub fn table_sizes(&self) -> Result<Vec<TableSize>, StoreError> {
-        let mut statement = self.connection.prepare(
-            "SELECT name, SUM(pgsize) FROM dbstat GROUP BY name ORDER BY SUM(pgsize) DESC, name",
-        )?;
-        let rows = statement.query_map([], |row| {
-            let bytes: i64 = row.get(1)?;
-            Ok(TableSize {
-                name: row.get(0)?,
-                bytes: u64::try_from(bytes).unwrap_or_default(),
-            })
-        })?;
-        Ok(rows.collect::<Result<Vec<TableSize>, rusqlite::Error>>()?)
-    }
+pub(crate) fn meta_time(connection: &Connection, key: MetaKey) -> Result<Option<i64>, StoreError> {
+    let value: Option<String> = connection
+        .query_row(
+            "SELECT value FROM meta WHERE key = ?1",
+            [key.name()],
+            |row| row.get(0),
+        )
+        .optional()?;
+    Ok(value.and_then(|text| text.parse().ok()))
 }
 
 pub(crate) fn check_connection(connection: &Connection) -> Result<(), StoreError> {
@@ -257,17 +241,5 @@ mod tests {
             result,
             Err(StoreError::NewerDatabase { found: 2, known: 1 })
         ));
-    }
-
-    #[test]
-    fn lists_table_sizes() {
-        let parent = tempfile::tempdir().unwrap();
-        let database = Database::open(&test_folder(&parent)).unwrap();
-        let sizes = database.table_sizes().unwrap();
-        assert!(
-            sizes
-                .iter()
-                .any(|size| size.name == "meta" && size.bytes > 0)
-        );
     }
 }

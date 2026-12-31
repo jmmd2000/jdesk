@@ -1,0 +1,349 @@
+//! The rows of the record, as the store keeps them and as the API sends them.
+//!
+//! Times are UTC milliseconds. `change` is the helper-wide number of the write that last touched the row.
+//! `extra` holds fields an agent sent that the row has no column for.
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+use ts_rs::TS;
+
+/// One row of any table, with the table's name beside it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(tag = "table", content = "row", rename_all = "snake_case")]
+pub enum Row {
+    Chat(Chat),
+    Segment(Segment),
+    Turn(Turn),
+    Message(Message),
+    ToolCall(ToolCall),
+    Subagent(Subagent),
+    Approval(AgentRequest),
+    Question(AgentRequest),
+    Usage(Usage),
+}
+
+impl Row {
+    pub fn change(&self) -> i64 {
+        match self {
+            Row::Chat(row) => row.change,
+            Row::Segment(row) => row.change,
+            Row::Turn(row) => row.change,
+            Row::Message(row) => row.change,
+            Row::ToolCall(row) => row.change,
+            Row::Subagent(row) => row.change,
+            Row::Approval(row) | Row::Question(row) => row.change,
+            Row::Usage(row) => row.change,
+        }
+    }
+
+    /// The row's place in its chat's thread. `None` for a row that has no place of its own there.
+    pub fn thread_position(&self) -> Option<i64> {
+        match self {
+            Row::Message(row) => Some(row.position),
+            Row::ToolCall(row) => Some(row.position),
+            Row::Approval(row) | Row::Question(row) => Some(row.position),
+            Row::Chat(_) | Row::Segment(_) | Row::Turn(_) | Row::Subagent(_) | Row::Usage(_) => {
+                None
+            }
+        }
+    }
+
+    /// The turn that a row of a chat's thread belongs to.
+    pub fn turn_id(&self) -> Option<&str> {
+        match self {
+            Row::Message(row) => Some(&row.turn_id),
+            Row::ToolCall(row) => Some(&row.turn_id),
+            Row::Approval(row) | Row::Question(row) => Some(&row.turn_id),
+            Row::Subagent(row) => Some(&row.turn_id),
+            Row::Usage(row) => Some(&row.turn_id),
+            Row::Chat(_) | Row::Segment(_) | Row::Turn(_) => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Table {
+    Chat,
+    Segment,
+    Turn,
+    Message,
+    ToolCall,
+    Subagent,
+    Approval,
+    Question,
+    Usage,
+}
+
+/// A change to one row: the fields to set, by column name. A row that does not exist yet is created.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Patch {
+    pub table: Table,
+    pub id: String,
+    pub fields: Map<String, Value>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+pub struct Chat {
+    pub id: String,
+    /// Null for a chat in no project.
+    pub project_id: Option<String>,
+    /// The working folder.
+    pub folder: String,
+    /// The agent's title for the chat.
+    pub title: Option<String>,
+    /// The title the user typed. It wins over `title`.
+    pub title_by_user: Option<String>,
+    pub origin: Origin,
+    /// Set for a chat that another chat started.
+    pub parent_chat_id: Option<String>,
+    pub parent_turn_id: Option<String>,
+    /// False once any part of the chat's trace is gone.
+    pub trace_whole: bool,
+    pub mode: Option<String>,
+    pub model: Option<String>,
+    pub effort: Option<String>,
+    pub archived_at: Option<i64>,
+    /// The change number the user has seen this chat up to.
+    pub seen_change: i64,
+    /// Why the last start failed.
+    pub last_error: Option<String>,
+    /// Goes up when the chat is rebuilt or deleted. A client then drops every row it holds of the chat.
+    pub generation: i64,
+    pub created_at: i64,
+    pub last_activity_at: i64,
+    pub change: i64,
+    pub extra: Map<String, Value>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum Origin {
+    Jdesk,
+    Outside,
+}
+
+/// One stretch of a chat in one agent session.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+pub struct Segment {
+    pub id: String,
+    pub chat_id: String,
+    /// The segment's place among its chat's segments.
+    pub position: i64,
+    pub agent: Agent,
+    /// The agent's own ID for the session.
+    pub session_id: Option<String>,
+    pub adapter_version: Option<String>,
+    pub engine_version: Option<String>,
+    /// The models, effort levels and modes the session offers.
+    pub options: Option<Value>,
+    /// The slash commands the session offers.
+    pub commands: Option<Value>,
+    /// The number the next line from the agent gets. Row IDs are built from it.
+    pub next_line: i64,
+    /// True until the handover text has gone out.
+    pub handover_pending: bool,
+    pub source: SegmentSource,
+    pub read_cursor: Option<String>,
+    /// True when a read did not reach the chat's first message.
+    pub read_short: bool,
+    pub hidden: bool,
+    pub started_at: i64,
+    pub ended_at: Option<i64>,
+    pub change: i64,
+    pub extra: Map<String, Value>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum Agent {
+    Claude,
+    Codex,
+    Antigravity,
+}
+
+/// How a segment's rows arrived: from a session jdesk ran, or from one it read or loaded.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum SegmentSource {
+    Live,
+    Read,
+    Load,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+pub struct Turn {
+    pub id: String,
+    pub segment_id: String,
+    /// The turn's place among its segment's turns.
+    pub position: i64,
+    pub kind: TurnKind,
+    pub status: TurnStatus,
+    /// The turn has had no news for a while. It is still running.
+    pub stalled: bool,
+    /// The PC slept while the turn was running.
+    pub slept: bool,
+    /// As the agent gave it.
+    pub stop_reason: Option<String>,
+    pub error: Option<String>,
+    pub cancel_step: Option<CancelStep>,
+    /// The agent's plan entries.
+    pub plan: Option<Value>,
+    pub started_at: i64,
+    pub ended_at: Option<i64>,
+    pub change: i64,
+    pub extra: Map<String, Value>,
+}
+
+/// `late` is a turn the agent started with no prompt open.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum TurnKind {
+    Prompt,
+    Late,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum TurnStatus {
+    Running,
+    Ended,
+    Cancelled,
+    CutShort,
+    Failed,
+}
+
+/// The step of a cancel that ended the turn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum CancelStep {
+    CancelSent,
+    InputClosed,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+pub struct Message {
+    pub id: String,
+    pub turn_id: String,
+    pub chat_id: String,
+    /// The message's place in the chat's thread, which it shares with tool calls, approvals and questions.
+    pub position: i64,
+    pub role: Role,
+    /// Set when a subagent wrote the message.
+    pub subagent_id: Option<String>,
+    /// Groups the pieces of one reply.
+    pub agent_message_id: Option<String>,
+    pub text: String,
+    /// Set when the text is in a content file.
+    pub content_hash: Option<String>,
+    /// The content hashes of the images and files sent with the message.
+    pub attachments: Vec<String>,
+    /// False while the message is still being written.
+    pub r#final: bool,
+    pub change: i64,
+    pub extra: Map<String, Value>,
+}
+
+/// `handover` is the text jdesk sends to start a segment.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum Role {
+    User,
+    Agent,
+    Thought,
+    Handover,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+pub struct ToolCall {
+    pub id: String,
+    pub turn_id: String,
+    pub chat_id: String,
+    /// The call's place in the chat's thread.
+    pub position: i64,
+    /// The agent's own ID for the call.
+    pub agent_tool_id: String,
+    /// Set when a subagent made the call.
+    pub subagent_id: Option<String>,
+    /// As the agent gave it, like `status`. A value jdesk does not know is kept.
+    pub kind: String,
+    pub title: String,
+    pub status: String,
+    /// The paths the call touched.
+    pub locations: Vec<String>,
+    pub input_preview: Option<String>,
+    pub input_hash: Option<String>,
+    pub output_preview: Option<String>,
+    pub output_hash: Option<String>,
+    pub diffs: Vec<FileDiff>,
+    pub long_running: bool,
+    pub started_at: i64,
+    pub ended_at: Option<i64>,
+    pub change: i64,
+    pub extra: Map<String, Value>,
+}
+
+/// A file's content before and after a tool call. A new file has no old hash, and a deleted one no new hash.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+pub struct FileDiff {
+    pub path: String,
+    pub old_hash: Option<String>,
+    pub new_hash: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+pub struct Subagent {
+    pub id: String,
+    pub chat_id: String,
+    pub turn_id: String,
+    pub agent_session_id: Option<String>,
+    /// The ID of the tool call that started the subagent.
+    pub agent_tool_id: Option<String>,
+    pub title: Option<String>,
+    pub kind: Option<String>,
+    /// As the agent gave it, such as `running` or `idle`.
+    pub state: String,
+    pub stop_reason: Option<String>,
+    pub started_at: i64,
+    pub ended_at: Option<i64>,
+    pub change: i64,
+    pub extra: Map<String, Value>,
+}
+
+/// Something the agent waits for an answer to: a row of the `approval` table or the `question` table.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+pub struct AgentRequest {
+    pub id: String,
+    pub turn_id: String,
+    pub chat_id: String,
+    /// The request's place in the chat's thread.
+    pub position: i64,
+    /// The tool call that asked.
+    pub tool_call_id: Option<String>,
+    /// The JSON-RPC ID the answer goes back to.
+    pub request_id: Value,
+    /// Set when a subagent asked.
+    pub subagent_id: Option<String>,
+    /// The choices of an approval, or the form of a question.
+    pub options: Value,
+    pub asked_at: i64,
+    pub answered_at: Option<i64>,
+    /// The chosen option, the form's values, or `"cancelled"`.
+    pub answer: Option<Value>,
+    pub change: i64,
+    pub extra: Map<String, Value>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+pub struct Usage {
+    pub id: String,
+    pub turn_id: String,
+    pub subagent_id: Option<String>,
+    pub context_used: Option<i64>,
+    pub context_size: Option<i64>,
+    /// Token counts by model.
+    pub tokens: Option<Value>,
+    pub cost: Option<f64>,
+    pub change: i64,
+    pub extra: Map<String, Value>,
+}

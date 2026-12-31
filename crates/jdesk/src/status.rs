@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use jdesk_store::{DataFolder, Database, MetaKey, TableSize, folder_bytes, free_bytes};
+use jdesk_store::{DataFolder, MetaKey, Reader, TableSize, folder_bytes, free_bytes};
 use serde::{Deserialize, Serialize};
 
 use crate::error::HelperError;
@@ -47,12 +47,12 @@ pub struct Program {
 
 impl Status {
     pub fn gather(
-        database: &Database,
+        reader: &Reader,
         folder: &DataFolder,
         backup_folder: &Path,
         programs: Vec<Program>,
     ) -> Result<Status, HelperError> {
-        let tables = database
+        let tables = reader
             .table_sizes()?
             .into_iter()
             .map(|TableSize { name, bytes }| Table { name, bytes })
@@ -67,7 +67,7 @@ impl Status {
         Ok(Status {
             version: env!("CARGO_PKG_VERSION").to_string(),
             data_folder: folder.root().display().to_string(),
-            running_since: database.meta_time(MetaKey::RunningSince)?,
+            running_since: reader.meta_time(MetaKey::RunningSince)?,
             database_bytes,
             tables,
             backups_bytes: folder_bytes(&folder.backups())?,
@@ -76,10 +76,10 @@ impl Status {
             backup_folder: backup_folder.display().to_string(),
             backup_is_elsewhere,
             backup_free_bytes,
-            last_backup_at: database.meta_time(MetaKey::LastBackupAt)?,
-            last_backup_failed_at: database.meta_time(MetaKey::LastBackupFailedAt)?,
-            last_check_at: database.meta_time(MetaKey::LastCheckAt)?,
-            last_check_failed_at: database.meta_time(MetaKey::LastCheckFailedAt)?,
+            last_backup_at: reader.meta_time(MetaKey::LastBackupAt)?,
+            last_backup_failed_at: reader.meta_time(MetaKey::LastBackupFailedAt)?,
+            last_check_at: reader.meta_time(MetaKey::LastCheckAt)?,
+            last_check_failed_at: reader.meta_time(MetaKey::LastCheckFailedAt)?,
             programs,
         })
     }

@@ -22,6 +22,15 @@ pub enum StoreError {
     #[error("the database failed its check: {0}")]
     CheckFailed(String),
 
+    #[error("a write must touch between 1 and 200 rows, and this one touches {0}")]
+    WriteSize(usize),
+
+    #[error("the {table} table has no field {field:?} that takes this value")]
+    BadField { table: &'static str, field: String },
+
+    #[error("a row does not fit its type: {0}")]
+    BadRow(#[source] serde_json::Error),
+
     #[error("database: {0}")]
     Database(#[from] rusqlite::Error),
 

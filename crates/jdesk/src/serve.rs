@@ -3,7 +3,7 @@
 use std::path::Path;
 use std::time::Duration;
 
-use jdesk_store::{DataFolder, Database, MetaKey, run_daily_backup};
+use jdesk_store::{DataFolder, Database, MetaKey, Reader, run_daily_backup};
 use time::OffsetDateTime;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{UnixListener, UnixStream};
@@ -39,6 +39,7 @@ pub async fn serve(config: Config) -> Result<(), HelperError> {
     let _lock = InstanceLock::take(&folder.root().join("helper.lock"))?;
 
     let database = Database::open(&folder)?;
+    let reader = Reader::open(&folder)?;
     if database.meta_time(MetaKey::RunningSince)?.is_some() {
         log.warn("the last run did not stop cleanly, so the database is being checked");
         check_database(&database)?;
@@ -94,7 +95,7 @@ pub async fn serve(config: Config) -> Result<(), HelperError> {
             _ = upkeep.tick() => run_upkeep(&database, &folder, &backup_folder, &log),
             connection = listener.accept() => {
                 if let Ok((stream, _)) = connection {
-                    let reply = match Status::gather(&database, &folder, &backup_folder, programs.clone()) {
+                    let reply = match Status::gather(&reader, &folder, &backup_folder, programs.clone()) {
                         Ok(status) => Reply::Status(Box::new(status)),
                         Err(error) => Reply::Failed(error.to_string()),
                     };

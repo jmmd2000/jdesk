@@ -1,0 +1,526 @@
+//! Reads of the record, on a connection that can't write.
+
+use std::collections::BTreeSet;
+use std::time::Duration;
+
+use jdesk_core::api::{ChangesSinceReply, ChatHistoryReply, ChatPlace, ChatsListReply};
+use jdesk_core::record::{Chat, Row, Table};
+use rusqlite::{Connection, OpenFlags, OptionalExtension};
+
+use crate::database::meta_time;
+use crate::tables::{TABLES, THREAD_TABLES, name, read_rows};
+use crate::write::change_number;
+use crate::{DataFolder, MetaKey, StoreError};
+
+/// How much room one table or index takes in the database file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TableSize {
+    pub name: String,
+    pub bytes: u64,
+}
+
+/// A read-only connection to the database.
+///
+/// Each read of rows sees one snapshot and gives its change number. A page's `limit` is at least 1.
+pub struct Reader {
+    connection: Connection,
+}
+
+impl Reader {
+    /// Opens a database that `Database::open` has already brought up to date.
+    pub fn open(folder: &DataFolder) -> Result<Reader, StoreError> {
+        let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX;
+        let connection = Connection::open_with_flags(folder.database_file(), flags)?;
+        connection.busy_timeout(Duration::from_secs(5))?;
+        Ok(Reader { connection })
+    }
+
+    /// Fails when the database can't answer the smallest question.
+    pub fn ping(&self) -> Result<(), StoreError> {
+        self.connection.query_row("SELECT 1", [], |_| Ok(()))?;
+        Ok(())
+    }
+
+    /// The number of the last write.
+    pub fn change(&self) -> Result<i64, StoreError> {
+        change_number(&self.connection)
+    }
+
+    /// Reads a time the helper stored, in UTC milliseconds.
+    pub fn meta_time(&self, key: MetaKey) -> Result<Option<i64>, StoreError> {
+        meta_time(&self.connection, key)
+    }
+
+    /// The size of every table and index, largest first.
+    pub fn table_sizes(&self) -> Result<Vec<TableSize>, StoreError> {
+        let mut statement = self.connection.prepare(
+            "SELECT name, SUM(pgsize) FROM dbstat GROUP BY name ORDER BY SUM(pgsize) DESC, name",
+        )?;
+        let rows = statement.query_map([], |row| {
+            let bytes: i64 = row.get(1)?;
+            Ok(TableSize {
+                name: row.get(0)?,
+                bytes: u64::try_from(bytes).unwrap_or_default(),
+            })
+        })?;
+        Ok(rows.collect::<Result<Vec<TableSize>, rusqlite::Error>>()?)
+    }
+
+    /// A page of the chats that are not archived, the latest activity first, starting after `before`.
+    pub fn chats(
+        &mut self,
+        before: Option<&ChatPlace>,
+        limit: u32,
+    ) -> Result<ChatsListReply, StoreError> {
+        let snapshot = self.connection.transaction()?;
+        let newest = ChatPlace {
+            last_activity_at: i64::MAX,
+            id: String::new(),
+        };
+        let before = before.unwrap_or(&newest);
+        // One more than the page holds, to see whether another page follows.
+        let mut chats: Vec<Chat> = read_rows(
+            &snapshot,
+            Table::Chat,
+            "WHERE archived_at IS NULL AND (last_activity_at, id) < (?1, ?2)
+             ORDER BY last_activity_at DESC, id DESC LIMIT ?3",
+            (before.last_activity_at, &before.id, limit + 1),
+        )?
+        .into_iter()
+        .filter_map(|row| match row {
+            Row::Chat(chat) => Some(chat),
+            _ => None,
+        })
+        .collect();
+
+        let more = chats.len() > limit as usize;
+        chats.truncate(limit as usize);
+        let next = chats.last().filter(|_| more).map(|chat| ChatPlace {
+            last_activity_at: chat.last_activity_at,
+            id: chat.id.clone(),
+        });
+        let mut related = Vec::new();
+        for chat in &chats {
+            related.extend(state_of_chat(&snapshot, &chat.id)?);
+        }
+        Ok(ChatsListReply {
+            change: change_number(&snapshot)?,
+            chats,
+            related,
+            next,
+        })
+    }
+
+    /// A page of one chat's thread below the position `before`, newest first. `None` when there is no such chat.
+    pub fn history(
+        &mut self,
+        chat_id: &str,
+        before: Option<i64>,
+        limit: u32,
+    ) -> Result<Option<ChatHistoryReply>, StoreError> {
+        let snapshot = self.connection.transaction()?;
+        if read_rows(&snapshot, Table::Chat, "WHERE id = ?1", [chat_id])?.is_empty() {
+            return Ok(None);
+        }
+
+        let before = before.unwrap_or(i64::MAX);
+        // Rows that share a position stay on one page, so the page is cut at a position and not at a row.
+        let positions = union_of(&THREAD_TABLES, |table| {
+            format!("SELECT position FROM {table} WHERE chat_id = ?1 AND position < ?2")
+        });
+        let lowest: Option<i64> = snapshot
+            .prepare_cached(&format!(
+                "{positions} ORDER BY position DESC LIMIT 1 OFFSET ?3"
+            ))?
+            .query_row((chat_id, before, limit - 1), |row| row.get(0))
+            .optional()?;
+        let from = lowest.unwrap_or(i64::MIN);
+
+        let mut rows = Vec::new();
+        for table in THREAD_TABLES {
+            rows.extend(read_rows(
+                &snapshot,
+                table,
+                "WHERE chat_id = ?1 AND position >= ?2 AND position < ?3",
+                (chat_id, from, before),
+            )?);
+        }
+        rows.sort_by_key(|row| std::cmp::Reverse(row.thread_position()));
+
+        let next = match lowest {
+            Some(lowest) => snapshot
+                .prepare_cached(&format!("{positions} LIMIT 1"))?
+                .exists((chat_id, lowest))?
+                .then_some(lowest),
+            None => None,
+        };
+        Ok(Some(ChatHistoryReply {
+            change: change_number(&snapshot)?,
+            related: turns_of_rows(&snapshot, &rows)?,
+            rows,
+            next,
+        }))
+    }
+
+    /// A page of the rows written after the change number `since`, the oldest change first.
+    /// The page holds `limit` rows, and more when its last write touched more.
+    pub fn changes(&mut self, since: i64, limit: u32) -> Result<ChangesSinceReply, StoreError> {
+        let snapshot = self.connection.transaction()?;
+        let newest = change_number(&snapshot)?;
+
+        // The rows of one write share its number, so the page is cut at a number and not at a row.
+        let changes = union_of(&TABLES, |table| {
+            format!("SELECT change FROM {table} WHERE change > ?1")
+        });
+        let last: i64 = snapshot
+            .prepare_cached(&format!("{changes} ORDER BY change LIMIT 1 OFFSET ?2"))?
+            .query_row((since, limit - 1), |row| row.get(0))
+            .optional()?
+            .unwrap_or(newest);
+
+        let mut rows = Vec::new();
+        for table in TABLES {
+            rows.extend(read_rows(
+                &snapshot,
+                table,
+                "WHERE change > ?1 AND change <= ?2",
+                (since, last),
+            )?);
+        }
+        rows.sort_by_key(Row::change);
+        Ok(ChangesSinceReply {
+            change: last,
+            rows,
+            more: last < newest,
+        })
+    }
+}
+
+/// One query for each table, joined with `UNION ALL`.
+fn union_of(tables: &[Table], query: impl Fn(&str) -> String) -> String {
+    let queries: Vec<String> = tables.iter().map(|table| query(name(*table))).collect();
+    queries.join(" UNION ALL ")
+}
+
+/// The rows a chat's state is read from: its newest segment, its newest turn with that turn's segment,
+/// and its open approvals and questions.
+fn state_of_chat(connection: &Connection, chat_id: &str) -> Result<Vec<Row>, StoreError> {
+    let turn = read_rows(
+        connection,
+        Table::Turn,
+        "JOIN segment ON segment.id = turn.segment_id WHERE segment.chat_id = ?1
+         ORDER BY segment.position DESC, turn.position DESC LIMIT 1",
+        [chat_id],
+    )?;
+    let segment_of_turn = match turn.first() {
+        Some(Row::Turn(turn)) => turn.segment_id.as_str(),
+        _ => "",
+    };
+    let mut rows = read_rows(
+        connection,
+        Table::Segment,
+        "WHERE id = ?2 OR id = (SELECT id FROM segment WHERE chat_id = ?1 ORDER BY position DESC LIMIT 1)
+         ORDER BY position",
+        (chat_id, segment_of_turn),
+    )?;
+    rows.extend(turn);
+    for table in [Table::Approval, Table::Question] {
+        rows.extend(read_rows(
+            connection,
+            table,
+            "WHERE chat_id = ?1 AND answered_at IS NULL ORDER BY position",
+            [chat_id],
+        )?);
+    }
+    Ok(rows)
+}
+
+/// The turns that `rows` belong to, with their segments, subagents and usage.
+fn turns_of_rows(connection: &Connection, rows: &[Row]) -> Result<Vec<Row>, StoreError> {
+    let turn_ids: BTreeSet<&str> = rows.iter().filter_map(Row::turn_id).collect();
+    let mut turns = Vec::new();
+    let mut parts = Vec::new();
+    for turn_id in turn_ids {
+        turns.extend(read_rows(
+            connection,
+            Table::Turn,
+            "WHERE id = ?1",
+            [turn_id],
+        )?);
+        for table in [Table::Subagent, Table::Usage] {
+            parts.extend(read_rows(
+                connection,
+                table,
+                "WHERE turn_id = ?1",
+                [turn_id],
+            )?);
+        }
+    }
+
+    let segment_ids: BTreeSet<&str> = turns
+        .iter()
+        .filter_map(|row| match row {
+            Row::Turn(turn) => Some(turn.segment_id.as_str()),
+            _ => None,
+        })
+        .collect();
+    let mut related = Vec::new();
+    for segment_id in segment_ids {
+        related.extend(read_rows(
+            connection,
+            Table::Segment,
+            "WHERE id = ?1",
+            [segment_id],
+        )?);
+    }
+    related.extend(turns);
+    related.extend(parts);
+    Ok(related)
+}
+
+#[cfg(test)]
+mod tests {
+    use jdesk_core::record::Patch;
+    use proptest::prelude::*;
+    use serde_json::json;
+
+    use super::*;
+    use crate::Database;
+    use crate::testing::{approval, chat, folder, message, patch, segment, tool_call, turn};
+
+    fn id(row: &Row) -> &str {
+        match row {
+            Row::Chat(row) => &row.id,
+            Row::Segment(row) => &row.id,
+            Row::Turn(row) => &row.id,
+            Row::Message(row) => &row.id,
+            Row::ToolCall(row) => &row.id,
+            Row::Subagent(row) => &row.id,
+            Row::Approval(row) | Row::Question(row) => &row.id,
+            Row::Usage(row) => &row.id,
+        }
+    }
+
+    fn ids(rows: &[Row]) -> Vec<&str> {
+        rows.iter().map(id).collect()
+    }
+
+    /// The database, a reader and the folder that holds both, with the rows written one patch at a time.
+    fn store_with(patches: &[Patch]) -> (tempfile::TempDir, Database, Reader) {
+        let parent = tempfile::tempdir().unwrap();
+        let folder = folder(&parent);
+        let mut database = Database::open(&folder).unwrap();
+        for patch in patches {
+            database.write(std::slice::from_ref(patch)).unwrap();
+        }
+        let reader = Reader::open(&folder).unwrap();
+        (parent, database, reader)
+    }
+
+    #[test]
+    fn a_reader_can_not_write() {
+        let (_parent, _database, reader) = store_with(&[chat("one", 1)]);
+        reader.ping().unwrap();
+        assert!(reader.connection.execute("DELETE FROM chat", []).is_err());
+    }
+
+    #[test]
+    fn lists_table_sizes() {
+        let (_parent, _database, reader) = store_with(&[]);
+        let sizes = reader.table_sizes().unwrap();
+        assert!(
+            sizes
+                .iter()
+                .any(|size| size.name == "meta" && size.bytes > 0)
+        );
+    }
+
+    #[test]
+    fn the_chat_list_leaves_out_archived_chats_and_brings_what_a_state_is_read_from() {
+        let (_parent, _database, mut reader) = store_with(&[
+            chat("one", 1),
+            chat("two", 2),
+            chat("three", 3),
+            patch(Table::Chat, "three", json!({ "archived_at": 5 })),
+            segment("one-old", "one", 1),
+            turn("one-first", "one-old", 1),
+            turn("one-second", "one-old", 2),
+            // Handed over, with no turn yet.
+            segment("one-new", "one", 2),
+            tool_call("one-call", "one", "one-second", 1),
+            approval("one-answered", "one", "one-second", 2),
+            patch(
+                Table::Approval,
+                "one-answered",
+                json!({ "answered_at": 9, "answer": "allow" }),
+            ),
+            approval("one-open", "one", "one-second", 3),
+        ]);
+
+        let page = reader.chats(None, 10).unwrap();
+
+        let listed: Vec<&str> = page.chats.iter().map(|chat| chat.id.as_str()).collect();
+        assert_eq!(listed, ["two", "one"]);
+        assert_eq!(
+            ids(&page.related),
+            ["one-old", "one-new", "one-second", "one-open"]
+        );
+        assert_eq!(page.next, None);
+        assert_eq!(page.change, 12);
+    }
+
+    #[test]
+    fn a_page_of_history_brings_the_turns_of_its_rows_only() {
+        let (_parent, _database, mut reader) = store_with(&[
+            chat("one", 1),
+            segment("s", "one", 1),
+            turn("t1", "s", 1),
+            turn("t2", "s", 2),
+            message("m1", "one", "t1", 1),
+            message("m2", "one", "t2", 2),
+            patch(
+                Table::Subagent,
+                "child",
+                json!({ "chat_id": "one", "turn_id": "t2", "state": "running", "started_at": 1 }),
+            ),
+            patch(Table::Usage, "u1", json!({ "turn_id": "t1", "cost": 0.5 })),
+        ]);
+
+        let newest = reader.history("one", None, 1).unwrap().unwrap();
+        assert_eq!(ids(&newest.rows), ["m2"]);
+        assert_eq!(ids(&newest.related), ["s", "t2", "child"]);
+        assert_eq!(newest.next, Some(2));
+
+        let oldest = reader.history("one", newest.next, 1).unwrap().unwrap();
+        assert_eq!(ids(&oldest.rows), ["m1"]);
+        assert_eq!(ids(&oldest.related), ["s", "t1", "u1"]);
+        assert_eq!(oldest.next, None);
+    }
+
+    #[test]
+    fn a_chat_that_does_not_exist_has_no_history_and_an_empty_one_has_an_empty_page() {
+        let (_parent, _database, mut reader) = store_with(&[chat("one", 1)]);
+        assert_eq!(reader.history("none", None, 10).unwrap(), None);
+        let page = reader.history("one", None, 10).unwrap().unwrap();
+        assert_eq!((page.rows.len(), page.next), (0, None));
+    }
+
+    #[test]
+    fn a_row_changed_twice_comes_once_with_its_latest_values() {
+        let (_parent, _database, mut reader) = store_with(&[
+            chat("one", 1),
+            chat("two", 2),
+            patch(Table::Chat, "one", json!({ "title": "Lists" })),
+        ]);
+
+        let page = reader.changes(0, 10).unwrap();
+        assert_eq!(ids(&page.rows), ["two", "one"]);
+        assert_eq!((page.change, page.more), (3, false));
+
+        let nothing = reader.changes(3, 10).unwrap();
+        assert_eq!((nothing.rows.len(), nothing.change), (0, 3));
+    }
+
+    /// A chat's thread: for each row, whether it is a tool call, and how far it is from the row before.
+    /// A step of zero gives two rows one position.
+    fn threads() -> impl Strategy<Value = Vec<(bool, i64)>> {
+        proptest::collection::vec((any::<bool>(), 0i64..3), 0..30)
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(48))]
+
+        #[test]
+        fn walking_the_history_gives_each_row_once_in_order(thread in threads(), limit in 1u32..12) {
+            let mut patches = vec![
+                chat("one", 1),
+                segment("s", "one", 1),
+                turn("t", "s", 1),
+                // Another chat's row at a position in range.
+                chat("two", 2),
+                message("other", "two", "t", 3),
+            ];
+            let mut expected = Vec::new();
+            let mut position = 0;
+            for (index, (is_tool_call, step)) in thread.iter().enumerate() {
+                position += step;
+                let id = format!("row-{index}");
+                patches.push(if *is_tool_call {
+                    tool_call(&id, "one", "t", position)
+                } else {
+                    message(&id, "one", "t", position)
+                });
+                expected.push((position, id));
+            }
+            let (_parent, _database, mut reader) = store_with(&patches);
+
+            let mut walked = Vec::new();
+            let mut before = None;
+            loop {
+                let page = reader.history("one", before, limit).unwrap().unwrap();
+                walked.extend(page.rows.iter().map(|row| (row.thread_position().unwrap(), id(row).to_string())));
+                before = page.next;
+                if before.is_none() {
+                    break;
+                }
+                prop_assert!(page.rows.len() >= limit as usize);
+            }
+
+            prop_assert!(walked.is_sorted_by(|earlier, later| earlier.0 >= later.0));
+            walked.sort();
+            expected.sort();
+            prop_assert_eq!(walked, expected);
+        }
+
+        #[test]
+        fn walking_the_chat_list_gives_each_chat_once_in_order(times in proptest::collection::vec(0i64..6, 0..30), limit in 1u32..12) {
+            let chats: Vec<Patch> = times.iter().enumerate().map(|(index, time)| chat(&format!("chat-{index:02}"), *time)).collect();
+            let (_parent, _database, mut reader) = store_with(&chats);
+
+            let mut walked = Vec::new();
+            let mut before = None;
+            loop {
+                let page = reader.chats(before.as_ref(), limit).unwrap();
+                walked.extend(page.chats.into_iter().map(|chat| (chat.last_activity_at, chat.id)));
+                before = page.next;
+                if before.is_none() {
+                    break;
+                }
+            }
+
+            let mut expected: Vec<(i64, String)> = times.iter().enumerate().map(|(index, time)| (*time, format!("chat-{index:02}"))).collect();
+            expected.sort();
+            expected.reverse();
+            prop_assert_eq!(walked, expected);
+        }
+
+        #[test]
+        fn walking_the_changes_gives_each_row_after_the_number_once(sizes in proptest::collection::vec(1usize..6, 0..12), since in 0i64..13, limit in 1u32..12) {
+            let (_parent, mut database, mut reader) = store_with(&[]);
+            let mut expected = Vec::new();
+            for (index, size) in sizes.iter().enumerate() {
+                let chats: Vec<Patch> = (0..*size).map(|number| chat(&format!("{index}-{number}"), 1)).collect();
+                let written = database.write(&chats).unwrap();
+                if written.change > since {
+                    expected.extend(chats.into_iter().map(|chat| (written.change, chat.id)));
+                }
+            }
+
+            let mut walked = Vec::new();
+            let mut from = since;
+            loop {
+                let page = reader.changes(from, limit).unwrap();
+                walked.extend(page.rows.iter().map(|row| (row.change(), id(row).to_string())));
+                from = page.change;
+                if !page.more {
+                    break;
+                }
+            }
+
+            prop_assert!(walked.is_sorted_by(|earlier, later| earlier.0 <= later.0));
+            walked.sort();
+            expected.sort();
+            prop_assert_eq!(walked, expected);
+        }
+    }
+}

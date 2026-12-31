@@ -1,0 +1,249 @@
+//! The columns of each record table, and how a value passes between SQLite and a row.
+
+use jdesk_core::record::{Row, Table};
+use rusqlite::types::{Value as SQLValue, ValueRef};
+use rusqlite::{Connection, Params};
+use serde_json::{Map, Value};
+
+use crate::StoreError;
+
+/// What a column holds. SQLite has no type for a yes or no, nor for JSON.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Kind {
+    Text,
+    Integer,
+    Real,
+    Boolean,
+    Json,
+}
+
+use Kind::{Boolean, Integer, Json, Real, Text};
+
+pub(crate) type Column = (&'static str, Kind);
+
+pub(crate) const TABLES: [Table; 9] = [
+    Table::Chat,
+    Table::Segment,
+    Table::Turn,
+    Table::Message,
+    Table::ToolCall,
+    Table::Subagent,
+    Table::Approval,
+    Table::Question,
+    Table::Usage,
+];
+
+/// The tables whose rows have a place in a chat's thread.
+pub(crate) const THREAD_TABLES: [Table; 4] = [
+    Table::Message,
+    Table::ToolCall,
+    Table::Approval,
+    Table::Question,
+];
+
+pub(crate) fn name(table: Table) -> &'static str {
+    match table {
+        Table::Chat => "chat",
+        Table::Segment => "segment",
+        Table::Turn => "turn",
+        Table::Message => "message",
+        Table::ToolCall => "tool_call",
+        Table::Subagent => "subagent",
+        Table::Approval => "approval",
+        Table::Question => "question",
+        Table::Usage => "usage",
+    }
+}
+
+/// The columns a patch may set. `id` and `change` are left out, because the writer sets them.
+pub(crate) fn columns(table: Table) -> &'static [Column] {
+    match table {
+        Table::Chat => &[
+            ("project_id", Text),
+            ("folder", Text),
+            ("title", Text),
+            ("title_by_user", Text),
+            ("origin", Text),
+            ("parent_chat_id", Text),
+            ("parent_turn_id", Text),
+            ("trace_whole", Boolean),
+            ("mode", Text),
+            ("model", Text),
+            ("effort", Text),
+            ("archived_at", Integer),
+            ("seen_change", Integer),
+            ("last_error", Text),
+            ("generation", Integer),
+            ("created_at", Integer),
+            ("last_activity_at", Integer),
+            ("extra", Json),
+        ],
+        Table::Segment => &[
+            ("chat_id", Text),
+            ("position", Integer),
+            ("agent", Text),
+            ("session_id", Text),
+            ("adapter_version", Text),
+            ("engine_version", Text),
+            ("options", Json),
+            ("commands", Json),
+            ("next_line", Integer),
+            ("handover_pending", Boolean),
+            ("source", Text),
+            ("read_cursor", Text),
+            ("read_short", Boolean),
+            ("hidden", Boolean),
+            ("started_at", Integer),
+            ("ended_at", Integer),
+            ("extra", Json),
+        ],
+        Table::Turn => &[
+            ("segment_id", Text),
+            ("position", Integer),
+            ("kind", Text),
+            ("status", Text),
+            ("stalled", Boolean),
+            ("slept", Boolean),
+            ("stop_reason", Text),
+            ("error", Text),
+            ("cancel_step", Text),
+            ("plan", Json),
+            ("started_at", Integer),
+            ("ended_at", Integer),
+            ("extra", Json),
+        ],
+        Table::Message => &[
+            ("turn_id", Text),
+            ("chat_id", Text),
+            ("position", Integer),
+            ("role", Text),
+            ("subagent_id", Text),
+            ("agent_message_id", Text),
+            ("text", Text),
+            ("content_hash", Text),
+            ("attachments", Json),
+            ("final", Boolean),
+            ("extra", Json),
+        ],
+        Table::ToolCall => &[
+            ("turn_id", Text),
+            ("chat_id", Text),
+            ("position", Integer),
+            ("agent_tool_id", Text),
+            ("subagent_id", Text),
+            ("kind", Text),
+            ("title", Text),
+            ("status", Text),
+            ("locations", Json),
+            ("input_preview", Text),
+            ("input_hash", Text),
+            ("output_preview", Text),
+            ("output_hash", Text),
+            ("diffs", Json),
+            ("long_running", Boolean),
+            ("started_at", Integer),
+            ("ended_at", Integer),
+            ("extra", Json),
+        ],
+        Table::Subagent => &[
+            ("chat_id", Text),
+            ("turn_id", Text),
+            ("agent_session_id", Text),
+            ("agent_tool_id", Text),
+            ("title", Text),
+            ("kind", Text),
+            ("state", Text),
+            ("stop_reason", Text),
+            ("started_at", Integer),
+            ("ended_at", Integer),
+            ("extra", Json),
+        ],
+        Table::Approval | Table::Question => &[
+            ("turn_id", Text),
+            ("chat_id", Text),
+            ("position", Integer),
+            ("tool_call_id", Text),
+            ("request_id", Json),
+            ("subagent_id", Text),
+            ("options", Json),
+            ("asked_at", Integer),
+            ("answered_at", Integer),
+            ("answer", Json),
+            ("extra", Json),
+        ],
+        Table::Usage => &[
+            ("turn_id", Text),
+            ("subagent_id", Text),
+            ("context_used", Integer),
+            ("context_size", Integer),
+            ("tokens", Json),
+            ("cost", Real),
+            ("extra", Json),
+        ],
+    }
+}
+
+/// Turns a patch's value into what SQLite stores. `None` when the value does not suit the column.
+pub(crate) fn to_sql(kind: Kind, value: &Value) -> Option<SQLValue> {
+    if value.is_null() {
+        return Some(SQLValue::Null);
+    }
+    match kind {
+        Kind::Text => value.as_str().map(|text| SQLValue::Text(text.to_string())),
+        Kind::Integer => value.as_i64().map(SQLValue::Integer),
+        Kind::Real => value.as_f64().map(SQLValue::Real),
+        Kind::Boolean => value
+            .as_bool()
+            .map(|flag| SQLValue::Integer(i64::from(flag))),
+        Kind::Json => Some(SQLValue::Text(value.to_string())),
+    }
+}
+
+fn from_sql(kind: Kind, value: ValueRef) -> Result<Value, StoreError> {
+    let value = match value {
+        ValueRef::Null => Value::Null,
+        ValueRef::Integer(number) if kind == Kind::Boolean => Value::from(number != 0),
+        ValueRef::Integer(number) => Value::from(number),
+        ValueRef::Real(number) => Value::from(number),
+        ValueRef::Text(text) if kind == Kind::Json => {
+            serde_json::from_slice(text).map_err(StoreError::BadRow)?
+        }
+        ValueRef::Text(text) => Value::from(String::from_utf8_lossy(text)),
+        // No record table has a column of bytes.
+        ValueRef::Blob(_) => Value::Null,
+    };
+    Ok(value)
+}
+
+/// Reads the rows of `table` that `rest` picks: the SQL that follows `FROM <table>`.
+pub(crate) fn read_rows(
+    connection: &Connection,
+    table: Table,
+    rest: &str,
+    parameters: impl Params,
+) -> Result<Vec<Row>, StoreError> {
+    let mut columns: Vec<Column> = vec![("id", Kind::Text), ("change", Kind::Integer)];
+    columns.extend(self::columns(table));
+    let table_name = name(table);
+    let list: Vec<String> = columns
+        .iter()
+        .map(|(column, _)| format!("{table_name}.{column}"))
+        .collect();
+    let sql = format!("SELECT {} FROM {table_name} {rest}", list.join(", "));
+
+    let mut statement = connection.prepare_cached(&sql)?;
+    let mut found = statement.query(parameters)?;
+    let mut rows = Vec::new();
+    while let Some(sql_row) = found.next()? {
+        let mut fields = Map::new();
+        for (index, (column, kind)) in columns.iter().enumerate() {
+            fields.insert(
+                column.to_string(),
+                from_sql(*kind, sql_row.get_ref(index)?)?,
+            );
+        }
+        let row = serde_json::json!({ "table": table_name, "row": fields });
+        rows.push(serde_json::from_value(row).map_err(StoreError::BadRow)?);
+    }
+    Ok(rows)
+}
