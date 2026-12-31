@@ -1,4 +1,6 @@
-import type { Grouping } from "$lib/chats/groups";
+import { groupings, type Grouping } from "$lib/chats/groups";
+
+const storageKey = "chat-grouping";
 
 interface ChatListState {
   grouping: Grouping;
@@ -6,4 +8,10 @@ interface ChatListState {
   foldedGroups: string[];
 }
 
-export const chatList: ChatListState = $state({ grouping: "project", foldedGroups: [] });
+export const chatList: ChatListState = $state({ grouping: groupings.find(grouping => grouping === localStorage.getItem(storageKey)) ?? "project", foldedGroups: [] });
+
+/** This browser keeps the choice. */
+export function chooseGrouping(grouping: Grouping): void {
+  chatList.grouping = grouping;
+  localStorage.setItem(storageKey, grouping);
+}

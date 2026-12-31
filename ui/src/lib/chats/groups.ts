@@ -1,7 +1,9 @@
-import type { ChatRow, ProjectRow } from "$lib/messages/rows";
+import type { Agent, ChatRow, ProjectRow } from "$lib/messages/rows";
+import { agentNames } from "./labels";
 import type { ListEntry } from "./listEntries";
 
-export type Grouping = "project" | "state";
+export const groupings = ["project", "agent", "state"] as const;
+export type Grouping = (typeof groupings)[number];
 
 export interface ChatGroup {
   key: string;
@@ -49,8 +51,20 @@ function groupByState(entries: ListEntry[]): ChatGroup[] {
   ];
 }
 
+/** By the agent that a chat runs in now, in the order of the names. */
+function groupByAgent(entries: ListEntry[]): ChatGroup[] {
+  const agents = Object.keys(agentNames) as Agent[];
+  const groups = agents.map(agent => ({ key: agent, label: agentNames[agent], needsAnswer: false, isCounted: true, entries: entries.filter(entry => entry.agents[0] === agent) }));
+  const others = entries.filter(entry => entry.agents.length === 0);
+  return [...groups, { key: "no-agent", label: "No agent", needsAnswer: false, isCounted: true, entries: others }];
+}
+
 export function groupChats(entries: ListEntry[], grouping: Grouping, findProject: FindProject, placed: string[]): ChatGroup[] {
-  const groups = grouping === "project" ? groupByProject(entries, findProject, placed) : groupByState(entries);
+  const groups = {
+    project: () => groupByProject(entries, findProject, placed),
+    agent: () => groupByAgent(entries),
+    state: () => groupByState(entries),
+  }[grouping]();
   return groups.filter(group => group.entries.length > 0);
 }
 

@@ -27,3 +27,12 @@ test("a project that is not shown now stays behind the one it followed", () => {
   const saved = ["attic", "garden", "cellar", "loft", "barn"];
   expect(moveGroup(saved, ["garden", "barn"], "barn", "garden")).toEqual(["attic", "barn", "garden", "cellar", "loft"]);
 });
+
+test("a chat that was handed over stands with the agent that it runs in now", () => {
+  const chats = [chatRow({ id: "first", agents: ["codex", "claude"] }), chatRow({ id: "second", agents: ["claude"] })];
+  const groups = groupChats(listEntries(chats, []), "agent", () => undefined, []);
+  expect(groups.map(group => [group.key, group.entries.map(entry => entry.id)])).toEqual([
+    ["claude", ["second"]],
+    ["codex", ["first"]],
+  ]);
+});
