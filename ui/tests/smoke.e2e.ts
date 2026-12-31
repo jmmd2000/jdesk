@@ -94,6 +94,29 @@ test("an approval in the messages that the helper left out arrives after the gap
   expect(problems).toEqual([]);
 });
 
+test("a message whose answer was lost with the connection is sent again only once", async ({ page }) => {
+  for (const address of [`/chat/${chatIDs.guide}`, "/new"]) {
+    await page.goto(address);
+    const box = page.getByLabel("Message");
+    const text = `Drop the rope at ${address}.`;
+    await box.fill(text);
+    await page.getByRole("button", { name: "Send" }).click();
+    await expect(page.getByRole("alert")).toHaveText("May not have been sent. Can't reach the helper.");
+    await expect(box).toHaveValue(text);
+    await expect(async () => {
+      if ((await box.inputValue()) === text) await page.getByRole("button", { name: "Send" }).click();
+      await expect(page).toHaveURL(/\/chat\//, { timeout: 500 });
+      await expect(box).toHaveValue("", { timeout: 500 });
+    }).toPass();
+    await expect(page.locator(".prompt", { hasText: text })).toHaveCount(1);
+    await expect(page.getByRole("button", { name: "Stop" })).toBeHidden();
+    await expect(page.locator(".prompt", { hasText: text })).toHaveCount(1);
+    await page.goto("/");
+    if (address === "/new") await expect(page.getByRole("region", { name: "Chats" }).getByRole("link", { name: text })).toHaveCount(1);
+  }
+  expect(problems).toEqual([]);
+});
+
 test("the keys of an approval are letters while a message is being written", async ({ page }) => {
   await page.goto(`/chat/${chatIDs.tideAlerts}`);
   const approval = page.getByRole("region", { name: "Codex wants to run a command" });

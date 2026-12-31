@@ -43,6 +43,7 @@ export class FakeTurns {
   private readonly stream: Stream;
   /** The timer that types a chat's reply. */
   private readonly typing = new Map<string, ReturnType<typeof setInterval>>();
+  private readonly submitted = new Map<string, string>();
   private count = 0;
 
   constructor(record: FakeRecord, stream: Stream) {
@@ -55,9 +56,17 @@ export class FakeTurns {
     return `${name}-${this.count}`;
   }
 
-  submit(chatID: string, text: string, attachments: Attachment[]): void {
+  /** The chat that a message with this ID went to. */
+  findSubmitted(promptID: string | undefined): string | undefined {
+    return this.submitted.get(promptID ?? "");
+  }
+
+  /** Puts a message in the queue. One that comes again with the same ID is left out. */
+  submit(chatID: string, { promptID = this.newID("prompt"), text, attachments }: { promptID?: string; text: string; attachments: Attachment[] }): void {
+    if (this.submitted.has(promptID)) return;
+    this.submitted.set(promptID, chatID);
     const { queue } = this.record.findChat(chatID);
-    this.record.updateChat(chatID, { queue: [...queue, { id: this.newID("prompt"), text, attachments }], last_activity_at: Date.now() });
+    this.record.updateChat(chatID, { queue: [...queue, { id: promptID, text, attachments }], last_activity_at: Date.now() });
     this.sendNext(chatID);
   }
 

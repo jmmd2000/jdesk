@@ -30,7 +30,12 @@ export interface NewMessage {
   attachments: Attachment[];
 }
 
-interface NewChat extends NewMessage {
+/** `prompt_id` is the same each time one message is sent, so the helper can leave out a repeat. */
+interface SentMessage extends NewMessage {
+  prompt_id: string;
+}
+
+interface NewChat extends SentMessage {
   folder: string;
   agent: Agent;
   /** The model, the effort and the mode are null for the agent's own default. */
@@ -56,7 +61,7 @@ export class HelperActions {
     return reply.chat_id;
   }
 
-  async sendPrompt(chatID: string, message: NewMessage): Promise<void> {
+  async sendPrompt(chatID: string, message: SentMessage): Promise<void> {
     await this.client.request("chat.prompt", { chat_id: chatID, ...message }, doneReply);
   }
 

@@ -12,9 +12,16 @@ export class RequestError extends Error {
   }
 }
 
-/** The connection ended before the helper answered. */
+/** The connection ended before the helper answered. When the request `wasSent`, the helper may have acted on it. */
 export class ConnectionLostError extends Error {
   override name = "ConnectionLostError";
+
+  constructor(
+    message: string,
+    readonly wasSent = false
+  ) {
+    super(message);
+  }
 }
 
 interface PendingRequest {
@@ -74,7 +81,7 @@ export class RpcSocket {
     if (this.isClosed) return;
     this.isClosed = true;
     this.options.socket.close();
-    for (const request of this.pending.values()) request.reject(new ConnectionLostError("The connection closed"));
+    for (const request of this.pending.values()) request.reject(new ConnectionLostError("The connection closed", true));
     this.pending.clear();
     this.options.onClose(this.isOpen);
   }

@@ -142,7 +142,9 @@ function checkAttachments(attachments: Attachment[]): Attachment[] {
   return attachments;
 }
 
-function startChat(record: FakeRecord, turns: FakeTurns, { folder = "", agent = "claude", text = "", attachments = [], ...params }: Request["params"]): object {
+function startChat(record: FakeRecord, turns: FakeTurns, { folder = "", agent = "claude", text = "", attachments = [], prompt_id, ...params }: Request["params"]): object {
+  const startedID = turns.findSubmitted(prompt_id);
+  if (startedID !== undefined) return { chat_id: startedID };
   const first = firstChoices(agent);
   const path = checkFolder(folder);
   checkTrust(path, agent);
@@ -163,7 +165,7 @@ function startChat(record: FakeRecord, turns: FakeTurns, { folder = "", agent = 
   });
   const note = record.list("note").find(row => row.id === params.note_id);
   if (note) holdText(id, note.raw);
-  turns.submit(id, text, attachments);
+  turns.submit(id, { promptID: prompt_id, text, attachments });
   return { chat_id: id };
 }
 
@@ -195,7 +197,7 @@ type Action = (turns: FakeTurns, params: Request["params"], record: FakeRecord) 
 
 /** The requests that only do something. */
 const actions: Record<string, Action> = {
-  "chat.prompt": (turns, { chat_id = "", text = "", attachments = [] }) => turns.submit(chat_id, text, checkAttachments(attachments)),
+  "chat.prompt": (turns, { chat_id = "", prompt_id, text = "", attachments = [] }) => turns.submit(chat_id, { promptID: prompt_id, text, attachments: checkAttachments(attachments) }),
   "chat.removePrompt": (turns, { chat_id = "", prompt_id = "" }) => turns.removePrompt(chat_id, prompt_id),
   "chat.releaseQueue": (turns, { chat_id = "" }) => turns.releaseQueue(chat_id),
   "chat.archive": (_, { chat_id = "", archived }, record) => {
@@ -314,11 +316,19 @@ export function startFakeHelper(port: number): Server {
     void answer({ id, method, params }).then(message => send(socket, message));
   }
 
+  const droppedIDs = new Set<string>();
+  /** The connection drops before the first reply to a message that starts with "Drop". */
+  function isDropped({ params: { text, prompt_id: promptID = "" } }: Request): boolean {
+    if (!text?.startsWith("Drop") || droppedIDs.has(promptID)) return false;
+    droppedIDs.add(promptID);
+    return true;
+  }
+
   sockets.on("connection", (socket, { headers }) => {
     socket.on("message", data => {
       const request: Request = JSON.parse(String(data));
       if (!greeted.has(socket)) greet(socket, request, headers.cookie);
-      else void answer(request).then(message => send(socket, message));
+      else void answer(request).then(message => (isDropped(request) ? socket.terminate() : send(socket, message)));
     });
     socket.on("close", () => greeted.delete(socket));
   });

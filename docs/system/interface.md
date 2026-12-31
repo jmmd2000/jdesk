@@ -174,6 +174,8 @@ Find is in the left dock, and Ctrl K leads to it. While it holds text, the resul
 
 Enter sends and Shift+Enter starts a new line. On a touch screen Enter starts a new line. Escape leaves the box. The text and the files of a message box are kept while another screen is open, and lost with the page.
 
+Each message has an ID, a UUID made in the interface. It goes as `prompt_id` with `chat.prompt` and `chat.start`, and is the same when the message is sent again. A message that was changed, or that is sent after one that arrived, gets a new one. The helper leaves out a repeat: `chat.prompt` answers as it did before, and `chat.start` answers with the chat that the first try started. When the connection is lost before the answer, the box keeps the message and says that it may not have been sent.
+
 The helper holds the queue. A message sent while a turn runs waits there and shows over the box.
 
 ```mermaid
@@ -511,6 +513,8 @@ Vite is told never to put a small file inside the stylesheet, because the policy
 | None of these       | Replies and ends                               |
 
 While a message that starts with `Miss` is played, the fake helper leaves its messages out for two seconds and then sends `behind`.
+
+The connection drops before the first answer to a message that starts with `Drop`.
 
 A slash command, or a message with files, gets a reply that names them. Sonnet 5.6 is offered by two agents. The chat with a script for a title also has a command and a file with one.
 

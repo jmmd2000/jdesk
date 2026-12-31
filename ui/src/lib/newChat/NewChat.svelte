@@ -6,6 +6,7 @@
   import type { PickedModel } from "$lib/chats/models";
   import { agentList } from "$lib/composer/agentList.svelte";
   import Composer from "$lib/composer/Composer.svelte";
+  import { draftFor } from "$lib/composer/drafts.svelte";
   import ModelPicker from "$lib/composer/ModelPicker.svelte";
   import OptionPicker from "$lib/composer/OptionPicker.svelte";
   import type { NewMessage } from "$lib/data/helperActions";
@@ -19,6 +20,7 @@
   /** `folder` is empty until one is picked, or taken from the newest chat. */
   let { folder, project, chooseFolder }: { folder: string; project?: ProjectRow; chooseFolder: (folder: string) => void } = $props();
 
+  const draftKey = "new";
   const trust = new FolderTrust();
   let picked = $state.raw<PickedModel | null>(null);
   let pickedEffort = $state<string | null>(null);
@@ -73,7 +75,7 @@
       return false;
     }
     const chat = { folder, agent, model, effort, mode, note_id: note?.id ?? null, ...message };
-    const chatID = await trust.run(folder, agent, () => helper.actions.startChat(chat));
+    const chatID = await trust.run(folder, agent, () => helper.actions.startChat({ ...chat, prompt_id: draftFor(draftKey).promptID(chat) }));
     if (chatID === null) return false;
     await goto(resolve("/chat/[id]", { id: chatID }));
     return true;
@@ -84,7 +86,7 @@
   <div class="where"><FolderPicker {folder} bind:isOpen={isFolderOpen} choose={pickFolder} /></div>
   {#if note && project}<NoteCard {note} projectName={project.name} remove={() => (removedNoteID = note.id)} />{/if}
   <TrustQuestion {trust} />
-  <Composer draftKey="new" placeholder="What should {agentNames[agent]} do?" commands={choice?.commands ?? []} {folder} hasFocus send={start} bind:problem>
+  <Composer {draftKey} placeholder="What should {agentNames[agent]} do?" commands={choice?.commands ?? []} {folder} hasFocus send={start} bind:problem>
     {#snippet pickers()}
       <ModelPicker {agents} chosen={{ agent, model }} hasStarted={false} choose={pickModel} />
       <OptionPicker label="Effort" options={choice?.options.efforts ?? []} chosen={effort} suffix="effort" choose={value => (pickedEffort = value)} />

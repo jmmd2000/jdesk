@@ -14,6 +14,7 @@
   import TrustQuestion from "$lib/trust/TrustQuestion.svelte";
   import { agentList } from "./agentList.svelte";
   import Composer from "./Composer.svelte";
+  import { draftFor } from "./drafts.svelte";
   import ModelPicker from "./ModelPicker.svelte";
   import OptionPicker from "./OptionPicker.svelte";
   import Queue from "./Queue.svelte";
@@ -101,7 +102,7 @@
       commands={session?.commands ?? []}
       folder={chat.folder}
       {hasFocus}
-      send={message => startTurn(() => helper.actions.sendPrompt(chat.id, message))}
+      send={message => startTurn(() => helper.actions.sendPrompt(chat.id, { ...message, prompt_id: draftFor(chat.id).promptID(message) }))}
       bind:problem
     >
       {#snippet pickers()}

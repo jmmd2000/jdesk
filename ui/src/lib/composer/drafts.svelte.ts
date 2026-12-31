@@ -9,10 +9,23 @@ export class Draft {
   text = $state("");
   attachments = $state.raw<Attachment[]>([]);
   private filesOnTheirWay = $state(0);
+  private lastTry: { contents: string; promptID: string } | null = null;
 
   /** A message can't be sent yet, because it would go without a file that was just added. */
   get isAdding(): boolean {
     return this.filesOnTheirWay > 0;
+  }
+
+  /** The ID that goes with a message, so the helper takes it once however often it is sent. A message that was changed is another one. */
+  promptID(message: object): string {
+    const contents = JSON.stringify(message);
+    if (this.lastTry?.contents !== contents) this.lastTry = { contents, promptID: crypto.randomUUID() };
+    return this.lastTry.promptID;
+  }
+
+  /** The message was sent, so the same words are a new message from now on. */
+  forgetPromptID(): void {
+    this.lastTry = null;
   }
 
   /** Adds the files that can be sent. Returns what is wrong with the others, or null. */

@@ -25,3 +25,9 @@ export function describeProblem(error: unknown): string {
   if (error instanceof RequestError) return problems[error.code ?? ""] ?? error.message;
   return "The helper's answer could not be read";
 }
+
+/** What went wrong with sending a message. Only an answer with an error, or no connection to begin with, is certain to mean that it was not sent. */
+export function describeSendProblem(error: unknown): string {
+  const isUnsent = error instanceof RequestError || (error instanceof ConnectionLostError && !error.wasSent);
+  return `${isUnsent ? "Not sent" : "May not have been sent"}. ${describeProblem(error)}.`;
+}

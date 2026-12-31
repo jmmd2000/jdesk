@@ -4,7 +4,7 @@
   import Icon from "$lib/components/Icon.svelte";
   import AttachmentChip from "$lib/components/AttachmentChip.svelte";
   import type { NewMessage } from "$lib/data/helperActions";
-  import { describeProblem } from "$lib/data/problems";
+  import { describeSendProblem } from "$lib/data/problems";
   import type { SlashCommand } from "$lib/messages/rows";
   import { draftFor } from "./drafts.svelte";
   import Suggestions from "./Suggestions.svelte";
@@ -63,11 +63,12 @@
     try {
       const isSent = await send({ text, attachments });
       if (!isSent) return;
+      draft.forgetPromptID();
       // What was typed or added while the message was on its way stays.
       if (draft.text.trim() === text) draft.text = "";
       draft.remove(attachments);
     } catch (error) {
-      problem = `Not sent. ${describeProblem(error)}.`;
+      problem = describeSendProblem(error);
     } finally {
       isSending = false;
     }
@@ -116,6 +117,12 @@
     cursor = box.selectionStart;
   }
 
+  function handleInput(): void {
+    readCursor();
+    // The same words typed again in an empty box are a new message.
+    if (draft.text === "" && draft.attachments.length === 0) draft.forgetPromptID();
+  }
+
   async function placeSuggestion(newText: string, newCursor: number): Promise<void> {
     draft.text = newText;
     await tick();
@@ -162,7 +169,7 @@
     bind:this={box}
     bind:value={draft.text}
     bind:focused={isFocused}
-    oninput={readCursor}
+    oninput={handleInput}
     onpaste={attachPasted}
     onkeydown={handleKey}></textarea>
   <div class="actions">
