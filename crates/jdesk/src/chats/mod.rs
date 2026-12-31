@@ -50,7 +50,7 @@ const STOP_LIMIT: Duration = Duration::from_secs(8);
 const EXIT_LIMIT: Duration = Duration::from_secs(1);
 /// How often the helper tries to end the agents of an earlier run.
 const SWEEPS_AT_START: usize = 3;
-const PAUSE_BETWEEN_SWEEPS: Duration = Duration::from_secs(1);
+const PAUSE_BETWEEN_SWEEPS: Duration = Duration::from_millis(500);
 /// What the user reads on a chat whose task has panicked.
 const PANIC_REASON: &str =
     "jdesk had a fault in this chat, so it stopped the agent. The next prompt starts it again.";
@@ -400,14 +400,16 @@ impl Chats {
     /// Ends the agents that an earlier run left. Call it before the first chat starts: process numbers begin again
     /// with each run, so the next start of a chat needs the name of a scope that is left.
     pub async fn end_agents_left_running(&self) {
-        for _ in 0..SWEEPS_AT_START {
+        for sweep in 0..SWEEPS_AT_START {
+            if sweep > 0 {
+                tokio::time::sleep(PAUSE_BETWEEN_SWEEPS).await;
+            }
             if self.end_scopes().await {
                 return;
             }
-            tokio::time::sleep(PAUSE_BETWEEN_SWEEPS).await;
         }
         let log = &self.services.log;
-        log.error("agents of an earlier run are still there, and their chats can't start");
+        log.error("agents of an earlier run may still be there, and their chats can't start then");
     }
 
     /// Ends the scope of every chat. Gives false when one may be left.
