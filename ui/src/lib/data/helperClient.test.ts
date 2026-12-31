@@ -62,7 +62,7 @@ function latestSocket(): TestSocket {
 async function connect(change = 10, runID = "run-1"): Promise<TestSocket> {
   const socket = latestSocket();
   socket.open();
-  await socket.answer("hello", { run_id: runID, change, methods: ["chat.archive"] });
+  await socket.answer("hello", { version: "1.2.3", run_id: runID, change, methods: ["chat.archive"] });
   return socket;
 }
 

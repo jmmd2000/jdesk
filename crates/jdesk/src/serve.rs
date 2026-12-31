@@ -239,7 +239,7 @@ pub async fn serve(config: Config) -> Result<(), HelperError> {
     let awake_task = tokio::spawn(windows.keep_awake(move || working.is_working()));
     log.info(&format!(
         "ready: version {}, address {}, artefacts on port {artefact_port}, data in {}",
-        env!("CARGO_PKG_VERSION"),
+        env!("JDESK_VERSION"),
         api::address(port),
         folder.root().display()
     ));

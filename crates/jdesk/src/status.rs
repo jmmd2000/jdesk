@@ -110,7 +110,7 @@ impl Status {
         let backup = backups.state(reader)?;
 
         Ok(Status {
-            version: env!("CARGO_PKG_VERSION").to_string(),
+            version: env!("JDESK_VERSION").to_string(),
             address,
             data_folder: folder.root().display().to_string(),
             running_since: reader.meta_time(MetaKey::RunningSince)?,

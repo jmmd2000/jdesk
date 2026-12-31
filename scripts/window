@@ -24,12 +24,15 @@ windows_folder() {
 repo=$(cd "$(dirname "$0")/.." && pwd)
 cargo="$(windows_folder UserProfile)/.cargo/bin/cargo.exe"
 [ -x "$cargo" ] || fail "Rust is not installed in Windows. See docs/system/operations.md."
-folder="$(windows_folder LocalApplicationData)/jdesk-window-build"
+build_folder="$(windows_folder LocalApplicationData)/jdesk-window-build"
+folder="$build_folder/desktop"
 
 copy_sources() {
   mkdir -p "$folder"
   # Compares the contents, because a changed file can have the same size and time. It then gets the time of the copy,
   # so that cargo builds it again.
+  # The window takes its version from this file, in the folder above its own.
+  cp "$repo/package.json" "$build_folder/"
   rsync --recursive --checksum --delete --exclude /target --exclude /gen "$repo/desktop/" "$folder/"
   cd "$folder"
 }

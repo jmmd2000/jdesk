@@ -52,7 +52,7 @@ use crate::status::Status;
 #[derive(Parser)]
 #[command(
     name = "jdesk",
-    version,
+    version = env!("JDESK_VERSION"),
     about = "One desktop app for Claude Code, Codex and Antigravity"
 )]
 struct Cli {

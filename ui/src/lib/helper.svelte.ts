@@ -48,6 +48,10 @@ export const helper = {
     watchStatus();
     return client.summariesVersion;
   },
+  get version() {
+    watchStatus();
+    return client.version;
+  },
   offers(feature: Feature): boolean {
     watchStatus();
     return client.offers(feature);

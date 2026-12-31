@@ -4,7 +4,6 @@
 [package]
 name = "jdesk-window"
 description = "jdesk in a window of its own"
-version = "0.1.0"
 edition = "2024"
 rust-version = "1.94"
 license = "MIT"

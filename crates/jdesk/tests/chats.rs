@@ -59,7 +59,7 @@ fn a_reply_arrives_word_by_word_and_is_kept() {
     let usage = &desk.rows(&id, "usage")[0];
     assert_eq!(usage["tokens"]["total"]["totalTokens"], 12);
     let segment = &desk.listed("segment")[0];
-    assert_eq!(segment["adapter_version"], "0.1.0");
+    assert_eq!(segment["adapter_version"], "0.0.0");
     assert!(
         segment["session_id"]
             .as_str()

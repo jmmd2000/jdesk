@@ -14,7 +14,7 @@ These docs describe the commit before the one that last changed them (2026-12-31
 | Fact                 | Value                                                                                                                           |
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
 | Repo                 | Default branch `main`                                                                                                           |
-| Version              | `package.json` at the root, `Cargo.toml` at the root and `desktop/Cargo.toml`                                                   |
+| Version              | `package.json` at the root, for the helper and the window too. The crates have none of their own                                |
 | Language and runtime | Rust 1.97 for the helper. TypeScript on Node 26 for the tooling                                                                 |
 | Frameworks           | Axum for the API. SvelteKit 2 with the static adapter, Svelte 5. Tauri 2 for the window                                         |
 | Database             | SQLite, 32 migrations                                                                                                           |

@@ -105,7 +105,7 @@ The [window](window.md) is a Windows program with an installer. To build it you 
 make install WINDOW=yes
 ```
 
-This builds the installer after the helper is in place, and starts it. `pnpm build:window` only builds it and prints where it is. The build copies `desktop/` to `%LOCALAPPDATA%\jdesk-window-build` and works there. On its first run, Tauri downloads the installer maker NSIS to `%LOCALAPPDATA%\tauri`.
+This builds the installer after the helper is in place, and starts it. `pnpm build:window` only builds it and prints where it is. The build copies `desktop/` and `package.json` to `%LOCALAPPDATA%\jdesk-window-build` and works there. On its first run, Tauri downloads the installer maker NSIS to `%LOCALAPPDATA%\tauri`.
 
 - The installer is for the current Windows user, and needs no administrator.
 - It is not signed. Windows SmartScreen can warn that the publisher is unknown. "More info" then "Run anyway" starts it.

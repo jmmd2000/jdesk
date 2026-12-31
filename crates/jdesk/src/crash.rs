@@ -15,7 +15,7 @@ pub fn record_panics_in(directory: PathBuf) {
             .map(|location| format!("{}:{}", location.file(), location.line()));
         let record = serde_json::json!({
             "at": clock::now_text(),
-            "version": env!("CARGO_PKG_VERSION"),
+            "version": env!("JDESK_VERSION"),
             "message": details.payload_as_str(),
             "place": place,
         });

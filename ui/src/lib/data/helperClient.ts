@@ -61,6 +61,7 @@ export class HelperClient {
 
   /** The run of the helper that the rows came from. */
   private runID: string | null = null;
+  private helperVersion: string | null = null;
   /** The methods that the helper answers. */
   private methods: ReadonlySet<string> = new Set();
   private hasChatList = false;
@@ -113,6 +114,11 @@ export class HelperClient {
   /** The same for the summaries that are being written. */
   get summariesVersion(): number {
     return this.currentStatus === "ready" ? this.connectionCount + this.summaryNews : 0;
+  }
+
+  /** The version of jdesk. Null until the helper has answered once. */
+  get version(): string | null {
+    return this.helperVersion;
   }
 
   /** Whether the helper has this part. False until it has answered once. */
@@ -250,6 +256,7 @@ export class HelperClient {
     try {
       const hello = await this.greet();
       if (!hello) return;
+      this.helperVersion = hello.version;
       this.methods = new Set(hello.methods);
       this.listeners.notify();
       // An older database can have been put back while the helper was stopped, so nothing held from another run can be trusted.

@@ -429,7 +429,7 @@ async fn hello(
         .map_err(|error| failed(api, &error))?;
     Ok(HelloReply {
         api_version: API_VERSION,
-        version: env!("CARGO_PKG_VERSION").to_string(),
+        version: env!("JDESK_VERSION").to_string(),
         run_id: api.run_id.clone(),
         change,
         methods: METHODS.map(str::to_string).to_vec(),

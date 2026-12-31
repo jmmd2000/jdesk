@@ -84,7 +84,7 @@ fn initialize(params: &Value) -> Value {
     json!({
         "protocolVersion": wanted.unwrap_or(&VERSIONS[VERSIONS.len() - 1]),
         "capabilities": { "tools": {} },
-        "serverInfo": { "name": SERVER_NAME, "version": env!("CARGO_PKG_VERSION") },
+        "serverInfo": { "name": SERVER_NAME, "version": env!("JDESK_VERSION") },
     })
 }
 

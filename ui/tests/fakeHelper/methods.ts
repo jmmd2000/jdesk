@@ -347,6 +347,6 @@ export type AnyHandler = (params: unknown) => object | Promise<object>;
 export function fakeMethods(record: FakeRecord, turns: FakeTurns, artefactServer: ArtefactServer, news: News): Map<string, AnyHandler> {
   const methods = { ...builtMethods(record, turns, artefactServer), ...partMethods(record, turns, news) };
   const names = ["hello", ...Object.keys(methods)];
-  const hello = (): Methods["hello"]["result"] => ({ api_version: API_VERSION, version: "0.0.0", run_id: runID, change: record.change, methods: names });
+  const hello = (): Methods["hello"]["result"] => ({ api_version: API_VERSION, version: "1.2.3", run_id: runID, change: record.change, methods: names });
   return new Map(Object.entries({ hello, ...methods }) as [string, AnyHandler][]);
 }

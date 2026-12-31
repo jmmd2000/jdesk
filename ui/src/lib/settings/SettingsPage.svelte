@@ -75,6 +75,7 @@
       <SummariesSection chosen={saved.settings.summaries} />
       <BackupsSection chosen={saved.settings.backup} backup={saved.backup} />
       {#if !screen.isPhone}<SettingsSection title="Shortcuts"><ShortcutList /></SettingsSection>{/if}
+      <SettingsSection title="About"><SettingRow label="Version">{helper.version}</SettingRow></SettingsSection>
     {/if}
   </div>
 </div>
