@@ -66,7 +66,7 @@ export class FakeTurns {
     if (this.submitted.has(promptID)) return;
     this.submitted.set(promptID, chatID);
     const { queue } = this.record.findChat(chatID);
-    this.record.updateChat(chatID, { queue: [...queue, { id: promptID, text, attachments }], last_activity_at: Date.now() });
+    this.record.updateChat(chatID, { queue: [...queue, { id: promptID, text, attachments, goes_in: false }], last_activity_at: Date.now() });
     this.sendNext(chatID);
   }
 

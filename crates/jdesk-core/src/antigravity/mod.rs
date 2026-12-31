@@ -211,6 +211,18 @@ impl Agent for AntigravityAgent {
             .place(translated, line, sent)
     }
 
+    fn takes_messages(&self, initialized: &Value) -> bool {
+        self.standard.takes_messages(initialized)
+    }
+
+    fn turn_message(&self, session_id: &str, content: Vec<Value>) -> Option<(&'static str, Value)> {
+        self.standard.turn_message(session_id, content)
+    }
+
+    fn keeps_messages_for_requests(&self) -> bool {
+        self.standard.keeps_messages_for_requests()
+    }
+
     /// Antigravity starts no turn by itself. A prompt's turn stays open until its background commands have ended.
     fn ends_late_turn(&self, _line: &RawLine) -> bool {
         false

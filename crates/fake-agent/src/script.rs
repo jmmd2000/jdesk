@@ -34,6 +34,8 @@ pub struct Script {
     pub ignores_options: bool,
     /// The slash commands, which are sent once a session is open.
     pub commands: Option<Value>,
+    /// What becomes of a message for the turn that runs. An agent without it does not know the request.
+    pub messages: Option<Messages>,
     /// Goes on after its input is closed.
     #[serde(default)]
     pub ignores_closed_input: bool,
@@ -47,6 +49,13 @@ pub struct Script {
     pub prompts: BTreeMap<String, Vec<Step>>,
     /// What any other prompt does. With none, it is refused.
     pub other_prompts: Option<Vec<Step>>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Messages {
+    Taken,
+    Refused,
 }
 
 /// A session of another program. The cursor of a read is the number of updates that it has given.
@@ -111,6 +120,8 @@ pub enum Step {
     /// Waits for some milliseconds.
     Wait(u64),
     WaitForCancel,
+    /// Waits until the turn has been given a message.
+    WaitForMessage,
     /// Leaves a process running in the background for some seconds.
     LeaveRunning(u64),
     /// Replies to the prompt with this result.

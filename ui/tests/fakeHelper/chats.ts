@@ -577,7 +577,7 @@ export function saveChat(record: FakeRecord, chat: FakeChat, now: number): void 
   });
   const { agent, source = "live" } = chat.segments.at(-1) ?? { agent: null };
   const isIdle = chat.state === undefined;
-  const queue = (chat.queue ?? []).map((text, index) => ({ id: `${chat.id}-waiting-${index}`, text, attachments: [] }));
+  const queue = (chat.queue ?? []).map((text, index) => ({ id: `${chat.id}-waiting-${index}`, text, attachments: [], goes_in: false }));
   record.save({
     table: "chat",
     row: {

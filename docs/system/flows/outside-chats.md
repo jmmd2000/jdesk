@@ -110,6 +110,7 @@ flowchart TD
 - A prompt that the user sends is looked at before it is saved. When the session is open elsewhere, `chat.prompt` fails with `open_elsewhere` and the client keeps the text.
 - When the agent has to start for it, there is a second look once the agent is ready.
 - A prompt that waits in the queue is looked at when its turn comes. The queue is then held as `open_elsewhere`.
+- A message for the turn that runs is looked at before it is handed over. It waits in the queue when the session is open elsewhere.
 - The answer to a question that stands goes the same way. A summary asks for no look, because it is written from the record.
 
 **What is left.** A program that opens the session between the look and the prompt is not seen. For Claude that is the time of one short read. An `agy` that was started in another folder, and has the session open without naming it in its arguments, is not seen either. A change that adds no message, such as when another program shortens the history, does not start the agent again.

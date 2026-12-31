@@ -27,6 +27,7 @@ use crate::quota::MeterNews;
 use crate::record::Agent as AgentKind;
 use crate::settings::SharedMode;
 use crate::setup::SetupFiles;
+use crate::steering;
 use crate::trust::{RunKind, runs_in_toml};
 use crate::user_server::{UserServer, user_servers_in_toml};
 use calls::Calls;
@@ -211,6 +212,9 @@ impl Agent for CodexAgent {
     }
 
     fn translate(&self, line: &RawLine, sent: &SentRequests) -> Translated {
+        if let Some(answer) = steering::answer(line, sent) {
+            return answer;
+        }
         let translated = self
             .calls
             .lock()
@@ -221,6 +225,18 @@ impl Agent for CodexAgent {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .place(line, translated)
+    }
+
+    fn takes_messages(&self, initialized: &Value) -> bool {
+        steering::is_offered(initialized)
+    }
+
+    fn turn_message(&self, session_id: &str, content: Vec<Value>) -> Option<(&'static str, Value)> {
+        Some(steering::request(session_id, content))
+    }
+
+    fn keeps_messages_for_requests(&self) -> bool {
+        self.standard.keeps_messages_for_requests()
     }
 
     /// Codex starts no turn by itself. The end of a background command is an update to its old tool call.

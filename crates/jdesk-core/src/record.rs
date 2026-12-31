@@ -245,12 +245,14 @@ pub struct Project {
     pub extra: Map<String, Value>,
 }
 
-/// A prompt in a chat's queue. Its ID becomes the ID of the turn it starts.
+/// A prompt in a chat's queue. Its ID becomes the ID of the turn that it starts, if it starts one.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 pub struct WaitingPrompt {
     pub id: String,
     pub text: String,
     pub attachments: Vec<Attachment>,
+    /// The agent has it, and takes it into the turn that runs at its next step.
+    pub goes_in: bool,
 }
 
 /// What the chat does now. `approval` and `question` are a turn that waits for the user.
@@ -727,6 +729,8 @@ pub struct QueuedPrompt {
     pub text: String,
     /// The images and files to send with the prompt.
     pub attachments: Vec<Attachment>,
+    /// The agent has it, and takes it into the turn that runs at its next step.
+    pub goes_in: bool,
     pub created_at: i64,
     pub change: i64,
     pub extra: Map<String, Value>,

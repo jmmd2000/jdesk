@@ -3,6 +3,7 @@
 //! `step` takes a state, an event and the time, and gives a new state and the effects to carry out. It does no input or
 //! output and reads no clock.
 
+mod messages;
 mod rules;
 #[cfg(test)]
 mod tests;
@@ -53,6 +54,12 @@ pub struct Limits {
     /// other one with its name.
     #[serde(default)]
     pub allows_own_wait: bool,
+    /// Whether the agent takes a message into a turn that runs.
+    #[serde(default)]
+    pub takes_messages: bool,
+    /// See `Agent::keeps_messages_for_requests`.
+    #[serde(default)]
+    pub keeps_messages_for_requests: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -70,6 +77,9 @@ pub struct ChatState {
     /// The IDs of the prompts that wait to be sent, in order. The answers to standing questions come first, and are
     /// never held.
     pub queue: Vec<String>,
+    /// The prompts of the queue that were handed to the turn that runs, by ID. Each one stays in the queue until the agent
+    /// has surely taken it.
+    pub going_in: BTreeMap<String, GoingIn>,
     /// Set when prompts were waiting as a turn ended badly or the agent stopped. They then wait for the user.
     pub queue_held: Option<HoldReason>,
     /// The ID of the turn that writes a summary, until that turn opens.
@@ -104,6 +114,7 @@ impl ChatState {
                 .any(|id| !is_answer_prompt(id))
                 .then_some(reason),
             queue,
+            going_in: BTreeMap::new(),
             summary: None,
             handover: None,
             is_shared: false,
@@ -202,6 +213,36 @@ pub struct TurnState {
     pub last_update: SteadyTime,
     pub tools_running: BTreeMap<ToolKey, ToolRun>,
     pub stalled: bool,
+    /// The agent's ID of the message that it wrote last.
+    pub agent_message_id: Option<String>,
+}
+
+/// A prompt on its way into a turn.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GoingIn {
+    pub turn_id: String,
+    pub stage: Stage,
+    /// The agent takes it only once it has finished what it does, because a request was open.
+    pub waits_for_mark: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Stage {
+    /// The agent has not answered yet.
+    Asked,
+    /// The turn has ended and the agent has still not answered.
+    Overtaken {
+        since: SteadyTime,
+        /// Whether a turn that got the message has surely taken it.
+        ended_well: bool,
+    },
+    /// The agent has it, and takes it at its next step.
+    Accepted {
+        /// The message that the agent was writing then, or the first after that.
+        agent_message_id: Option<String>,
+        /// Whether something has ended since, so that what comes next is a new step.
+        has_step_ended: bool,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -287,6 +328,20 @@ pub enum Event {
     /// prompt is saved before `RequestAnswered` instead.
     PromptSubmitted {
         prompt_id: String,
+        /// Whether it is for the turn that runs, if the agent can take it.
+        #[serde(default)]
+        into_turn: bool,
+    },
+    /// The agent's answer to a message for the turn that runs.
+    MessageAnswered {
+        process: u32,
+        line: LinePlace,
+        prompt_id: String,
+        is_accepted: bool,
+    },
+    /// The message for the turn that runs was not handed to the agent.
+    MessageNotSent {
+        prompt_id: String,
     },
     /// The agent was to write a summary of the chat, in a turn with this ID. Only a trace from before migration 27 has
     /// this event, and one from before migration 25 has it by the other name.
@@ -323,7 +378,8 @@ impl Event {
             Event::Update { line, .. }
             | Event::RequestReceived { line, .. }
             | Event::TurnEnded { line, .. }
-            | Event::LateTurnEnded { line, .. } => Some(line),
+            | Event::LateTurnEnded { line, .. }
+            | Event::MessageAnswered { line, .. } => Some(line),
             _ => None,
         }
     }
@@ -340,12 +396,14 @@ impl Event {
             | Event::Update { process, .. }
             | Event::RequestReceived { process, .. }
             | Event::TurnEnded { process, .. }
-            | Event::LateTurnEnded { process, .. } => Some(*process),
+            | Event::LateTurnEnded { process, .. }
+            | Event::MessageAnswered { process, .. } => Some(*process),
             Event::StartAsked(_)
             | Event::SleepAsked
             | Event::Tick
             | Event::HandoverReady { .. }
             | Event::PromptSubmitted { .. }
+            | Event::MessageNotSent { .. }
             | Event::SummaryAsked { .. }
             | Event::QueueReleased
             | Event::QueueHeld(_)
@@ -376,6 +434,10 @@ pub enum Effect {
         turn_id: String,
         /// What goes in front of the prompt.
         handover: Option<String>,
+    },
+    /// Hands a waiting prompt to the turn that runs. `MessageAnswered` or `MessageNotSent` follows.
+    SendIntoTurn {
+        prompt_id: String,
     },
     SendCancel,
     SendAnswer {

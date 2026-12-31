@@ -418,8 +418,13 @@ impl Chats {
             self.services.places.give_back(&chat_id);
             return Err(error);
         }
-        self.ask(&chat_id, |reply| Request::Prompt { prompt, reply })
-            .await?;
+        let into_turn = false;
+        self.ask(&chat_id, |reply| Request::Prompt {
+            prompt,
+            into_turn,
+            reply,
+        })
+        .await?;
         Ok(chat_id)
     }
 
@@ -482,11 +487,21 @@ impl Chats {
         Ok(())
     }
 
-    /// Sends a prompt, or puts it in the queue of a chat that is busy. It wakes a chat that sleeps.
-    pub async fn prompt(&self, chat_id: &str, prompt: NewPrompt) -> Result<(), ChatError> {
+    /// Sends a prompt, or puts it in the queue of a chat that is busy. It wakes a chat that sleeps. With `into_turn`, it goes
+    /// into the turn that runs, if the agent takes it.
+    pub async fn prompt(
+        &self,
+        chat_id: &str,
+        prompt: NewPrompt,
+        into_turn: bool,
+    ) -> Result<(), ChatError> {
         let prompt = prompt.check(&self.services.contents).await?;
-        self.ask(chat_id, |reply| Request::Prompt { prompt, reply })
-            .await
+        self.ask(chat_id, |reply| Request::Prompt {
+            prompt,
+            into_turn,
+            reply,
+        })
+        .await
     }
 
     pub async fn release_queue(&self, chat_id: &str) -> Result<(), ChatError> {

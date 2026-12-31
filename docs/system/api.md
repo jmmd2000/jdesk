@@ -53,7 +53,7 @@ The first message must be `hello`. After an error to it, the helper closes the s
 | `folder.trust`          | `folder`, `agent`, `listed`                                                                                 | Nothing                                                           |
 | `folder.files`          | `folder`                                                                                                    | `files`, `more`                                                   |
 | `chat.start`            | `folder`, `agent`, `text`, and optional `model`, `effort`, `mode`, `attachments`, `summary_id`, `prompt_id` | `chat_id`                                                         |
-| `chat.prompt`           | `chat_id`, `text`, and optional `attachments`, `prompt_id`                                                  | Nothing                                                           |
+| `chat.prompt`           | `chat_id`, `text`, and optional `attachments`, `prompt_id`, `into_turn`                                     | Nothing                                                           |
 | `chat.removePrompt`     | `chat_id`, `prompt_id`                                                                                      | Nothing                                                           |
 | `chat.releaseQueue`     | `chat_id`                                                                                                   | Nothing                                                           |
 | `chat.cancel`           | `chat_id`, `turn_id` or null                                                                                | Nothing                                                           |
@@ -118,7 +118,7 @@ The first message must be `hello`. After an error to it, the helper closes the s
 A method with nothing to tell replies with `{}`. What it did comes in `changed`. A method that fails has saved nothing.
 
 - **`chat.start`** takes a folder as a full path, or one that starts with `~`. With no `mode`, the chat gets the mode in which the agent asks before it acts. The reply does not wait for the agent. A start that fails later leaves its reason in `chat.last_error`. `summary_id` names a summary that goes to the agent in front of the first prompt.
-- **`chat.prompt`** puts the prompt in the queue. It goes out at once when the chat is free, and it wakes a chat that sleeps. In a chat whose queue is held it only waits.
+- **`chat.prompt`** puts the prompt in the queue. It goes out at once when the chat is free, and it wakes a chat that sleeps. In a chat whose queue is held it only waits. With `into_turn` it goes [into the turn that runs](chat-states.md#a-message-for-the-turn-that-runs), if the agent takes it.
 - **`prompt_id`** makes both safe to send again when the connection is lost before the reply. It is a UUID in lower case that the client makes, and it becomes the prompt's ID. A second `chat.prompt` with it changes nothing and gets `{}`. A second `chat.start` with it gives the first one's chat. An ID that a prompt of another chat has gets `bad_params`. A prompt that failed was not saved, so its ID can be used again.
 - **`chat.releaseQueue`** sends the prompts that are held, and wakes the chat for them.
 - **`chat.cancel`** names the turn, so a cancel that comes late can't hit the next one. A null `turn_id` cancels what a turn left running in the background, and stops the agent with it. It also closes a [question that stands](chat-states.md#requests). Work that has ended gets `not_running`.
@@ -142,7 +142,7 @@ A method with nothing to tell replies with `{}`. What it did comes in `changed`.
 
 ### The waiting prompts
 
-`chat.queue` in the chat's row is the only list of the prompts that wait. Each change to the queue sends the chat's row again. When a prompt is sent, the turn that opens has the prompt's ID.
+`chat.queue` in the chat's row is the only list of the prompts that wait. Each change to the queue sends the chat's row again. When a prompt is sent, the turn that opens has the prompt's ID. A prompt with `goes_in` is with the agent, which takes it into the turn that runs.
 
 ### Agents and their options
 

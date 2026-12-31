@@ -68,7 +68,8 @@ pub async fn call(api: &Api, request: &RequestMessage) -> Result<Value, ApiError
                 text: params.text,
                 attachments: params.attachments.unwrap_or_default(),
             };
-            chats.prompt(&params.chat_id, prompt).await
+            let into_turn = params.into_turn.unwrap_or(false);
+            chats.prompt(&params.chat_id, prompt, into_turn).await
         }
         ChatRemovePromptParams::NAME => {
             let params: ChatRemovePromptParams = params(request)?;

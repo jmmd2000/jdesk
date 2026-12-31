@@ -25,6 +25,7 @@ use crate::quota::MeterNews;
 use crate::record::Agent as AgentKind;
 use crate::settings::SharedMode;
 use crate::setup::SetupFiles;
+use crate::steering;
 use crate::trust::RunKind;
 use crate::user_server::UserServer;
 use subagents::Subagents;
@@ -186,12 +187,28 @@ impl Agent for ClaudeAgent {
     }
 
     fn translate(&self, line: &RawLine, sent: &SentRequests) -> Translated {
+        if let Some(answer) = steering::answer(line, sent) {
+            return answer;
+        }
         let translated = self
             .subagents
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .translate(line, sent);
         servers::add_states(line, translated)
+    }
+
+    fn takes_messages(&self, initialized: &Value) -> bool {
+        steering::is_offered(initialized)
+    }
+
+    fn turn_message(&self, session_id: &str, content: Vec<Value>) -> Option<(&'static str, Value)> {
+        Some(steering::request(session_id, content))
+    }
+
+    /// The adapter gives such a message to Claude for the time after its present work.
+    fn keeps_messages_for_requests(&self) -> bool {
+        true
     }
 
     /// The adapter gives the session's running total once Claude has finished a piece of work.

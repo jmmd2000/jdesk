@@ -398,7 +398,7 @@ export type ChatStartParams = {
 /** The chat's rows have gone out in a `changed` before this. */
 export type ChatStartReply = { chat_id: string };
 
-/** Sends a prompt. It waits in the queue while a turn runs, and it wakes a chat that sleeps. */
+/** Sends a prompt. It waits in the queue while a turn runs, unless it is for that turn, and it wakes a chat that sleeps. */
 export type ChatPromptParams = {
   chat_id: string;
   /** It may be empty for a prompt with an attachment. */
@@ -407,6 +407,8 @@ export type ChatPromptParams = {
   attachments?: Array<Attachment> | null;
   /** A UUID that the client makes, which becomes the prompt's ID. The same prompt sent again with it changes nothing. */
   prompt_id?: string | null;
+  /** Hands the prompt to the turn that runs. It waits in the queue when the agent can't take it. The default is false. */
+  into_turn?: boolean | null;
 };
 
 /** The reply to `POST /content`. */
@@ -1129,8 +1131,14 @@ export type Project = {
   extra: { [key in string]: JsonValue };
 };
 
-/** A prompt in a chat's queue. Its ID becomes the ID of the turn it starts. */
-export type WaitingPrompt = { id: string; text: string; attachments: Array<Attachment> };
+/** A prompt in a chat's queue. Its ID becomes the ID of the turn that it starts, if it starts one. */
+export type WaitingPrompt = {
+  id: string;
+  text: string;
+  attachments: Array<Attachment>;
+  /** The agent has it, and takes it into the turn that runs at its next step. */
+  goes_in: boolean;
+};
 
 /** What the chat does now. `approval` and `question` are a turn that waits for the user. */
 export type ChatStatus = "idle" | "working" | "stopping" | "approval" | "question";

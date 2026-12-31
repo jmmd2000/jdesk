@@ -5,7 +5,7 @@ use serde_json::json;
 
 use super::{
     Alert, CancelTarget, ChatState, Clocks, Effect, Event, Limits, Look, OpenRequest, Phase,
-    Refused, StartOptions, SteadyTime, Step, ToolRun, TurnState,
+    Refused, Stage, StartOptions, SteadyTime, Step, ToolRun, TurnState,
 };
 use crate::change::{
     ALLOWED_BY, Answer, Change, NewRequest, PromptEnd, RequestKind, SubagentChange, ToolCallChange,
@@ -61,11 +61,11 @@ pub fn step(
 }
 
 /// The chat in the middle of a step.
-struct Chat<'a> {
-    state: ChatState,
-    effects: Vec<Effect>,
-    now: Clocks,
-    limits: &'a Limits,
+pub(super) struct Chat<'a> {
+    pub(super) state: ChatState,
+    pub(super) effects: Vec<Effect>,
+    pub(super) now: Clocks,
+    pub(super) limits: &'a Limits,
 }
 
 impl Chat<'_> {
@@ -85,10 +85,16 @@ impl Chat<'_> {
             Event::SessionClear { .. } => self.session_clear(),
             Event::SessionTaken { .. } => self.session_taken(),
             Event::HandoverReady { text } => self.state.handover = Some(text),
-            Event::PromptSubmitted { prompt_id } => {
-                self.state.queue.push(prompt_id);
-                self.send_next_prompt();
-            }
+            Event::PromptSubmitted {
+                prompt_id,
+                into_turn,
+            } => self.prompt_submitted(prompt_id, into_turn),
+            Event::MessageAnswered {
+                prompt_id,
+                is_accepted,
+                ..
+            } => self.message_answered(&prompt_id, is_accepted),
+            Event::MessageNotSent { prompt_id } => self.message_answered(&prompt_id, false),
             Event::SummaryAsked { turn_id } => self.summary_asked(turn_id)?,
             Event::QueueReleased => {
                 self.state.queue_held = None;
@@ -208,6 +214,8 @@ impl Chat<'_> {
             changes.push(Change::TurnClosed(close));
             self.write(None, changes);
         }
+        let waits = self.keep_messages();
+        self.write(None, waits);
         self.state.turn = None;
         self.write(None, vec![Change::CutShort]);
         self.effects.push(Effect::EndScope {
@@ -229,18 +237,19 @@ impl Chat<'_> {
     // Prompts and turns
 
     /// A queue that is held already keeps its first reason.
-    fn hold_queue(&mut self, reason: HoldReason) {
+    pub(super) fn hold_queue(&mut self, reason: HoldReason) {
         if self.has_typed_prompts() {
             self.state.queue_held.get_or_insert(reason);
         }
     }
 
-    fn has_typed_prompts(&self) -> bool {
+    pub(super) fn has_typed_prompts(&self) -> bool {
         self.state.queue.iter().any(|id| !is_answer_prompt(id))
     }
 
     fn prompt_removed(&mut self, prompt_id: String) -> Result<(), Refused> {
-        if !self.state.queue.contains(&prompt_id) {
+        let is_going_in = self.state.going_in.contains_key(&prompt_id);
+        if is_going_in || !self.state.queue.contains(&prompt_id) {
             return Err(Refused::PromptNotQueued);
         }
         self.state.queue.retain(|queued| *queued != prompt_id);
@@ -274,7 +283,7 @@ impl Chat<'_> {
 
     /// Sends the first waiting prompt, if the chat is free to. One that the user typed takes the place of an answer to
     /// what stands.
-    fn send_next_prompt(&mut self) {
+    pub(super) fn send_next_prompt(&mut self) {
         let Some(is_answer) = self.state.queue.first().map(|id| is_answer_prompt(id)) else {
             return;
         };
@@ -286,6 +295,7 @@ impl Chat<'_> {
         let is_free = self.state.phase == Phase::Idle
             && !is_held
             && self.state.summary.is_none()
+            && self.state.going_in.is_empty()
             && self.state.open_requests.is_empty();
         if !is_free || !self.may_send() {
             return;
@@ -320,6 +330,7 @@ impl Chat<'_> {
             last_update: self.now.steady,
             tools_running: BTreeMap::new(),
             stalled: false,
+            agent_message_id: None,
         });
         self.state.phase = Phase::Running;
         self.write(line, vec![Change::TurnOpened(kind)]);
@@ -333,6 +344,8 @@ impl Chat<'_> {
     fn close_turn(&mut self, close: TurnClose, line: Option<&LinePlace>, news: Vec<Change>) {
         let status = close.status;
         let mut changes = news;
+        let ended_well = close.stop_reason.as_deref() == Some("end_turn");
+        changes.extend(self.settle_messages(status == TurnStatus::Ended && ended_well));
         changes.extend(self.cancel_open_requests());
         if status == TurnStatus::Cancelled {
             changes.extend(self.drop_standing_questions());
@@ -374,6 +387,10 @@ impl Chat<'_> {
             && changes.iter().any(|change| self.opens_late_turn(change))
         {
             self.open_late_turn(&line);
+        }
+
+        for change in &changes {
+            self.follow_step(change);
         }
 
         let mut changes = changes;
@@ -507,6 +524,7 @@ impl Chat<'_> {
 
     /// The agent may send its mark at the end of every turn. A turn that a prompt opened waits for the prompt's reply.
     fn late_turn_ended(&mut self) {
+        self.note_mark();
         if self.turn_kind() != Some(TurnKind::Late) {
             return;
         }
@@ -562,6 +580,7 @@ impl Chat<'_> {
         };
 
         if let Some(tool_call) = &request.tool_call {
+            self.follow_step(&Change::ToolCall(tool_call.clone()));
             self.follow_tool_call(tool_call);
         }
         let own_answer = self.own_answer(&request).filter(|_| can_wait);
@@ -793,6 +812,7 @@ impl Chat<'_> {
                 since,
             } if self.has_passed(CLOSED_INPUT_LIMIT, since) => self.clean_up(HoldReason::Cancelled),
             Phase::Running => self.tick_turn(),
+            Phase::Idle => self.give_up_on_answers(),
             _ => {}
         }
     }
@@ -822,6 +842,11 @@ impl Chat<'_> {
             Phase::Starting { since } => *since = Some(now),
             Phase::Stopping { since, .. } => *since = now,
             _ => {}
+        }
+        for message in self.state.going_in.values_mut() {
+            if let Stage::Overtaken { since, .. } = &mut message.stage {
+                *since = now;
+            }
         }
         if let Some(turn) = &mut self.state.turn {
             turn.last_update = now;
@@ -872,12 +897,12 @@ impl Chat<'_> {
         self.write(None, changes);
     }
 
-    fn has_passed(&self, limit: Duration, since: SteadyTime) -> bool {
+    pub(super) fn has_passed(&self, limit: Duration, since: SteadyTime) -> bool {
         self.now.steady.since(since) >= limit
     }
 
     /// Adds a write for the open turn. No changes make no write.
-    fn write(&mut self, line: Option<&LinePlace>, changes: Vec<Change>) {
+    pub(super) fn write(&mut self, line: Option<&LinePlace>, changes: Vec<Change>) {
         if changes.is_empty() {
             return;
         }

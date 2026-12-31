@@ -32,6 +32,7 @@ pub mod settings;
 pub mod setup;
 pub mod shared_server;
 pub mod standing_question;
+mod steering;
 pub mod subagent_tools;
 mod subagents;
 pub mod summary;

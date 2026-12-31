@@ -61,6 +61,7 @@ impl Home {
     fn write(&self, sessions: &[Value]) {
         let script = json!({
             "reads_sessions": ["claude", "codex"],
+            "messages": "taken",
             "sessions": sessions,
             "prompts": {
                 "And the other end?": [says("One metre."), ends()],
@@ -642,6 +643,37 @@ fn a_look_that_fails_holds_a_waiting_prompt_until_it_is_sent_again() {
     desk.client.result("chat.releaseQueue", release);
     wait_for_answer(&mut desk, &id, "Steep ones.");
     assert_eq!(home.texts("Pond").len(), 6);
+    desk.close();
+}
+
+#[test]
+fn a_message_goes_into_a_shared_turn_only_while_no_other_program_has_the_session() {
+    let home = Home::new();
+    home.write(&[session("claude", "Pond", &home.folder(), 3)]);
+    let mut desk = home.open();
+    refresh(&mut desk);
+    let id = open_chat_of(&mut desk, "Pond");
+    let into_turn = |desk: &mut Desk, text: &str| {
+        let prompt = json!({ "chat_id": id, "text": text, "into_turn": true });
+        desk.client.result("chat.prompt", prompt);
+    };
+    send(&mut desk, &id, "Slowly now.");
+    desk.wait_until(|desk| desk.messages(&id).len() == 4);
+    into_turn(&mut desk, "Is it cold?");
+    desk.wait_until(|desk| desk.trace_has(&id, "from_agent", "injected"));
+    home.set_open(&["Pond"]);
+    into_turn(&mut desk, "And the banks?");
+    let held = desk.wait_for_chat(&id, |chat| chat["queue_held"] == true);
+    assert_eq!(held["queue_held_reason"], "open_elsewhere");
+    assert_eq!(held["queue"].as_array().unwrap().len(), 1);
+    assert_eq!(held["queue"][0]["text"], "And the banks?");
+    assert_eq!(desk.messages(&id).last().unwrap(), "user: Is it cold?");
+
+    home.set_open(&[]);
+    let release = json!({ "chat_id": id });
+    desk.client.result("chat.releaseQueue", release);
+    wait_for_answer(&mut desk, &id, "Steep ones.");
+    assert_eq!(desk.messages(&id).len(), 7);
     desk.close();
 }
 

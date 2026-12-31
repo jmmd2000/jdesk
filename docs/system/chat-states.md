@@ -75,6 +75,36 @@ A turn is one of four kinds. A `prompt` turn starts when a prompt is sent. An `a
 - With no turn open, a message, a thought, a new tool call or a new subagent opens a late turn. Nothing else does. An update to a tool call belongs to a call from an earlier turn, and is written on that call's row.
 - A tool call still running when its turn ends is remembered, because a background command may end long after. It is forgotten when the scope stops being busy. After a cancel nothing is remembered: such a call is marked as cancelled.
 
+### A message for the turn that runs
+
+A prompt can be meant for the turn that runs. It goes in when the agent has a way to take it, which [Agents](agents.md#a-message-into-a-turn) tells for each. In every other case it waits in the queue like any other prompt.
+
+```mermaid
+stateDiagram-v2
+  [*] --> Queue: saved
+  Queue --> Asked: a turn runs and the agent takes messages
+  Asked --> Accepted: the agent has it
+  Asked --> Queue: refused, or not sent
+  Accepted --> Thread: the agent starts its next step, or the turn ends well
+  Accepted --> Queue: any other end of the turn, or the agent stops
+  Queue --> Thread: sent as a prompt of its own
+```
+
+The message stays in the queue until the agent has surely taken it, with `goes_in` set. So nothing that goes wrong before that can lose it, and nothing sends it twice.
+
+- **Accepted is not taken.** The agent takes the message at its next step. A turn that is cancelled before that leaves it out.
+- **The next step** is a message of the main agent with another ID, or whatever it does after one of its tool calls has ended. The message gets its place in the thread just before that. What a subagent does is no step.
+- **An open request.** An agent can keep a message that comes while a request waits until it has finished its present work. The next step then counts only after the agent's mark for the end of that work.
+- **The end of the turn.** With `end_turn`, the agent has taken what it accepted. After any other end the message stays in the queue, which is held or goes on by the rules above.
+- **A turn that ends before the agent has answered.** No prompt goes out until the answer is there. A message that was accepted belongs to the turn that has ended, and one that was refused is the next prompt. With no answer after 10 s the queue is held, because sending the message again could be a second time.
+- **A command.** A prompt that starts with `/` is never handed to a turn, because an agent knows a command only as the start of a prompt.
+- **A shared session** is looked at first. While another program has it open, the message waits.
+- **Taking it back.** A message that was handed over can't be removed from the queue.
+
+The message is a row like that of any prompt, with the ID of the prompt and `-message`. Its turn is the one that it went into. The lines of the trace and `PromptSubmitted` with `into_turn` are enough to make it again.
+
+### The end of a turn
+
 | End of a turn                                                        | Status      | Holds the queue |
 | -------------------------------------------------------------------- | ----------- | --------------- |
 | The reply to the prompt says `end_turn`                              | `ended`     | No              |

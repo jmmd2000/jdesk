@@ -19,8 +19,9 @@ pub struct KnownItems {
     pub own: BTreeMap<String, String>,
     /// The same of the turns that were read.
     pub read: BTreeMap<String, String>,
-    /// The prompts sent from jdesk whose turn did not end well. The history may have nothing after one.
-    pub cut_prompts: BTreeSet<String>,
+    /// The prompts sent from jdesk after which the history may have nothing: their turn did not end well, or it had another
+    /// one, which can come straight after.
+    pub bare_prompts: BTreeSet<String>,
     /// The prompt that was sent from jdesk last.
     pub newest_prompt: Option<String>,
     /// Whether the chat ends with a turn of jdesk's that did not end well.
@@ -129,7 +130,7 @@ impl Stretch {
         let Some(prompt) = self.prompt.as_deref().filter(|_| self.items.is_empty()) else {
             return false;
         };
-        known.cut_prompts.contains(prompt) || (follows_own && agent.marks_cancel(prompt))
+        known.bare_prompts.contains(prompt) || (follows_own && agent.marks_cancel(prompt))
     }
 
     fn has_any_of(&self, known: &BTreeMap<String, String>, ids: IDs) -> bool {
@@ -338,7 +339,7 @@ mod tests {
     #[test]
     fn a_cancelled_prompt_and_its_mark_are_left_out_and_the_same_words_with_an_answer_stay() {
         let known = KnownItems {
-            cut_prompts: BTreeSet::from(["Drain it.".to_string()]),
+            bare_prompts: BTreeSet::from(["Drain it.".to_string()]),
             ..KnownItems::default()
         };
         let mark = asks(Some("2"), "[Request interrupted by user]");
@@ -377,7 +378,7 @@ mod tests {
     #[test]
     fn a_cancelled_prompt_with_a_file_goes_by_what_was_typed() {
         let known = KnownItems {
-            cut_prompts: BTreeSet::from(["What is it called?".to_string()]),
+            bare_prompts: BTreeSet::from(["What is it called?".to_string()]),
             ..KnownItems::default()
         };
         let history = [

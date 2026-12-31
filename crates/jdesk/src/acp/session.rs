@@ -106,6 +106,7 @@ struct OpenedSession {
     /// Its config options, as the agent gives them.
     config: Value,
     is_new: bool,
+    takes_messages: bool,
 }
 
 /// Starts the agent, and tasks that carry what passes between it and the chat. All news of it comes through
@@ -301,6 +302,7 @@ async fn connect(
                 session_id,
                 config,
                 is_new,
+                takes_messages,
             } = match opened {
                 Ok(opened) => opened,
                 Err(AgentError::Closed) => return Ok(()),
@@ -315,6 +317,7 @@ async fn connect(
                 session_id,
                 answers,
                 option_ids: option_ids(&config),
+                takes_messages,
                 process_id,
                 _keep_open: keep_open,
             };
@@ -378,7 +381,7 @@ impl Start {
         &self,
         client: &ConnectionTo<AgentRole>,
     ) -> Result<OpenedSession, AgentError> {
-        let version = self.greet(client).await?;
+        let initialized = self.greet(client).await?;
 
         let mut segment_id = self.segment.id.clone();
         let earlier = match (&self.segment.session_id, &self.segment.fork_of) {
@@ -414,7 +417,7 @@ impl Start {
         };
         let mut fields = json!({
             "session_id": session_id,
-            "adapter_version": version,
+            "adapter_version": initialized["agentInfo"]["version"],
             "engine_version": self.engine_version,
         });
         if is_new {
@@ -432,18 +435,18 @@ impl Start {
             session_id,
             config,
             is_new,
+            takes_messages: self.agent.takes_messages(&initialized),
         })
     }
 
-    /// Says hello and gives the version of the agent's adapter.
-    async fn greet(&self, client: &ConnectionTo<AgentRole>) -> Result<Option<String>, AgentError> {
+    /// Says hello and gives the agent's reply to `initialize`.
+    async fn greet(&self, client: &ConnectionTo<AgentRole>) -> Result<Value, AgentError> {
         let reply = greet(self.agent.as_ref(), client).await?;
         let info = &reply["agentInfo"];
-        let version = info["version"].as_str();
-        if let (Some(name), Some(version)) = (info["name"].as_str(), version) {
+        if let (Some(name), Some(version)) = (info["name"].as_str(), info["version"].as_str()) {
             self.lines.set_adapter(format!("{name}@{version}"));
         }
-        Ok(version.map(str::to_string))
+        Ok(reply)
     }
 
     fn session_params(&self) -> Value {

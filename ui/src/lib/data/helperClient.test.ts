@@ -228,7 +228,7 @@ test("the agents, the plans, the settings and the summaries count as new when th
 
 describe("a chat with a new generation", () => {
   const gone = { method: "gone", params: { chat_id: "chat-1", generation: 1, change: 20 } };
-  const rebuiltChat = { table: "chat", row: { ...chat, change: 20, generation: 1, queue: [{ id: "prompt-1", text: "Then prune", attachments: [] }] } };
+  const rebuiltChat = { table: "chat", row: { ...chat, change: 20, generation: 1, queue: [{ id: "prompt-1", text: "Then prune", attachments: [], goes_in: false }] } };
   const rebuiltPage = { change: 20, rows: [{ table: "message", row: { ...message, id: "rebuilt", change: 19 } }], before: null };
   const listPage = { change: 20, rows: [rebuiltChat], next: null };
   const messageIDs = () => store.chatRows("chat-1").messages.map(row => row.id);

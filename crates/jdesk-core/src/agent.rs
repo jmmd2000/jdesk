@@ -85,6 +85,17 @@ pub trait Agent: Send + Sync {
     /// It must see each line once, in order, because a line may lean on an earlier one.
     fn translate(&self, line: &RawLine, sent: &SentRequests) -> Translated;
 
+    /// Whether the agent takes a message into a turn that runs, by its reply to `initialize`.
+    fn takes_messages(&self, initialized: &Value) -> bool;
+
+    /// The request that hands a message to the turn that runs, as its method and its params. `translate` reads the answer.
+    /// `None` for an agent that takes none.
+    fn turn_message(&self, session_id: &str, content: Vec<Value>) -> Option<(&'static str, Value)>;
+
+    /// Whether the agent keeps a message that comes while the user has a request to answer until it has finished what it
+    /// is doing. Otherwise it takes that one too at its next step.
+    fn keeps_messages_for_requests(&self) -> bool;
+
     /// Whether the line ends a turn that the agent started by itself.
     fn ends_late_turn(&self, line: &RawLine) -> bool;
 
@@ -240,6 +251,12 @@ pub enum Translated {
         changes: Vec<Change>,
         end: PromptEnd,
     },
+    /// The answer to a request that `Agent::turn_message` made.
+    MessageAnswered {
+        prompt_id: String,
+        /// Whether the turn gets the message.
+        is_accepted: bool,
+    },
 }
 
 /// Turns one line from the agent into events for the chat, and forgets the request it replies to.
@@ -304,6 +321,15 @@ pub fn read_line(
                 end,
             });
         }
+        Translated::MessageAnswered {
+            prompt_id,
+            is_accepted,
+        } => events.push(Event::MessageAnswered {
+            process,
+            line: place,
+            prompt_id,
+            is_accepted,
+        }),
     }
     if agent.ends_late_turn(line) {
         events.push(Event::LateTurnEnded {
@@ -432,6 +458,22 @@ impl Agent for StandardAgent {
 
     fn translate(&self, line: &RawLine, sent: &SentRequests) -> Translated {
         translate_standard(line, sent)
+    }
+
+    fn takes_messages(&self, _initialized: &Value) -> bool {
+        false
+    }
+
+    fn turn_message(
+        &self,
+        _session_id: &str,
+        _content: Vec<Value>,
+    ) -> Option<(&'static str, Value)> {
+        None
+    }
+
+    fn keeps_messages_for_requests(&self) -> bool {
+        false
     }
 
     fn ends_late_turn(&self, _line: &RawLine) -> bool {

@@ -23,8 +23,8 @@ test("the last message is the user's own with text, and one that waits comes bef
   );
   expect(lastMessage(chatRow(), sent)).toBe("Trim the lamp.");
   const queue = [
-    { id: "a", text: "Then the bell.", attachments: [] },
-    { id: "b", text: "", attachments: [] },
+    { id: "a", text: "Then the bell.", attachments: [], goes_in: false },
+    { id: "b", text: "", attachments: [], goes_in: false },
   ];
   expect(lastMessage(chatRow({ queue }), sent)).toBe("Then the bell.");
   expect(lastMessage(chatRow(), rows([]))).toBeNull();

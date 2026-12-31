@@ -76,6 +76,15 @@ pub enum Change {
     PromptRemoved {
         prompt_id: String,
     },
+    /// Whether the agent has a waiting prompt for the turn that runs.
+    PromptGoesIn {
+        prompt_id: String,
+        goes_in: bool,
+    },
+    /// The agent has taken the prompt into the turn, so it leaves the queue and stands in the thread.
+    PromptWentIn {
+        prompt_id: String,
+    },
     LastError(Option<String>),
     /// Marks every row of the chat that is still running as cut short.
     CutShort,

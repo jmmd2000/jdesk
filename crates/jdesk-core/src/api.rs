@@ -1029,7 +1029,7 @@ impl Method for ChatStartParams {
     type Reply = ChatStartReply;
 }
 
-/// Sends a prompt. It waits in the queue while a turn runs, and it wakes a chat that sleeps.
+/// Sends a prompt. It waits in the queue while a turn runs, unless it is for that turn, and it wakes a chat that sleeps.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(deny_unknown_fields)]
 pub struct ChatPromptParams {
@@ -1042,6 +1042,9 @@ pub struct ChatPromptParams {
     /// A UUID that the client makes, which becomes the prompt's ID. The same prompt sent again with it changes nothing.
     #[ts(optional = nullable)]
     pub prompt_id: Option<String>,
+    /// Hands the prompt to the turn that runs. It waits in the queue when the agent can't take it. The default is false.
+    #[ts(optional = nullable)]
+    pub into_turn: Option<bool>,
 }
 
 impl Method for ChatPromptParams {
