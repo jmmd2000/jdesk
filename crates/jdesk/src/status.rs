@@ -153,11 +153,6 @@ impl Status {
         })
     }
 
-    /// How many chats have a turn, a question or a background command under way.
-    pub fn working_chats(&self) -> usize {
-        self.chats.iter().filter(|chat| chat.is_working).count()
-    }
-
     /// Everything the user should act on. `now` is in UTC milliseconds.
     pub fn warnings(&self, now: i64) -> Vec<String> {
         let mut warnings = Vec::new();

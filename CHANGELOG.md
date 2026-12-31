@@ -1,5 +1,17 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- One installer for both sides. The window puts the helper in WSL by itself and shows each step. A newer installer updates both.
+- When something stops the setup, such as a missing Node, the page says what to do and tries again.
+- Uninstalling jdesk in Windows can remove it from WSL too. The chats and the backups stay.
+
+### Fixed
+
+- Alerts carry the name and the icon of jdesk again after an uninstall and a new install with the chats kept.
+
 ## [0.1.0] - 2026-12-31
 
 The first release.

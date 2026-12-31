@@ -4,6 +4,10 @@ How to try jdesk, and how to make the skills, instructions and MCP servers you h
 
 jdesk runs the CLIs you already use: Claude Code, Codex and Antigravity. It uses their sign-ins and their settings, and moves nothing. One of the three is enough to start, and one that you install later is found without a restart.
 
+## Installing
+
+To use jdesk, download one file and run it. [The README](../README.md#installing) has the steps. The rest of this page is for building it from the repo, and for sharing what your agents have.
+
 ## Requirements
 
 - Windows with WSL 2, with systemd turned on in WSL. `systemctl --user is-system-running` prints `running` when it is.
@@ -20,8 +24,6 @@ jdesk runs the CLIs you already use: Claude Code, Codex and Antigravity. It uses
 jdesk never starts a sign-in. When one has run out, the chat says so and names the command.
 
 ## Trying it without installing
-
-To install jdesk from a release, with no Rust and no repo, follow [the README](../README.md#installing). The steps here build it.
 
 This changes nothing outside the repo's folder and `~/.local/share/jdesk_dev`. From the repo root:
 
@@ -109,9 +111,9 @@ Add each server once, under "MCP servers" on the Settings page. jdesk hands each
 - A chat in a terminal has only the servers in that CLI's own config. To have a server there too, add it with the command in the table above.
 - Antigravity keeps a token that it is handed as plain text in its own database.
 
-## Installing it
+## Installing a build
 
-[The README](../README.md#installing) has the steps for a release. From the repo, `make install` builds the same thing and installs it. Both make a daily copy that starts when you open it. They add a user service and turn on linger, which starts your services when WSL starts. [Operations](system/operations.md#changes-to-the-pc) lists every change, and `jdesk uninstall` reverses them and keeps the chats.
+From the repo, `make install` builds the helper and installs it, as a release does. Both make a daily copy that starts when you open it. They add a user service and turn on linger, which starts your services when WSL starts. [Operations](system/operations.md#changes-to-the-pc) lists every change, and `jdesk uninstall` reverses them and keeps the chats.
 
 Name a backup folder on another physical disk from the one that holds WSL:
 

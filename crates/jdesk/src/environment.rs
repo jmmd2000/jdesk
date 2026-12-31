@@ -154,6 +154,12 @@ pub async fn read(shell: &Path, limit: Duration, last_good_file: &Path) -> (Envi
     )
 }
 
+/// The `PATH` of the login shell. `None` when the shell does not answer.
+pub async fn login_path(shell: &Path, limit: Duration) -> Option<String> {
+    let mut environment = ask_shell(shell, limit).await?;
+    environment.variables.remove("PATH")
+}
+
 async fn ask_shell(shell: &Path, limit: Duration) -> Option<Environment> {
     // A shell's start-up files can print anything, so the environment is read between two copies of a marker
     // that no start-up file could know.

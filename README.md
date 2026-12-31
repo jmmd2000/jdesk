@@ -22,7 +22,7 @@ What has not been tried on a PC yet is under [In progress](#in-progress).
 - **Alerts:** a Windows alert when a chat needs an answer, finishes, fails or stalls, unless it is on screen. They are off until you turn them on.
 - **Background:** one switch keeps jdesk running with no window open, from the Windows sign-in on. It is off until you turn it on.
 - **Awake:** the PC doesn't go to sleep by itself while a chat works.
-- **Window:** a Windows program that finds the helper, signs in and shows jdesk in a window of its own, with the number of chats that wait on its taskbar icon.
+- **Window:** a Windows program that puts the helper in WSL, keeps it up to date, signs in and shows jdesk in a window of its own, with the number of chats that wait on its taskbar icon.
 - **MCP servers:** one list, added once, that every agent gets. No agent's own config is changed. A panel shows the servers of a chat, how often it has called each tool and in which turns. A server can have an image of your own.
 - **Settings:** the model, effort level and mode that new chats start with, the theme, and when a chat sleeps.
 - **Trusted folders:** a folder's hooks and MCP servers run only after a yes to the exact list.
@@ -35,7 +35,7 @@ What has not been tried on a PC yet is under [In progress](#in-progress).
 ## In progress
 
 - **Background:** with the switch on, a Windows task starts WSL and the helper at sign-in, with no terminal open. It has not been tried through a restart of Windows yet.
-- **Window's installer:** it is built, and has not been run in Windows yet.
+- **One installer:** its parts are tested, and it has not been run as a whole on a PC yet.
 
 ## Stack
 
@@ -54,9 +54,25 @@ You need:
 - At least one of Claude Code, Codex and Antigravity, inside WSL and signed in. jdesk runs the one that you installed. [Getting started](docs/getting-started.md#requirements) has the links.
 - About 600 MB of free disk space, for an install and for each update.
 
-### The helper, in WSL
+Download `jdesk-window-x64-setup.exe` from the [latest release](https://github.com/jmmd2000/jdesk/releases/latest) and run it. jdesk then opens, puts its helper in WSL and shows each step.
 
-Download the [latest release](https://github.com/jmmd2000/jdesk/releases/latest) in a WSL terminal and check it:
+- **The warning:** the installer is not signed, so Windows warns about it. The browser may say that the file isn't commonly downloaded: choose to keep it. At "Windows protected your PC", click "More info", then "Run anyway". When Smart App Control is on, Windows blocks the installer with no way past it. Use [jdesk in a browser](#without-the-window) then.
+- **In WSL** it adds the program, a user service, and linger, which starts your services when WSL starts. It fetches the adapters of Claude and Codex from npm, about 30 MB. [Operations](docs/system/operations.md#changes-to-the-pc) lists every change.
+- **When something is missing,** such as Node, the page says what to do. "Try again" goes on from there.
+- **Backups** stay on the same disk as the chats until you choose a folder on the Settings page. Choose one on another physical disk.
+- **With no window open** WSL stops after a while, and the chats with it. For chats that go on, turn on "Keep jdesk running in the background" on the Settings page.
+
+### Updating
+
+Run the newer `jdesk-window-x64-setup.exe`. When Windows asks whether to uninstall the old version first, either answer works. jdesk then updates the helper too. The chats stay, and the database is copied before anything else changes. While a chat is working the update waits, and you can open jdesk without it.
+
+### Uninstalling
+
+In Windows, open Settings, Apps, Installed apps, and uninstall jdesk. It asks whether to remove jdesk from WSL too. The chats and the backups stay in either case.
+
+### Without the window
+
+For jdesk in a browser only, install the helper from a WSL terminal:
 
 ```bash
 cd "$(mktemp -d)"
@@ -64,34 +80,15 @@ curl -fL --remote-name-all https://github.com/jmmd2000/jdesk/releases/latest/dow
 sha256sum -c jdesk-linux-x64.tar.gz.sha256 && tar -xzf jdesk-linux-x64.tar.gz
 ```
 
-Then install it. Name a backup folder on another physical disk from the one that holds WSL, and put that disk's drive letter in place of `X`:
-
 ```bash
 jdesk/install --backup 'X:\jdesk backup'
 ```
 
-- It fetches the adapters of Claude and Codex from npm, at the versions that the release was tested with. That downloads about 30 MB and takes about 100 MB on disk. An install with the same adapters doesn't fetch them again.
-- It prints what it changes on the PC, then changes it: a user service, and linger, which starts your services when WSL starts. In Windows it only makes the backup folder. [Operations](docs/system/operations.md#changes-to-the-pc) lists every change.
-- Chats run while the jdesk window or a WSL terminal is open. For chats that go on without them, turn on "Keep jdesk running in the background" on the Settings page.
-- Without `--backup`, the backups stay on the same disk as the chats. The Settings page can change the folder later.
-
-### The window, in Windows
-
-Download `jdesk-window-x64-setup.exe` from the [latest release](https://github.com/jmmd2000/jdesk/releases/latest) and run it.
-
-The installer is not signed, so Windows warns about it. The browser may say that the file isn't commonly downloaded: choose to keep it. At "Windows protected your PC", click "More info", then "Run anyway". When Smart App Control is on, Windows blocks the installer with no way past it. Use jdesk in a browser then.
-
-### Updating
-
-Do the same steps with the newer release. The chats stay, and the database is copied before anything else changes. The install refuses while a chat is working.
-
-### Uninstalling
+`X:\jdesk backup` is a folder on another physical disk from the one that holds WSL. You can leave `--backup` out and choose a folder later. The same steps with a newer release update it. To remove it:
 
 ```bash
 ~/.local/bin/jdesk uninstall
 ```
-
-This reverses the changes and keeps the chats and the backups. Remove the window in Windows, under Settings, Apps, Installed apps.
 
 ## Opening
 
