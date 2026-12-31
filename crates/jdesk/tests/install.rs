@@ -326,6 +326,42 @@ fn a_failed_start_prints_the_way_back_and_a_retry_keeps_it() {
 }
 
 #[test]
+fn make_passes_the_backup_folder_on_as_it_was_typed() {
+    let computer = Computer::new();
+    // One line for each argument.
+    let print_arguments = r#"printf '%s\n' "$@" > "$ROOT/arguments""#;
+    for name in ["pnpm", "cargo"] {
+        write_program(
+            &computer.path("commands").join(name),
+            format!("#!/bin/sh\n{print_arguments}"),
+        );
+    }
+    let install = |settings: &[&str]| {
+        let output = Command::new("/usr/bin/make")
+            .current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."))
+            .arg("install")
+            .args(settings)
+            .env_clear()
+            .env("ROOT", computer.root.path())
+            .env("HOME", computer.path("home"))
+            .env("PATH", computer.path("commands"))
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{}", error_text(&output));
+        computer.text("arguments")
+    };
+
+    for folder in [r"X:\a$b $(HOME) $$ `c`", r"X:\jdesk backup"] {
+        let arguments = install(&[&format!("BACKUP={folder}")]);
+        assert!(
+            arguments.ends_with(&format!("--backup\n{folder}\n")),
+            "{arguments}"
+        );
+    }
+    assert!(!install(&[]).contains("--backup"));
+}
+
+#[test]
 fn a_refused_backup_folder_changes_nothing() {
     let computer = Computer::new();
     fs::create_dir(computer.path("drive_d/photos")).unwrap();
