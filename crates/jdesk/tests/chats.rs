@@ -312,6 +312,35 @@ fn an_agent_that_crashes_in_a_turn_is_started_again_by_the_next_prompt() {
 }
 
 #[test]
+fn an_agent_is_ended_and_its_place_is_free_when_the_end_of_its_turn_can_not_be_saved() {
+    let mut desk = Desk::open();
+    let script = json!({ "prompts": {
+        "Fall over": [{ "leave_running": 600 }, says("Going"), { "wait": 1000 }, { "exit": 3 }],
+        "Go on": [says("Back."), ends()],
+    }});
+    let id = desk.start_chat(&script, "Fall over");
+    desk.wait_until(|desk| desk.messages(&id).len() == 2);
+    let refuse = "CREATE TRIGGER refuse BEFORE UPDATE ON turn WHEN NEW.status = 'cut_short'
+                  BEGIN SELECT RAISE(ABORT, 'refused'); END";
+    desk.database().execute_batch(refuse).unwrap();
+
+    desk.wait_until(|desk| desk.status().contains("Chats awake    0"));
+    assert_eq!(desk.scopes(), Vec::<String>::new());
+    assert_eq!(desk.processes(), Vec::<String>::new());
+
+    desk.database()
+        .execute_batch("DROP TRIGGER refuse")
+        .unwrap();
+    let params = json!({ "chat_id": id, "text": "Go on" });
+    desk.client.result("chat.prompt", params);
+    desk.wait_until(|desk| desk.messages(&id).len() == 4);
+    assert!(
+        desk.close_and_read_log()
+            .contains("could not save what a chat did")
+    );
+}
+
+#[test]
 fn a_start_that_fails_says_why_and_keeps_the_prompt() {
     for (script, reason) in [
         (

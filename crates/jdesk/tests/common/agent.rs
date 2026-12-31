@@ -10,6 +10,7 @@ use std::sync::OnceLock;
 use std::thread;
 use std::time::{Duration, Instant};
 
+use rusqlite::Connection;
 use serde_json::{Value, json};
 
 use crate::browser::{Client, Helper};
@@ -260,14 +261,24 @@ impl Desk {
     }
 
     /// Stops the helper and checks that nothing its chats started is left and that nothing went wrong unseen.
-    pub fn close(mut self) {
+    pub fn close(self) {
+        let log = self.close_and_read_log();
+        assert!(!log.contains(" error "), "{log}");
+    }
+
+    /// Does what `close` does, for a test that makes something go wrong. Gives the log.
+    pub fn close_and_read_log(mut self) -> String {
         if self.helper.process.is_some() {
             self.helper.stop();
         }
         assert_eq!(self.scopes(), Vec::<String>::new());
         assert_eq!(self.processes(), Vec::<String>::new());
-        let log = crate::common::log_text(&self.helper.data());
-        assert!(!log.contains(" error "), "{log}");
+        crate::common::log_text(&self.helper.data())
+    }
+
+    /// A connection to the helper's database beside its own, for a test that gets in its way.
+    pub fn database(&self) -> Connection {
+        Connection::open(self.helper.data().join("jdesk.sqlite")).unwrap()
     }
 }
 

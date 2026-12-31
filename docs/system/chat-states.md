@@ -53,6 +53,8 @@ The scope is the group of processes that the chat's agent started. It is busy wh
 
 **Clean-up** follows every way to `Asleep`. Each row of the chat still marked as running is marked as cut short, and each open request as cancelled. The scope is ended, by the number of the process it belongs to. Waiting prompts are held.
 
+When a write fails, the task ends the agent and gives the chat's place back all the same. The rows it could not write are put right when the helper next starts.
+
 ## Prompts and turns
 
 A turn is one of two kinds. A `prompt` turn starts when a prompt is sent. A `late` turn starts when the agent works by itself, as when a background command it waited for has finished.

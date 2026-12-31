@@ -984,6 +984,7 @@ dependencies = [
  "jdesk-store",
  "notify",
  "proptest",
+ "rusqlite",
  "serde",
  "serde_json",
  "sha2",

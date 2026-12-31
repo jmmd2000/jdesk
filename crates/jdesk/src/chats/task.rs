@@ -538,9 +538,11 @@ impl ChatTask {
             awake.lines.note(Direction::Helper, &line);
         }
 
-        for effect in step.effects {
+        let mut effects = step.effects.into_iter();
+        while let Some(effect) = effects.next() {
             if let Err(error) = self.carry_out(effect).await {
                 self.log_failure("save what a chat did", &error);
+                self.end_agent(effects).await;
                 self.give_up().await;
                 break;
             }
@@ -557,6 +559,21 @@ impl ChatTask {
             stall: self.services.stall,
             long_running: LONG_RUNNING,
             agent_marks_late_turn_end: agent.is_some_and(|agent| agent.marks_late_turn_end()),
+        }
+    }
+
+    /// Carries out those of a step's effects that end the agent and give the chat's place back.
+    /// After a write that failed, the others would act on what is not saved.
+    async fn end_agent(&mut self, effects: impl Iterator<Item = Effect>) {
+        for effect in effects {
+            let is_part_of_end = matches!(
+                effect,
+                Effect::CloseInput | Effect::EndScope { .. } | Effect::Report(_)
+            );
+            if is_part_of_end {
+                // The rows that can't be written now are put right when the helper next starts.
+                let _ = self.carry_out(effect).await;
+            }
         }
     }
 
