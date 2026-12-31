@@ -38,10 +38,11 @@ copy_sources() {
 }
 
 build() {
+  (cd "$repo" && node scripts/writeNotices.mjs window desktop/notices)
   copy_sources
   "$cargo" tauri --version > /dev/null 2>&1 || fail "The Tauri command line is not installed in Windows. See docs/system/operations.md."
   rm -rf target/release/bundle/nsis
-  "$cargo" tauri build --bundles nsis -- --locked
+  "$cargo" tauri build --bundles nsis --config tauri.bundle.json -- --locked
   installer=$(find "$folder/target/release/bundle/nsis" -name '*-setup.exe')
   [ -f "$installer" ] || fail "The build made no installer."
 }

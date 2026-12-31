@@ -151,6 +151,10 @@ Run these from the repo root. `make <name>` runs the same command. `make install
 
 jdesk is not deployed anywhere. A tag such as `v1.2.3` has GitHub Actions check it, build it and make a draft release. [Operations](docs/system/operations.md#making-a-release) has the steps.
 
+## Third-party licences
+
+Each release has the licences of the libraries in it, in `THIRD-PARTY-NOTICES.txt`.
+
 ## Docs
 
 - [Changelog](CHANGELOG.md): what each release adds and changes.

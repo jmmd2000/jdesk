@@ -2,6 +2,7 @@ node_modules/
 target/
 build/
 desktop/gen/
+desktop/notices/
 .svelte-kit/
 .env
 test-results/

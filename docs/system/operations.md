@@ -240,6 +240,16 @@ flowchart LR
 
 To make the archive on another Linux, run the steps of the job `linux` in that container.
 
+### Third-party notices
+
+The archive and the installer of the window each carry `THIRD-PARTY-NOTICES.txt`, with the licences of the libraries in them, and `RUST-LIBRARY-NOTICES.html`, which Rust ships for its standard library. The installer puts both beside the window's program. `scripts/writeNotices.mjs` makes them in each build, and they are not in git.
+
+- **Crates:** cargo-about 0.9.3 lists those of the target, without the ones that only a build or a test uses. `cargo install` puts it in `build/tools`. `packaging/notices/about.toml` has the licences that are accepted.
+- **Packages in the interface:** Vite lists those that are in the built files, the fonts among them.
+- **The rest:** `packaging/notices/helper` and `packaging/notices/window` have a text for each thing that no list has: the icons of the agents, SQLite and Microsoft's WebView2 loader. `packaging/notices/crates` has the texts that some crates leave out.
+
+The build stops when a library has no licence text, or a licence that is not accepted. Read that licence before you add it to the list. The release also stops when the archive or the installer lacks the notices.
+
 ## Updating an adapter
 
 ```bash

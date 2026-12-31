@@ -24,10 +24,14 @@ fi
 
 cp -r ui/build "$folder/interface"
 cp packaging/release/install LICENSE "$folder/"
+node scripts/writeNotices.mjs helper "$folder"
 # Only the list of the adapters goes in, with the version and the checksum of every package under them.
 pnpm --filter jdesk-adapters --config.inject-workspace-packages=true --lockfile-only deploy --prod "$folder/adapters"
 node --print 'require("./package.json").packageManager' > "$folder/adapters/package-manager"
 
 tar --create --gzip --owner=0 --group=0 --file "$release/$archive" --directory "$release" jdesk
+for notices in THIRD-PARTY-NOTICES.txt RUST-LIBRARY-NOTICES.html; do
+  tar --list --file "$release/$archive" "jdesk/$notices" > /dev/null
+done
 (cd "$release" && sha256sum "$archive" > "$archive.sha256")
 echo "The archive: $release/$archive, for libc $needed_libc or newer"
