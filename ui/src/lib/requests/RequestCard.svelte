@@ -1,0 +1,92 @@
+<script lang="ts">
+  import type { Snippet } from "svelte";
+  import { resolve } from "$app/paths";
+  import { chatPlace, chatTitle } from "$lib/chats/labels";
+  import { formatWhen } from "$lib/chats/times";
+  import { clock } from "$lib/clock.svelte";
+  import AgentMark from "$lib/components/AgentMark.svelte";
+  import AskFrame from "$lib/components/AskFrame.svelte";
+  import { helper } from "$lib/helper.svelte";
+  import type { ChatRow } from "$lib/messages/rows";
+
+  interface Props {
+    chat: ChatRow;
+    /** What the agent asks, in a sentence. */
+    sentence: string;
+    askedAt: number;
+    /** On the Desk the card names its chat. In a chat it stands out from the thread. */
+    isOnDesk: boolean;
+    problem: string | null;
+    children: Snippet;
+    footer: Snippet;
+  }
+
+  let { chat, sentence, askedAt, isOnDesk, problem, children, footer }: Props = $props();
+</script>
+
+<AskFrame label={isOnDesk ? chatTitle(chat) : sentence} isPlain={isOnDesk} {footer}>
+  {#snippet header()}
+    {#if isOnDesk}
+      {#if chat.agent}<AgentMark agent={chat.agent} />{/if}
+      <a href={resolve("/chat/[id]", { id: chat.id })}>{chatTitle(chat)}</a>
+      <span>{chatPlace(chat, helper.rows.findProject(chat.project_id))}</span>
+      <time datetime={new Date(askedAt).toISOString()}>{formatWhen(askedAt, clock.minute)}</time>
+    {:else}
+      <h3>{sentence}</h3>
+    {/if}
+  {/snippet}
+  {#if isOnDesk}<p class="sentence">{sentence}</p>{/if}
+  {@render children()}
+  {#if problem}<p role="alert">{problem}</p>{/if}
+</AskFrame>
+
+<style>
+  a,
+  span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  a {
+    font-weight: 600;
+    text-decoration: none;
+
+    &:hover {
+      text-decoration: underline;
+      text-underline-offset: 2px;
+    }
+  }
+
+  span {
+    flex: 0 1 auto;
+    color: var(--text-tertiary);
+  }
+
+  time {
+    flex: none;
+    margin-left: auto;
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    color: var(--text-tertiary);
+
+    @media (width < 720px) {
+      font-size: 13px;
+    }
+  }
+
+  .sentence {
+    margin-bottom: 8px;
+    font-size: 13px;
+    color: var(--text-secondary);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  [role="alert"] {
+    margin-top: 8px;
+    font-size: 13px;
+    font-weight: 500;
+  }
+</style>

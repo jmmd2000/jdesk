@@ -1,0 +1,36 @@
+<script lang="ts">
+  import type { Snippet } from "svelte";
+  import Clouds from "$lib/dither/Clouds.svelte";
+
+  /** The main area when no chat fills it: its content, with the clouds behind. */
+  let { children }: { children?: Snippet } = $props();
+</script>
+
+<div class="empty">
+  <div class="clouds"><Clouds /></div>
+  <div class="content">{@render children?.()}</div>
+</div>
+
+<style>
+  .empty {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    display: grid;
+  }
+
+  .clouds {
+    position: absolute;
+    inset: auto 0 0;
+    height: 56%;
+  }
+
+  .content {
+    position: relative;
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden auto;
+  }
+</style>

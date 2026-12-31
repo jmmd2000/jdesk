@@ -1,0 +1,392 @@
+//! The thread that writes the record, and the news it sends to every client.
+
+use std::sync::Arc;
+use std::sync::mpsc::{self, RecvTimeoutError};
+use std::time::{Duration, Instant};
+
+use jdesk_core::api::{Changed, HelperEvent, HelperMessage};
+use jdesk_core::change::RecordWrite;
+use jdesk_core::options::Offer;
+use jdesk_core::quota::MeterNews;
+use jdesk_core::record::{Agent, Patch};
+use jdesk_store::{
+    Applied, ContentStore, Database, FoundFile, NewIDs, RebuiltChat, RecordWriter, Repo,
+    StoreError, Written,
+};
+use tokio::sync::{broadcast, oneshot};
+use tokio::task::JoinHandle;
+
+use crate::clock;
+use crate::error::HelperError;
+use crate::log::Log;
+use crate::random;
+
+/// How many messages a client may be behind before it has to catch up with `changes.since`.
+const BROADCAST_ROOM: usize = 256;
+/// How long new text of a message waits before its row has it.
+const SAVE_TEXT_EVERY: Duration = Duration::from_millis(250);
+
+enum Command {
+    Write {
+        patches: Vec<Patch>,
+        reply: oneshot::Sender<Result<i64, StoreError>>,
+    },
+    Record {
+        writes: Vec<RecordWrite>,
+        at: i64,
+        reply: oneshot::Sender<Result<(), StoreError>>,
+    },
+    SaveUpload {
+        bytes: Vec<u8>,
+        reply: oneshot::Sender<Result<String, StoreError>>,
+    },
+    TrustFolder {
+        folder: String,
+        agent: Agent,
+        listed: String,
+        reply: oneshot::Sender<Result<(), StoreError>>,
+    },
+    SaveOffer {
+        agent: Agent,
+        offer: Offer,
+        reply: oneshot::Sender<Result<(), StoreError>>,
+    },
+    SaveMeters {
+        agent: Agent,
+        meters: Vec<MeterNews>,
+        reply: oneshot::Sender<Result<(), StoreError>>,
+    },
+    Project {
+        repo: Repo,
+        new_id: String,
+        reply: oneshot::Sender<Result<String, StoreError>>,
+    },
+    KeepVersion {
+        file: FoundFile,
+        ids: NewIDs,
+        reply: oneshot::Sender<Result<(), StoreError>>,
+    },
+    ReplaceChat {
+        rebuilt: RebuiltChat,
+        reply: oneshot::Sender<Result<(), StoreError>>,
+    },
+    DeleteChat {
+        chat_id: String,
+        reply: oneshot::Sender<Result<(), StoreError>>,
+    },
+    Stop,
+}
+
+/// What the thread owns.
+struct Work {
+    database: Database,
+    record: RecordWriter,
+    contents: Arc<ContentStore>,
+    log: Arc<Log>,
+    events: broadcast::Sender<Arc<HelperMessage>>,
+}
+
+/// Sends commands to the writer thread, which carries them out one at a time.
+#[derive(Clone)]
+pub struct Writer {
+    commands: mpsc::Sender<Command>,
+    events: broadcast::Sender<Arc<HelperMessage>>,
+}
+
+impl Writer {
+    /// Starts the thread. It gives the database back when it is told to stop.
+    pub fn start(
+        database: Database,
+        record: RecordWriter,
+        contents: Arc<ContentStore>,
+        log: Arc<Log>,
+    ) -> (Writer, JoinHandle<Database>) {
+        let (commands, received) = mpsc::channel();
+        let (events, _) = broadcast::channel(BROADCAST_ROOM);
+        let work = Work {
+            database,
+            record,
+            contents,
+            log,
+            events: events.clone(),
+        };
+        let thread = tokio::task::spawn_blocking(move || work.run(&received));
+        (Writer { commands, events }, thread)
+    }
+
+    /// Applies the patches as one write and returns its change number.
+    pub async fn write(&self, patches: Vec<Patch>) -> Result<i64, HelperError> {
+        let (reply, written) = oneshot::channel();
+        self.send(Command::Write { patches, reply })?;
+        let change = written.await.map_err(|_| HelperError::WriterStopped)??;
+        Ok(change)
+    }
+
+    /// Carries out a chat's own writes in order. New text of a message counts as written once the thread holds it.
+    /// `at` is the time in UTC milliseconds.
+    pub async fn record(&self, writes: Vec<RecordWrite>, at: i64) -> Result<(), HelperError> {
+        let (reply, written) = oneshot::channel();
+        self.send(Command::Record { writes, at, reply })?;
+        written.await.map_err(|_| HelperError::WriterStopped)??;
+        Ok(())
+    }
+
+    /// Keeps a file that a client uploaded and gives its hash.
+    pub async fn save_upload(&self, bytes: Vec<u8>) -> Result<String, HelperError> {
+        let (reply, saved) = oneshot::channel();
+        self.send(Command::SaveUpload { bytes, reply })?;
+        let hash = saved.await.map_err(|_| HelperError::WriterStopped)??;
+        Ok(hash)
+    }
+
+    /// Allows what the folder makes the agent run. `listed` is a hash of the list.
+    pub async fn trust_folder(
+        &self,
+        folder: String,
+        agent: Agent,
+        listed: String,
+    ) -> Result<(), HelperError> {
+        let (reply, saved) = oneshot::channel();
+        self.send(Command::TrustFolder {
+            folder,
+            agent,
+            listed,
+            reply,
+        })?;
+        saved.await.map_err(|_| HelperError::WriterStopped)??;
+        Ok(())
+    }
+
+    /// Keeps what an agent offers, and tells every client that `agents.list` is new.
+    pub async fn save_offer(&self, agent: Agent, offer: Offer) -> Result<(), HelperError> {
+        let (reply, saved) = oneshot::channel();
+        self.send(Command::SaveOffer {
+            agent,
+            offer,
+            reply,
+        })?;
+        saved.await.map_err(|_| HelperError::WriterStopped)??;
+        Ok(())
+    }
+
+    /// Keeps the figures of a plan that an agent gave outside any chat, and tells every client that they are new.
+    pub async fn save_meters(
+        &self,
+        agent: Agent,
+        meters: Vec<MeterNews>,
+    ) -> Result<(), HelperError> {
+        let (reply, saved) = oneshot::channel();
+        self.send(Command::SaveMeters {
+            agent,
+            meters,
+            reply,
+        })?;
+        saved.await.map_err(|_| HelperError::WriterStopped)??;
+        Ok(())
+    }
+
+    /// The ID of the repo's project, which is made when the repo is new.
+    pub async fn project_of(&self, repo: Repo) -> Result<String, HelperError> {
+        let new_id = random::uuid()?;
+        let (reply, found) = oneshot::channel();
+        self.send(Command::Project {
+            repo,
+            new_id,
+            reply,
+        })?;
+        let id = found.await.map_err(|_| HelperError::WriterStopped)??;
+        Ok(id)
+    }
+
+    /// Keeps the content of an artefact as a new version, unless it is that of the newest one.
+    pub async fn keep_version(&self, file: FoundFile) -> Result<(), HelperError> {
+        let ids = NewIDs {
+            artefact: random::uuid()?,
+            version: random::uuid()?,
+        };
+        let (reply, kept) = oneshot::channel();
+        self.send(Command::KeepVersion { file, ids, reply })?;
+        kept.await.map_err(|_| HelperError::WriterStopped)??;
+        Ok(())
+    }
+
+    /// Puts the rows of a rebuilt chat in the place of its old ones.
+    pub async fn replace_chat(&self, rebuilt: RebuiltChat) -> Result<(), HelperError> {
+        let (reply, replaced) = oneshot::channel();
+        self.send(Command::ReplaceChat { rebuilt, reply })?;
+        replaced.await.map_err(|_| HelperError::WriterStopped)??;
+        Ok(())
+    }
+
+    /// Deletes the rows of a chat and of the chats that its turns started.
+    pub async fn delete_chat(&self, chat_id: String) -> Result<(), HelperError> {
+        let (reply, deleted) = oneshot::channel();
+        self.send(Command::DeleteChat { chat_id, reply })?;
+        deleted.await.map_err(|_| HelperError::WriterStopped)??;
+        Ok(())
+    }
+
+    pub fn stop(&self) -> Result<(), HelperError> {
+        self.send(Command::Stop)
+    }
+
+    /// Everything the writer tells clients from now on, in the order it happened.
+    pub fn subscribe(&self) -> broadcast::Receiver<Arc<HelperMessage>> {
+        self.events.subscribe()
+    }
+
+    fn send(&self, command: Command) -> Result<(), HelperError> {
+        self.commands
+            .send(command)
+            .map_err(|_| HelperError::WriterStopped)
+    }
+}
+
+impl Work {
+    fn run(mut self, commands: &mpsc::Receiver<Command>) -> Database {
+        let mut text_saved_at = Instant::now();
+        loop {
+            let command = if self.record.has_unsaved_text() {
+                let wait = SAVE_TEXT_EVERY.saturating_sub(text_saved_at.elapsed());
+                match commands.recv_timeout(wait) {
+                    Ok(command) => Some(command),
+                    Err(RecvTimeoutError::Timeout) => None,
+                    Err(RecvTimeoutError::Disconnected) => break,
+                }
+            } else {
+                match commands.recv() {
+                    Ok(command) => Some(command),
+                    Err(mpsc::RecvError) => break,
+                }
+            };
+            match command {
+                Some(Command::Stop) => break,
+                Some(command) => self.carry_out(command),
+                None => {}
+            }
+            if text_saved_at.elapsed() >= SAVE_TEXT_EVERY {
+                self.save_text();
+                text_saved_at = Instant::now();
+            }
+        }
+        self.save_text();
+        self.database
+    }
+
+    fn carry_out(&mut self, command: Command) {
+        match command {
+            Command::Write { patches, reply } => {
+                let result = self.database.write(&patches).map(|written| {
+                    let change = written.change;
+                    self.announce(written);
+                    change
+                });
+                // The caller may have gone. The write stands either way.
+                let _ = reply.send(result);
+            }
+            Command::Record { writes, at, reply } => {
+                let result = self.record.apply(&mut self.database, writes, at);
+                let result = result.map(|applied| {
+                    for one in applied {
+                        match one {
+                            Applied::Written(written) => self.announce(written),
+                            Applied::Streamed(stream) => self.send(HelperEvent::Stream(stream)),
+                        }
+                    }
+                });
+                let _ = reply.send(result);
+            }
+            Command::SaveUpload { bytes, reply } => {
+                let at = clock::now_milliseconds();
+                let saved = self.contents.save_upload(&self.database, &bytes, at);
+                let _ = reply.send(saved);
+            }
+            Command::TrustFolder {
+                folder,
+                agent,
+                listed,
+                reply,
+            } => {
+                let at = clock::now_milliseconds();
+                let _ = reply.send(self.database.trust_folder(&folder, agent, &listed, at));
+            }
+            Command::SaveOffer {
+                agent,
+                offer,
+                reply,
+            } => {
+                let at = clock::now_milliseconds();
+                let saved = self.database.save_offer(agent, &offer, at);
+                if saved.is_ok() {
+                    self.send(HelperEvent::AgentsChanged);
+                }
+                let _ = reply.send(saved);
+            }
+            Command::SaveMeters {
+                agent,
+                meters,
+                reply,
+            } => {
+                let at = clock::now_milliseconds();
+                let saved = self.database.save_plan_meters(agent, &meters, at);
+                if saved.is_ok() {
+                    self.send(HelperEvent::QuotaChanged);
+                }
+                let _ = reply.send(saved);
+            }
+            Command::Project {
+                repo,
+                new_id,
+                reply,
+            } => {
+                let found = self.database.project_of(&repo, new_id);
+                let _ = reply.send(found.map(|(id, written)| {
+                    written.into_iter().for_each(|one| self.announce(one));
+                    id
+                }));
+            }
+            Command::KeepVersion { file, ids, reply } => {
+                let at = clock::now_milliseconds();
+                let kept = self.database.keep_version(&self.contents, &file, ids, at);
+                let _ = reply.send(kept.map(|written| {
+                    written.into_iter().for_each(|one| self.announce(one));
+                }));
+            }
+            Command::ReplaceChat { rebuilt, reply } => {
+                let replaced = self.database.replace_chat(&rebuilt);
+                let _ = reply.send(replaced.map(|written| self.announce(written)));
+            }
+            Command::DeleteChat { chat_id, reply } => {
+                let deleted = self.database.delete_chat(&chat_id);
+                let _ = reply.send(deleted.map(|written| self.announce(written)));
+            }
+            Command::Stop => {}
+        }
+    }
+
+    fn save_text(&mut self) {
+        match self.record.save_growing(&mut self.database) {
+            Ok(written) => written.into_iter().for_each(|one| self.announce(one)),
+            Err(error) => {
+                self.log
+                    .error(&format!("could not save the text of a message: {error}"));
+            }
+        }
+    }
+
+    /// `gone` goes first, so a client that drops a chat's rows does it before it gets the new ones.
+    fn announce(&self, written: Written) {
+        for gone in written.gone {
+            self.send(HelperEvent::Gone(gone));
+        }
+        self.send(HelperEvent::Changed(Changed {
+            change: written.change,
+            rows: written.rows,
+        }));
+    }
+
+    fn send(&self, event: HelperEvent) {
+        // Sending fails only when no client is connected.
+        let _ = self.events.send(Arc::new(HelperMessage::new(event)));
+    }
+}

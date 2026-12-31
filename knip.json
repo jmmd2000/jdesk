@@ -1,5 +1,12 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
+  "ignore": ["packaging/windows/*.js", "ui/src/lib/generated/api.ts"],
+  "ignoreWorkspaces": ["adapters"],
   "ignoreBinaries": ["rustfmt"],
-  "ignoreExportsUsedInFile": true
+  "ignoreExportsUsedInFile": true,
+  "workspaces": {
+    "ui": {
+      "entry": ["src/lib/messages/contract.ts"]
+    }
+  }
 }

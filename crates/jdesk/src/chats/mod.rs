@@ -1,0 +1,943 @@
+//! The supervisor of the chats: starts and wakes them, keeps to the limit on how many are awake, and passes on what
+//! the API asks of them.
+
+mod agents;
+mod beside;
+mod error;
+mod handover;
+mod offers;
+mod places;
+mod plan_check;
+mod prompt;
+mod quota_reply;
+mod rebuild;
+mod task;
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
+
+use futures_util::future::join_all;
+use jdesk_core::agent::Agent as AgentRules;
+use jdesk_core::api::{AgentChoice, ChatStartParams, FolderInspectReply, HandoverPreview};
+use jdesk_core::change::{Answer, RecordWrite};
+use jdesk_core::chat::{CancelTarget, Event, Refused};
+use jdesk_core::note::note_text;
+use jdesk_core::options::{ChosenOptions, Offer, OptionKind, stored_commands};
+use jdesk_core::record::{Agent, ChatStatus, HoldReason, Patch, Table};
+use jdesk_core::standing_question::{answer_prompt_id, answer_text};
+use jdesk_store::{ContentStore, DataFolder, ResumePoint};
+use serde_json::{Value, json};
+use tokio::sync::{Mutex as AsyncMutex, mpsc, oneshot};
+use tokio::task::JoinHandle;
+use tokio::time::MissedTickBehavior;
+
+use self::offers::Asked;
+use self::places::Places;
+use self::plan_check::PlanChecks;
+use self::prompt::Prompt;
+use self::task::{ChatTask, Reply, Request};
+use crate::acp::SideStart;
+use crate::clock;
+use crate::environment::Environment;
+use crate::error::HelperError;
+use crate::log::Log;
+use crate::projects;
+use crate::random;
+use crate::readers::Readers;
+use crate::scope::Scopes;
+use crate::skills;
+use crate::trust::{Inspection, Trust};
+use crate::writer::Writer;
+
+pub use self::agents::{Agents, InstalledAdapter};
+pub use self::error::ChatError;
+pub use self::handover::NewAgent;
+pub use self::places::AwakeChat;
+pub use self::prompt::NewPrompt;
+
+/// How many characters a title of the user's own may have.
+const LONGEST_TITLE: usize = 200;
+const TICK_EVERY: Duration = Duration::from_secs(1);
+/// How long the chats may take to save their turns when the helper stops.
+const STOP_LIMIT: Duration = Duration::from_secs(8);
+/// How much of that goes to the agents that exit by themselves once their scope is stopped.
+const EXIT_LIMIT: Duration = Duration::from_secs(1);
+/// How often the helper tries to end the agents of an earlier run.
+const SWEEPS_AT_START: usize = 3;
+const PAUSE_BETWEEN_SWEEPS: Duration = Duration::from_millis(500);
+/// What the user reads on a chat whose task has panicked.
+const PANIC_REASON: &str =
+    "jdesk had a fault in this chat, so it stopped the agent. The next prompt starts it again.";
+/// How many requests may wait for a chat that is in the middle of something.
+const REQUEST_ROOM: usize = 32;
+
+/// What each chat is started with.
+pub struct Settings {
+    pub readers: Arc<Readers>,
+    pub writer: Writer,
+    pub log: Arc<Log>,
+    pub data: DataFolder,
+    pub contents: Arc<ContentStore>,
+    pub environment: Environment,
+    /// The file with the variables of the open WSL session.
+    pub session_file: PathBuf,
+    pub agents: Agents,
+    pub scopes: Scopes,
+    pub live_limit: usize,
+    pub idle: Duration,
+    pub stall: Duration,
+}
+
+/// What the tasks of the chats share.
+pub struct Services {
+    readers: Arc<Readers>,
+    writer: Writer,
+    log: Arc<Log>,
+    data: DataFolder,
+    contents: Arc<ContentStore>,
+    environment: Environment,
+    session_file: PathBuf,
+    agents: Agents,
+    scopes: Scopes,
+    stall: Duration,
+    places: Arc<Places>,
+    trust: Trust,
+    asked: Asked,
+    plan_checks: PlanChecks,
+    /// How many agents have been started beside the chats. Each scope needs a name of its own.
+    side_agents: AtomicU32,
+}
+
+impl Services {
+    /// The chat that a prompt was sent to, whether the prompt still waits or not.
+    async fn chat_of_prompt(&self, prompt_id: &str) -> Result<Option<String>, HelperError> {
+        let id = prompt_id.to_string();
+        self.readers
+            .read(move |reader| reader.chat_of_prompt(&id))
+            .await
+    }
+
+    fn agent(&self, kind: Agent) -> Result<Arc<dyn AgentRules>, ChatError> {
+        let agent = self.agents.find(kind, &self.environment);
+        agent.ok_or(ChatError::AgentUnavailable(kind))
+    }
+
+    /// What the agent offered in its last session, or when it was asked with no chat. `None` before either.
+    /// `chosen` has what its last session used, unless the chat has gone on with another agent since.
+    async fn offer(&self, kind: Agent) -> Result<Option<Offer>, HelperError> {
+        let read = self
+            .readers
+            .read(move |reader| Ok((reader.last_session(kind)?, reader.offer(kind)?)));
+        let (last, offer) = read.await?;
+        let Some((segment, chat)) = last else {
+            return Ok(offer);
+        };
+        let chosen = if chat.agent == Some(kind) {
+            ChosenOptions {
+                model: chat.model,
+                effort: chat.effort,
+                mode: None,
+            }
+        } else {
+            ChosenOptions::default()
+        };
+        Ok(Some(Offer {
+            options: segment.options.unwrap_or_default(),
+            commands: segment.commands.unwrap_or_default(),
+            chosen,
+        }))
+    }
+
+    /// Fails for a chat that takes no prompt, and for an agent that is not there or has no such model.
+    async fn check_can_take_over(
+        &self,
+        chat: &ResumePoint,
+        to: &NewAgent,
+    ) -> Result<(), ChatError> {
+        if chat.chat.archived_at.is_some() {
+            return Err(ChatError::Archived);
+        }
+        self.agent(to.agent)?;
+        let (Some(model), Some(offer)) = (&to.model, self.offer(to.agent).await?) else {
+            return Ok(());
+        };
+        let models = &offer.options.models;
+        if models.iter().any(|choice| choice.value == *model) {
+            return Ok(());
+        }
+        Err(ChatError::NotOffered {
+            option: OptionKind::Model,
+            value: model.clone(),
+        })
+    }
+
+    /// What starts an agent that works for no chat. `name` is that of its place.
+    fn side_start(&self, agent: Arc<dyn AgentRules>, name: &str, folder: PathBuf) -> SideStart {
+        let number = self.side_agents.fetch_add(1, Ordering::Relaxed) + 1;
+        SideStart {
+            agent,
+            environment: self.environment.for_agent(&self.session_file),
+            folder,
+            scope: self.scopes.name(name, number),
+        }
+    }
+}
+
+type Tasks = Arc<Mutex<HashMap<String, mpsc::Sender<Request>>>>;
+
+pub struct Chats {
+    services: Arc<Services>,
+    idle: Duration,
+    /// One for each chat that has been asked for something since the helper started.
+    tasks: Tasks,
+    /// Held while a chat is made, so that a start and its repeat can't both make one.
+    starting: AsyncMutex<()>,
+}
+
+impl Chats {
+    pub fn new(settings: Settings) -> Chats {
+        let tasks = Tasks::default();
+        let to_ask = Arc::clone(&tasks);
+        let ask_to_sleep = move |chat_id: &str| {
+            let task = lock(&to_ask).get(chat_id).cloned();
+            task.is_some_and(|task| task.try_send(Request::Sleep).is_ok())
+        };
+        let trust = Trust::new(
+            Arc::clone(&settings.readers),
+            settings.writer.clone(),
+            settings.environment.home(),
+        );
+        let services = Services {
+            trust,
+            readers: settings.readers,
+            writer: settings.writer,
+            log: settings.log,
+            data: settings.data,
+            contents: settings.contents,
+            environment: settings.environment,
+            session_file: settings.session_file,
+            agents: settings.agents,
+            scopes: settings.scopes,
+            stall: settings.stall,
+            places: Arc::new(Places::new(
+                settings.live_limit,
+                Box::new(ask_to_sleep),
+                places::free_memory,
+            )),
+            asked: Asked::default(),
+            plan_checks: PlanChecks::default(),
+            side_agents: AtomicU32::new(0),
+        };
+        Chats {
+            services: Arc::new(services),
+            idle: settings.idle,
+            tasks,
+            starting: AsyncMutex::new(()),
+        }
+    }
+
+    /// Sends the tick to every chat that is awake, and puts the ones that have been idle for long to sleep.
+    pub async fn keep_time(self: Arc<Self>) {
+        let mut timer = tokio::time::interval(TICK_EVERY);
+        timer.set_missed_tick_behavior(MissedTickBehavior::Delay);
+        loop {
+            timer.tick().await;
+            self.services.places.sleep_idle(self.idle);
+            let awake = self.awake();
+            let tasks = lock(&self.tasks);
+            for chat in awake {
+                if let Some(task) = tasks.get(&chat.id) {
+                    // A chat with no room for it is busy, and gets the next one.
+                    let _ = task.try_send(Request::Tick);
+                }
+            }
+        }
+    }
+
+    pub fn awake(&self) -> Vec<AwakeChat> {
+        self.services.places.awake()
+    }
+
+    /// The full path of a folder that a client named.
+    pub fn folder(&self, path: &str) -> Result<PathBuf, ChatError> {
+        let expanded = self.services.environment.expand_home(path);
+        if !expanded.is_absolute() || !expanded.is_dir() {
+            return Err(ChatError::FolderMissing(expanded));
+        }
+        // Without a slash at the end, so that one folder has one path.
+        Ok(expanded.components().collect())
+    }
+
+    /// Lists what the folder would make the agent run without asking.
+    pub async fn inspect_folder(
+        &self,
+        folder: &str,
+        agent: Agent,
+    ) -> Result<FolderInspectReply, ChatError> {
+        let folder = self.folder(folder)?;
+        let agent = self.services.agent(agent)?;
+        let Inspection { runs, listed } = self.services.trust.inspect(agent, &folder).await?;
+        Ok(FolderInspectReply {
+            folder: folder.display().to_string(),
+            runs,
+            listed,
+        })
+    }
+
+    /// Allows the list that `listed` stands for.
+    pub async fn trust_folder(
+        &self,
+        folder: &str,
+        agent: Agent,
+        listed: &str,
+    ) -> Result<(), ChatError> {
+        let folder = self.folder(folder)?;
+        let agent = self.services.agent(agent)?;
+        if !self.services.trust.allow(agent, &folder, listed).await? {
+            return Err(ChatError::FolderChanged);
+        }
+        Ok(())
+    }
+
+    /// Makes a chat and sends its first prompt. Gives the chat's ID once the chat and the prompt are saved.
+    /// A start whose prompt was sent before gives the chat of that prompt.
+    pub async fn start(&self, params: ChatStartParams) -> Result<String, ChatError> {
+        let prompt = NewPrompt {
+            id: params.prompt_id.clone(),
+            text: params.text.clone(),
+            attachments: params.attachments.clone().unwrap_or_default(),
+        };
+        let prompt = prompt.check(&self.services.contents).await?;
+        let _starting = self.starting.lock().await;
+        if let Some(chat_id) = self.services.chat_of_prompt(&prompt.id).await? {
+            return Ok(chat_id);
+        }
+
+        let folder = self.folder(&params.folder)?;
+        let agent = self.services.agent(params.agent)?;
+        if !self.services.trust.allows(agent, &folder).await? {
+            return Err(ChatError::FolderNotTrusted);
+        }
+
+        let handover = match params.note_id.clone() {
+            Some(id) => Some(self.note_text(id).await?),
+            None => None,
+        };
+
+        let chat_id = random::uuid()?;
+        // The place comes first, because a chat that can't start is not saved.
+        self.services.places.take(&chat_id).await?;
+        let saved = self
+            .save_new_chat(&chat_id, &folder, &params, handover)
+            .await;
+        if let Err(error) = saved {
+            self.services.places.give_back(&chat_id);
+            return Err(error);
+        }
+        self.ask(&chat_id, |reply| Request::Prompt { prompt, reply })
+            .await?;
+        Ok(chat_id)
+    }
+
+    async fn note_text(&self, note_id: String) -> Result<String, ChatError> {
+        let readers = &self.services.readers;
+        let note = readers.read(move |reader| reader.note(&note_id)).await?;
+        Ok(note_text(&note.ok_or(ChatError::UnknownNote)?.raw))
+    }
+
+    /// Writes the rows of a chat and starts its task. `handover` goes to the agent in front of the first prompt.
+    async fn save_new_chat(
+        &self,
+        chat_id: &str,
+        folder: &Path,
+        params: &ChatStartParams,
+        handover: Option<String>,
+    ) -> Result<(), ChatError> {
+        let project_id = match projects::repo_of(folder).await {
+            Some(repo) => Some(self.services.writer.project_of(repo).await?),
+            None => None,
+        };
+        let segment_id = random::uuid()?;
+        let now = clock::now_milliseconds();
+        let chat = json!({
+            "project_id": project_id,
+            "folder": folder,
+            "origin": "jdesk",
+            "mode": params.mode,
+            "model": params.model,
+            "effort": params.effort,
+            "created_at": now,
+            "last_activity_at": now,
+        });
+        let segment = json!({
+            "chat_id": chat_id,
+            "position": 1,
+            "agent": params.agent,
+            "source": "live",
+            "started_at": now,
+            "handover_pending": handover.is_some(),
+            "handover_text": handover,
+        });
+        let rows = vec![
+            patch(Table::Chat, chat_id, chat),
+            patch(Table::Segment, &segment_id, segment),
+        ];
+        self.services.writer.write(rows).await?;
+        self.task(chat_id).await?;
+        Ok(())
+    }
+
+    /// Sends a prompt, or puts it in the queue of a chat that is busy. It wakes a chat that sleeps.
+    pub async fn prompt(&self, chat_id: &str, prompt: NewPrompt) -> Result<(), ChatError> {
+        let prompt = prompt.check(&self.services.contents).await?;
+        self.ask(chat_id, |reply| Request::Prompt { prompt, reply })
+            .await
+    }
+
+    pub async fn release_queue(&self, chat_id: &str) -> Result<(), ChatError> {
+        self.ask(chat_id, |reply| Request::ReleaseQueue { reply })
+            .await
+    }
+
+    /// Has the chat's agent write a note. It wakes a chat that sleeps.
+    pub async fn write_note(&self, chat_id: &str) -> Result<(), ChatError> {
+        self.ask(chat_id, |reply| Request::WriteNote { reply })
+            .await
+    }
+
+    /// What a handover to another agent would send. It changes nothing.
+    pub async fn preview_handover(
+        &self,
+        chat_id: &str,
+        to: &NewAgent,
+    ) -> Result<HandoverPreview, ChatError> {
+        let id = chat_id.to_string();
+        let readers = &self.services.readers;
+        let chat = readers.read(move |reader| reader.resume_point(&id)).await?;
+        let chat = chat.ok_or(ChatError::UnknownChat)?;
+        if chat.chat.state != ChatStatus::Idle {
+            return Err(ChatError::Working);
+        }
+        self.services.check_can_take_over(&chat, to).await?;
+        Ok(handover::preview(&self.services, &chat, to.agent).await?)
+    }
+
+    /// Goes on with another agent, which gets the text of the preview in front of the next prompt.
+    pub async fn hand_over(
+        &self,
+        chat_id: &str,
+        to: NewAgent,
+        preview_id: String,
+    ) -> Result<(), ChatError> {
+        self.ask(chat_id, |reply| Request::HandOver {
+            to,
+            preview_id,
+            reply,
+        })
+        .await
+    }
+
+    /// Makes the chat's rows again from its trace. An idle chat goes to sleep first.
+    pub async fn rebuild(&self, chat_id: &str) -> Result<(), ChatError> {
+        self.ask(chat_id, |reply| Request::Rebuild { reply }).await
+    }
+
+    /// Archives a chat or brings it back. Its agent is ended first.
+    pub async fn archive(&self, chat_id: &str, archived: bool) -> Result<(), ChatError> {
+        let _held = self.hold(&[chat_id.to_string()]).await?;
+        let archived_at = archived.then(clock::now_milliseconds);
+        let row = patch(Table::Chat, chat_id, json!({ "archived_at": archived_at }));
+        self.services.writer.write(vec![row]).await?;
+        Ok(())
+    }
+
+    /// Gives a chat a title of the user's own. One that is empty, or none, goes back to the agent's.
+    pub async fn rename(&self, chat_id: &str, title: Option<String>) -> Result<(), ChatError> {
+        let id = chat_id.to_string();
+        let resume = self
+            .services
+            .readers
+            .read(move |reader| reader.resume_point(&id))
+            .await?;
+        resume.ok_or(ChatError::UnknownChat)?;
+        let title: Option<String> =
+            title.map(|title| title.trim().chars().take(LONGEST_TITLE).collect());
+        let title = title.filter(|title| !title.is_empty());
+        let row = patch(Table::Chat, chat_id, json!({ "title_by_user": title }));
+        self.services.writer.write(vec![row]).await?;
+        Ok(())
+    }
+
+    /// Deletes a chat for good, with the chats that its turns started. Refused while one of them has work to do.
+    pub async fn delete(&self, chat_id: &str) -> Result<(), ChatError> {
+        let id = chat_id.to_string();
+        let readers = &self.services.readers;
+        let family = readers.read(move |reader| reader.family(&id)).await?;
+        if family.is_empty() {
+            return Err(ChatError::UnknownChat);
+        }
+        // What was asked of them meanwhile finds no chat once they are released.
+        let _held = self.hold(&family).await?;
+        self.services
+            .writer
+            .delete_chat(chat_id.to_string())
+            .await?;
+        for id in &family {
+            lock(&self.tasks).remove(id);
+            // The helper tries again at its next start.
+            if let Err(error) = self.services.data.delete_chat_files(id) {
+                let log = &self.services.log;
+                log.warn(&format!("could not delete the files of a chat: {error}"));
+            }
+        }
+        Ok(())
+    }
+
+    /// Puts the chats to sleep and keeps them from doing anything until the result is dropped. When one has work to do,
+    /// none is held.
+    async fn hold(&self, chat_ids: &[String]) -> Result<Vec<oneshot::Sender<()>>, ChatError> {
+        let mut held = Vec::new();
+        for id in chat_ids {
+            let (keep, release) = oneshot::channel();
+            self.ask(id, |reply| Request::Hold { reply, release })
+                .await?;
+            held.push(keep);
+        }
+        Ok(held)
+    }
+
+    /// Sets the chat's model, effort level or mode. A chat that sleeps gets it at its next start.
+    pub async fn set_option(
+        &self,
+        chat_id: &str,
+        option: OptionKind,
+        value: String,
+    ) -> Result<(), ChatError> {
+        self.ask(chat_id, |reply| Request::SetOption {
+            option,
+            value,
+            reply,
+        })
+        .await
+    }
+
+    /// Call it when a client asks for the figures of the plans. An agent that tells them only when it is asked, and whose
+    /// figures are old, is asked in the background. `quota_changed` tells every client once it has answered.
+    pub fn refresh_plans(&self) {
+        plan_check::when_asked(&self.services);
+    }
+
+    /// Every agent, with what its last session offered. One that has offered nothing yet is asked in the background, and
+    /// `agents_changed` tells every client once it has answered.
+    pub async fn agents(&self) -> Result<Vec<AgentChoice>, HelperError> {
+        let mut choices = Vec::new();
+        let mut unknown = Vec::new();
+        for kind in Agent::ALL {
+            let offer = self.services.offer(kind).await?;
+            let readers = &self.services.readers;
+            let plan = readers.read(move |reader| reader.plan(kind)).await?;
+            let agent = self.services.agent(kind).ok();
+            if offer.is_none() && agent.is_some() {
+                unknown.push(kind);
+            }
+            let offered = offer.unwrap_or_default();
+            let mut choice = AgentChoice {
+                agent: kind,
+                is_available: agent.is_some(),
+                plan,
+                options: offered.options,
+                commands: offered.commands,
+                model: offered.chosen.model,
+                effort: offered.chosen.effort,
+                mode: agent.map(|agent| agent.ask_first_mode().to_string()),
+            };
+            if let Ok(agent) = self.services.agent(kind) {
+                let home = self.services.environment.home();
+                skills::mark(&mut choice.commands, agent.as_ref(), home.as_deref());
+            }
+            choices.push(choice);
+        }
+        offers::ask_in_background(&self.services, unknown);
+        Ok(choices)
+    }
+
+    pub async fn remove_prompt(&self, chat_id: &str, prompt_id: String) -> Result<(), ChatError> {
+        self.send_event(chat_id, Event::PromptRemoved { prompt_id })
+            .await
+    }
+
+    /// Cancels the turn, or the work left in the background when `turn_id` is `None`.
+    pub async fn cancel(&self, chat_id: &str, turn_id: Option<String>) -> Result<(), ChatError> {
+        let target = turn_id.map_or(CancelTarget::BackgroundWork, CancelTarget::Turn);
+        self.send_event(chat_id, Event::CancelAsked(target)).await
+    }
+
+    /// Answers an approval or a question, which is a row of `table`. The first answer wins.
+    pub async fn answer(&self, table: Table, id: String, answer: Answer) -> Result<(), ChatError> {
+        let row_id = id.clone();
+        let request = self
+            .services
+            .readers
+            .read(move |reader| reader.agent_request(table, &row_id))
+            .await?
+            .ok_or(ChatError::UnknownRequest)?;
+        if request.answered_at.is_some() {
+            return Err(Refused::RequestNotOpen.into());
+        }
+        if let Answer::Chosen { option_id } = &answer {
+            let options = request.options.as_array();
+            let is_offered = options
+                .is_some_and(|options| options.iter().any(|one| one["optionId"] == *option_id));
+            if !is_offered {
+                return Err(ChatError::UnknownOption(option_id.clone()));
+            }
+        }
+        if let (Some(message), Answer::Filled { values }) = (&request.standing_message, &answer)
+            && let Some(text) = answer_text(message, &request.options, values)
+        {
+            let prompt = Prompt {
+                id: answer_prompt_id(&id),
+                text,
+                attachments: Vec::new(),
+            };
+            let answered = |reply| Request::AnswerWithPrompt {
+                question_id: id,
+                answer,
+                prompt,
+                reply,
+            };
+            return self.ask(&request.chat_id, answered).await;
+        }
+        // A standing question whose form was sent back empty is as good as declined.
+        let answer = match request.standing_message {
+            Some(_) => Answer::Declined,
+            None => answer,
+        };
+        let event = Event::RequestAnswered { row_id: id, answer };
+        self.send_event(&request.chat_id, event).await
+    }
+
+    /// Takes note that the user has seen the chat up to a change number. The number never goes down.
+    pub async fn mark_seen(&self, chat_id: &str, change: i64) -> Result<(), ChatError> {
+        let id = chat_id.to_string();
+        let (resume, newest) = self
+            .services
+            .readers
+            .read(move |reader| Ok((reader.resume_point(&id)?, reader.change()?)))
+            .await?;
+        let chat = resume.ok_or(ChatError::UnknownChat)?.chat;
+        let seen = change.min(newest);
+        if seen > chat.seen_change {
+            let row = patch(Table::Chat, chat_id, json!({ "seen_change": seen }));
+            self.services.writer.write(vec![row]).await?;
+        }
+        Ok(())
+    }
+
+    /// Ends every agent, starts no new one, and waits until each chat has saved that its turn was cut short.
+    /// What is not saved in time is put right when the helper next starts.
+    pub async fn stop(&self) {
+        self.services.places.close();
+        self.end_scopes().await;
+        let save = async {
+            // Most agents are gone now, and their chats hear what they said last before they hear of the exit.
+            let sleep = self.services.places.wait_until_all_sleep();
+            let _ = tokio::time::timeout(EXIT_LIMIT, sleep).await;
+            let ids: Vec<String> = lock(&self.tasks).keys().cloned().collect();
+            let finish = |id: String| async move {
+                let _ = self.ask(&id, |reply| Request::Finish { reply }).await;
+            };
+            join_all(ids.into_iter().map(finish)).await;
+        };
+        if tokio::time::timeout(STOP_LIMIT, save).await.is_err() {
+            let log = &self.services.log;
+            log.warn("stopped before every chat had saved its last turn");
+        }
+        // systemd may have made a scope after the first look.
+        self.end_scopes().await;
+    }
+
+    /// Ends the agents that an earlier run left. Call it before the first chat starts: process numbers begin again
+    /// with each run, so the next start of a chat needs the name of a scope that is left.
+    pub async fn end_agents_left_running(&self) {
+        for sweep in 0..SWEEPS_AT_START {
+            if sweep > 0 {
+                tokio::time::sleep(PAUSE_BETWEEN_SWEEPS).await;
+            }
+            if self.end_scopes().await {
+                return;
+            }
+        }
+        let log = &self.services.log;
+        log.error("agents of an earlier run may still be there, and their chats can't start then");
+    }
+
+    /// Goes over the slash commands that were stored, so a chat that sleeps also shows which are the user's own skills now.
+    /// An agent lists its commands again only when its session next opens.
+    pub async fn mark_stored_commands(&self) -> Result<(), HelperError> {
+        let read = self
+            .services
+            .readers
+            .read(|reader| reader.stored_commands());
+        let home = self.services.environment.home();
+        let mut patches = Vec::new();
+        for (segment_id, kind, stored) in read.await? {
+            let mut commands = stored_commands(&stored);
+            if let Ok(agent) = self.services.agent(kind) {
+                skills::mark(&mut commands, agent.as_ref(), home.as_deref());
+            }
+            let commands = json!(commands);
+            if commands != stored {
+                let fields = json!({ "commands": commands });
+                patches.push(patch(Table::Segment, &segment_id, fields));
+            }
+        }
+        if !patches.is_empty() {
+            self.services.writer.write(patches).await?;
+        }
+        Ok(())
+    }
+
+    /// Ends the scope of every chat. Gives false when one may be left.
+    async fn end_scopes(&self) -> bool {
+        let log = &self.services.log;
+        let ended = match self.services.scopes.end_all().await {
+            Ok(ended) => ended,
+            Err(error) => {
+                log.warn(&format!("could not look for agents left running: {error}"));
+                return false;
+            }
+        };
+        if ended.count > 0 {
+            log.info(&format!("ended the agents of {} chats", ended.count));
+        }
+        for error in &ended.errors {
+            log.warn(&format!("could not end an agent: {error}"));
+        }
+        ended.errors.is_empty()
+    }
+
+    async fn send_event(&self, chat_id: &str, event: Event) -> Result<(), ChatError> {
+        let event = Box::new(event);
+        self.ask(chat_id, |reply| Request::Event { event, reply })
+            .await
+    }
+
+    async fn ask(
+        &self,
+        chat_id: &str,
+        request: impl FnOnce(Reply) -> Request,
+    ) -> Result<(), ChatError> {
+        let task = self.task(chat_id).await?;
+        let (reply, answer) = oneshot::channel();
+        let stopped = || HelperError::Refused("the chat's task has stopped".to_string());
+        task.send(request(reply)).await.map_err(|_| stopped())?;
+        answer.await.map_err(|_| stopped())?
+    }
+
+    /// The task of a chat, which is started when the chat is first asked for something.
+    async fn task(&self, chat_id: &str) -> Result<mpsc::Sender<Request>, ChatError> {
+        if let Some(task) = lock(&self.tasks).get(chat_id) {
+            return Ok(task.clone());
+        }
+        let id = chat_id.to_string();
+        let resume = self
+            .services
+            .readers
+            .read(move |reader| reader.resume_point(&id))
+            .await?
+            .ok_or(ChatError::UnknownChat)?;
+        // Another request may have started it since. What was read then is as old as the chat's last write.
+        let mut tasks = lock(&self.tasks);
+        let task = tasks.entry(chat_id.to_string()).or_insert_with(|| {
+            let (task, requests) = mpsc::channel(REQUEST_ROOM);
+            let chat = ChatTask::new(Arc::clone(&self.services), resume);
+            let running = tokio::spawn(chat.run(requests));
+            tokio::spawn(watch(
+                Arc::clone(&self.services),
+                Arc::clone(&self.tasks),
+                chat_id.to_string(),
+                running,
+            ));
+            task
+        });
+        Ok(task.clone())
+    }
+}
+
+/// Waits for the end of a chat's task. When that is a panic, the chat goes to sleep with the reason on it, and the next
+/// request gives it a new task.
+async fn watch(services: Arc<Services>, tasks: Tasks, chat_id: String, running: JoinHandle<()>) {
+    let has_panicked = running.await.is_err_and(|error| error.is_panic());
+    if !has_panicked {
+        return;
+    }
+    let log = &services.log;
+    log.error(&format!(
+        "the task of chat {chat_id} has panicked. The crashes folder has the place"
+    ));
+    // A new task counts its processes from one again, so the names have to be free first.
+    match services.scopes.end_chat(&chat_id).await {
+        Ok(ended) => {
+            for error in &ended.errors {
+                log.error(&format!("could not end a chat's scope: {error}"));
+            }
+        }
+        Err(error) => log.error(&format!("could not look for a chat's scope: {error}")),
+    }
+    if let Err(error) = save_panic(&services, &chat_id).await {
+        log.error(&format!(
+            "could not save the end of chat {chat_id}: {error}"
+        ));
+    }
+    lock(&tasks).remove(&chat_id);
+    services.places.give_back(&chat_id);
+}
+
+/// Marks what the chat was doing as cut short, and says why on the chat.
+async fn save_panic(services: &Services, chat_id: &str) -> Result<(), HelperError> {
+    let cut_short = RecordWrite::CutShort {
+        chat_id: chat_id.to_string(),
+    };
+    let now = clock::now_milliseconds();
+    services.writer.record(vec![cut_short], now).await?;
+    let id = chat_id.to_string();
+    let resume = services
+        .readers
+        .read(move |reader| reader.resume_point(&id))
+        .await?;
+    let has_question = resume
+        .as_ref()
+        .is_some_and(|resume| !resume.standing_questions.is_empty());
+    let has_queue = resume.is_some_and(|resume| !resume.queue.is_empty());
+    let fields = json!({
+        "state": if has_question { ChatStatus::Question } else { ChatStatus::Idle },
+        "last_error": PANIC_REASON,
+        "queue_held": has_queue,
+        "queue_held_reason": has_queue.then_some(HoldReason::AgentStopped),
+    });
+    let row = patch(Table::Chat, chat_id, fields);
+    services.writer.write(vec![row]).await?;
+    Ok(())
+}
+
+fn lock(tasks: &Tasks) -> MutexGuard<'_, HashMap<String, mpsc::Sender<Request>>> {
+    tasks.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn patch(table: Table, id: &str, fields: Value) -> Patch {
+    let fields = match fields {
+        Value::Object(fields) => fields,
+        _ => serde_json::Map::new(),
+    };
+    Patch {
+        table,
+        id: id.to_string(),
+        fields,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use jdesk_store::{Database, RecordWriter};
+    use tokio::process::Command;
+
+    use super::*;
+    use crate::config::Instance;
+    use crate::environment;
+
+    /// A supervisor with one saved chat that has a turn open and a prompt waiting.
+    async fn chats(parent: &Path) -> Chats {
+        let data = DataFolder::open(&parent.join("jdesk_test")).unwrap();
+        let log = Arc::new(Log::open(&data.logs(), 1024 * 1024).unwrap());
+        let mut database = Database::open(&data).unwrap();
+        let rows = [
+            patch(
+                Table::Chat,
+                "chat",
+                json!({ "folder": "/work", "origin": "jdesk", "created_at": 1, "last_activity_at": 1, "state": "working" }),
+            ),
+            patch(
+                Table::Segment,
+                "segment",
+                json!({ "chat_id": "chat", "position": 1, "agent": "claude", "source": "live", "started_at": 1 }),
+            ),
+            patch(
+                Table::Turn,
+                "turn",
+                json!({ "segment_id": "segment", "position": 1, "kind": "prompt", "status": "running", "started_at": 1 }),
+            ),
+            patch(
+                Table::QueuedPrompt,
+                "next",
+                json!({ "chat_id": "chat", "position": 1, "text": "Go on", "created_at": 1 }),
+            ),
+        ];
+        database.write(&rows).unwrap();
+        let contents = Arc::new(ContentStore::new(&data));
+        let record = RecordWriter::new(contents.clone());
+        let (writer, _) = Writer::start(database, record, contents.clone(), log.clone());
+        let no_shell = Path::new("/usr/bin/false");
+        let limit = Duration::from_secs(5);
+        let (environment, _) = environment::read(no_shell, limit, &parent.join("none")).await;
+        Chats::new(Settings {
+            readers: Arc::new(Readers::new(data.clone())),
+            writer,
+            log,
+            contents,
+            environment,
+            session_file: parent.join("none"),
+            agents: Agents {
+                adapters: None,
+                fake: None,
+            },
+            scopes: Scopes::new(Instance::Test, data.root()),
+            data,
+            live_limit: 1,
+            idle: Duration::from_secs(60),
+            stall: Duration::from_secs(60),
+        })
+    }
+
+    #[tokio::test]
+    async fn a_chat_whose_task_panics_sleeps_and_can_be_asked_again() {
+        let parent = tempfile::tempdir().unwrap();
+        let chats = chats(parent.path()).await;
+        chats.services.places.take("chat").await.unwrap();
+        let (task, _requests) = mpsc::channel(1);
+        lock(&chats.tasks).insert("chat".to_string(), task);
+        let scope = chats.services.scopes.name("chat", 1);
+        let mut agent = Command::new("systemd-run")
+            .args(["--user", "--scope", "--collect", "--quiet", "--unit"])
+            .args([scope.as_str(), "/usr/bin/sleep", "600"])
+            .kill_on_drop(true)
+            .spawn()
+            .unwrap();
+        while !crate::scope::holds_process(agent.id().unwrap() as i32) {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+
+        let running = tokio::spawn(async { panic!("a made-up fault") });
+        let services = Arc::clone(&chats.services);
+        let tasks = Arc::clone(&chats.tasks);
+        watch(services, tasks, "chat".to_string(), running).await;
+
+        let ended = tokio::time::timeout(Duration::from_secs(5), agent.wait()).await;
+        assert!(ended.is_ok(), "the agent still runs");
+        assert_eq!(chats.awake(), []);
+        let readers = &chats.services.readers;
+        let resume = readers.read(|reader| reader.resume_point("chat")).await;
+        let resume = resume.unwrap();
+        let chat = resume.unwrap().chat;
+        assert_eq!(chat.state, ChatStatus::Idle);
+        assert_eq!(chat.last_error.as_deref(), Some(PANIC_REASON));
+        assert_eq!(chat.queue_held_reason, Some(HoldReason::AgentStopped));
+        assert_eq!(chat.turn_started_at, None);
+        // A new task answers.
+        let prompt = "next".to_string();
+        chats.remove_prompt("chat", prompt).await.unwrap();
+    }
+}

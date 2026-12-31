@@ -1,0 +1,161 @@
+import { execFileSync, spawn, type ChildProcess } from "node:child_process";
+import { createHash } from "node:crypto";
+import { once } from "node:events";
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync } from "node:fs";
+import { createServer, type AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { writeFolder, type Script } from "./script.ts";
+
+// Runs `jdesk serve` as a test instance, with the helper's fake agent in place of a real one.
+
+const repo = path.join(import.meta.dirname, "../../..");
+const programs = path.join(repo, "target/debug");
+const builtInterface = path.join(repo, "ui/build");
+const startLimit = 30_000;
+
+/** Builds the helper and its fake agent. It takes a moment when nothing changed. */
+export function buildHelper(): void {
+  execFileSync("cargo", ["build", "--locked", "--package", "jdesk", "--package", "fake-agent"], { cwd: repo, stdio: ["ignore", "ignore", "inherit"] });
+}
+
+async function findFreePort(): Promise<number> {
+  const server = createServer().listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const { port } = server.address() as AddressInfo;
+  server.close();
+  await once(server, "close");
+  return port;
+}
+
+function wait(milliseconds: number): Promise<void> {
+  return new Promise(resolve => setTimeout(resolve, milliseconds));
+}
+
+/** A helper with a data folder and ports of its own. */
+export class RealHelper {
+  /** Holds everything the helper and its chats write. */
+  readonly parent: string;
+  readonly origin: string;
+  private readonly environment: Record<string, string>;
+  private process: ChildProcess | null = null;
+
+  private constructor(parent: string, port: number, artefactPort: number) {
+    this.parent = parent;
+    this.origin = `http://127.0.0.1:${port}`;
+    const { XDG_RUNTIME_DIR: runtimeFolder } = process.env;
+    this.environment = {
+      ...{ JDESK_INSTANCE: "test", JDESK_DATA: this.data, JDESK_PORT: String(port), JDESK_ARTEFACT_PORT: String(artefactPort) },
+      ...{ JDESK_INTERFACE: builtInterface, JDESK_FAKE_AGENT: path.join(programs, "fake-agent") },
+      ...{ HOME: path.join(parent, "home"), FAKE_AGENT_HOME: path.join(parent, "home"), SHELL: "/bin/sh", PATH: "/usr/bin:/bin" },
+      // systemd's own instance for the user is found through it.
+      ...(runtimeFolder && { XDG_RUNTIME_DIR: runtimeFolder }),
+    };
+  }
+
+  static async start(): Promise<RealHelper> {
+    const parent = realpathSync(mkdtempSync(path.join(tmpdir(), "jdesk-")));
+    mkdirSync(path.join(parent, "home"));
+    const helper = new RealHelper(parent, await findFreePort(), await findFreePort());
+    await helper.run();
+    return helper;
+  }
+
+  get data(): string {
+    return path.join(this.parent, "jdesk_test");
+  }
+
+  /** The folder in which the test's own chats work. */
+  get home(): string {
+    return path.join(this.parent, "home");
+  }
+
+  private async run(): Promise<void> {
+    this.process = spawn(path.join(programs, "jdesk"), ["serve"], { env: this.environment, stdio: "ignore" });
+    const deadline = Date.now() + startLimit;
+    while (!(await this.isHealthy())) {
+      if (this.process.exitCode !== null || Date.now() > deadline) throw new Error(`The helper didn't start. ${this.readLog()}`);
+      await wait(50);
+    }
+  }
+
+  private async isHealthy(): Promise<boolean> {
+    try {
+      return (await fetch(`${this.origin}/health`)).ok;
+    } catch {
+      return false;
+    }
+  }
+
+  async stop(): Promise<void> {
+    const running = this.process;
+    this.process = null;
+    if (!running || running.exitCode !== null) return;
+    const exit = once(running, "exit");
+    running.kill("SIGTERM");
+    await exit;
+  }
+
+  /** Stops the helper as a crash would, and starts it on the same ports. */
+  async crashAndStart(): Promise<void> {
+    const running = this.process;
+    if (running) {
+      const exit = once(running, "exit");
+      running.kill("SIGKILL");
+      await exit;
+    }
+    await this.run();
+  }
+
+  /** Runs `jdesk open`, which prints an address that signs a browser in once. */
+  makeStartAddress(): string {
+    return execFileSync(path.join(programs, "jdesk"), ["open"], { env: this.environment, encoding: "utf8" }).trim();
+  }
+
+  makeFolder(name: string, script: Script): string {
+    return writeFolder(this.home, name, script);
+  }
+
+  /** What an agent does in a folder with no script of its own. */
+  writeUsualScript(script: Script): void {
+    writeFolder(this.parent, "home", script);
+  }
+
+  readLog(): string {
+    try {
+      return readFileSync(path.join(this.data, "logs/helper.log"), "utf8");
+    } catch {
+      return "";
+    }
+  }
+
+  /** The commands of the processes that work in this helper's folder. An agent that outlives its helper is one. */
+  listProcesses(): string[] {
+    return readdirSync("/proc")
+      .filter(name => /^\d+$/.test(name))
+      .flatMap(id => {
+        try {
+          const isOwn = readlinkSync(`/proc/${id}/cwd`).startsWith(this.parent);
+          return isOwn ? [readFileSync(`/proc/${id}/cmdline`, "utf8").replaceAll("\0", " ").trim()] : [];
+        } catch {
+          // It has ended, or it is another user's.
+          return [];
+        }
+      });
+  }
+
+  /** The systemd scopes of this helper's chats. Their names start with a hash of the data folder. */
+  listScopes(): string[] {
+    const hash = createHash("sha256").update(this.data).digest("hex").slice(0, 12);
+    const units = execFileSync("systemctl", ["--user", "list-units", "--all", "--plain", "--no-legend", "--full", `jdesk-test-${hash}-*.scope`], { encoding: "utf8" });
+    return units
+      .split("\n")
+      .map(line => line.split(" ")[0])
+      .filter(name => name !== "");
+  }
+
+  /** Removes everything the helper wrote. */
+  remove(): void {
+    rmSync(this.parent, { recursive: true, force: true });
+  }
+}

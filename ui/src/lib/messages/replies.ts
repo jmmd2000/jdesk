@@ -1,0 +1,171 @@
+import { z } from "zod";
+import { goneMessage } from "./notifications";
+import { agent, layoutRow, messageRole, sessionOptions, slashCommand, uncheckedRow } from "./rows";
+
+// The helper's replies to requests. Every read carries the change number of the snapshot it was made from.
+
+/** `run_id` is new each time the helper starts. `methods` names every method it answers. */
+export const helloReply = z.object({ run_id: z.string(), change: z.number().int(), methods: z.array(z.string()) });
+
+/** A page of `chat` and `project` rows, archived chats included, with the newest note of each chat, the approvals and questions that wait for an answer, and the sessions from outside jdesk. `next` is the cursor of the next page, and null on the last one. */
+export const chatsListReply = z.object({
+  change: z.number().int(),
+  rows: z.array(uncheckedRow),
+  next: z.string().nullable(),
+});
+
+/** A page of one chat's rows, with their turns, subagents and segments. `before` is the position to ask for next, and null once the first row is in. */
+export const chatHistoryReply = z.object({
+  change: z.number().int(),
+  rows: z.array(uncheckedRow),
+  before: z.number().int().nullable(),
+});
+
+/** `change` is the number the page reaches. `gone` names the chats that were deleted meanwhile. */
+export const changesSinceReply = z.object({
+  change: z.number().int(),
+  rows: z.array(uncheckedRow),
+  gone: z.array(goneMessage),
+  more: z.boolean(),
+});
+
+/**
+ * One part of a chat, whole:
+ * - `chat.changes`: every tool call that changed a file, with its turn and the chat's segments.
+ * - `chat.artefacts`: every artefact with all its versions.
+ * - `chat.subagents`: every subagent, without its messages and calls.
+ */
+export const chatPartReply = z.object({ change: z.number().int(), rows: z.array(uncheckedRow) });
+
+/** A page of the artefacts of every chat, each with all its versions. `next` is the cursor of the next page, and null on the last one. */
+export const artefactsListReply = z.object({ change: z.number().int(), rows: z.array(uncheckedRow), next: z.string().nullable() });
+
+/** Where the helper serves a page an agent made, on its second port. The address works once. */
+export const artefactOpenReply = z.object({ address: z.url({ protocol: /^https?$/ }) });
+
+/** Null until a layout is saved. */
+export const layoutGetReply = z.object({ layout: layoutRow.nullable() });
+
+/**
+ * One meter of a plan, as the vendor reports it. A pool with no meter, such as Codex's credits, is one row with an empty `meter`.
+ * - `window`: how long the meter runs, as an ISO 8601 duration such as `PT5H`.
+ * - `state`: the pool's state, as sent, such as `available`, `exhausted` or `unavailable`.
+ * - `seen_at`: when the vendor reported it.
+ */
+const quotaMeter = z.object({
+  agent,
+  pool: z.string(),
+  meter: z.string(),
+  label: z.string(),
+  window: z.string().nullable(),
+  used_percent: z.number().nullable(),
+  resets_at: z.number().nullable(),
+  state: z.string().nullable(),
+  seen_at: z.number(),
+});
+export type QuotaMeter = z.infer<typeof quotaMeter>;
+
+/** The tokens of one agent over a whole chat. `input` counts what was read for the first time, and `cached` what came from the cache. */
+const agentTokens = z.object({ agent, input: z.number().int(), cached: z.number().int(), output: z.number().int() });
+
+/** The context figures are of the newest turn, and null before the first one ends. */
+const chatUsage = z.object({ context_used: z.number().int().nullable(), context_size: z.number().int().nullable(), tokens: z.array(agentTokens) });
+export type ChatUsage = z.infer<typeof chatUsage>;
+
+/** `chat` is null when no chat was asked for. */
+export const usageGetReply = z.object({ quota: z.array(quotaMeter), chat: chatUsage.nullable() });
+export type Usage = z.infer<typeof usageGetReply>;
+
+/** The reply to a request that only does something. */
+export const doneReply = z.object({});
+
+/**
+ * What a handover would send to the other agent: the chat's note and its recent turns. `text` is exact, with each secret already replaced
+ * by `[secret hidden]`. `hidden_count` says how many were. `preview_id` stands for this text, so a yes can't cover another one.
+ */
+export const chatPreviewHandoverReply = z.object({ text: z.string(), hidden_count: z.number().int().nonnegative(), preview_id: z.string() });
+export type HandoverPreview = z.infer<typeof chatPreviewHandoverReply>;
+
+/**
+ * A message that has the words looked for.
+ * - `position`: the message's own, so the chat can be loaded as far as it.
+ * - `agent`: the one its part of the chat ran in.
+ * - `subagent_id`: the subagent whose message it is.
+ * - `snippet`: the words around the match, in pieces. The pieces that match are marked.
+ */
+const searchHit = z.object({
+  message_id: z.string(),
+  position: z.number().int(),
+  role: messageRole,
+  agent,
+  subagent_id: z.string().nullable(),
+  at: z.number(),
+  snippet: z.array(z.object({ text: z.string(), is_match: z.boolean() })),
+});
+export type SearchHit = z.infer<typeof searchHit>;
+
+/** The hits of one chat, the newest first. `count` is how many messages match, and `hits` holds the first few. */
+const searchResult = z.object({ chat_id: z.string(), count: z.number().int(), hits: z.array(searchHit) });
+export type SearchResult = z.infer<typeof searchResult>;
+
+/** The chats whose text matches, the latest activity first. `more` means there are others. */
+export const searchFindReply = z.object({ results: z.array(searchResult), more: z.boolean() });
+export type FoundText = z.infer<typeof searchFindReply>;
+
+/** The agents that could not be asked for their sessions. */
+export const outsideRefreshReply = z.object({ failed: z.array(agent) });
+
+/** The chat that a session from outside jdesk became. Its rows go out before the reply. */
+export const outsideReadReply = z.object({ chat_id: z.string() });
+
+export const chatStartReply = z.object({ chat_id: z.string() });
+
+/**
+ * `options` and `commands` are what the agent offered in its last session, with empty lists before the first one. `model`, `effort` and `mode`
+ * are the ones a new chat gets.
+ */
+const agentChoice = z.object({
+  agent,
+  is_available: z.boolean(),
+  options: sessionOptions,
+  commands: z.array(slashCommand),
+  model: z.string().nullable(),
+  effort: z.string().nullable(),
+  mode: z.string().nullable(),
+});
+export type AgentChoice = z.infer<typeof agentChoice>;
+
+export const agentsListReply = z.object({ agents: z.array(agentChoice) });
+
+/** Something a folder makes an agent run without asking. `file` is where the folder says so. */
+const folderRun = z.object({ kind: z.enum(["hook", "mcp_server"]), runs: z.string(), file: z.string() });
+
+/** `folder` is the full path. `listed` stands for the exact list, so a yes can't cover one that changed since. */
+export const folderInspectReply = z.object({ folder: z.string(), runs: z.array(folderRun), listed: z.string() });
+export type FolderInspection = z.infer<typeof folderInspectReply>;
+
+/** Paths from the folder, with `/` between their parts. `more` means the folder has too many files to list them all. */
+export const folderFilesReply = z.object({ files: z.array(z.string()), more: z.boolean() });
+export type FolderFiles = z.infer<typeof folderFilesReply>;
+
+/** The reply to `POST /content`, which is not a message on the socket. */
+export const contentReply = z.object({ hash: z.string() });
+
+/**
+ * What one agent works with, read from its own files and from jdesk's list of servers.
+ * - `instructions`: the agent's own file. `differs` means its text is not the same as the first agent's.
+ * - `servers`: `from` is `agent` for a server in the agent's own config, and `jdesk` for one that jdesk hands over when a chat starts.
+ *   `has_token` is true when a token goes with it.
+ * - `has_push_guard`: false also when the guard is not the one that was put there.
+ */
+const agentSetup = z.object({
+  agent,
+  instructions: z.object({ path: z.string(), state: z.enum(["ok", "differs", "missing"]) }),
+  skills: z.array(z.string()),
+  servers: z.array(z.object({ name: z.string(), from: z.enum(["agent", "jdesk"]), has_token: z.boolean() })),
+  has_push_guard: z.boolean(),
+});
+export type AgentSetup = z.infer<typeof agentSetup>;
+
+/** The set-up of each agent that is installed. */
+export const setupGetReply = z.object({ agents: z.array(agentSetup) });

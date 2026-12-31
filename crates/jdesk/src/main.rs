@@ -1,5 +1,161 @@
 //! The jdesk helper and its command line.
 
-fn main() {
-    println!("jdesk {}", env!("CARGO_PKG_VERSION"));
+mod acp;
+mod api;
+mod artefact_server;
+mod artefacts;
+mod backup_access;
+mod chats;
+mod clock;
+mod command;
+mod config;
+mod control;
+mod control_server;
+mod crash;
+mod environment;
+mod environment_file;
+mod error;
+mod folder_files;
+mod git;
+mod hold;
+mod install;
+mod lock;
+mod log;
+mod private_file;
+mod projects;
+mod random;
+mod readers;
+mod scope;
+mod serve;
+mod skills;
+mod status;
+mod trust;
+mod upkeep;
+mod writer;
+
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+use std::time::Duration;
+
+use clap::{Parser, Subcommand};
+
+use crate::config::Config;
+use crate::error::HelperError;
+use crate::status::Status;
+
+#[derive(Parser)]
+#[command(
+    name = "jdesk",
+    version,
+    about = "One desktop app for Claude Code, Codex and Antigravity"
+)]
+struct Cli {
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// Runs the helper until it is stopped
+    Serve,
+    /// Prints a start address that signs a browser in. It works once, within five minutes
+    Open,
+    /// Prints the running helper's sizes, free space, last backup and last check
+    Status,
+    /// Makes a chat's rows again from its trace. It needs a running helper, and copies the database first
+    Rebuild {
+        /// The chat's ID
+        chat: String,
+    },
+    /// Starts the helper and keeps this WSL session open. The Windows start task runs it
+    Hold,
+    /// Installs this program as the daily copy. Use `make install`
+    Install {
+        /// A folder on another physical disk for the daily backup, as a Windows path such as 'X:\jdesk backup'
+        #[arg(long)]
+        backup: Option<String>,
+        /// The folder of the built interface
+        #[arg(long)]
+        interface: PathBuf,
+        /// The folder of the adapters, whose `node_modules` has no links that lead out of it
+        #[arg(long)]
+        adapters: PathBuf,
+        /// How many seconds the helper may take to answer
+        #[arg(long, default_value_t = 60)]
+        wait: u64,
+    },
+    /// Reverses what the installer changed, and keeps the data. Use `make uninstall`
+    Uninstall,
+}
+
+fn main() -> ExitCode {
+    let cli = Cli::parse();
+    let result = match cli.command {
+        Command::Serve => serve(),
+        Command::Open => open(),
+        Command::Status => status(),
+        Command::Rebuild { chat } => rebuild(chat),
+        Command::Hold => hold::hold(),
+        Command::Install {
+            backup,
+            interface,
+            adapters,
+            wait,
+        } => {
+            let built = install::Built {
+                interface,
+                adapters,
+            };
+            install::install(backup.as_deref(), &built, Duration::from_secs(wait))
+        }
+        Command::Uninstall => install::uninstall(),
+    };
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("jdesk: {error}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn serve() -> Result<(), HelperError> {
+    let config = Config::read(|name| std::env::var(name).ok())?;
+    runtime()?.block_on(serve::serve(config))
+}
+
+fn runtime() -> Result<tokio::runtime::Runtime, HelperError> {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(HelperError::Runtime)
+}
+
+fn open() -> Result<(), HelperError> {
+    let config = Config::read(|name| std::env::var(name).ok())?;
+    let address: String = control::ask(&config.data, &control::Request::Open)?;
+    println!("{address}");
+    Ok(())
+}
+
+fn rebuild(chat: String) -> Result<(), HelperError> {
+    let config = Config::read(|name| std::env::var(name).ok())?;
+    control::ask::<()>(&config.data, &control::Request::Rebuild(chat))?;
+    println!("Rebuilt the chat from its trace");
+    Ok(())
+}
+
+fn status() -> Result<(), HelperError> {
+    let config = Config::read(|name| std::env::var(name).ok())?;
+    let status: Status = control::ask(&config.data, &control::Request::Status)?;
+    let access_warning = if status.backup_is_elsewhere {
+        runtime()?.block_on(backup_access::warning(Path::new(&status.backup_folder)))
+    } else {
+        None
+    };
+    println!(
+        "{}",
+        status.report(clock::now_milliseconds(), access_warning)
+    );
+    Ok(())
 }

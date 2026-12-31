@@ -1,0 +1,93 @@
+//! What an agent offers before its first chat.
+
+// The lint allows `unwrap` in tests, but it can't tell that the helper functions here are test code.
+#![allow(clippy::unwrap_used)]
+
+#[path = "common/agent.rs"]
+mod agent;
+#[path = "common/browser.rs"]
+mod browser;
+mod common;
+
+use agent::{Desk, ends, says};
+use serde_json::{Value, json};
+
+const ASKED: &str = "what it offers";
+
+fn choices(desk: &mut Desk) -> Vec<Value> {
+    let list = desk.client.result("agents.list", json!({}));
+    list["agents"].as_array().unwrap().clone()
+}
+
+/// How many models each agent has to pick from.
+fn model_counts(desk: &mut Desk) -> Vec<usize> {
+    let count = |agent: &Value| agent["options"]["models"].as_array().unwrap().len();
+    choices(desk).iter().map(count).collect()
+}
+
+fn command_script() -> Value {
+    json!({ "commands": [{ "name": "review", "description": "Review", "input": null }] })
+}
+
+#[test]
+fn an_agent_with_no_chat_tells_what_it_offers_once_and_leaves_nothing_behind() {
+    let home = tempfile::tempdir().unwrap();
+    let mut desk = Desk::open_with_script(home.path(), &command_script(), "3");
+    // The first list doesn't wait for the agents.
+    assert_eq!(model_counts(&mut desk), [0, 0, 0]);
+    for _ in 0..3 {
+        desk.client.next_with_method("agents_changed");
+    }
+    let agents = choices(&mut desk);
+    for agent in &agents {
+        let models = agent["options"]["models"].as_array().unwrap();
+        assert_eq!(models.len(), 3, "{agent}");
+        assert_eq!(agent["model"], "small");
+        assert_eq!(agent["effort"], "low");
+        assert_eq!(agent["commands"][0]["name"], "review");
+    }
+    // Antigravity has modes that jdesk does not offer.
+    let modes = |agent: &Value| agent["options"]["modes"].as_array().unwrap().len();
+    assert_eq!((modes(&agents[0]), modes(&agents[2])), (3, 1));
+
+    let list = desk.client.result("chats.list", json!({}));
+    assert_eq!(list["rows"], json!([]));
+    assert_eq!(desk.processes(), Vec::<String>::new());
+    assert_eq!(desk.times_logged(ASKED), 3);
+
+    // The log starts again with each run.
+    desk.helper.restart();
+    desk.client = desk.helper.connect();
+    assert_eq!(model_counts(&mut desk), [3, 3, 3]);
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    assert_eq!(desk.times_logged(ASKED), 0);
+    desk.close();
+}
+
+#[test]
+fn an_agent_that_does_not_tell_is_asked_once_and_logged_once() {
+    let home = tempfile::tempdir().unwrap();
+    let mut desk = Desk::open_with_script(home.path(), &json!({ "exit_at_start": 4 }), "3");
+    model_counts(&mut desk);
+    desk.wait_until(|desk| desk.times_logged("did not tell") == 3);
+    assert_eq!(model_counts(&mut desk), [0, 0, 0]);
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    assert_eq!(desk.times_logged("did not tell"), 3);
+    assert_eq!(desk.processes(), Vec::<String>::new());
+    desk.close();
+}
+
+#[test]
+fn an_agent_is_asked_only_when_a_place_is_free() {
+    let home = tempfile::tempdir().unwrap();
+    let mut desk = Desk::open_with_script(home.path(), &json!({}), "1");
+    let script = json!({ "prompts": { "Wait": [says("Yes."), "wait_for_cancel", ends()] } });
+    let id = desk.start_chat(&script, "Wait");
+    desk.wait_until(|desk| desk.messages(&id).len() == 2);
+    // The chat's own agent has had a session now.
+    assert_eq!(model_counts(&mut desk), [3, 0, 0]);
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    assert_eq!(desk.times_logged(ASKED), 0);
+    assert_eq!(desk.scopes().len(), 1);
+    desk.close();
+}

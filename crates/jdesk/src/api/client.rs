@@ -1,0 +1,443 @@
+//! One client on the WebSocket: its first `hello`, its requests, and the helper's own messages to it.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use axum::extract::ws::{CloseFrame, Message, WebSocket, close_code};
+use jdesk_core::api::{
+    API_VERSION, ArtefactOpenParams, ArtefactSetScriptsParams, ArtefactsListParams,
+    ChangesSinceParams, ChatArtefactsParams, ChatChangesParams, ChatHistoryParams,
+    ChatHistoryReply, ChatsListParams, Done, ErrorBody, ErrorCode, ErrorData, ErrorMessage,
+    HelloParams, HelloReply, HelperEvent, HelperMessage, LayoutGetParams, LayoutGetReply,
+    LayoutSetParams, METHODS, Method, Protocol, ReplyMessage, RequestID, RequestMessage,
+    SearchFindParams, UsageGetParams, UsageGetReply,
+};
+use jdesk_core::record::{Layout, Patch, Table};
+use jdesk_store::ListPlace;
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+use serde_json::{Map, Value, json};
+use tokio::sync::broadcast::Receiver;
+use tokio::sync::broadcast::error::{RecvError, TryRecvError};
+use tokio::task::JoinSet;
+use tokio::time::{Instant, interval_at};
+
+use super::Api;
+use super::artefacts;
+use super::chats;
+use super::sign_in::Session;
+use crate::error::HelperError;
+
+const HEARTBEAT_EVERY: Duration = Duration::from_secs(5);
+/// How many requests of one client run at the same time. One more waits.
+const MOST_REQUESTS: usize = 32;
+const LARGEST_PAGE: u32 = 200;
+pub(super) const USUAL_PAGE: u32 = 50;
+
+pub(super) struct ApiError {
+    code: ErrorCode,
+    message: String,
+}
+
+impl ApiError {
+    pub(super) fn new(code: ErrorCode, message: impl Into<String>) -> ApiError {
+        ApiError {
+            code,
+            message: message.into(),
+        }
+    }
+}
+
+/// Serves the client until either side closes the socket. `sessions` are the ones its cookies belong to.
+///
+/// Each request runs on a task of its own, so a slow one holds up no other, no event and no heartbeat.
+pub async fn talk(mut socket: WebSocket, api: Arc<Api>, sessions: Vec<Session>) {
+    let Some(mut events) = greet(&mut socket, &api, &sessions).await else {
+        return;
+    };
+    let sessions = Arc::new(sessions);
+    let mut requests = JoinSet::new();
+    let mut heartbeat = interval_at(Instant::now() + HEARTBEAT_EVERY, HEARTBEAT_EVERY);
+    loop {
+        let has_room = requests.len() < MOST_REQUESTS;
+        let text = tokio::select! {
+            received = socket.recv(), if has_room => match received {
+                Some(Ok(Message::Text(text))) => {
+                    let (api, sessions) = (Arc::clone(&api), Arc::clone(&sessions));
+                    requests.spawn(async move { answer(&api, &sessions, &text).await });
+                    continue;
+                }
+                Some(Ok(Message::Close(_)) | Err(_)) | None => break,
+                Some(Ok(Message::Binary(_) | Message::Ping(_) | Message::Pong(_))) => continue,
+            },
+            Some(answered) = requests.join_next() => {
+                // What the request changed goes first, so the client has the rows that the reply is about.
+                if send_waiting(&mut socket, &mut events).await.is_err() {
+                    break;
+                }
+                match answered {
+                    Ok(reply) => reply,
+                    // It has panicked. A client that waits for the reply learns of it when the socket closes.
+                    Err(_) => break,
+                }
+            }
+            event = events.recv() => match event {
+                Ok(message) => to_text(message.as_ref()),
+                Err(RecvError::Lagged(_)) => to_text(&HelperMessage::new(HelperEvent::Behind)),
+                Err(RecvError::Closed) => break,
+            },
+            _ = heartbeat.tick() => to_text(&HelperMessage::new(HelperEvent::Heartbeat)),
+        };
+        if socket.send(Message::text(text)).await.is_err() {
+            break;
+        }
+    }
+    // What the client asked for stands when it goes.
+    requests.detach_all();
+}
+
+/// Sends the events that are there now, without waiting for another.
+async fn send_waiting(
+    socket: &mut WebSocket,
+    events: &mut Receiver<Arc<HelperMessage>>,
+) -> Result<(), axum::Error> {
+    loop {
+        let text = match events.try_recv() {
+            Ok(message) => to_text(message.as_ref()),
+            Err(TryRecvError::Lagged(_)) => to_text(&HelperMessage::new(HelperEvent::Behind)),
+            // The main loop sees a closed channel too.
+            Err(TryRecvError::Empty | TryRecvError::Closed) => return Ok(()),
+        };
+        socket.send(Message::text(text)).await?;
+    }
+}
+
+/// Takes the first message, which must be a `hello` in this version. Anything else closes the socket.
+/// Returns the events that follow the change number in the reply.
+async fn greet(
+    socket: &mut WebSocket,
+    api: &Api,
+    sessions: &[Session],
+) -> Option<Receiver<Arc<HelperMessage>>> {
+    let text = loop {
+        match socket.recv().await?.ok()? {
+            Message::Text(text) => break text,
+            Message::Close(_) => return None,
+            Message::Binary(_) | Message::Ping(_) | Message::Pong(_) => {}
+        }
+    };
+
+    let refusal = match read_request(&text) {
+        Err(error) => error_text(None, error),
+        Ok(request) if request.method != HelloParams::NAME => {
+            let error = ApiError::new(ErrorCode::HelloFirst, "the first message must be `hello`");
+            error_text(Some(request.id), error)
+        }
+        Ok(request) => {
+            // Before the change number is read, so no write can fall between the two.
+            let events = api.writer.subscribe();
+            match call(api, sessions, &request).await {
+                Ok(result) => {
+                    let reply = reply_text(request.id, result);
+                    socket.send(Message::text(reply)).await.ok()?;
+                    return Some(events);
+                }
+                Err(error) => error_text(Some(request.id), error),
+            }
+        }
+    };
+    socket.send(Message::text(refusal)).await.ok()?;
+    let close = CloseFrame {
+        code: close_code::POLICY,
+        reason: "hello was refused".into(),
+    };
+    socket.send(Message::Close(Some(close))).await.ok()?;
+    None
+}
+
+/// Carries out one request and returns the text of its reply.
+async fn answer(api: &Api, sessions: &[Session], text: &str) -> String {
+    let request = match read_request(text) {
+        Ok(request) => request,
+        Err(error) => return error_text(None, error),
+    };
+    match call(api, sessions, &request).await {
+        Ok(result) => reply_text(request.id, result),
+        Err(error) => error_text(Some(request.id), error),
+    }
+}
+
+fn read_request(text: &str) -> Result<RequestMessage, ApiError> {
+    serde_json::from_str(text)
+        .map_err(|error| ApiError::new(ErrorCode::BadRequest, error.to_string()))
+}
+
+async fn call(
+    api: &Api,
+    sessions: &[Session],
+    request: &RequestMessage,
+) -> Result<Value, ApiError> {
+    if !METHODS.contains(&request.method.as_str()) {
+        return Err(unknown_method(&request.method));
+    }
+    match request.method.as_str() {
+        HelloParams::NAME => {
+            let reply = hello(api, sessions, params(request)?).await?;
+            result::<HelloParams>(api, &reply)
+        }
+        ChatsListParams::NAME => {
+            let params: ChatsListParams = params(request)?;
+            let limit = page_size(params.limit, USUAL_PAGE)?;
+            let after = list_place(params.after.as_deref())?;
+            let hidden_folder = api.hidden_folder.clone();
+            let read = api
+                .readers
+                .read(move |reader| reader.chats(after.as_ref(), limit, hidden_folder.as_deref()));
+            let reply = read.await.map_err(|error| failed(api, &error))?;
+            result::<ChatsListParams>(api, &reply)
+        }
+        ChatHistoryParams::NAME => {
+            let reply = chat_history(api, params(request)?).await?;
+            result::<ChatHistoryParams>(api, &reply)
+        }
+        ChatChangesParams::NAME => {
+            let ChatChangesParams { chat_id } = params(request)?;
+            let read = api
+                .readers
+                .read(move |reader| reader.chat_changes(&chat_id));
+            let changes = read.await.map_err(|error| failed(api, &error))?;
+            result::<ChatChangesParams>(api, &changes.ok_or_else(unknown_chat)?)
+        }
+        ChatArtefactsParams::NAME
+        | ArtefactsListParams::NAME
+        | ArtefactOpenParams::NAME
+        | ArtefactSetScriptsParams::NAME => artefacts::call(api, request).await,
+        ChangesSinceParams::NAME => {
+            let params: ChangesSinceParams = params(request)?;
+            let limit = page_size(params.limit, LARGEST_PAGE)?;
+            let read = api
+                .readers
+                .read(move |reader| reader.changes(params.change, limit));
+            let reply = read.await.map_err(|error| failed(api, &error))?;
+            result::<ChangesSinceParams>(api, &reply)
+        }
+        SearchFindParams::NAME => {
+            let SearchFindParams { text, limit } = params(request)?;
+            let limit = page_size(limit, USUAL_PAGE)?;
+            let hidden_folder = api.hidden_folder.clone();
+            let read = api
+                .readers
+                .read(move |reader| reader.find_text(&text, limit, hidden_folder.as_deref()));
+            let reply = read.await.map_err(|error| failed(api, &error))?;
+            result::<SearchFindParams>(api, &reply)
+        }
+        UsageGetParams::NAME => {
+            let reply = usage(api, params(request)?).await?;
+            result::<UsageGetParams>(api, &reply)
+        }
+        LayoutGetParams::NAME => {
+            let LayoutGetParams {} = params(request)?;
+            let read = api.readers.read(|reader| reader.layout()).await;
+            let layout = read.map_err(|error| failed(api, &error))?;
+            result::<LayoutGetParams>(api, &LayoutGetReply { layout })
+        }
+        LayoutSetParams::NAME => {
+            let LayoutSetParams { layout } = params(request)?;
+            let row = Patch {
+                table: Table::Layout,
+                id: Layout::ID.to_string(),
+                fields: Map::from_iter([("layout".to_string(), json!(layout))]),
+            };
+            let written = api.writer.write(vec![row]).await;
+            written.map_err(|error| failed(api, &error))?;
+            result::<LayoutSetParams>(api, &Done {})
+        }
+        _ => chats::call(api, request).await,
+    }
+}
+
+async fn hello(
+    api: &Api,
+    sessions: &[Session],
+    params: HelloParams,
+) -> Result<HelloReply, ApiError> {
+    if params.api_version != API_VERSION {
+        return Err(ApiError::new(
+            ErrorCode::WrongVersion,
+            format!(
+                "this client speaks version {} of the API, and the helper speaks version {API_VERSION}",
+                params.api_version
+            ),
+        ));
+    }
+    let page_secret = params.page_secret.unwrap_or_default();
+    if !sessions
+        .iter()
+        .any(|session| session.has_page_secret(&page_secret))
+    {
+        return Err(ApiError::new(
+            ErrorCode::NotSignedIn,
+            "this page is not signed in. Run `jdesk open` for a start address",
+        ));
+    }
+    let change = api
+        .readers
+        .read(|reader| reader.change())
+        .await
+        .map_err(|error| failed(api, &error))?;
+    Ok(HelloReply {
+        api_version: API_VERSION,
+        version: env!("CARGO_PKG_VERSION").to_string(),
+        run_id: api.run_id.clone(),
+        change,
+        methods: METHODS.map(str::to_string).to_vec(),
+    })
+}
+
+async fn chat_history(api: &Api, params: ChatHistoryParams) -> Result<ChatHistoryReply, ApiError> {
+    let limit = page_size(params.limit, USUAL_PAGE)?;
+    api.readers
+        .read(move |reader| reader.history(&params.chat_id, params.before, limit))
+        .await
+        .map_err(|error| failed(api, &error))?
+        .ok_or_else(unknown_chat)
+}
+
+async fn usage(api: &Api, params: UsageGetParams) -> Result<UsageGetReply, ApiError> {
+    api.chats.refresh_plans();
+    let quota = api.readers.read(|reader| reader.quota()).await;
+    let quota = quota.map_err(|error| failed(api, &error))?;
+    let Some(chat_id) = params.chat_id else {
+        return Ok(UsageGetReply { quota, chat: None });
+    };
+    let chat = api
+        .readers
+        .read(move |reader| reader.chat_usage(&chat_id))
+        .await
+        .map_err(|error| failed(api, &error))?
+        .ok_or_else(unknown_chat)?;
+    Ok(UsageGetReply {
+        quota,
+        chat: Some(chat),
+    })
+}
+
+pub(super) fn unknown_method(method: &str) -> ApiError {
+    ApiError::new(
+        ErrorCode::UnknownMethod,
+        format!("there is no method {method:?}"),
+    )
+}
+
+pub(super) fn unknown_chat() -> ApiError {
+    ApiError::new(ErrorCode::UnknownChat, "there is no such chat")
+}
+
+/// Reads a method's parameters. A request with none is the same as one with an empty object.
+pub(super) fn params<Params: DeserializeOwned>(
+    request: &RequestMessage,
+) -> Result<Params, ApiError> {
+    let params = match &request.params {
+        Value::Null => json!({}),
+        params => params.clone(),
+    };
+    serde_json::from_value(params)
+        .map_err(|error| ApiError::new(ErrorCode::BadParams, error.to_string()))
+}
+
+/// Reads the place that a page starts after. `None` for the first page.
+pub(super) fn list_place(cursor: Option<&str>) -> Result<Option<ListPlace>, ApiError> {
+    let Some(cursor) = cursor else {
+        return Ok(None);
+    };
+    match ListPlace::from_cursor(cursor) {
+        Some(place) => Ok(Some(place)),
+        None => Err(ApiError::new(
+            ErrorCode::BadParams,
+            "`after` is not the `next` of a page",
+        )),
+    }
+}
+
+pub(super) fn page_size(asked: Option<u32>, usual: u32) -> Result<u32, ApiError> {
+    let limit = asked.unwrap_or(usual);
+    if (1..=LARGEST_PAGE).contains(&limit) {
+        return Ok(limit);
+    }
+    Err(ApiError::new(
+        ErrorCode::BadParams,
+        format!("limit is {limit}, but it must be from 1 to {LARGEST_PAGE}"),
+    ))
+}
+
+/// Naming the method ties the reply's type to it.
+pub(super) fn result<Params: Method>(api: &Api, reply: &Params::Reply) -> Result<Value, ApiError>
+where
+    Params::Reply: Serialize,
+{
+    serde_json::to_value(reply).map_err(|error| failed(api, &HelperError::Protocol(error)))
+}
+
+/// Logs a failure of the helper itself. The client learns only that it failed.
+pub(super) fn failed(api: &Api, error: &HelperError) -> ApiError {
+    api.log.error(&format!("a request failed: {error}"));
+    ApiError::new(
+        ErrorCode::Internal,
+        "the helper failed. Its log has the reason",
+    )
+}
+
+fn reply_text(id: RequestID, result: Value) -> String {
+    to_text(&ReplyMessage {
+        jsonrpc: Protocol::JSONRPC2,
+        id,
+        result,
+    })
+}
+
+fn error_text(id: Option<RequestID>, error: ApiError) -> String {
+    to_text(&ErrorMessage {
+        jsonrpc: Protocol::JSONRPC2,
+        id,
+        error: ErrorBody {
+            code: number(error.code),
+            message: error.message,
+            data: ErrorData { code: error.code },
+        },
+    })
+}
+
+/// Turning a message into JSON fails only for a map whose keys are not text, and no message has one.
+fn to_text(message: &impl Serialize) -> String {
+    serde_json::to_string(message).unwrap_or_default()
+}
+
+/// The JSON-RPC number for an error. Its own reasons all share the first number JSON-RPC leaves free.
+fn number(code: ErrorCode) -> i32 {
+    match code {
+        ErrorCode::BadRequest => -32600,
+        ErrorCode::UnknownMethod => -32601,
+        ErrorCode::BadParams => -32602,
+        ErrorCode::Internal => -32603,
+        ErrorCode::HelloFirst
+        | ErrorCode::WrongVersion
+        | ErrorCode::NotSignedIn
+        | ErrorCode::UnknownChat
+        | ErrorCode::UnknownRequest
+        | ErrorCode::AgentUnavailable
+        | ErrorCode::OptionRefused
+        | ErrorCode::FolderMissing
+        | ErrorCode::FolderNotTrusted
+        | ErrorCode::FolderChanged
+        | ErrorCode::ContentMissing
+        | ErrorCode::UnknownArtefact
+        | ErrorCode::LiveLimit
+        | ErrorCode::LowMemory
+        | ErrorCode::NotRunning
+        | ErrorCode::AlreadyAnswered
+        | ErrorCode::NotQueued
+        | ErrorCode::PreviewChanged
+        | ErrorCode::TurnRunning
+        | ErrorCode::ReadOnly => -32000,
+    }
+}

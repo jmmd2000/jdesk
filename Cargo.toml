@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/jdesk", "crates/jdesk-core", "crates/jdesk-store"]
+members = ["crates/fake-agent", "crates/jdesk", "crates/jdesk-core", "crates/jdesk-store"]
 
 [workspace.package]
 version = "0.1.0"

@@ -1,5 +1,6 @@
-<svelte:head>
-  <title>jdesk</title>
-</svelte:head>
+<script lang="ts">
+  import Desk from "$lib/desk/Desk.svelte";
+</script>
 
-<h1>jdesk</h1>
+<!-- A phone shows the chat list here, and the Desk at its own address. -->
+<Desk />

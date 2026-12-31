@@ -1,0 +1,67 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: package.json
+
+      - uses: pnpm/action-setup@v6
+        with:
+          cache: true
+
+      - name: Install Rust
+        run: |
+          rustup toolchain install 1.97.1 --profile minimal --component clippy,rustfmt
+          rustup default 1.97.1
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Format and lint
+        run: pnpm format:check && pnpm lint:rust
+
+      - name: Audit dependencies
+        run: pnpm audit --prod --audit-level high
+
+      - name: Type check
+        run: pnpm typecheck
+
+      # The helper gives each agent a scope of the user's own systemd, which a runner starts only for a user that lingers.
+      - name: Start systemd for the user
+        run: |
+          sudo loginctl enable-linger "$USER"
+          echo "XDG_RUNTIME_DIR=/run/user/$(id -u)" >> "$GITHUB_ENV"
+          XDG_RUNTIME_DIR="/run/user/$(id -u)" timeout 30 systemctl --user is-system-running --wait || true
+
+      - name: Unit tests
+        run: pnpm test:unit
+
+      - name: Integration tests
+        run: pnpm test:integration
+
+      - name: Install the browser
+        run: pnpm --filter jdesk-ui exec playwright install --with-deps chromium
+
+      - name: Build and run the browser tests
+        run: pnpm test:e2e
+
+      - name: Build
+        run: pnpm build

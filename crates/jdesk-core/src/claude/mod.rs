@@ -1,0 +1,142 @@
+//! Claude Code, through the adapter `claude-agent-acp`.
+
+mod subagents;
+#[cfg(test)]
+mod tests;
+
+use std::collections::BTreeMap;
+use std::path::Path;
+use std::sync::{Mutex, PoisonError};
+
+use serde_json::Value;
+
+use crate::adapter::{Adapter, with_cursors};
+use crate::agent::{Account, Agent, AgentCommand, SignIn, SignInCall, StandardAgent, Translated};
+use crate::line::{RawLine, SentRequests};
+use crate::quota::MeterNews;
+use crate::record::Agent as AgentKind;
+use crate::trust::RunKind;
+use subagents::Subagents;
+
+/// The agent of one chat. It remembers the chat's subagents, so each chat needs its own.
+#[derive(Debug)]
+pub struct ClaudeAgent {
+    /// Does everything that Claude does by the standard.
+    standard: StandardAgent,
+    subagents: Mutex<Subagents>,
+}
+
+/// The adapter's packages.
+pub const ADAPTER: Adapter = Adapter {
+    package: "@agentclientprotocol/claude-agent-acp",
+    engine: "@anthropic-ai/claude-agent-sdk",
+};
+
+/// The command that starts the adapter. `adapters` is the folder whose `node_modules` holds it.
+pub fn command(adapters: &Path) -> AgentCommand {
+    // Without it Claude thinks and sends none of its thoughts.
+    let environment = BTreeMap::from([(
+        "CLAUDE_CODE_THINKING_DISPLAY".to_string(),
+        "summarized".to_string(),
+    )]);
+    ADAPTER.command(adapters, environment)
+}
+
+impl ClaudeAgent {
+    pub fn new(command: AgentCommand) -> ClaudeAgent {
+        ClaudeAgent {
+            standard: StandardAgent {
+                kind: AgentKind::Claude,
+                command,
+                sign_in_command: "claude auth login",
+                // The two settings files hold hooks, and `.mcp.json` names MCP servers.
+                trust_files: vec![
+                    ".claude/settings.json",
+                    ".claude/settings.local.json",
+                    ".mcp.json",
+                ],
+            },
+            subagents: Mutex::default(),
+        }
+    }
+}
+
+impl Agent for ClaudeAgent {
+    fn kind(&self) -> AgentKind {
+        self.standard.kind()
+    }
+
+    fn command(&self) -> AgentCommand {
+        self.standard.command()
+    }
+
+    fn client_capabilities(&self) -> Value {
+        with_cursors(self.standard.client_capabilities())
+    }
+
+    fn sign_in(&self, status: Option<&Value>) -> SignIn {
+        self.standard.sign_in(status)
+    }
+
+    fn sign_in_call(&self) -> Option<SignInCall> {
+        self.standard.sign_in_call()
+    }
+
+    fn sign_in_command(&self) -> &str {
+        self.standard.sign_in_command()
+    }
+
+    fn account(&self, line: &RawLine) -> Option<Account> {
+        self.standard.account(line)
+    }
+
+    fn quota_command(&self) -> Option<&str> {
+        self.standard.quota_command()
+    }
+
+    fn quota_from_text(&self, text: &str) -> Option<Vec<MeterNews>> {
+        self.standard.quota_from_text(text)
+    }
+
+    fn ask_first_mode(&self) -> &str {
+        "default"
+    }
+
+    fn offers_mode(&self, mode: &str) -> bool {
+        self.standard.offers_mode(mode)
+    }
+
+    fn translate(&self, line: &RawLine, sent: &SentRequests) -> Translated {
+        self.subagents
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .translate(line, sent)
+    }
+
+    /// The adapter gives the session's running total once Claude has finished a piece of work.
+    fn ends_late_turn(&self, line: &RawLine) -> bool {
+        let update = &line.message["params"]["update"];
+        update["sessionUpdate"] == "usage_update" && update["cumulativeUsage"].is_object()
+    }
+
+    fn marks_late_turn_end(&self) -> bool {
+        true
+    }
+
+    fn session_is_gone(&self, error: &Value) -> bool {
+        self.standard.session_is_gone(error)
+    }
+
+    /// Claude ends the description of a skill with where it is from.
+    fn skill_folders(&self) -> &[&'static str] {
+        self.standard.skill_folders()
+    }
+
+    fn trust_files(&self) -> &[&'static str] {
+        self.standard.trust_files()
+    }
+
+    fn folder_runs(&self, text: &str) -> Option<Vec<(RunKind, String)>> {
+        self.standard.folder_runs(text)
+    }
+}

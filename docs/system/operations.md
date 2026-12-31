@@ -13,22 +13,243 @@ You need Rust 1.97, Node 26 and pnpm 11.
 pnpm install
 ```
 
-`pnpm install` also installs the commit hooks.
+`pnpm install` also installs the commit hooks, and fetches the [adapters](agents.md#adapters) for Claude and Codex, which take about 700 MB.
+
+## Running the helper
+
+The helper needs `JDESK_INSTANCE`. See [Config](config.md).
+
+```bash
+JDESK_INSTANCE=dev JDESK_INTERFACE="$PWD/ui/build" JDESK_ADAPTERS="$PWD/adapters" cargo run -p jdesk -- serve
+```
+
+`pnpm build` makes `ui/build`. A new build shows after a reload of the page, with no restart of the helper.
+
+In a second terminal:
+
+```bash
+JDESK_INSTANCE=dev cargo run -p jdesk -- status
+```
+
+To sign a browser in, print a start address and open it:
+
+```bash
+JDESK_INSTANCE=dev cargo run -p jdesk -- open
+```
+
+It works once, within 5 minutes. The installed copy's command is `JDESK_INSTANCE=daily jdesk open`.
+
+`status` prints the address, the size of the database and its tables, the backups and the logs, the free space, the last backup and check, the programs found on the login shell's `PATH`, the adapters with their versions, the chats that are awake and whether each is working, and any warnings. It needs a running helper.
+
+When the backup folder is on a Windows drive, `status` also reads the folder's permissions and warns if another account can open it.
+
+For the installed copy, use `JDESK_INSTANCE=daily jdesk status`.
+
+## Installing
+
+Run this in a WSL terminal, as a normal user:
+
+```bash
+make install BACKUP='X:\jdesk backup'
+```
+
+`BACKUP` is a full Windows path to a folder that is new, empty or holds only jdesk's own backups. Put it on another physical disk from the one that holds WSL, and put that disk's drive letter in place of `X`. Two drive letters can be on one disk. The install warns when it can tell that the folder and WSL share a disk, and carries on. A later install without `BACKUP` keeps the folder already set. With none ever set, the backups stay inside the data folder.
+
+The install refuses while a chat is working, because it restarts the helper and that ends every agent. `jdesk status` shows which chats work.
+
+The WSL setting takes effect when WSL next starts: after `wsl --shutdown` in PowerShell, or after a restart of Windows.
+
+### Changes to the PC
+
+| Change                                                                                                                                      | How `make uninstall` reverses it                                                        |
+| ------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| The program at `~/.local/bin/jdesk`, with the one it replaced beside it as `jdesk.previous`                                                 | Deletes both                                                                            |
+| The interface in `~/.local/lib/jdesk/interface`, with the one it replaced beside it as `interface.previous`                                 | Deletes both                                                                            |
+| The adapters in `~/.local/lib/jdesk/adapters`, with the ones they replaced beside them as `adapters.previous`. Each copy takes about 800 MB | Deletes both                                                                            |
+| The unit `~/.config/systemd/user/jdesk.service`                                                                                             | Stops the service and deletes the unit                                                  |
+| `JDESK_BACKUP` in `~/.config/jdesk/service.env`                                                                                             | Removes that line, and the file if nothing else is in it                                |
+| Linger, which lets the user's services run with no terminal open                                                                            | Turns it off, if the install turned it on                                               |
+| The Windows task `jdesk helper`, with its script and log in `%LOCALAPPDATA%\jdesk`                                                          | Stops and removes the task and those files                                              |
+| `vmIdleTimeout=-1` under `[wsl2]` in the Windows user's `.wslconfig`, which turns off WSL's idle shutdown                                   | Takes the edit back and keeps later edits. Does nothing if the key was already negative |
+| `.wslconfig.before-jdesk`, a copy from before the first edit                                                                                | Deletes it, unless `.wslconfig` has other edits since                                   |
+| The backup folder, which only the owner's Windows account can open                                                                          | Leaves it, with the backups                                                             |
+| The installer's record and scripts in `~/.local/lib/jdesk`                                                                                  | Deletes them last                                                                       |
+
+The data in `~/.local/share/jdesk` stays after an uninstall.
+
+An install or uninstall that stops half way can be run again.
+
+### Going back
+
+If the new helper does not answer within 60 seconds, the install fails and prints the command that puts the previous program back, with its interface and adapters:
+
+```bash
+mv ~/.local/bin/jdesk.previous ~/.local/bin/jdesk \
+  && rm -r ~/.local/lib/jdesk/interface \
+  && mv ~/.local/lib/jdesk/interface.previous ~/.local/lib/jdesk/interface \
+  && rm -r ~/.local/lib/jdesk/adapters \
+  && mv ~/.local/lib/jdesk/adapters.previous ~/.local/lib/jdesk/adapters \
+  && systemctl --user restart jdesk.service
+```
+
+The previous program is always one that has worked. A retry after a failed start keeps the same one, and a first install that fails has none. If the previous program says the database is from a newer version, put an older copy back.
+
+### Restoring a copy of the database
+
+SQLite keeps two files beside the database, `jdesk.sqlite-wal` and `jdesk.sqlite-shm`. They belong to the old database and can damage the copy, so they move away with it.
+
+```bash
+systemctl --user stop jdesk.service
+cd ~/.local/share/jdesk
+mkdir replaced
+mv jdesk.sqlite* replaced/
+cp backups/before-change/<newest copy>.sqlite jdesk.sqlite
+systemctl --user start jdesk.service
+```
+
+For a daily copy, name a file in the backup folder instead, and bring back the content files that are gone from the data folder:
+
+```bash
+cp -rn "<backup folder>/content/." ~/.local/share/jdesk/content/
+```
+
+A backup and a restore were timed with a made-up record, on one disk: a database of 1.1 GB and 2.9 GB of content in 20,000 files.
+
+| Step                                                    | Time       |
+| ------------------------------------------------------- | ---------- |
+| The first backup, which copies every file               | 172 s      |
+| The next one, which copies the database and no new file | 30 to 42 s |
+| A restore of the oldest copy with its content           | 67 s       |
+
+A backup folder on a Windows drive was not timed. To time it again: `cargo test --release -p jdesk-store large_record -- --ignored --nocapture`. It writes about 10 GB, and also checks every file that the oldest copy names after a deletion.
+
+Delete `replaced` once the helper works. An open page loads everything again by itself, because the helper has a new `run_id`.
+
+### Stopping and starting
+
+| To do this                                             | Run                                                            |
+| ------------------------------------------------------ | -------------------------------------------------------------- |
+| Restart the helper                                     | `systemctl --user restart jdesk.service`                       |
+| Read why the helper would not start                    | `journalctl --user -u jdesk.service -n 50`                     |
+| Start WSL and the helper from PowerShell               | `Start-ScheduledTask -TaskName 'jdesk helper'`                 |
+| Stop the task from starting WSL again                  | `Stop-ScheduledTask -TaskName 'jdesk helper'`                  |
+| Read when the task started WSL, and why a start failed | `Get-Content "$env:LOCALAPPDATA\jdesk\start-wsl.log" -Tail 20` |
+
+The log holds each start and stop, and what `wsl.exe` and `jdesk hold` printed. At 1 MB the task deletes it and starts a new one.
+
+The task starts WSL again 10 seconds after `wsl --shutdown`. Stop the task first when WSL must stay down.
+
+### Agents
+
+Each chat that is awake has its agent in a systemd scope. List them, with the processes in each:
+
+```bash
+systemctl --user list-units 'jdesk-daily-*.scope'
+systemctl --user status 'jdesk-daily-*.scope'
+```
+
+The helper ends them all when it stops, and at a start it ends any that a crash left. A turn that ran is then marked as cut short, and the next prompt wakes the chat.
+
+The log has a line for each agent that did not end by itself and was killed with SIGKILL, with the chat and the time. It is about the agent's own process, and not about the servers it had started.
+
+A chat's raw lines are in `~/.local/share/jdesk/trace/<chat>/`. The file of a chat that sleeps is compressed:
+
+```bash
+zstdcat ~/.local/share/jdesk/trace/<chat>/<segment>.jsonl.zst
+```
+
+### Rebuilding a chat
+
+A chat's rows can be made again from its trace, for when a line of the agent was once read wrong:
+
+```bash
+JDESK_INSTANCE=daily jdesk rebuild <chat>
+```
+
+`<chat>` is the ID that names the chat's folder in `trace/`. The helper has to run. An idle chat goes to sleep first, and one that works is refused.
+
+- The trace goes through the same translation and the same rules as the live chat did. The new rows then take the place of the old turns, messages, tool calls, subagents, approvals, questions and usage, all or none.
+- The database is copied to `backups/before-change/` first.
+- What the user chose stays: the title they typed, the project, the mode, the model and the effort, the queue, the notes, the trusted folders and the artefacts. The text and the files of a prompt come from its old message.
+- A chat is refused when lines of its trace are gone, or when a part of it came from outside.
+- A turn that a crash of the helper cut short may get another end time, because the trace does not have it.
+
+## Updating an adapter
+
+```bash
+scripts/update-adapter claude 1.2.3
+```
+
+This pins the Claude adapter at that version in the repo, installs it and runs [the tests against the real Claude](#the-real-claude) with it, which use the plan.
+
+- When a test fails, the old version is put back.
+- When all pass, commit `adapters/package.json` and `pnpm-lock.yaml`. `make install` then gives the new version to the daily copy, and keeps the one before it.
+- `scripts/update-adapter back` puts back the version from before the last update.
+- pnpm takes no version that is less than a day old.
+- The Codex adapter can't be updated this way yet, because no test runs the real Codex.
+
+## Developing the interface
+
+`pnpm dev` serves the interface on port 48601 and shows each change at once. It passes `/start`, `/api` and `/content` on to a helper. Sign in at its own address, `http://localhost:48601`, with the token of that helper.
+
+### With made-up chats
+
+The [fake helper](interface.md#fake-helper) has made-up chats in every state. Start each in its own terminal:
+
+```bash
+pnpm fake-helper
+```
+
+```bash
+pnpm dev
+```
+
+Then open `http://localhost:48601/start?token=fake`.
+
+### With a running helper
+
+Name the helper in `JDESK_HELPER`:
+
+```bash
+JDESK_HELPER=http://127.0.0.1:4821 pnpm dev
+```
+
+Then print a start address, and open it with `localhost:48601` in place of the helper's `127.0.0.1:4821`:
+
+```bash
+JDESK_INSTANCE=dev cargo run -p jdesk -- open
+```
+
+The helper answers only on its own address. The development server gives each request that address as its `Host`. It changes the `Origin` only of its own pages, so the helper still turns away a page from anywhere else.
+
+An HTML artefact stays empty there, because its policy lets only the helper's own address show it in a frame. Use "Open in tab", or the helper's own address.
+
+### With the fake agent
+
+`pnpm test-helper` builds and starts a real helper whose agent is the fake one, on free ports and in a temporary folder. It needs a built interface, from `pnpm build`. It prints its address, a start address, a folder for a new chat and the prompts that the agent knows. Ctrl+C stops it and removes the folder.
 
 ## Commands
 
-Run these from the repo root. `make <name>` runs the same command.
+Run these from the repo root. `make <name>` runs the same command. `make install` and `make uninstall` have no `pnpm` form.
 
-| Command             | What it runs                                                           |
-| ------------------- | ---------------------------------------------------------------------- |
-| `pnpm build`        | `cargo build --release` for the workspace, then the interface's build  |
-| `pnpm lint`         | Clippy with warnings as errors, then ESLint                            |
-| `pnpm format`       | rustfmt, then Prettier, then ESLint's fixes                            |
-| `pnpm format:check` | The same three, changing nothing                                       |
-| `pnpm typecheck`    | `cargo check` for the workspace, then `svelte-check` for the interface |
-| `pnpm test:unit`    | `cargo test` for the workspace                                         |
-| `pnpm test`         | Every test tier. Today that is the unit tests                          |
-| `pnpm deadcode`     | knip, which lists unused files, exports and packages                   |
+| Command                 | What it runs                                                                     |
+| ----------------------- | -------------------------------------------------------------------------------- |
+| `pnpm build`            | `cargo build --release` for the workspace, then the interface's build            |
+| `pnpm build:adapters`   | Copies the pinned adapters into `build/adapters`, for the installer              |
+| `pnpm dev`              | Vite's development server for the interface, on port 48601                       |
+| `pnpm fake-helper`      | The fake helper, on port 48610                                                   |
+| `pnpm test-helper`      | A real helper with the fake agent, in a temporary folder                         |
+| `pnpm lint`             | Clippy with warnings as errors, then ESLint                                      |
+| `pnpm format`           | rustfmt, then Prettier, then ESLint's fixes                                      |
+| `pnpm format:check`     | The same three, changing nothing                                                 |
+| `pnpm types`            | Writes the interface's API types from the Rust types                             |
+| `pnpm typecheck`        | `cargo check`, a check that the API types are up to date, then `svelte-check`    |
+| `pnpm test:unit`        | The tests beside the code                                                        |
+| `pnpm test:integration` | The tests that run the helper as a process                                       |
+| `pnpm test:e2e`         | Playwright's tests of the built interface, with the fake helper and the real one |
+| `pnpm test`             | Every tier                                                                       |
+| `pnpm test:claude`      | The tests against the real Claude. They use its plan                             |
+| `pnpm deadcode`         | knip, which lists unused files, exports and packages                             |
 
 ## Commit hooks
 
@@ -57,4 +278,34 @@ With no list set, the check prints a line and lets the commit through.
 
 ## Tests
 
-One tier exists: Rust unit tests beside the code, run by `pnpm test:unit`. No test is written yet, because no logic is.
+Three tiers run with `pnpm test`, and a fourth only by hand. `.github/workflows/ci.yml` runs the three on GitHub, with the format, lint, type and audit checks, for each push to `main` and each pull request.
+
+- **Unit tests** sit beside the code, in Rust and in the interface, and run in the commit hook. One of them starts a systemd scope of its own. The backup keep rule and the three paged reads also have property tests, which check them against made-up dates and rows.
+- **Integration tests** are in `crates/jdesk/tests`. Each starts `jdesk serve` as a process on a data folder in a temporary place and on any free port, then stops it. The API tests write their rows through `helper.sock`, which only a test instance allows. They stay out of the commit hook.
+- **Browser tests** are in `ui/tests`. They build the interface and open it in Playwright's Chromium. They stay out of the commit hook. Install the browser once: `pnpm --filter jdesk-ui exec playwright install chromium`. There are two projects:
+  - `fake-helper` serves the interface from the fake helper on port 48620. It opens every kind of chat at 390 pixels, and tests approvals, the sandbox of HTML artefacts and the sign-in. It fails on a page error, a break of the content policy or sideways scroll.
+  - `real-helper` is `ui/tests/realHelper`. Each test starts `jdesk serve` as a test instance with the fake agent, on free ports and a temporary data folder. It signs in with `jdesk open`, and fails if a scope or a process is left at its end. Run it alone with `pnpm --filter jdesk-ui exec playwright test --project real-helper`.
+
+- **Tests against the real Claude** are in `crates/jdesk/tests/real_claude.rs`. See below.
+
+`agents.rs`, `chats.rs` and `waking.rs` run chats against `crates/fake-agent`. The test sets `JDESK_FAKE_AGENT`, and each chat's folder holds a `fake-agent.json` that says what the agent does for each prompt. Each such test starts real systemd scopes, named `jdesk-test-<hash>-...`, and fails if a scope or a process is left at its end. They need a systemd user instance, which WSL has when systemd is on.
+
+The installer's tests run it in a scratch home folder. Their `PATH` holds only fake versions of `systemctl`, `loginctl`, `wslpath` and `powershell.exe`, which record how they were called. They run the daily instance, so their data folder is named `jdesk` inside a temporary folder. The scripts for Windows have no tests.
+
+`update_adapter.rs` runs `scripts/update-adapter` in a made-up repo, with packages from a small server of its own. It needs `pnpm` on the `PATH`.
+
+Every other test uses a temporary folder whose name ends in `_test`. No test can open the daily or the development data, because the helper refuses a folder that does not fit its instance.
+
+### The real Claude
+
+```bash
+pnpm test:claude
+```
+
+This runs chats with the real Claude Code, through the adapter in the repo's `adapters` folder. They use the plan that Claude is signed in to. One run sends 10 short prompts to the model `haiku`, one chat at a time.
+
+- They cover a reply with the plan and its meters, an edit with a yes and one with a no, a question, a cancel, a sleep, a session that is gone, a subagent, and what a folder runs before it is trusted.
+- They run in one folder, which `JDESK_SCRATCH` names. The helper is a test instance with a temporary data folder. The chats stay in Claude's own store, under that folder.
+- Claude loads the user's own settings, hooks and MCP servers there. The text of a failed test can hold some of them, so read it before it goes anywhere.
+- To run one, add a part of its name: `pnpm test:claude a_question`.
+- No hook runs them, and neither does `pnpm test`.

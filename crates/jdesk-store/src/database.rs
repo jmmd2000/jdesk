@@ -1,0 +1,388 @@
+use std::path::Path;
+use std::time::Duration;
+
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior};
+
+use crate::{DataFolder, StopSign, StoreError, backup};
+
+/// Each entry takes the schema from one version to the next. Never change or remove one: add another.
+const MIGRATIONS: &[&str] = &[
+    include_str!("migrations/0001_meta.sql"),
+    include_str!("migrations/0002_record.sql"),
+    include_str!("migrations/0003_content.sql"),
+    include_str!("migrations/0004_removed_prompts.sql"),
+    include_str!("migrations/0005_chat_state.sql"),
+    include_str!("migrations/0006_backup_file.sql"),
+    include_str!("migrations/0007_requests_and_queue.sql"),
+    include_str!("migrations/0008_session_options.sql"),
+    include_str!("migrations/0009_attachments.sql"),
+    include_str!("migrations/0010_folder_trust.sql"),
+    include_str!("migrations/0011_project.sql"),
+    include_str!("migrations/0012_layout.sql"),
+    include_str!("migrations/0013_quota.sql"),
+    include_str!("migrations/0014_diffs.sql"),
+    include_str!("migrations/0015_artefact.sql"),
+    include_str!("migrations/0016_order.sql"),
+    include_str!("migrations/0017_account.sql"),
+    include_str!("migrations/0018_offer.sql"),
+    include_str!("migrations/0019_deleted.sql"),
+    include_str!("migrations/0020_standing_question.sql"),
+    include_str!("migrations/0021_note.sql"),
+];
+
+/// A single value the helper keeps about itself, in the `meta` table.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MetaKey {
+    /// When the running helper started. It is cleared on a clean stop, so finding it at start means a crash.
+    RunningSince,
+    /// When the last full check of the database passed.
+    LastCheckAt,
+    /// When the last daily backup was made.
+    LastBackupAt,
+    /// When a full check last failed. It is cleared when one passes.
+    LastCheckFailedAt,
+    /// When a daily backup last failed. It is cleared when one works.
+    LastBackupFailedAt,
+}
+
+impl MetaKey {
+    fn name(self) -> &'static str {
+        match self {
+            MetaKey::RunningSince => "running_since",
+            MetaKey::LastCheckAt => "last_check_at",
+            MetaKey::LastBackupAt => "last_backup_at",
+            MetaKey::LastCheckFailedAt => "last_check_failed_at",
+            MetaKey::LastBackupFailedAt => "last_backup_failed_at",
+        }
+    }
+}
+
+/// The open database, on a connection that writes.
+///
+/// The writer has one and the upkeep has another. SQLite lets one of them write at a time, and the other waits.
+pub struct Database {
+    pub(crate) connection: Connection,
+}
+
+impl Database {
+    /// Opens the database in `folder`, creating it when it is missing, and brings its schema up to date.
+    /// Copies the database first when a migration is about to change an existing one.
+    pub fn open(folder: &DataFolder) -> Result<Database, StoreError> {
+        let mut database = Database::open_with(folder, MIGRATIONS)?;
+        database.open_search(folder)?;
+        Ok(database)
+    }
+
+    /// Opens another connection to a database that `open` has brought up to date. It is for slow work: once the sign
+    /// is given, every query on it fails.
+    pub fn open_for_upkeep(folder: &DataFolder, stop: &StopSign) -> Result<Database, StoreError> {
+        let mut database = Database::open(folder)?;
+        stop.watch(&mut database.connection)?;
+        Ok(database)
+    }
+
+    fn open_with(folder: &DataFolder, migrations: &[&str]) -> Result<Database, StoreError> {
+        let mut connection = Connection::open(folder.database_file())?;
+        connection.pragma_update(None, "journal_mode", "WAL")?;
+        connection.pragma_update(None, "foreign_keys", true)?;
+        connection.busy_timeout(Duration::from_secs(5))?;
+        // A transaction that reads first and then writes fails at once if the other connection wrote in between.
+        connection.set_transaction_behavior(TransactionBehavior::Immediate);
+
+        let mut database = Database { connection };
+        database.migrate(folder, migrations)?;
+        Ok(database)
+    }
+
+    fn migrate(&mut self, folder: &DataFolder, migrations: &[&str]) -> Result<(), StoreError> {
+        let found = self.schema_version()?;
+        let known = migrations.len();
+        if found > known {
+            return Err(StoreError::NewerDatabase { found, known });
+        }
+        if found == known {
+            return Ok(());
+        }
+        if found > 0 {
+            backup::copy_before_change(&self.connection, folder, "migration")?;
+        }
+
+        self.apply_migrations(migrations, found)
+    }
+
+    fn apply_migrations(&mut self, migrations: &[&str], done: usize) -> Result<(), StoreError> {
+        for (index, sql) in migrations.iter().enumerate().skip(done) {
+            let transaction = self.connection.transaction()?;
+            transaction.execute_batch(sql)?;
+            transaction.pragma_update(None, "user_version", (index + 1) as u32)?;
+            transaction.commit()?;
+        }
+        Ok(())
+    }
+
+    /// Makes a new database that is not worth keeping. It is fast, and a crash can damage it.
+    pub(crate) fn open_scratch(file: &Path) -> Result<Database, StoreError> {
+        let connection = Connection::open(file)?;
+        connection.pragma_update(None, "journal_mode", "MEMORY")?;
+        connection.pragma_update(None, "synchronous", "OFF")?;
+        connection.pragma_update(None, "foreign_keys", true)?;
+        let mut database = Database { connection };
+        database.apply_migrations(MIGRATIONS, 0)?;
+        Ok(database)
+    }
+
+    /// The number of migrations this database has had. SQLite keeps it in `user_version`.
+    pub fn schema_version(&self) -> Result<usize, StoreError> {
+        let version: u32 = self
+            .connection
+            .query_row("PRAGMA user_version", [], |row| row.get(0))?;
+        Ok(version as usize)
+    }
+
+    /// Runs SQLite's full check. It reads the whole file, so it is slow on a large database.
+    pub fn check(&self) -> Result<(), StoreError> {
+        check_connection(&self.connection)
+    }
+
+    /// Reads a time the helper stored, in UTC milliseconds.
+    pub fn meta_time(&self, key: MetaKey) -> Result<Option<i64>, StoreError> {
+        meta_time(&self.connection, key)
+    }
+
+    /// Stores a time, in UTC milliseconds.
+    pub fn set_meta_time(&self, key: MetaKey, time: i64) -> Result<(), StoreError> {
+        self.connection.execute(
+            "INSERT INTO meta (key, value) VALUES (?1, ?2) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+            (key.name(), time.to_string()),
+        )?;
+        Ok(())
+    }
+
+    pub fn clear_meta(&self, key: MetaKey) -> Result<(), StoreError> {
+        self.connection
+            .execute("DELETE FROM meta WHERE key = ?1", [key.name()])?;
+        Ok(())
+    }
+}
+
+pub(crate) fn meta_time(connection: &Connection, key: MetaKey) -> Result<Option<i64>, StoreError> {
+    let value: Option<String> = connection
+        .query_row(
+            "SELECT value FROM meta WHERE key = ?1",
+            [key.name()],
+            |row| row.get(0),
+        )
+        .optional()?;
+    Ok(value.and_then(|text| text.parse().ok()))
+}
+
+pub(crate) fn check_connection(connection: &Connection) -> Result<(), StoreError> {
+    let mut statement = connection.prepare("PRAGMA integrity_check")?;
+    let lines = statement
+        .query_map([], |row| row.get::<_, String>(0))?
+        .collect::<Result<Vec<String>, rusqlite::Error>>()?;
+    if lines == ["ok"] {
+        return Ok(());
+    }
+    Err(StoreError::CheckFailed(lines.join("; ")))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use jdesk_core::record::{Row, Table};
+    use serde_json::json;
+
+    use super::*;
+    use crate::Reader;
+    use crate::tables::read_rows;
+    use crate::testing::{chat, note, patch};
+
+    fn test_folder(parent: &tempfile::TempDir) -> DataFolder {
+        DataFolder::open(&parent.path().join("jdesk_test")).unwrap()
+    }
+
+    #[test]
+    fn a_new_database_is_at_the_newest_schema() {
+        let parent = tempfile::tempdir().unwrap();
+        let database = Database::open(&test_folder(&parent)).unwrap();
+        assert_eq!(database.schema_version().unwrap(), MIGRATIONS.len());
+        database.check().unwrap();
+    }
+
+    #[test]
+    fn a_second_open_changes_nothing() {
+        let parent = tempfile::tempdir().unwrap();
+        let folder = test_folder(&parent);
+        Database::open(&folder)
+            .unwrap()
+            .set_meta_time(MetaKey::LastCheckAt, 42)
+            .unwrap();
+        let database = Database::open(&folder).unwrap();
+        assert_eq!(database.meta_time(MetaKey::LastCheckAt).unwrap(), Some(42));
+        assert_eq!(
+            fs::read_dir(folder.backups().join("before-change"))
+                .map(|entries| entries.count())
+                .unwrap_or(0),
+            0
+        );
+    }
+
+    #[test]
+    fn a_migration_copies_the_database_first() {
+        let parent = tempfile::tempdir().unwrap();
+        let folder = test_folder(&parent);
+        Database::open_with(&folder, &MIGRATIONS[..1])
+            .unwrap()
+            .set_meta_time(MetaKey::LastCheckAt, 7)
+            .unwrap();
+
+        let longer = [
+            MIGRATIONS[0],
+            "CREATE TABLE extra (id INTEGER PRIMARY KEY) STRICT;",
+        ];
+        let database = Database::open_with(&folder, &longer).unwrap();
+        assert_eq!(database.schema_version().unwrap(), 2);
+
+        let copies: Vec<_> = fs::read_dir(folder.backups().join("before-change"))
+            .unwrap()
+            .collect();
+        assert_eq!(copies.len(), 1);
+        let copy = Connection::open(copies[0].as_ref().unwrap().path()).unwrap();
+        let version: u32 = copy
+            .query_row("PRAGMA user_version", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(version, 1);
+    }
+
+    #[test]
+    fn a_failed_migration_leaves_the_schema_where_it_was() {
+        let parent = tempfile::tempdir().unwrap();
+        let folder = test_folder(&parent);
+        Database::open_with(&folder, &MIGRATIONS[..1]).unwrap();
+
+        let broken = [
+            MIGRATIONS[0],
+            "CREATE TABLE extra (id INTEGER PRIMARY KEY) STRICT; THIS IS NOT SQL;",
+        ];
+        assert!(Database::open_with(&folder, &broken).is_err());
+
+        let database = Database::open_with(&folder, &MIGRATIONS[..1]).unwrap();
+        assert_eq!(database.schema_version().unwrap(), 1);
+        let tables: i64 = database
+            .connection
+            .query_row(
+                "SELECT COUNT(*) FROM sqlite_schema WHERE name = 'extra'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(tables, 0);
+    }
+
+    #[test]
+    fn chats_from_before_the_order_by_write_keep_their_order() {
+        let parent = tempfile::tempdir().unwrap();
+        let folder = test_folder(&parent);
+        let old = Database::open_with(&folder, &MIGRATIONS[..15]).unwrap();
+        for (id, time) in [("b", 5), ("c", 9), ("a", 5)] {
+            let insert =
+                "INSERT INTO chat (id, folder, origin, created_at, last_activity_at, change)
+                 VALUES (?1, '/work', 'jdesk', 1, ?2, 1)";
+            old.connection.execute(insert, (id, time)).unwrap();
+        }
+        drop(old);
+
+        let mut database = Database::open(&folder).unwrap();
+        database.write(&[chat("new", 1)]).unwrap();
+        let page = Reader::open(&folder)
+            .unwrap()
+            .chats(None, 10, None)
+            .unwrap();
+        let ids: Vec<String> = page
+            .rows
+            .into_iter()
+            .filter_map(|row| match row {
+                Row::Chat(chat) => Some(chat.id),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(ids, ["new", "c", "b", "a"]);
+    }
+
+    #[test]
+    fn a_question_from_before_one_could_stand_is_kept_as_it_was() {
+        let parent = tempfile::tempdir().unwrap();
+        let folder = test_folder(&parent);
+        let old = Database::open_with(&folder, &MIGRATIONS[..19]).unwrap();
+        old.connection
+            .execute_batch(
+                r#"INSERT INTO chat (id, folder, origin, created_at, last_activity_at, change)
+                     VALUES ('one', '/work', 'jdesk', 1, 1, 1);
+                   INSERT INTO segment (id, chat_id, position, agent, source, started_at, change)
+                     VALUES ('s', 'one', 1, 'claude', 'live', 1, 1);
+                   INSERT INTO turn (id, segment_id, position, kind, status, started_at, change)
+                     VALUES ('t', 's', 1, 'prompt', 'ended', 1, 1);
+                   INSERT INTO question (id, turn_id, chat_id, position, request_id, message, options, asked_at, answered_at, answer, change)
+                     VALUES ('q', 't', 'one', 3, '7', 'Which bed?', '{"a":1}', 4, 5, '"cancelled"', 6);"#,
+            )
+            .unwrap();
+        drop(old);
+
+        let mut database = Database::open(&folder).unwrap();
+        let row = read_rows(&database.connection, Table::Question, "", []).unwrap();
+        let [Row::Question(question)] = row.as_slice() else {
+            panic!("not one question: {row:?}");
+        };
+        assert_eq!(question.request_id, Some(json!(7)));
+        assert_eq!((question.position, question.change), (3, 6));
+        assert_eq!(question.message, "Which bed?");
+        assert_eq!(question.answer, Some(json!("cancelled")));
+        let stands = json!({ "chat_id": "one", "turn_id": "t", "position": 4, "options": {}, "asked_at": 6 });
+        database
+            .write(&[patch(Table::Question, "standing", stands)])
+            .unwrap();
+        database.check().unwrap();
+    }
+
+    #[test]
+    fn a_chat_from_before_the_notes_can_have_one() {
+        let parent = tempfile::tempdir().unwrap();
+        let folder = test_folder(&parent);
+        let old = Database::open_with(&folder, &MIGRATIONS[..20]).unwrap();
+        old.connection
+            .execute_batch(
+                "INSERT INTO chat (id, folder, origin, created_at, last_activity_at, change)
+                   VALUES ('one', '/work', 'jdesk', 1, 1, 1);
+                 INSERT INTO segment (id, chat_id, position, agent, source, started_at, change)
+                   VALUES ('s', 'one', 1, 'claude', 'live', 1, 1);",
+            )
+            .unwrap();
+        drop(old);
+
+        let mut database = Database::open(&folder).unwrap();
+        database.write(&[note("n", "one")]).unwrap();
+        let mut reader = Reader::open(&folder).unwrap();
+        let resume = reader.resume_point("one").unwrap().unwrap();
+        assert_eq!(resume.segment.handover_text, None);
+        database.check().unwrap();
+    }
+
+    #[test]
+    fn refuses_a_database_newer_than_itself() {
+        let parent = tempfile::tempdir().unwrap();
+        let folder = test_folder(&parent);
+        let longer = [
+            MIGRATIONS[0],
+            "CREATE TABLE extra (id INTEGER PRIMARY KEY) STRICT;",
+        ];
+        Database::open_with(&folder, &longer).unwrap();
+
+        let result = Database::open_with(&folder, &MIGRATIONS[..1]);
+        assert!(matches!(
+            result,
+            Err(StoreError::NewerDatabase { found: 2, known: 1 })
+        ));
+    }
+}

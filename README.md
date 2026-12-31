@@ -2,15 +2,38 @@
 
 jdesk is a desktop app for chatting with Claude Code, Codex and Antigravity from one window. Each agent runs through the Agent Client Protocol (ACP), signed in with its own subscription. It is built for one person on Windows with WSL.
 
-The build has just started. The repo holds the project skeleton and no working app yet.
+The build is under way. The parts under In progress are not ready to use yet.
 
 ## Features
 
-None yet.
+- **Chats:** messages, a queue while the agent works, approvals, questions and a way to stop a turn, in Claude Code, Codex and Antigravity.
+- **Message box:** one picker for every agent's models, effort levels, slash commands, images, files and `@` file names.
+- **Diagrams:** a Mermaid block in a reply is drawn, and a Markdown block is shown as a document.
+- **Subagents:** a map of who started whom and when each one worked, with its prompt, its work and its answer.
+- **Handover:** a chat continues in another agent, after a look at the exact text that goes out, with secrets hidden.
+- **Notes:** an agent sums up a chat, and the next chat in the project starts with it.
+- **Search:** the text of every chat, with each result opened at its place.
+- **Usage:** how much of each plan's limits is gone, and when they reset.
+- **Desk:** every chat in one table, with the ones that wait for an answer first.
+- **Archive:** a chat is kept until it is archived or deleted by hand.
+- **Private address:** the interface opens only on this PC, after a sign-in with a one-time address from `jdesk open`.
+- **Trusted folders:** a folder's hooks and MCP servers run only after a yes to the exact list.
+- **Artefacts:** each version of a file that an agent makes to be looked at is kept, and an HTML one is shown with no network.
+- **Projects:** chats are grouped by the git repo they work in.
+- **Backups:** the helper copies its database and its content files once a day, and the database before every change to its layout.
+- **Rebuild:** `jdesk rebuild` makes a chat's record again from the raw lines that its agent sent.
+- **Status:** `jdesk status` prints sizes, free space, the last backup, the chats that are awake and anything that needs attention.
+
+## In progress
+
+- **Starts at sign-in:** a Windows task starts WSL and the helper, with no terminal open. `make install` sets it up, and it has not been tried through a restart of Windows yet.
+- **One prompt, several agents:** their answers side by side.
+- **Chats from outside:** what was started in a terminal is in the list, can be read as it grows, and continues in a copy.
+- **Set-up check:** the instructions, skills, MCP servers and push guard of each agent, side by side.
 
 ## Stack
 
-- Helper: Rust, a Cargo workspace under `crates/`.
+- Helper: Rust with Axum and SQLite, a Cargo workspace under `crates/`.
 - Interface: SvelteKit with the static adapter, Svelte 5, TypeScript and vanilla CSS, under `ui/`.
 - Packages: pnpm for the interface and the repo's tools.
 - Hooks: Husky with lint-staged, rustfmt, Clippy, Prettier and ESLint.
@@ -27,25 +50,53 @@ pnpm install
 pnpm build
 ```
 
+To use the interface with the real helper and a fake agent, run `pnpm test-helper` and open the start address it prints. To look at it with made-up chats, run `pnpm fake-helper` in one terminal and `pnpm dev` in another, then open `http://localhost:48601/start?token=fake`.
+
+## Installing
+
+`make install` builds jdesk and installs the daily copy. It adds a user service, a Windows task and one WSL setting. Run it in a WSL terminal, and name a backup folder on another physical disk from the one that holds WSL. Put that disk's drive letter in place of `X`:
+
+```bash
+make install BACKUP='X:\jdesk backup'
+```
+
+`make uninstall` reverses it and keeps the data. [Operations](docs/system/operations.md#installing) lists every change to the PC.
+
+## Opening
+
+Print a start address, then open it in a browser on the same PC:
+
+```bash
+JDESK_INSTANCE=daily jdesk open
+```
+
 ## Commands
 
-Run these from the repo root. `make <name>` runs the same command.
+Run these from the repo root. `make <name>` runs the same command. `make install` and `make uninstall` have no `pnpm` form.
 
-| Command             | Purpose                                                                  |
-| ------------------- | ------------------------------------------------------------------------ |
-| `pnpm build`        | Builds the helper and the interface                                      |
-| `pnpm lint`         | Runs Clippy and ESLint                                                   |
-| `pnpm format`       | Formats every file with rustfmt and Prettier, and applies ESLint's fixes |
-| `pnpm format:check` | Checks the formatting and runs ESLint, and changes nothing               |
-| `pnpm typecheck`    | Checks the Rust and TypeScript types                                     |
-| `pnpm test:unit`    | Runs the unit tests                                                      |
-| `pnpm test`         | Runs every test tier                                                     |
-| `pnpm deadcode`     | Lists unused files, exports and packages in the interface                |
+| Command                 | Purpose                                                                  |
+| ----------------------- | ------------------------------------------------------------------------ |
+| `pnpm build`            | Builds the helper and the interface                                      |
+| `pnpm dev`              | Starts the interface's development server                                |
+| `pnpm fake-helper`      | Starts a stand-in for the helper with made-up chats                      |
+| `pnpm build:adapters`   | Copies the pinned adapters for the installer                             |
+| `pnpm lint`             | Runs Clippy and ESLint                                                   |
+| `pnpm format`           | Formats every file with rustfmt and Prettier, and applies ESLint's fixes |
+| `pnpm format:check`     | Checks the formatting and runs ESLint, and changes nothing               |
+| `pnpm types`            | Writes the interface's API types from the Rust types                     |
+| `pnpm typecheck`        | Checks the Rust and TypeScript types                                     |
+| `pnpm test:unit`        | Runs the unit tests                                                      |
+| `pnpm test:integration` | Runs the tests that start the helper as a process                        |
+| `pnpm test:e2e`         | Runs the smoke test of the interface in a browser                        |
+| `pnpm test`             | Runs every test tier                                                     |
+| `pnpm test:claude`      | Runs the tests against the real Claude, which use its plan               |
+| `pnpm deadcode`         | Lists unused files, exports and packages in the interface                |
 
 ## Deployment
 
-jdesk is not deployed anywhere. It runs on the PC it is built on.
+jdesk is not deployed anywhere. `make install` installs it on the PC it is built on.
 
 ## Docs
 
+- [Getting started](docs/getting-started.md): trying jdesk, and sharing skills, instructions and MCP servers between the agents. You can give it to an agent.
 - [System docs](docs/system/index.md): how it works, for people and agents.

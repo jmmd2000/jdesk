@@ -1,0 +1,389 @@
+//! What `jdesk status` reports, and how it is printed.
+
+use std::path::Path;
+
+use jdesk_store::{DataFolder, MetaKey, Reader, StoreError, TableSize, folder_bytes, free_bytes};
+use serde::{Deserialize, Serialize};
+
+use crate::chats::{AwakeChat, InstalledAdapter};
+
+const LOW_SPACE_BYTES: u64 = 20 * 1024 * 1024 * 1024;
+const DAY_MILLISECONDS: i64 = 24 * 60 * 60 * 1000;
+const BACKUP_LATE_AFTER_MILLISECONDS: i64 = 2 * DAY_MILLISECONDS;
+
+/// The helper's state, as it travels from the helper to `jdesk status`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Status {
+    pub version: String,
+    /// Where a browser reaches the helper.
+    pub address: String,
+    pub data_folder: String,
+    pub running_since: Option<i64>,
+    pub database_bytes: u64,
+    pub tables: Vec<Table>,
+    pub backups_bytes: u64,
+    pub logs_bytes: u64,
+    pub data_free_bytes: u64,
+    pub backup_folder: String,
+    /// False when the backups sit inside the data folder, where one disk failure takes both.
+    pub backup_is_elsewhere: bool,
+    pub backup_free_bytes: u64,
+    pub last_backup_at: Option<i64>,
+    pub last_backup_failed_at: Option<i64>,
+    pub last_check_at: Option<i64>,
+    pub last_check_failed_at: Option<i64>,
+    pub programs: Vec<Program>,
+    /// An older helper says nothing of them.
+    #[serde(default)]
+    pub adapters: Vec<InstalledAdapter>,
+    /// The chats whose agent is running. An older helper says nothing of them.
+    #[serde(default)]
+    pub chats: Vec<LiveChat>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LiveChat {
+    pub id: String,
+    pub folder: String,
+    pub is_working: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Table {
+    pub name: String,
+    pub bytes: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Program {
+    pub name: String,
+    pub path: Option<String>,
+}
+
+/// What the helper found on the PC when it started.
+pub struct Found {
+    pub programs: Vec<Program>,
+    pub adapters: Vec<InstalledAdapter>,
+}
+
+impl Status {
+    pub fn gather(
+        reader: &mut Reader,
+        address: String,
+        folder: &DataFolder,
+        backup_folder: &Path,
+        found: Found,
+        awake: Vec<AwakeChat>,
+    ) -> Result<Status, StoreError> {
+        let mut chats = Vec::new();
+        for AwakeChat { id, is_working } in awake {
+            // A chat that is being made has a place before it has a row.
+            if let Some(resume) = reader.resume_point(&id)? {
+                chats.push(LiveChat {
+                    id,
+                    folder: resume.chat.folder,
+                    is_working,
+                });
+            }
+        }
+        let tables = reader
+            .table_sizes()?
+            .into_iter()
+            .map(|TableSize { name, bytes }| Table { name, bytes })
+            .collect();
+        let database_bytes = std::fs::metadata(folder.database_file())
+            .map(|metadata| metadata.len())
+            .unwrap_or(0);
+        let backup_is_elsewhere = !backup_folder.starts_with(folder.root());
+        // A backup folder that is missing has no free space to report, and the warning about backups covers it.
+        let backup_free_bytes = free_bytes(backup_folder).unwrap_or(0);
+
+        Ok(Status {
+            version: env!("CARGO_PKG_VERSION").to_string(),
+            address,
+            data_folder: folder.root().display().to_string(),
+            running_since: reader.meta_time(MetaKey::RunningSince)?,
+            database_bytes,
+            tables,
+            backups_bytes: folder_bytes(&folder.backups())?,
+            logs_bytes: folder_bytes(&folder.logs())?,
+            data_free_bytes: free_bytes(folder.root())?,
+            backup_folder: backup_folder.display().to_string(),
+            backup_is_elsewhere,
+            backup_free_bytes,
+            last_backup_at: reader.meta_time(MetaKey::LastBackupAt)?,
+            last_backup_failed_at: reader.meta_time(MetaKey::LastBackupFailedAt)?,
+            last_check_at: reader.meta_time(MetaKey::LastCheckAt)?,
+            last_check_failed_at: reader.meta_time(MetaKey::LastCheckFailedAt)?,
+            programs: found.programs,
+            adapters: found.adapters,
+            chats,
+        })
+    }
+
+    /// How many chats have a turn, a question or a background command under way.
+    pub fn working_chats(&self) -> usize {
+        self.chats.iter().filter(|chat| chat.is_working).count()
+    }
+
+    /// Everything the user should act on. `now` is in UTC milliseconds.
+    pub fn warnings(&self, now: i64) -> Vec<String> {
+        let mut warnings = Vec::new();
+        if self.data_free_bytes < LOW_SPACE_BYTES {
+            warnings.push(format!(
+                "The data folder's disk has {} free.",
+                format_bytes(self.data_free_bytes)
+            ));
+        }
+        if self.backup_is_elsewhere && self.backup_free_bytes < LOW_SPACE_BYTES {
+            warnings.push(format!(
+                "The backup folder's disk has {} free.",
+                format_bytes(self.backup_free_bytes)
+            ));
+        }
+        if !self.backup_is_elsewhere {
+            warnings.push(
+                "Backups are inside the data folder. Set JDESK_BACKUP to a folder on another disk."
+                    .to_string(),
+            );
+        }
+        if self.last_backup_failed_at.is_some() {
+            warnings.push("The last backup failed. The log has the reason.".to_string());
+        }
+        let backup_is_late = self
+            .last_backup_at
+            .is_none_or(|time| now - time > BACKUP_LATE_AFTER_MILLISECONDS);
+        if backup_is_late && self.last_backup_failed_at.is_none() {
+            warnings.push("No backup has been made in the last two days.".to_string());
+        }
+        if self.last_check_failed_at.is_some() {
+            warnings
+                .push("The last check of the database failed. The log has the reason.".to_string());
+        }
+        for program in self
+            .programs
+            .iter()
+            .filter(|program| program.path.is_none())
+        {
+            warnings.push(format!(
+                "{} is not on the login shell's PATH.",
+                program.name
+            ));
+        }
+        for adapter in &self.adapters {
+            if adapter.version.is_none() {
+                warnings.push(format!("{} is not installed.", adapter.package));
+            }
+        }
+        warnings
+    }
+
+    /// The report `jdesk status` prints. `access_warning` is about who can open the backup folder.
+    pub fn report(&self, now: i64, access_warning: Option<String>) -> String {
+        let mut lines = vec![
+            format!("jdesk {}", self.version),
+            format!("Address        {}", self.address),
+            format!("Data folder    {}", self.data_folder),
+            format!("Running since  {}", format_time(self.running_since)),
+            String::new(),
+            format!("Database       {}", format_bytes(self.database_bytes)),
+        ];
+        for table in &self.tables {
+            lines.push(format!(
+                "  {:<22} {}",
+                table.name,
+                format_bytes(table.bytes)
+            ));
+        }
+        lines.push(format!(
+            "Backups here   {}",
+            format_bytes(self.backups_bytes)
+        ));
+        lines.push(format!("Logs           {}", format_bytes(self.logs_bytes)));
+        lines.push(format!(
+            "Free space     {}",
+            format_bytes(self.data_free_bytes)
+        ));
+        lines.push(String::new());
+        lines.push(format!("Backup folder  {}", self.backup_folder));
+        lines.push(format!(
+            "Free space     {}",
+            format_bytes(self.backup_free_bytes)
+        ));
+        lines.push(format!(
+            "Last backup    {}",
+            format_time(self.last_backup_at)
+        ));
+        lines.push(format!(
+            "Last check     {}",
+            format_time(self.last_check_at)
+        ));
+        lines.push(String::new());
+        for program in &self.programs {
+            lines.push(format!(
+                "{:<14} {}",
+                program.name,
+                program.path.as_deref().unwrap_or("not found")
+            ));
+        }
+        for adapter in &self.adapters {
+            let version = adapter.version.as_deref().unwrap_or("not installed");
+            let engine = adapter.engine_version.as_deref();
+            let engine = engine.map_or(String::new(), |engine| format!(", with engine {engine}"));
+            lines.push(format!("{} {version}{engine}", adapter.package));
+        }
+
+        lines.push(String::new());
+        lines.push(format!("Chats awake    {}", self.chats.len()));
+        for chat in &self.chats {
+            let state = if chat.is_working { "working" } else { "idle" };
+            lines.push(format!("  {state:<8} {}  in {}", chat.id, chat.folder));
+        }
+
+        let mut warnings = self.warnings(now);
+        warnings.extend(access_warning);
+        if !warnings.is_empty() {
+            lines.push(String::new());
+            lines.push("Warnings".to_string());
+            lines.extend(warnings.into_iter().map(|warning| format!("  {warning}")));
+        }
+        lines.join("\n")
+    }
+}
+
+fn format_bytes(bytes: u64) -> String {
+    const UNITS: [&str; 4] = ["KB", "MB", "GB", "TB"];
+    if bytes < 1024 {
+        return format!("{bytes} bytes");
+    }
+    let mut value = bytes as f64 / 1024.0;
+    let mut unit = 0;
+    while value >= 1024.0 && unit < UNITS.len() - 1 {
+        value /= 1024.0;
+        unit += 1;
+    }
+    format!("{value:.1} {}", UNITS[unit])
+}
+
+/// A time in UTC milliseconds, written as `2026-12-31 23:59 UTC`.
+fn format_time(time: Option<i64>) -> String {
+    let Some(moment) =
+        time.and_then(|time| time::OffsetDateTime::from_unix_timestamp(time / 1000).ok())
+    else {
+        return "never".to_string();
+    };
+    format!(
+        "{} {:02}:{:02} UTC",
+        moment.date(),
+        moment.hour(),
+        moment.minute()
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const NOW: i64 = 1_800_000_000_000;
+    const GIGABYTE: u64 = 1024 * 1024 * 1024;
+
+    fn healthy() -> Status {
+        Status {
+            version: "0.1.0".to_string(),
+            address: "http://127.0.0.1:4820".to_string(),
+            data_folder: "/data/jdesk_test".to_string(),
+            running_since: Some(NOW - 1000),
+            database_bytes: 4096,
+            tables: vec![Table {
+                name: "meta".to_string(),
+                bytes: 4096,
+            }],
+            backups_bytes: 0,
+            logs_bytes: 0,
+            data_free_bytes: 100 * GIGABYTE,
+            backup_folder: "/backups".to_string(),
+            backup_is_elsewhere: true,
+            backup_free_bytes: 100 * GIGABYTE,
+            last_backup_at: Some(NOW - 1000),
+            last_backup_failed_at: None,
+            last_check_at: Some(NOW - 1000),
+            last_check_failed_at: None,
+            adapters: Vec::new(),
+            programs: vec![Program {
+                name: "node".to_string(),
+                path: Some("/usr/bin/node".to_string()),
+            }],
+            chats: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn a_healthy_helper_has_no_warnings() {
+        assert_eq!(healthy().warnings(NOW), Vec::<String>::new());
+    }
+
+    #[test]
+    fn warns_about_low_space_on_either_disk() {
+        let status = Status {
+            data_free_bytes: 19 * GIGABYTE,
+            backup_free_bytes: GIGABYTE,
+            ..healthy()
+        };
+        let warnings = status.warnings(NOW);
+        assert_eq!(warnings.len(), 2);
+        assert!(warnings[0].contains("19.0 GB"));
+    }
+
+    #[test]
+    fn warns_when_backups_share_the_data_folder_and_skips_their_free_space() {
+        let status = Status {
+            backup_is_elsewhere: false,
+            backup_free_bytes: 0,
+            ..healthy()
+        };
+        let warnings = status.warnings(NOW);
+        assert_eq!(warnings.len(), 1);
+        assert!(warnings[0].contains("JDESK_BACKUP"));
+    }
+
+    #[test]
+    fn warns_about_a_failed_or_missing_backup_once() {
+        let failed = Status {
+            last_backup_failed_at: Some(NOW),
+            last_backup_at: None,
+            ..healthy()
+        };
+        assert_eq!(failed.warnings(NOW).len(), 1);
+
+        let late = Status {
+            last_backup_at: Some(NOW - 3 * DAY_MILLISECONDS),
+            ..healthy()
+        };
+        assert_eq!(
+            late.warnings(NOW),
+            ["No backup has been made in the last two days."]
+        );
+    }
+
+    #[test]
+    fn warns_about_a_failed_check_and_a_missing_program() {
+        let status = Status {
+            last_check_failed_at: Some(NOW),
+            programs: vec![Program {
+                name: "agy".to_string(),
+                path: None,
+            }],
+            ..healthy()
+        };
+        assert_eq!(status.warnings(NOW).len(), 2);
+    }
+
+    #[test]
+    fn formats_sizes_and_times() {
+        assert_eq!(format_bytes(512), "512 bytes");
+        assert_eq!(format_bytes(1536), "1.5 KB");
+        assert_eq!(format_bytes(5 * GIGABYTE), "5.0 GB");
+        assert_eq!(format_time(None), "never");
+        assert_eq!(format_time(Some(1_798_675_200_000)), "2026-12-31 00:00 UTC");
+    }
+}
