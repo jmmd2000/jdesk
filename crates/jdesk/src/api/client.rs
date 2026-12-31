@@ -436,6 +436,7 @@ fn number(code: ErrorCode) -> i32 {
         | ErrorCode::NotRunning
         | ErrorCode::AlreadyAnswered
         | ErrorCode::NotQueued
+        | ErrorCode::PreviewChanged
         | ErrorCode::TurnRunning
         | ErrorCode::ReadOnly => -32000,
     }

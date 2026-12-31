@@ -2,10 +2,11 @@
 
 use jdesk_core::api::{
     AgentsListParams, AgentsListReply, ApprovalAnswerParams, ChatArchiveParams, ChatCancelParams,
-    ChatDeleteParams, ChatPromptParams, ChatReleaseQueueParams, ChatRemovePromptParams,
-    ChatSeenParams, ChatSetOptionParams, ChatStartParams, ChatStartReply, Done, ErrorCode,
-    FolderFilesParams, FolderFilesReply, FolderInspectParams, FolderTrustParams, Method,
-    NoteWriteParams, QuestionAnswer, QuestionAnswerParams, RequestMessage,
+    ChatDeleteParams, ChatHandoverParams, ChatPreviewHandoverParams, ChatPromptParams,
+    ChatReleaseQueueParams, ChatRemovePromptParams, ChatSeenParams, ChatSetOptionParams,
+    ChatStartParams, ChatStartReply, Done, ErrorCode, FolderFilesParams, FolderFilesReply,
+    FolderInspectParams, FolderTrustParams, Method, NoteWriteParams, QuestionAnswer,
+    QuestionAnswerParams, RequestMessage,
 };
 use jdesk_core::change::Answer;
 use jdesk_core::chat::Refused;
@@ -14,7 +15,7 @@ use serde_json::Value;
 
 use super::Api;
 use super::client::{ApiError, failed, params, result, unknown_method};
-use crate::chats::{ChatError, NewPrompt};
+use crate::chats::{ChatError, NewAgent, NewPrompt};
 use crate::folder_files::{self, FolderFiles};
 
 pub async fn call(api: &Api, request: &RequestMessage) -> Result<Value, ApiError> {
@@ -83,6 +84,27 @@ pub async fn call(api: &Api, request: &RequestMessage) -> Result<Value, ApiError
             } = params(request)?;
             chats.set_option(&chat_id, option, value).await
         }
+        ChatPreviewHandoverParams::NAME => {
+            let ChatPreviewHandoverParams {
+                chat_id,
+                agent,
+                model,
+            } = params(request)?;
+            let to = NewAgent { agent, model };
+            let preview = chats.preview_handover(&chat_id, &to).await;
+            let preview = preview.map_err(|error| refusal(api, &error))?;
+            return result::<ChatPreviewHandoverParams>(api, &preview);
+        }
+        ChatHandoverParams::NAME => {
+            let ChatHandoverParams {
+                chat_id,
+                agent,
+                model,
+                preview_id,
+            } = params(request)?;
+            let to = NewAgent { agent, model };
+            chats.hand_over(&chat_id, to, preview_id).await
+        }
         ChatSeenParams::NAME => {
             let params: ChatSeenParams = params(request)?;
             chats.mark_seen(&params.chat_id, params.change).await
@@ -147,6 +169,7 @@ fn refusal(api: &Api, error: &ChatError) -> ApiError {
         // The chat's own task asks for these two, never a client.
         ChatError::Refused(Refused::AlreadyAwake | Refused::NotIdle) => ErrorCode::Internal,
         ChatError::Working => ErrorCode::TurnRunning,
+        ChatError::PreviewChanged => ErrorCode::PreviewChanged,
         ChatError::Archived => ErrorCode::ReadOnly,
         // The client loses its connection next.
         ChatError::Stopping => ErrorCode::Internal,

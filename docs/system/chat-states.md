@@ -54,7 +54,7 @@ A subagent can outlive its turn too, and it is no process of its own. The chat w
 - Sleep is taken only while the chat is idle and not working.
 - A chat that is archived or deleted goes to sleep first, and does nothing until that is done. One that works refuses both.
 
-**A session that is gone.** An agent may no longer have the session of a chat that wakes. The chat then goes on in a new segment with a new session. The first prompt there goes out after a text with what was said last: the user's and the agent's messages up to 32 KB in all and 8 KB each, with secrets hidden. The text has a message of its own in the thread, with the role `handover`. `segment.handover_pending` is true until it has gone out. An agent that crashes as it wakes keeps its session, because it has to answer once more after the error.
+**A session that is gone.** An agent may no longer have the session of a chat that wakes. The chat then goes on in a new segment with a new session. The first prompt there goes out after a text with what was said last: the chat's newest note, and the user's and the agent's messages up to 32 KB in all and 8 KB each, with secrets hidden. A [handover](flows/handover.md) to another agent sends the same, once the user has seen it. The text has a message of its own in the thread, with the role `handover`. `segment.handover_pending` is true until it has gone out. An agent that crashes as it wakes keeps its session, because it has to answer once more after the error.
 
 **Clean-up** follows every way to `Asleep`. Each row of the chat still marked as running is marked as cut short, and each open request as cancelled. The scope is ended, by the number of the process it belongs to. Waiting prompts are held.
 

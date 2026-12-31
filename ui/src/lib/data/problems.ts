@@ -1,8 +1,8 @@
 import type { ErrorCode } from "$lib/generated/api";
 import { ConnectionLostError, RequestError } from "./rpcSocket";
 
-/** The problems of the parts that the helper doesn't have yet. */
-export type PlannedErrorCode = "preview_changed" | "session_gone";
+/** The problem of a part that the helper doesn't have yet. */
+export type PlannedErrorCode = "session_gone";
 
 const problems: Partial<Record<ErrorCode | PlannedErrorCode, string>> = {
   already_answered: "Already answered",

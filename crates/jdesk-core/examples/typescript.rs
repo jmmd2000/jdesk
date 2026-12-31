@@ -42,6 +42,8 @@ fn main() {
     print_method::<ChatReleaseQueueParams>(&config);
     print_method::<ChatCancelParams>(&config);
     print_method::<ChatSetOptionParams>(&config);
+    print_method::<ChatPreviewHandoverParams>(&config);
+    print_method::<ChatHandoverParams>(&config);
     print_method::<ChatSeenParams>(&config);
     print_method::<ChatArchiveParams>(&config);
     print_method::<ChatDeleteParams>(&config);
@@ -98,6 +100,9 @@ fn main() {
     print_type::<ChatReleaseQueueParams>(&config);
     print_type::<ChatCancelParams>(&config);
     print_type::<ChatSetOptionParams>(&config);
+    print_type::<ChatPreviewHandoverParams>(&config);
+    print_type::<HandoverPreview>(&config);
+    print_type::<ChatHandoverParams>(&config);
     print_type::<ChatSeenParams>(&config);
     print_type::<ChatArchiveParams>(&config);
     print_type::<ChatDeleteParams>(&config);

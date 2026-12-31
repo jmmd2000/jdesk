@@ -21,7 +21,6 @@ import {
   setupGetReply,
   usageGetReply,
 } from "./replies";
-import type { Agent } from "./rows";
 
 /**
  * The parameters of the methods that the helper doesn't have yet. The parts of the interface that use them stay hidden until the helper
@@ -29,8 +28,6 @@ import type { Agent } from "./rows";
  */
 export interface PlannedParams {
   "chat.subagents": { chat_id: string };
-  "chat.previewHandover": { chat_id: string; agent: Agent; model: string | null };
-  "chat.handover": { chat_id: string; agent: Agent; model: string | null; preview_id: string };
   "outside.refresh": Record<never, never>;
   "outside.read": { id: string };
   "outside.follow": { chat_id: string | null };

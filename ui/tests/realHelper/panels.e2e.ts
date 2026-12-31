@@ -133,11 +133,6 @@ test("the parts that the helper doesn't have are hidden, and their addresses say
   await page.getByRole("button", { name: "Panels", exact: true }).click();
   await expect(page.getByRole("menuitemcheckbox")).toHaveText(["Chats", "Usage", "Changes", "Artefacts", "Note"]);
   await page.keyboard.press("Escape");
-  await page.getByRole("button", { name: /^Model: / }).click();
-  await expect(page.getByRole("menu")).toContainText("Claude Code");
-  await expect(page.getByRole("menu")).not.toContainText("Codex");
-  await page.keyboard.press("Escape");
-
   await page.getByRole("searchbox", { name: "Find" }).fill("nothing has this name");
   await expect(page.getByText("No matches")).toBeVisible();
   await page.getByRole("button", { name: "Clear" }).click();

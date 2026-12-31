@@ -22,7 +22,7 @@ pub trait Method {
 }
 
 /// Every method that the helper answers. One that is not in the list is an unknown one.
-pub const METHODS: [&str; 29] = [
+pub const METHODS: [&str; 31] = [
     HelloParams::NAME,
     ChatsListParams::NAME,
     ChatHistoryParams::NAME,
@@ -45,6 +45,8 @@ pub const METHODS: [&str; 29] = [
     ChatReleaseQueueParams::NAME,
     ChatCancelParams::NAME,
     ChatSetOptionParams::NAME,
+    ChatPreviewHandoverParams::NAME,
+    ChatHandoverParams::NAME,
     ChatSeenParams::NAME,
     ChatArchiveParams::NAME,
     ChatDeleteParams::NAME,
@@ -145,6 +147,8 @@ pub enum ErrorCode {
     AlreadyAnswered,
     /// The prompt has left the queue.
     NotQueued,
+    /// The text of the handover is not the one that was shown.
+    PreviewChanged,
     /// The chat works or waits for an answer, so it can't be archived or deleted now.
     TurnRunning,
     /// The chat is archived, so it takes no prompt.
@@ -756,6 +760,51 @@ pub struct ChatSetOptionParams {
 
 impl Method for ChatSetOptionParams {
     const NAME: &'static str = "chat.setOption";
+    type Reply = Done;
+}
+
+/// Asks what a handover to another agent would send. Nothing is sent or changed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct ChatPreviewHandoverParams {
+    pub chat_id: String,
+    /// The agent that goes on with the chat.
+    pub agent: Agent,
+    /// Its own choice when left out.
+    #[ts(optional = nullable)]
+    pub model: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+pub struct HandoverPreview {
+    /// The chat's newest note and the messages said last, with `[secret hidden]` in the place of each secret.
+    pub text: String,
+    /// How many secrets are hidden in it.
+    pub hidden_count: usize,
+    /// Stands for exactly this text and this agent, and goes back in `chat.handover`.
+    pub preview_id: String,
+}
+
+impl Method for ChatPreviewHandoverParams {
+    const NAME: &'static str = "chat.previewHandover";
+    type Reply = HandoverPreview;
+}
+
+/// Hands a chat over to another agent. The text of the preview goes out in front of the next prompt. It fails with
+/// `preview_changed` when the text is another one by now.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct ChatHandoverParams {
+    pub chat_id: String,
+    pub agent: Agent,
+    #[ts(optional = nullable)]
+    pub model: Option<String>,
+    /// The `preview_id` that `chat.previewHandover` gave.
+    pub preview_id: String,
+}
+
+impl Method for ChatHandoverParams {
+    const NAME: &'static str = "chat.handover";
     type Reply = Done;
 }
 

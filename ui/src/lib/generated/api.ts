@@ -28,6 +28,8 @@ export interface Methods {
   "chat.releaseQueue": { params: ChatReleaseQueueParams; result: Done };
   "chat.cancel": { params: ChatCancelParams; result: Done };
   "chat.setOption": { params: ChatSetOptionParams; result: Done };
+  "chat.previewHandover": { params: ChatPreviewHandoverParams; result: HandoverPreview };
+  "chat.handover": { params: ChatHandoverParams; result: Done };
   "chat.seen": { params: ChatSeenParams; result: Done };
   "chat.archive": { params: ChatArchiveParams; result: Done };
   "chat.delete": { params: ChatDeleteParams; result: Done };
@@ -392,6 +394,36 @@ export type ChatSetOptionParams = {
   value: string;
 };
 
+/** Asks what a handover to another agent would send. Nothing is sent or changed. */
+export type ChatPreviewHandoverParams = {
+  chat_id: string;
+  /** The agent that goes on with the chat. */
+  agent: Agent;
+  /** Its own choice when left out. */
+  model?: string | null;
+};
+
+export type HandoverPreview = {
+  /** The chat's newest note and the messages said last, with `[secret hidden]` in the place of each secret. */
+  text: string;
+  /** How many secrets are hidden in it. */
+  hidden_count: number;
+  /** Stands for exactly this text and this agent, and goes back in `chat.handover`. */
+  preview_id: string;
+};
+
+/**
+ * Hands a chat over to another agent. The text of the preview goes out in front of the next prompt. It fails with
+ * `preview_changed` when the text is another one by now.
+ */
+export type ChatHandoverParams = {
+  chat_id: string;
+  agent: Agent;
+  model?: string | null;
+  /** The `preview_id` that `chat.previewHandover` gave. */
+  preview_id: string;
+};
+
 /** Records that the user has seen the chat up to a change number. A lower number than before changes nothing. */
 export type ChatSeenParams = { chat_id: string; change: number };
 
@@ -472,6 +504,7 @@ export type ErrorCode =
   | "not_running"
   | "already_answered"
   | "not_queued"
+  | "preview_changed"
   | "turn_running"
   | "read_only"
   | "internal";

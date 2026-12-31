@@ -10,7 +10,7 @@ use jdesk_core::change::{Answer, Change, RecordWrite};
 use jdesk_core::chat::{
     ChatState, Clocks, Effect, Event, Limits, Phase, Refused, Report, StartOptions, step,
 };
-use jdesk_core::handover::{LONGEST_HANDOVER, handover_text};
+use jdesk_core::handover::{LONGEST_HANDOVER, Reason, handover_text};
 use jdesk_core::line::LinePlace;
 use jdesk_core::note::NOTE_PROMPT;
 use jdesk_core::options::OptionKind;
@@ -21,12 +21,13 @@ use jdesk_store::{ResumePoint, Trace, TraceFiles, mark_trace_lost};
 use serde_json::{Map, Value, json};
 use tokio::sync::{mpsc, oneshot};
 
-use super::Services;
 use super::error::ChatError;
+use super::handover::{self, NewAgent};
 use super::plan_check;
 use super::prompt::Prompt;
 use super::quota_reply::QuotaReply;
 use super::rebuild;
+use super::{Services, patch};
 use crate::acp::{self, Connection, FromAgent, LineLog, RunningAgent};
 use crate::clock;
 use crate::error::HelperError;
@@ -73,6 +74,12 @@ pub enum Request {
         question_id: String,
         answer: Answer,
         prompt: Prompt,
+        reply: Reply,
+    },
+    /// Go on with another agent. Refused while the chat has work to do, and when the text is not the one of the preview.
+    HandOver {
+        to: NewAgent,
+        preview_id: String,
         reply: Reply,
     },
     /// Make the chat's rows again from its trace.
@@ -295,6 +302,13 @@ impl ChatTask {
                 let done = self.answer_with_prompt(question_id, answer, prompt).await;
                 let _ = reply.send(done);
             }
+            Request::HandOver {
+                to,
+                preview_id,
+                reply,
+            } => {
+                let _ = reply.send(self.hand_over(to, &preview_id).await);
+            }
             Request::Rebuild { reply } => {
                 let _ = reply.send(self.rebuild().await);
             }
@@ -383,6 +397,50 @@ impl ChatTask {
         let turn_id = prompt.id.clone();
         self.prompts.insert(turn_id.clone(), prompt);
         self.step(Event::NoteAsked { turn_id }).await
+    }
+
+    /// Puts the old agent to sleep and makes a segment for the new one, which starts with the next prompt.
+    async fn hand_over(&mut self, to: NewAgent, preview_id: &str) -> Result<(), ChatError> {
+        self.check_has_no_work()?;
+        let chat = self.resume_point().await?;
+        self.services.check_can_take_over(&chat, &to).await?;
+        let preview = handover::preview(&self.services, &chat, to.agent).await?;
+        if preview.preview_id != preview_id {
+            return Err(ChatError::PreviewChanged);
+        }
+        let mode = self.services.agent(to.agent)?.ask_first_mode().to_string();
+        self.rest().await?;
+
+        let now = clock::now_milliseconds();
+        let old_segment = json!({
+            "ended_at": now,
+            "handover_pending": false,
+            "handover_text": null,
+        });
+        let has_text = !preview.text.is_empty();
+        let new_segment = json!({
+            "chat_id": self.id,
+            "position": chat.segment.position + 1,
+            "agent": to.agent,
+            "source": "live",
+            "started_at": now,
+            "handover_pending": has_text,
+            "handover_text": has_text.then_some(preview.text),
+        });
+        // Each agent has models, effort levels and modes of its own.
+        let options = json!({
+            "mode": mode,
+            "model": to.model,
+            "effort": null,
+            "last_error": null,
+        });
+        let rows = vec![
+            patch(Table::Segment, &chat.segment.id, old_segment),
+            patch(Table::Segment, &random::uuid()?, new_segment),
+            patch(Table::Chat, &self.id, options),
+        ];
+        self.services.writer.write(rows).await?;
+        Ok(())
     }
 
     async fn release_queue(&mut self) -> Result<(), ChatError> {
@@ -592,14 +650,14 @@ impl ChatTask {
             return;
         }
         let id = self.id.clone();
-        let said = self
+        let past = self
             .services
             .readers
-            .read(move |reader| reader.last_said(&id, LONGEST_HANDOVER))
+            .read(move |reader| reader.past(&id, LONGEST_HANDOVER))
             .await;
-        match said {
-            Ok(said) => {
-                if let Some(text) = handover_text(&said) {
+        match past {
+            Ok(past) => {
+                if let Some(text) = handover_text(Reason::SessionGone, &past) {
                     self.step_or_log(Event::HandoverReady { text }).await;
                 }
             }
