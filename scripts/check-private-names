@@ -1,0 +1,25 @@
+#!/bin/sh
+# Stops a commit when a staged line holds a name from a private list.
+# The list is a file outside the repo, named by `git config jdesk.privateNames`:
+# one name per line, with `#` for a comment. Names match as plain text, case ignored.
+set -e
+
+list=$(git config --get jdesk.privateNames || true)
+if [ -z "$list" ] || [ ! -f "$list" ]; then
+  echo "Private names check skipped: git config jdesk.privateNames names no file."
+  exit 0
+fi
+
+names=$(mktemp)
+trap 'rm -f "$names"' EXIT
+grep -v -e '^#' -e '^[[:space:]]*$' "$list" > "$names" || true
+if [ ! -s "$names" ]; then
+  exit 0
+fi
+
+found=$(git diff --cached --no-color --unified=0 | grep '^+' | grep -v '^+++' | grep -i -n -F -f "$names" || true)
+if [ -n "$found" ]; then
+  echo "A staged line holds a private name. Remove it, then commit again:"
+  echo "$found"
+  exit 1
+fi
