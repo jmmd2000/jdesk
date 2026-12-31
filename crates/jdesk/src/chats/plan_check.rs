@@ -68,18 +68,22 @@ pub fn when_asked(services: &Arc<Services>) {
 /// Asks those of the agents that can be asked and whose figures are older than `oldest`, on a task of its own.
 /// Only one is asked at a time.
 fn check(services: &Arc<Services>, agents: Vec<Agent>, oldest: Duration) {
-    let agents: Vec<Arc<dyn AgentRules>> = agents
+    let agents: Vec<Agent> = agents
         .into_iter()
         .filter(|kind| !services.plan_checks.has_just_failed(*kind))
-        .filter_map(|kind| services.agent(kind).ok())
-        .filter(|agent| agent.answers_quota_status() || agent.quota_command().is_some())
         .collect();
     if agents.is_empty() || services.plan_checks.is_asking.swap(true, Ordering::Relaxed) {
         return;
     }
     let services = Arc::clone(services);
     tokio::spawn(async move {
-        for agent in agents {
+        for kind in agents {
+            let Ok(agent) = services.agent(kind).await else {
+                continue;
+            };
+            if !agent.answers_quota_status() && agent.quota_command().is_none() {
+                continue;
+            }
             if let Err(error) = check_one(&services, agent, oldest).await {
                 let log = &services.log;
                 log.error(&format!("could not keep the figures of a plan: {error}"));

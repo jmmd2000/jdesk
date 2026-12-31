@@ -11,7 +11,7 @@ const CHILD: &str = "aaaaaaaa-0000-4000-8000-000000000001";
 const OTHER_CHILD: &str = "aaaaaaaa-0000-4000-8000-000000000002";
 
 fn agent() -> AntigravityAgent {
-    AntigravityAgent::new(command())
+    AntigravityAgent::new(command(Path::new("/opt/agy")))
 }
 
 // Lines

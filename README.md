@@ -51,8 +51,8 @@ You need:
 
 - Windows 11 on an x64 PC, with WSL 2 and [systemd turned on](https://learn.microsoft.com/windows/wsl/systemd) in it. The Linux in WSL has to be as new as Ubuntu 22.04.
 - Node 22.13 or newer, inside WSL.
-- At least one of Claude Code, Codex and Antigravity, inside WSL and signed in. [Getting started](docs/getting-started.md#requirements) has the links.
-- About 2 GB of free disk space, for an install and for each update.
+- At least one of Claude Code, Codex and Antigravity, inside WSL and signed in. jdesk runs the one that you installed. [Getting started](docs/getting-started.md#requirements) has the links.
+- About 600 MB of free disk space, for an install and for each update.
 
 ### The helper, in WSL
 
@@ -70,7 +70,7 @@ Then install it. Name a backup folder on another physical disk from the one that
 jdesk/install --backup 'X:\jdesk backup'
 ```
 
-- It fetches the adapters of Claude and Codex from npm, about 700 MB, at the versions that the release was tested with.
+- It fetches the adapters of Claude and Codex from npm, at the versions that the release was tested with. That downloads about 30 MB and takes about 100 MB on disk. An install with the same adapters doesn't fetch them again.
 - It prints what it changes on the PC, then changes it: a user service, and linger, which starts your services when WSL starts. In Windows it only makes the backup folder. [Operations](docs/system/operations.md#changes-to-the-pc) lists every change.
 - Chats run while the jdesk window or a WSL terminal is open. For chats that go on without them, turn on "Keep jdesk running in the background" on the Settings page.
 - Without `--backup`, the backups stay on the same disk as the chats. The Settings page can change the folder later.

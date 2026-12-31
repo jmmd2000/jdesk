@@ -7,6 +7,7 @@ pub mod background;
 mod changes;
 pub mod files;
 mod linger;
+mod old_agents;
 mod places;
 mod record;
 mod uninstall;
@@ -129,6 +130,7 @@ pub fn install(
         });
     }
     record.last_start_worked = true;
+    old_agents::remove(&places)?;
     if let Some(backup) = backup {
         record.backup_set = false;
         let folder = backup.linux.display().to_string();

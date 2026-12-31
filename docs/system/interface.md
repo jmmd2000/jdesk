@@ -23,6 +23,7 @@ It works with the helper, and shows only what that helper has. See [Parts the he
 | `lib/mcp`          | The MCP panel                                                                                                                                                                                                                                                                                |
 | `lib/changes`      | The Changes panel, the full view and the reader of diffs                                                                                                                                                                                                                                     |                            |
 | `lib/artefacts`    | The Artefacts panel, the pane that shows one, its versions, the frame for HTML and the gallery                                                                                                                                                                                               |                            |
+| `lib/agents`       | The row of an agent with what it lacks, and the notice of a new chat                                                                                                                                                                                                                         |
 | `lib/chat`         | The chat view and what it draws                                                                                                                                                                                                                                                              |                            |
 | `lib/composer`     | The message box, its pickers and lists, and the messages that wait                                                                                                                                                                                                                           |                            |
 | `lib/requests`     | The cards for an approval and a question                                                                                                                                                                                                                                                     |                            |
@@ -400,7 +401,7 @@ sequenceDiagram
 
 - **New chats:** a model with its effort level, and a mode by its shared name. An effort level belongs to a model, so it can be set only with one.
 - **MCP servers:** see [MCP servers](mcp-servers.md). A secret that is set shows as "Set", and an empty field keeps it. A command is written as one line, and a part with a space goes in quotes. `commandLine.ts` splits it. A server's form has its image, which is saved at once. "Agents' own servers" has those of the agents' own configs, from `setup.get`, for their images only. `serverImage.ts` makes the picture square.
-- **Agents:** the version, and the name of the plan when it is known. An agent that is not signed in shows the command for it, and "Check" has the helper try again. One switch lets chats start [subagents in other agents](flows/cross-agent-subagents.md).
+- **Agents:** the version, and the name of the plan when it is known. An agent that is missing, too old or not signed in shows the command for it, and "Check" has the helper look again. One that is newer than the version jdesk was tested with names that version. One switch lets chats start [subagents in other agents](flows/cross-agent-subagents.md).
 - **Chats:** a limit that an environment variable sets can't be changed here, and names the variable. "Keep the PC awake" is a switch. "Keep jdesk running in the background" shows what Windows says, from `background.get`, and only in the installed copy. See [Operations](operations.md#running-in-the-background).
 - **Alerts:** a switch for each kind. See [Alerts](alerts.md).
 - **Appearance:** `theme.svelte.ts` keeps the theme in `localStorage` and sets `data-theme` on the root. A script in `app.html` does the same before the first paint. `loadingChoice.svelte.ts` keeps the [loading state](#the-loading-state) beside it.
@@ -410,6 +411,8 @@ sequenceDiagram
 ## New chat
 
 A new chat takes the folder of the newest chat until another is picked. `startingChoice` gives the model, the effort level and the mode: what was picked for this chat, then the [settings](#settings), then what the newest chat's agent used last. A setting that can't be followed is passed over: a model whose agent is not installed, an effort level with another model, and a mode that the agent doesn't have. That last one gives the mode that asks first. The first message starts the chat.
+
+When no agent can be started, a notice with the command for each one takes the place of the message box. When one is too old, the notice is over the message box. The rows are those of the Settings page, from `lib/agents`.
 
 ```mermaid
 sequenceDiagram

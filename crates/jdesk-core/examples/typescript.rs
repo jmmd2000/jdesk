@@ -116,6 +116,7 @@ fn main() {
     print_type::<Done>(&config);
     print_type::<AgentsListParams>(&config);
     print_type::<AgentsListReply>(&config);
+    print_type::<AgentProblem>(&config);
     print_type::<AgentChoice>(&config);
     print_type::<FolderInspectParams>(&config);
     print_type::<FolderInspectReply>(&config);

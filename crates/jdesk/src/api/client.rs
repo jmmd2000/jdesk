@@ -585,6 +585,7 @@ fn number(code: ErrorCode) -> i32 {
         | ErrorCode::UnknownChat
         | ErrorCode::UnknownRequest
         | ErrorCode::AgentUnavailable
+        | ErrorCode::AgentNotReady
         | ErrorCode::OptionRefused
         | ErrorCode::AgentFailed
         | ErrorCode::FolderMissing

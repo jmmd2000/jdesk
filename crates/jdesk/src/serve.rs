@@ -20,26 +20,23 @@ use crate::config::{Config, Instance};
 use crate::control;
 use crate::control_server::ControlServer;
 use crate::crash;
-use crate::environment::{self, Source};
+use crate::environment::Source;
 use crate::error::HelperError;
 use crate::hold;
 use crate::install::Places;
 use crate::limits::FixedLimits;
 use crate::lock::InstanceLock;
 use crate::log::Log;
+use crate::login_shell::LoginShell;
 use crate::random;
 use crate::readers::Readers;
 use crate::scope::Scopes;
 use crate::servers::Servers;
-use crate::status::Program;
 use crate::upkeep::{Jobs, Upkeep, check_database};
 use crate::windows::{Links, PowerShell, Windows};
 use crate::writer::Writer;
 
 const LOG_LIMIT_BYTES: u64 = 5 * 1024 * 1024;
-const SHELL_LIMIT: Duration = Duration::from_secs(20);
-/// The programs the agents need. A missing one is reported, and the helper still starts.
-const PROGRAMS: [&str; 2] = ["node", "agy"];
 const UPKEEP_EVERY: Duration = Duration::from_secs(60 * 60);
 /// The user can ask for a backup while the jobs run, so it is looked for until they are done.
 const LOOK_FOR_ASKED_BACKUP_EVERY: Duration = Duration::from_secs(1);
@@ -62,34 +59,15 @@ pub async fn serve(config: Config) -> Result<(), HelperError> {
         check_database(&database)?;
     }
 
-    let (login_environment, source) = environment::read(
-        &config.shell,
-        SHELL_LIMIT,
-        &folder.root().join("environment.json"),
-    )
-    .await;
+    let last_good_file = folder.root().join("environment.json");
+    let (login_shell, source) = LoginShell::open(config.shell, last_good_file).await;
     match source {
         Source::Shell => {}
         Source::LastGood => log.warn("the login shell did not answer, so its last good environment is in use"),
         Source::Own => log.warn("the login shell did not answer and no earlier environment is kept, so agents may not be found"),
     }
-    let mut programs = Vec::new();
-    for name in PROGRAMS {
-        let path = login_environment.find_program(name);
-        match &path {
-            Some(path) => log.info(&format!("found {name} at {}", path.display())),
-            None => log.warn(&format!("{name} is not on the login shell's PATH")),
-        }
-        programs.push(Program {
-            name: name.to_string(),
-            path: path.map(|path| path.display().to_string()),
-        });
-    }
-
-    let agents = Agents {
-        adapters: config.adapters,
-        fake: config.fake_agent,
-    };
+    let login_environment = login_shell.environment();
+    let agents = Agents::new(config.adapters, config.fake_agent);
     let adapters = agents.installed_adapters();
     for adapter in &adapters {
         match &adapter.version {
@@ -159,7 +137,7 @@ pub async fn serve(config: Config) -> Result<(), HelperError> {
     let power_shell = PowerShell::new(
         config.instance,
         config.fake_power_shell,
-        login_environment.clone(),
+        login_environment.as_ref().clone(),
         session_file.clone(),
     );
     let (windows, news) = Windows::new(
@@ -177,7 +155,7 @@ pub async fn serve(config: Config) -> Result<(), HelperError> {
         log: log.clone(),
         data: folder.clone(),
         contents: contents.clone(),
-        environment: login_environment,
+        login_shell,
         session_file,
         agents,
         scopes: Scopes::new(config.instance, &config.data),
@@ -192,6 +170,12 @@ pub async fn serve(config: Config) -> Result<(), HelperError> {
         },
         windows: windows.clone(),
     }));
+    for program in chats.programs().await {
+        match &program.path {
+            Some(path) => log.info(&format!("found {} at {path}", program.name)),
+            None => log.info(&format!("{} was not found", program.name)),
+        }
+    }
     chats.read_older_chats(chosen.reads_older_chats());
     chats.end_agents_left_running().await;
     if let Err(error) = chats.refresh_stored_offers().await {
@@ -224,7 +208,6 @@ pub async fn serve(config: Config) -> Result<(), HelperError> {
         instance: config.instance,
         folder: folder.clone(),
         backups: backups.clone(),
-        programs,
         adapters,
     });
     let control_task = tokio::spawn(control.serve(control_listener));

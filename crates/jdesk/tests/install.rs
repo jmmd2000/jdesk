@@ -581,6 +581,30 @@ fn a_second_install_keeps_the_previous_copy_and_what_the_first_one_recorded() {
 }
 
 #[test]
+fn an_update_deletes_the_copies_of_the_agents_once_the_new_helper_runs() {
+    let computer = Computer::new();
+    let engine = "node_modules/@openai/codex-linux-x64";
+    fs::create_dir_all(computer.path("adapters").join(engine)).unwrap();
+    computer.install();
+    fs::remove_dir_all(computer.path("adapters")).unwrap();
+    computer.build_adapters("1.1.0");
+    let previous = computer.path("home/.local/lib/jdesk/adapters.previous");
+
+    // The way back needs them until then.
+    let database = computer.path(DATA).join("jdesk.sqlite");
+    fs::rename(&database, computer.path("kept.sqlite")).unwrap();
+    fs::create_dir(&database).unwrap();
+    assert!(!computer.try_install(&["--wait", "1"]).status.success());
+    assert!(previous.join(engine).exists());
+
+    fs::remove_dir(&database).unwrap();
+    fs::rename(computer.path("kept.sqlite"), &database).unwrap();
+    computer.install();
+    assert!(!previous.exists());
+    assert_eq!(computer.adapter_version("adapters"), "1.1.0");
+}
+
+#[test]
 fn the_folder_of_an_older_install_moves_from_the_variable_to_the_settings() {
     let computer = Computer::new();
     let settings = "home/.config/jdesk/service.env";

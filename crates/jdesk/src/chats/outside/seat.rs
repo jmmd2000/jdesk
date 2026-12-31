@@ -63,7 +63,7 @@ impl Seat {
 
     /// Starts the agent if it is not there. Fails when too little memory is free, and when the helper stops.
     pub async fn take(&self, services: &Services) -> Result<Lease, ChatError> {
-        let agent = services.agent(self.kind)?;
+        let agent = services.agent(self.kind).await?;
         let mut seated = self.hold().await;
         if seated.is_none() {
             if services.places.is_closed() {

@@ -307,11 +307,24 @@ export type AgentsListParams = Record<symbol, never>;
 
 export type AgentsListReply = { agents: Array<AgentChoice> };
 
+/** Why an agent can't be started. The commands are to run in a terminal. */
+export type AgentProblem =
+  | { kind: "not_installed"; install_command: string }
+  | {
+      kind: "too_old";
+      /** The oldest version that works. */
+      needed_version: string;
+      update_command: string;
+    }
+  | { kind: "no_node" }
+  | { kind: "no_adapter" };
+
 /** One agent. `options` and `commands` are those of its last session, and empty before the first one. */
 export type AgentChoice = {
   agent: Agent;
-  /** False when the agent can't be started on this PC. */
+  /** False when the agent can't be started on this PC. `problem` then says why. */
   is_available: boolean;
+  problem: AgentProblem | null;
   /**
    * The name of the plan that the agent's account is on, such as `Claude Pro`. Null until the agent has told of it,
    * and for an agent that never does.
@@ -319,6 +332,8 @@ export type AgentChoice = {
   plan: string | null;
   /** The version of the agent itself, not of its adapter. Null when it is not known. */
   version: string | null;
+  /** The version that jdesk was tested with. Null unless the installed one is newer. */
+  tested_version: string | null;
   /** Whether its stored sign-in worked when it was last used. Null when it has not been used yet. */
   is_signed_in: boolean | null;
   /** What signs it in, to run in a terminal. Null for an agent that is not available. */
@@ -930,6 +945,7 @@ export type ErrorCode =
   | "unknown_chat"
   | "unknown_request"
   | "agent_unavailable"
+  | "agent_not_ready"
   | "agent_failed"
   | "option_refused"
   | "folder_missing"

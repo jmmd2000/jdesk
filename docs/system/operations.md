@@ -13,7 +13,7 @@ You need Rust 1.97, Node 26 and pnpm 11.
 pnpm install
 ```
 
-`pnpm install` also installs the commit hooks, and fetches the [adapters](agents.md#adapters) for Claude and Codex, which take about 700 MB.
+`pnpm install` also installs the commit hooks, and fetches the [adapters](agents.md#adapters) for Claude and Codex, which take about 100 MB. The agents themselves are [yours to install](agents.md#the-users-own-programs).
 
 ## Running the helper
 
@@ -39,7 +39,7 @@ JDESK_INSTANCE=dev cargo run -p jdesk -- open
 
 It works once, within 5 minutes. The installed copy's command is `JDESK_INSTANCE=daily jdesk open`.
 
-`status` prints the address, the size of the database and its tables, the backups and the logs, the free space, the last backup and check, the programs found on the login shell's `PATH`, the adapters with their versions, the chats that are awake and whether each is working, and any warnings, such as why alerts can't be sent. It needs a running helper.
+`status` prints the address, the size of the database and its tables, the backups and the logs, the free space, the last backup and check, `node` and the agents with their paths and versions, the adapters with theirs and the version of the agent each was tested with, the chats that are awake and whether each is working, and any warnings, such as why alerts can't be sent. It needs a running helper.
 
 When the backup folder is on a Windows drive, `status` also reads the folder's permissions and warns if another account can open it.
 
@@ -49,7 +49,7 @@ For the installed copy, use `JDESK_INSTANCE=daily jdesk status`.
 
 Two ways lead to the same installer, `jdesk install`:
 
-- **From a release:** the README has [the steps](../../README.md#installing). The archive holds the program, the interface, the list of the adapters and the script `install`. The script checks Node and systemd, fetches the adapters from npm and starts the installer. pnpm checks each package against its checksum in the list. The packages are fetched into a folder in `~/.cache`, which is deleted at the end.
+- **From a release:** the README has [the steps](../../README.md#installing). The archive holds the program, the interface, the list of the adapters and the script `install`. The script checks Node and systemd, and that WSL can start Windows programs. It then fetches the adapters from npm and starts the installer. pnpm checks each package against its checksum in the list. The packages are fetched into a folder in `~/.cache`, which is deleted at the end. When the installed adapters have the same list, the script uses those and fetches nothing.
 - **From the repo:** `make install` builds everything first. Run it in a WSL terminal, as a normal user:
 
 ```bash
@@ -94,7 +94,7 @@ The Settings page turns the daily backup on and off, changes its folder and make
 | -------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
 | The program at `~/.local/bin/jdesk`, with the one it replaced beside it as `jdesk.previous`                                                                    | Deletes both                                                                             |
 | The interface in `~/.local/lib/jdesk/interface`, with the one it replaced beside it as `interface.previous`                                                    | Deletes both                                                                             |
-| The adapters in `~/.local/lib/jdesk/adapters`, with the ones they replaced beside them as `adapters.previous`. Each copy takes about 800 MB                    | Deletes both                                                                             |
+| The adapters in `~/.local/lib/jdesk/adapters`, with the ones they replaced beside them as `adapters.previous`. Each copy takes about 100 MB                    | Deletes both                                                                             |
 | The unit `~/.config/systemd/user/jdesk.service`                                                                                                                | Stops the service and deletes the unit                                                   |
 | `JDESK_BACKUP` taken out of `~/.config/jdesk/service.env`, when `BACKUP` is given and an older install wrote it                                                | Removes the line of an older install, and the file if nothing else is in it              |
 | Linger, which starts the user's services when WSL starts. It does not keep WSL running                                                                         | Turns it off, if the install turned it on and nothing else would stop with it. See below |
@@ -149,6 +149,8 @@ mv ~/.local/bin/jdesk.previous ~/.local/bin/jdesk \
   && mv ~/.local/lib/jdesk/adapters.previous ~/.local/lib/jdesk/adapters \
   && systemctl --user restart jdesk.service
 ```
+
+An older version kept its own copies of Claude Code and Codex with the adapters. An update from it deletes `adapters.previous` once the new helper runs, which frees about 700 MB. The previous program then has no adapters to go back to.
 
 The previous program is always one that has worked. A retry after a failed start keeps the same one, and a first install that fails has none. If the previous program says the database is from a newer version, put an older copy back.
 
@@ -402,7 +404,7 @@ Every other test uses a temporary folder whose name ends in `_test`. No test can
 pnpm test:claude
 ```
 
-This runs chats with the real Claude Code, through the adapter in the repo's `adapters` folder. They use the plan that Claude is signed in to. One run sends 10 short prompts to the model `haiku`, one chat at a time.
+This runs chats with the Claude Code that is installed, through the adapter in the repo's `adapters` folder. They use the plan that Claude is signed in to. One run sends 10 short prompts to the model `haiku`, one chat at a time.
 
 - They cover a reply with the plan and its meters, an edit with a yes and one with a no, a question, a cancel, a sleep, a session that is gone, a subagent, and what a folder runs before it is trusted.
 - They run in one folder, which `JDESK_SCRATCH` names. The helper is a test instance with a temporary data folder. The chats stay in Claude's own store, under that folder.

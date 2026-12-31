@@ -255,7 +255,10 @@ mod tests {
     impl Traced {
         fn idle() -> Traced {
             let new_agent = |_| -> Arc<dyn Agent> {
-                Arc::new(ClaudeAgent::new(claude::command(Path::new(""))))
+                Arc::new(ClaudeAgent::new(claude::command(
+                    Path::new(""),
+                    Path::new(""),
+                )))
             };
             let mut traced = Traced {
                 replay: Replay::new("chat".to_string(), Box::new(new_agent)),

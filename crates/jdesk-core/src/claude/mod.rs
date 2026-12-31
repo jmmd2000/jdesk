@@ -64,20 +64,28 @@ pub struct ClaudeAgent {
     subagents: Mutex<Subagents>,
 }
 
-/// The adapter's packages.
+/// The agent's program, which the user installs.
+pub const PROGRAM: &str = "claude";
+/// What installs it, to run in a terminal.
+pub const INSTALL_COMMAND: &str = "curl -fsSL https://claude.ai/install.sh | bash";
+
 pub const ADAPTER: Adapter = Adapter {
     package: "@agentclientprotocol/claude-agent-acp",
     engine: "@anthropic-ai/claude-agent-sdk",
+    program_variable: "CLAUDE_CODE_EXECUTABLE",
+    needed_version_field: "minimumClaudeCodeVersion",
+    update_command: "claude update",
 };
 
-/// The command that starts the adapter. `adapters` is the folder whose `node_modules` holds it.
-pub fn command(adapters: &Path) -> AgentCommand {
+/// The command that starts the adapter. `adapters` is the folder whose `node_modules` holds it, and `agent` is the
+/// program that it runs.
+pub fn command(adapters: &Path, agent: &Path) -> AgentCommand {
     // Without it Claude thinks and sends none of its thoughts.
     let environment = BTreeMap::from([(
         "CLAUDE_CODE_THINKING_DISPLAY".to_string(),
         "summarized".to_string(),
     )]);
-    ADAPTER.command(adapters, environment)
+    ADAPTER.command(adapters, agent, environment)
 }
 
 impl ClaudeAgent {

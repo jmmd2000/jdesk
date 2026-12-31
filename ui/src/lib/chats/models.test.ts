@@ -5,7 +5,22 @@ import { favouriteKey, modelGroups, modelName, splitFavourites, withSession } fr
 
 function agentChoice(agent: Agent, models: Record<string, string>, columns: Partial<AgentChoice> = {}): AgentChoice {
   const options = { models: Object.entries(models).map(([value, name]) => ({ value, name })), efforts: [], modes: [] };
-  return { agent, is_available: true, plan: null, version: null, is_signed_in: null, sign_in_command: null, options, commands: [], model: null, effort: null, mode: null, ...columns };
+  return {
+    agent,
+    is_available: true,
+    problem: null,
+    plan: null,
+    version: null,
+    tested_version: null,
+    is_signed_in: null,
+    sign_in_command: null,
+    options,
+    commands: [],
+    model: null,
+    effort: null,
+    mode: null,
+    ...columns,
+  };
 }
 
 const claude = agentChoice("claude", { opus: "Opus", shared: "Sonnet" });
@@ -25,7 +40,7 @@ describe("the groups of models", () => {
   });
 
   test("an agent with no list yet offers its default, and one that isn't installed offers nothing", () => {
-    const agents = [agentChoice("codex", {}), { ...antigravity, is_available: false }];
+    const agents = [agentChoice("codex", {}), { ...antigravity, is_available: false, problem: { kind: "not_installed" as const, install_command: "install it" } }];
     expect(outline(agents, { agent: "codex", model: null }, false)).toEqual(["codex (): Default model*", "antigravity (Not installed): "]);
   });
 });

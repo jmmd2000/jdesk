@@ -24,6 +24,7 @@ mod install;
 mod limits;
 mod lock;
 mod log;
+mod login_shell;
 mod private_file;
 mod projects;
 mod random;

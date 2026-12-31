@@ -18,6 +18,9 @@ use crate::error::HelperError;
 use crate::hold;
 use crate::private_file;
 
+/// Where WSL shows the drives of Windows.
+const WINDOWS_DRIVES: &str = "/mnt";
+
 /// The variables of a login shell. It can hold secrets, so it is never logged.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Environment {
@@ -51,6 +54,23 @@ impl Environment {
             .filter(|folder| !folder.is_empty())
             .map(|folder| Path::new(folder).join(name))
             .find(|candidate| is_program(candidate))
+    }
+
+    /// The full path of an agent's program. It is that of the link when the program is one, because an update of the
+    /// agent replaces what the link leads to.
+    ///
+    /// The installers of the agents use `~/.local/bin`, which some shells put on `PATH` only when it was there at
+    /// their start. A program on a Windows drive runs in Windows, so it does not count.
+    pub fn find_agent(&self, name: &str) -> Option<PathBuf> {
+        let path = self.variables.get("PATH").map_or("", String::as_str);
+        let home_programs = self.home().map(|home| home.join(".local/bin"));
+        path.split(':')
+            .filter(|folder| !folder.is_empty())
+            .map(PathBuf::from)
+            .chain(home_programs)
+            .filter(|folder| !folder.starts_with(WINDOWS_DRIVES))
+            .map(|folder| folder.join(name))
+            .find(|candidate| is_program(candidate) && !leads_to_windows(candidate))
     }
 
     pub fn home(&self) -> Option<PathBuf> {
@@ -102,6 +122,12 @@ fn join_paths(first: &str, second: &str) -> String {
         }
     }
     folders.join(":")
+}
+
+fn leads_to_windows(program: &Path) -> bool {
+    program
+        .canonicalize()
+        .is_ok_and(|target| target.starts_with(WINDOWS_DRIVES))
 }
 
 fn is_program(path: &Path) -> bool {
@@ -229,6 +255,54 @@ mod tests {
         };
         assert_eq!(environment.find_program("agent"), Some(tools.join("agent")));
         assert_eq!(environment.find_program("missing"), None);
+    }
+
+    #[test]
+    fn finds_an_agent_by_its_link_and_in_the_home_folder_when_the_path_lacks_it() {
+        let directory = tempfile::tempdir().unwrap();
+        let home = directory.path().join("home");
+        let programs = home.join(".local/bin");
+        let versions = home.join("versions");
+        let node_programs = home.join(".nvm/versions/node/v26.0.0/bin");
+        for folder in [&programs, &versions, &node_programs] {
+            fs::create_dir_all(folder).unwrap();
+        }
+        let link = programs.join("agent");
+        let environment = |path: &str| Environment {
+            variables: HashMap::from([
+                ("PATH".to_string(), path.to_string()),
+                ("HOME".to_string(), home.display().to_string()),
+            ]),
+        };
+        let bare = environment("/usr/bin");
+        assert_eq!(bare.find_agent("agent"), None);
+
+        let installed = versions.join("1.0.0");
+        fs::rename(fake_shell(directory.path(), "exit 0"), &installed).unwrap();
+        std::os::unix::fs::symlink(&installed, &link).unwrap();
+        assert_eq!(bare.find_agent("agent"), Some(link.clone()));
+
+        let from_npm = node_programs.join("agent");
+        fs::copy(&installed, &from_npm).unwrap();
+        let with_npm = environment(&format!("/usr/bin:{}", node_programs.display()));
+        assert_eq!(with_npm.find_agent("agent"), Some(from_npm));
+    }
+
+    #[test]
+    fn a_program_on_a_windows_drive_is_not_an_agent() {
+        let directory = tempfile::tempdir().unwrap();
+        // A PC with no Windows drive has nothing to check.
+        let program = Path::new("/mnt/c/Windows/System32/cmd.exe");
+        if !is_program(program) {
+            return;
+        }
+        let link = directory.path().join("cmd.exe");
+        std::os::unix::fs::symlink(program, &link).unwrap();
+        for folder in [program.parent().unwrap(), directory.path()] {
+            let environment = Environment::with_path(folder);
+            assert!(environment.find_program("cmd.exe").is_some());
+            assert_eq!(environment.find_agent("cmd.exe"), None);
+        }
     }
 
     #[test]

@@ -120,6 +120,15 @@ export const outsideReadReply = z.object({ chat_id: z.string() });
 
 export const chatStartReply = z.object({ chat_id: z.string() });
 
+/** Why an agent can't be started. The commands are to run in a terminal. */
+const agentProblem = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("not_installed"), install_command: z.string() }),
+  /** `needed_version` is the oldest one that works. */
+  z.object({ kind: z.literal("too_old"), needed_version: z.string(), update_command: z.string() }),
+  z.object({ kind: z.literal("no_node") }),
+  z.object({ kind: z.literal("no_adapter") }),
+]);
+
 /**
  * `options` and `commands` are what the agent offered in its last session, with empty lists before the first one. `model`, `effort` and `mode`
  * are the ones a new chat gets.
@@ -127,9 +136,12 @@ export const chatStartReply = z.object({ chat_id: z.string() });
 const agentChoice = z.object({
   agent,
   is_available: z.boolean(),
+  problem: agentProblem.nullable(),
   /** The name of the plan that the agent's account is on. */
   plan: z.string().nullable(),
   version: z.string().nullable(),
+  /** The version that jdesk was tested with, when the installed one is newer. */
+  tested_version: z.string().nullable(),
   /** Whether its stored sign-in worked when it was last used. Null when it has not been used yet. */
   is_signed_in: z.boolean().nullable(),
   /** What signs it in, in a terminal. */

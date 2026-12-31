@@ -56,7 +56,7 @@ flowchart TD
   look --> ready[Ready]
 ```
 
-Each step stops the helper with a clear message when it fails, except the login shell: if the shell does not answer in 20 seconds, the helper uses the last environment it read.
+Each step stops the helper with a clear message when it fails, except the login shell: if the shell does not answer in 20 seconds, the helper uses the last environment it read. The shell is read again while an [agent is missing](agents.md#the-users-own-programs).
 
 Once ready, the helper wakes every hour. It deletes content files that no row names, makes a backup if none was made today, and checks the whole database if a week has passed since the last check. A failure in either is logged and shown by `jdesk status`, and the helper keeps running.
 
@@ -132,6 +132,7 @@ An agent that works beside the chats, such as one that is asked for its models o
 | Module in `jdesk` | Job                                                                                                                                                                                                              |
 | ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `config`          | Reads and checks the settings                                                                                                                                                                                    |
+| `login_shell`     | Keeps the login shell's environment, and reads it again to find what was installed since                                                                                                                         |
 | `environment`     | Asks the login shell for its environment, between two markers, and finds programs on its `PATH`                                                                                                                  |
 | `limits`          | When a chat sleeps and how many may be awake, from the environment and the user's settings                                                                                                                       |
 | `lock`            | The lock that keeps one helper to a data folder                                                                                                                                                                  |
