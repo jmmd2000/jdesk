@@ -66,6 +66,15 @@ impl Desk {
         started["chat_id"].as_str().unwrap().to_string()
     }
 
+    pub fn wait_until(&mut self, is_so: impl Fn(&mut Desk) -> bool) {
+        let deadline = Instant::now() + LONGEST_WAIT;
+        while !is_so(self) {
+            let log = crate::common::log_text(&self.helper.data());
+            assert!(Instant::now() < deadline, "it never happened. {log}");
+            thread::sleep(Duration::from_millis(30));
+        }
+    }
+
     /// The chat's row, once `is_so` holds for it.
     pub fn wait_for_chat(&mut self, id: &str, is_so: impl Fn(&Value) -> bool) -> Value {
         let mut last = Value::Null;

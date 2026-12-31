@@ -9,7 +9,10 @@ mod agent;
 mod browser;
 mod common;
 
-use agent::{Desk, says};
+use std::thread;
+use std::time::Duration;
+
+use agent::{Desk, ends, says};
 use serde_json::{Value, json};
 
 #[test]
@@ -78,5 +81,344 @@ fn a_reply_arrives_word_by_word_and_is_kept() {
     ] {
         assert!(desk.trace_has(&id, direction, text), "{direction} {text}");
     }
+    desk.close();
+}
+
+fn error_code(reply: &Value) -> &str {
+    reply["error"]["data"]["code"].as_str().unwrap_or("none")
+}
+
+#[test]
+fn the_first_of_two_clients_answers_an_approval() {
+    let mut desk = Desk::open();
+    let script = json!({ "prompts": { "Write": [
+        { "update": { "sessionUpdate": "tool_call", "toolCallId": "t-1", "title": "Write list.txt", "kind": "edit" } },
+        { "ask": { "method": "session/request_permission", "params": {
+            "toolCall": { "toolCallId": "t-1" },
+            "options": [
+                { "optionId": "yes", "name": "Allow", "kind": "allow_once" },
+                { "optionId": "no", "name": "Refuse", "kind": "reject_once" },
+            ],
+        }}},
+        { "update": { "sessionUpdate": "tool_call_update", "toolCallId": "t-1", "status": "completed" } },
+        ends(),
+    ]}});
+    let id = desk.start_chat(&script, "Write");
+    desk.wait_for_state(&id, "approval");
+    let approval = desk.related("approval")[0].clone();
+    let answer = |option: &str| json!({ "id": approval["id"], "option_id": option });
+
+    let mut other_client = desk.helper.connect();
+    let unknown = other_client.ask("approval.answer", answer("maybe"));
+    assert_eq!(error_code(&unknown), "bad_params");
+    desk.client.result("approval.answer", answer("yes"));
+    let second = other_client.ask("approval.answer", answer("no"));
+    assert_eq!(error_code(&second), "already_answered");
+
+    desk.wait_for_state(&id, "idle");
+    let answered = &desk.rows(&id, "approval")[0];
+    assert_eq!(answered["answer"], "yes");
+    assert_eq!(
+        answered["tool_call_id"],
+        desk.rows(&id, "tool_call")[0]["id"]
+    );
+    let said = r#"agent: The answer is {"outcome":{"outcome":"selected","optionId":"yes"}}."#;
+    assert_eq!(desk.messages(&id), ["user: Write", said]);
+    assert!(desk.trace_has(&id, "to_agent", "\"optionId\":\"yes\""));
+    assert!(!desk.trace_has(&id, "to_agent", "\"optionId\":\"no\""));
+    desk.close();
+}
+
+#[test]
+fn a_question_gets_the_values_of_its_form() {
+    let mut desk = Desk::open();
+    let form = json!({ "type": "object", "properties": {
+        "size": { "type": "string" }, "colour": { "type": "string" }, "age": { "type": "number" },
+    }});
+    let script = json!({ "prompts": { "Paint": [
+        { "ask": { "method": "elicitation/create", "params": {
+            "message": "Which colour?", "requestedSchema": form,
+        }}},
+        ends(),
+    ]}});
+    let id = desk.start_chat(&script, "Paint");
+    desk.wait_for_state(&id, "question");
+    let question = desk.related("question")[0].clone();
+    // The form's fields keep their order.
+    assert_eq!(question["options"].to_string(), form.to_string());
+
+    let answer = json!({ "action": "accept", "content": { "colour": "Blue" } });
+    let params = json!({ "id": question["id"], "answer": answer });
+    desk.client.result("question.answer", params);
+    desk.wait_for_state(&id, "idle");
+    assert_eq!(desk.rows(&id, "question")[0]["answer"], answer);
+    assert_eq!(
+        desk.messages(&id)[1],
+        format!("agent: The answer is {answer}.")
+    );
+    desk.close();
+}
+
+#[test]
+fn a_turn_that_fails_holds_the_queue_until_it_is_released() {
+    for (last_step, stop_reason, error) in [
+        (
+            json!({ "fail": { "code": -32603, "message": "The list is locked" } }),
+            Value::Null,
+            json!("The list is locked"),
+        ),
+        (
+            json!({ "fail": { "code": -32603, "message": "Limit reached", "data": "It resets at 18:00" } }),
+            Value::Null,
+            json!("Limit reached: It resets at 18:00"),
+        ),
+        (
+            json!({ "end": { "stopReason": "refusal" } }),
+            json!("refusal"),
+            Value::Null,
+        ),
+    ] {
+        let mut desk = Desk::open();
+        let script = json!({ "prompts": {
+            "Sort": [says("Sorting."), { "wait": 500 }, last_step],
+            "Print": [says("Printed."), ends()],
+        }});
+        let id = desk.start_chat(&script, "Sort");
+        for text in ["Print", "Shred"] {
+            let params = json!({ "chat_id": id, "text": text });
+            desk.client.result("chat.prompt", params);
+        }
+        let chat = desk.wait_for_chat(&id, |chat| chat["queue_held"] == true);
+        assert_eq!(chat["queue_held_reason"], "turn_failed");
+        assert_eq!(chat["state"], "idle");
+        let turn = &desk.rows(&id, "turn")[0];
+        assert_eq!(turn["status"], "failed");
+        assert_eq!(
+            (&turn["stop_reason"], &turn["error"]),
+            (&stop_reason, &error)
+        );
+
+        let shred = desk.related("queued_prompt")[1]["id"].clone();
+        let remove = json!({ "chat_id": id, "prompt_id": shred });
+        desk.client.result("chat.removePrompt", remove.clone());
+        let again = desk.client.ask("chat.removePrompt", remove);
+        assert_eq!(error_code(&again), "not_queued");
+        assert_eq!(desk.related("queued_prompt").len(), 1);
+
+        desk.client
+            .result("chat.releaseQueue", json!({ "chat_id": id }));
+        desk.wait_for_state(&id, "idle");
+        assert_eq!(
+            desk.messages(&id),
+            [
+                "user: Sort",
+                "agent: Sorting.",
+                "user: Print",
+                "agent: Printed."
+            ]
+        );
+        assert_eq!(desk.statuses(&id), ["failed", "ended"]);
+        desk.close();
+    }
+}
+
+#[test]
+fn a_prompt_sent_while_a_turn_runs_goes_out_after_it() {
+    let mut desk = Desk::open();
+    let script = json!({ "prompts": {
+        "First": [{ "wait": 500 }, says("One."), ends()],
+        "Second": [says("Two."), ends()],
+    }});
+    let id = desk.start_chat(&script, "First");
+    let params = json!({ "chat_id": id, "text": "Second" });
+    desk.client.result("chat.prompt", params);
+    let waiting = desk.related("queued_prompt");
+    assert_eq!(waiting.last().unwrap()["text"], "Second");
+
+    desk.wait_for_state(&id, "idle");
+    assert_eq!(
+        desk.messages(&id),
+        ["user: First", "agent: One.", "user: Second", "agent: Two."]
+    );
+    assert_eq!(desk.related("queued_prompt"), Vec::<Value>::new());
+    desk.close();
+}
+
+#[test]
+fn an_agent_that_crashes_in_a_turn_is_started_again_by_the_next_prompt() {
+    let mut desk = Desk::open();
+    let script = json!({ "prompts": {
+        "Fall over": [says("Going"), { "exit": 3 }],
+        "Go on": [says("Back."), ends()],
+    }});
+    let id = desk.start_chat(&script, "Fall over");
+    desk.wait_for_chat(&id, |chat| chat["state"] == "idle");
+    assert_eq!(desk.statuses(&id), ["cut_short"]);
+    assert_eq!(desk.scopes(), Vec::<String>::new());
+    let reply = &desk.rows(&id, "message")[1];
+    assert_eq!(
+        (&reply["text"], &reply["final"]),
+        (&json!("Going"), &json!(true))
+    );
+
+    let params = json!({ "chat_id": id, "text": "Go on" });
+    desk.client.result("chat.prompt", params);
+    desk.wait_for_state(&id, "idle");
+    assert_eq!(desk.statuses(&id), ["cut_short", "ended"]);
+    assert_eq!(desk.messages(&id)[3], "agent: Back.");
+    assert!(desk.trace_has(&id, "helper", "\"code\":3"));
+    desk.close();
+}
+
+#[test]
+fn a_start_that_fails_says_why_and_keeps_the_prompt() {
+    for (script, reason) in [
+        (
+            json!({ "exit_at_start": 3 }),
+            "The agent stopped with exit code 3.",
+        ),
+        (
+            json!({ "sign_in": "unauthenticated" }),
+            "The agent is not signed in.",
+        ),
+        (
+            json!({ "refuses_mode": true, "prompts": { "Hello": [ends()] } }),
+            "The agent refused the mode default: There is no such mode",
+        ),
+    ] {
+        let mut desk = Desk::open();
+        let id = desk.start_chat(&script, "Hello");
+        let chat = desk.wait_for_chat(&id, |chat| chat["queue_held"] == true);
+        assert_eq!(chat["last_error"], reason);
+        assert_eq!(chat["queue_held_reason"], "start_failed");
+        assert_eq!(chat["state"], "idle");
+        assert_eq!(desk.related("queued_prompt")[0]["text"], "Hello");
+        assert!(!desk.trace_has(&id, "to_agent", "session/prompt"));
+        desk.close();
+    }
+}
+
+#[test]
+fn an_update_of_an_unknown_kind_is_kept_and_harms_nothing() {
+    let mut desk = Desk::open();
+    let script = json!({ "prompts": { "Hello": [
+        { "update": { "sessionUpdate": "weather_update", "sky": { "now": "grey" } } },
+        says("Hello."),
+        ends(),
+    ]}});
+    let id = desk.start_chat(&script, "Hello");
+    desk.wait_for_state(&id, "idle");
+    assert_eq!(desk.messages(&id), ["user: Hello", "agent: Hello."]);
+    let kept = &desk.rows(&id, "turn")[0]["extra"]["updates"]["weather_update"];
+    assert_eq!(*kept, json!([{ "sky": { "now": "grey" } }]));
+    assert!(desk.trace_has(&id, "from_agent", "weather_update"));
+    desk.close();
+}
+
+#[test]
+fn a_message_with_no_turn_open_makes_a_late_turn_that_silence_ends() {
+    let mut desk = Desk::open();
+    let script = json!({ "prompts": { "Watch": [
+        says("Watching."), ends(), { "wait": 300 }, says("It has changed."),
+    ]}});
+    let id = desk.start_chat(&script, "Watch");
+    desk.wait_until(|desk| desk.statuses(&id) == ["ended", "ended"]);
+    let turns = desk.rows(&id, "turn");
+    assert_eq!(
+        (&turns[0]["kind"], &turns[1]["kind"]),
+        (&json!("prompt"), &json!("late"))
+    );
+    assert_eq!(desk.messages(&id)[2], "agent: It has changed.");
+    desk.close();
+}
+
+#[test]
+fn a_cancel_that_the_agent_obeys_ends_the_turn_and_holds_the_queue() {
+    let mut desk = Desk::open();
+    let script = json!({ "prompts": {
+        "Count": [says("One"), "wait_for_cancel", { "end": { "stopReason": "cancelled" } }],
+        "Print": [ends()],
+    }});
+    let id = desk.start_chat(&script, "Count");
+    desk.wait_for_chat(&id, |chat| chat["state"] == "working");
+    desk.wait_until(|desk| desk.messages(&id).len() == 2);
+    let params = json!({ "chat_id": id, "text": "Print" });
+    desk.client.result("chat.prompt", params);
+
+    let turn_id = desk.rows(&id, "turn")[0]["id"].clone();
+    for (wrong, code) in [("another turn", "not_running"), ("", "not_running")] {
+        let turn_id = (!wrong.is_empty()).then_some(wrong);
+        let params = json!({ "chat_id": id, "turn_id": turn_id });
+        assert_eq!(error_code(&desk.client.ask("chat.cancel", params)), code);
+    }
+    let cancel = json!({ "chat_id": id, "turn_id": turn_id });
+    desk.client.result("chat.cancel", cancel.clone());
+
+    let chat = desk.wait_for_chat(&id, |chat| chat["queue_held"] == true);
+    assert_eq!(chat["queue_held_reason"], "cancelled");
+    let turn = &desk.rows(&id, "turn")[0];
+    assert_eq!(turn["status"], "cancelled");
+    assert_eq!(turn["cancel_step"], "cancel_sent");
+    assert_eq!(
+        error_code(&desk.client.ask("chat.cancel", cancel)),
+        "not_running"
+    );
+    desk.close();
+}
+
+#[test]
+fn a_turn_that_never_returns_stalls_and_a_cancel_it_ignores_ends_the_scope() {
+    let mut desk = Desk::open_with(vec![("JDESK_STALL_MINUTES", "0.03".to_string())]);
+    let script = json!({
+        "ignores_closed_input": true,
+        "prompts": { "Think": [says("Hm.")] },
+    });
+    let id = desk.start_chat(&script, "Think");
+    desk.wait_until(|desk| {
+        let turns = desk.rows(&id, "turn");
+        turns.first().is_some_and(|turn| turn["stalled"] == true)
+    });
+    assert_eq!(desk.scopes().len(), 1);
+
+    let turn_id = desk.rows(&id, "turn")[0]["id"].clone();
+    let params = json!({ "chat_id": id, "turn_id": turn_id });
+    desk.client.result("chat.cancel", params);
+    assert_eq!(desk.chat(&id)["state"], "stopping");
+    desk.wait_for_state(&id, "idle");
+    let turn = &desk.rows(&id, "turn")[0];
+    assert_eq!(turn["status"], "cancelled");
+    assert_eq!(turn["cancel_step"], "input_closed");
+    assert_eq!(turn["stalled"], false);
+    assert_eq!(desk.scopes(), Vec::<String>::new());
+    assert_eq!(desk.processes(), Vec::<String>::new());
+    assert!(desk.trace_has(&id, "to_agent", "session/cancel"));
+    desk.close();
+}
+
+#[test]
+fn a_command_left_in_the_background_keeps_the_chat_working_until_it_ends() {
+    let mut desk = Desk::open();
+    let script = json!({ "prompts": {
+        "Build": [{ "leave_running": 4 }, says("Building."), ends()],
+        "Serve": [{ "leave_running": 600 }, says("Serving."), ends()],
+    }});
+    let id = desk.start_chat(&script, "Build");
+    desk.wait_until(|desk| desk.statuses(&id) == ["ended"]);
+    // The scope is looked at once a second.
+    thread::sleep(Duration::from_millis(2500));
+    assert_eq!(desk.chat(&id)["state"], "working");
+    desk.wait_for_state(&id, "idle");
+    assert_eq!(desk.scopes().len(), 1);
+
+    let params = json!({ "chat_id": id, "text": "Serve" });
+    desk.client.result("chat.prompt", params);
+    desk.wait_until(|desk| desk.statuses(&id) == ["ended", "ended"]);
+    thread::sleep(Duration::from_millis(2500));
+    assert_eq!(desk.chat(&id)["state"], "working");
+    let params = json!({ "chat_id": id, "turn_id": null });
+    desk.client.result("chat.cancel", params);
+    assert_eq!(desk.chat(&id)["state"], "idle");
+    assert_eq!(desk.scopes(), Vec::<String>::new());
+    assert_eq!(desk.processes(), Vec::<String>::new());
     desk.close();
 }

@@ -1,0 +1,207 @@
+//! Chats that sleep and wake, the limit on how many are awake, and a helper that starts again.
+
+// The lint allows `unwrap` in tests, but it can't tell that the helper functions here are test code.
+#![allow(clippy::unwrap_used)]
+
+#[path = "common/agent.rs"]
+mod agent;
+#[path = "common/browser.rs"]
+mod browser;
+mod common;
+
+use std::thread;
+use std::time::Duration;
+
+use agent::{Desk, ends, says};
+use serde_json::{Value, json};
+
+/// A helper that puts a chat to sleep after two seconds.
+fn sleepy_desk() -> Desk {
+    Desk::open_with(vec![("JDESK_IDLE_MINUTES", "0.033".to_string())])
+}
+
+fn wait_for_sleep(desk: &mut Desk) {
+    desk.wait_until(|desk| desk.scopes().is_empty());
+}
+
+fn two_prompts() -> Value {
+    json!({
+        "First": [says("One."), ends()],
+        "Second": [says("Two."), ends()],
+    })
+}
+
+#[test]
+fn an_idle_chat_sleeps_and_the_next_prompt_wakes_it_in_the_same_session() {
+    let mut desk = sleepy_desk();
+    let id = desk.start_chat(&json!({ "prompts": two_prompts() }), "First");
+    wait_for_sleep(&mut desk);
+    assert!(desk.trace_has(&id, "to_agent", "session/close"));
+    thread::sleep(Duration::from_millis(300));
+    let before = desk.related("segment")[0].clone();
+    let line_count = desk.trace(&id).len();
+    assert_eq!(before["next_line"], line_count);
+
+    let params = json!({ "chat_id": id, "text": "Second" });
+    desk.client.result("chat.prompt", params);
+    desk.wait_for_state(&id, "idle");
+    assert_eq!(
+        desk.messages(&id),
+        ["user: First", "agent: One.", "user: Second", "agent: Two."]
+    );
+    let after = &desk.related("segment")[0];
+    assert_eq!(
+        (&after["id"], &after["session_id"]),
+        (&before["id"], &before["session_id"])
+    );
+    assert_eq!(desk.chat(&id)["trace_whole"], true);
+    assert!(desk.trace_has(&id, "to_agent", "session/resume"));
+    assert!(desk.trace(&id).len() > line_count);
+    desk.close();
+}
+
+#[test]
+fn a_chat_whose_session_is_gone_goes_on_in_a_new_segment() {
+    let mut desk = sleepy_desk();
+    let script = json!({ "forgets_sessions": true, "prompts": two_prompts() });
+    let id = desk.start_chat(&script, "First");
+    wait_for_sleep(&mut desk);
+    let params = json!({ "chat_id": id, "text": "Second" });
+    desk.client.result("chat.prompt", params);
+    desk.wait_for_state(&id, "idle");
+
+    assert_eq!(desk.messages(&id)[3], "agent: Two.");
+    let segments = desk.rows(&id, "segment");
+    let field =
+        |name: &str| -> Vec<Value> { segments.iter().map(|row| row[name].clone()).collect() };
+    assert_eq!(field("position"), [1, 2]);
+    assert_eq!(field("handover_pending"), [false, true]);
+    assert!(segments[0]["ended_at"].is_number() && segments[1]["ended_at"].is_null());
+    assert_ne!(segments[0]["session_id"], segments[1]["session_id"]);
+    let turns = desk.rows(&id, "turn");
+    assert_eq!(turns[1]["segment_id"], segments[1]["id"]);
+    assert_eq!(turns[1]["position"], 1);
+    desk.close();
+}
+
+#[test]
+fn a_chat_over_the_limit_takes_the_place_of_the_idle_one_used_least_recently() {
+    let mut desk = Desk::open();
+    let script = json!({ "prompts": {
+        "Hello": [says("Hello."), ends()],
+        "Wait": ["wait_for_cancel", ends()],
+    }});
+    let ids: Vec<String> = (0..3)
+        .map(|_| {
+            let id = desk.start_chat(&script, "Hello");
+            desk.wait_for_state(&id, "idle");
+            id
+        })
+        .collect();
+    // The first is used again, so the second is the one used least recently.
+    let params = json!({ "chat_id": ids[0], "text": "Hello" });
+    desk.client.result("chat.prompt", params);
+    desk.wait_for_state(&ids[0], "idle");
+    assert_eq!(desk.scopes().len(), 3);
+
+    let fourth = desk.start_chat(&script, "Wait");
+    let scopes = desk.scopes().join(" ");
+    for (id, is_awake) in [
+        (&ids[0], true),
+        (&ids[1], false),
+        (&ids[2], true),
+        (&fourth, true),
+    ] {
+        assert_eq!(scopes.contains(id), is_awake, "{id} in {scopes}");
+    }
+
+    for id in [&ids[0], &ids[2]] {
+        let params = json!({ "chat_id": id, "text": "Wait" });
+        desk.client.result("chat.prompt", params);
+    }
+    let folder = desk.folder("one-too-many", &script);
+    let params = json!({ "folder": folder, "agent": "claude", "text": "Hello" });
+    let refused = desk.client.ask("chat.start", params);
+    assert_eq!(refused["error"]["data"]["code"], "live_limit");
+    let list = desk.client.result("chats.list", json!({}));
+    assert_eq!(list["chats"].as_array().unwrap().len(), 4);
+    desk.close();
+}
+
+#[test]
+fn a_turn_is_cut_short_by_a_crash_of_the_helper_and_the_chat_goes_on() {
+    let mut desk = Desk::open();
+    let script = json!({ "ignores_closed_input": true, "prompts": {
+        "Long": [
+            { "update": { "sessionUpdate": "tool_call", "toolCallId": "t-1", "title": "Run it", "status": "in_progress" } },
+            says("Working"),
+        ],
+        "Second": [says("Two."), ends()],
+    }});
+    let id = desk.start_chat(&script, "Long");
+    desk.wait_until(|desk| desk.messages(&id).len() == 2);
+    // The text of a reply is saved four times a second.
+    thread::sleep(Duration::from_millis(500));
+    let next_line = desk.trace(&id).len();
+    desk.helper.kill();
+    assert_eq!(desk.scopes().len(), 1);
+
+    desk.helper.run();
+    desk.client = desk.helper.connect();
+    assert_eq!(desk.scopes(), Vec::<String>::new());
+    assert_eq!(desk.processes(), Vec::<String>::new());
+    assert_eq!(desk.chat(&id)["state"], "idle");
+    assert_eq!(desk.statuses(&id), ["cut_short"]);
+    assert_eq!(desk.rows(&id, "tool_call")[0]["status"], "cut_short");
+    assert_eq!(desk.messages(&id), ["user: Long", "agent: Working"]);
+
+    let params = json!({ "chat_id": id, "text": "Second" });
+    desk.client.result("chat.prompt", params);
+    desk.wait_for_state(&id, "idle");
+    assert_eq!(desk.statuses(&id), ["cut_short", "ended"]);
+    // No row of the second run has taken the ID of one of the first.
+    assert_eq!(desk.messages(&id).len(), 4);
+    let reply = desk.rows(&id, "message")[3]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let number: usize = reply.rsplit('-').nth(1).unwrap().parse().unwrap();
+    assert!(number >= next_line, "{reply} is not after line {next_line}");
+    assert_eq!(desk.chat(&id)["trace_whole"], true);
+    desk.close();
+}
+
+#[test]
+fn a_chat_is_seen_up_to_a_number_that_never_goes_down() {
+    let mut desk = Desk::open();
+    let id = desk.start_chat(&json!({ "prompts": two_prompts() }), "First");
+    desk.wait_for_state(&id, "idle");
+    let newest = desk.chat(&id)["change"].as_i64().unwrap();
+    for (change, expected) in [(newest, newest), (1, newest), (newest + 1000, newest + 1)] {
+        let params = json!({ "chat_id": id, "change": change });
+        desk.client.result("chat.seen", params);
+        assert_eq!(desk.chat(&id)["seen_change"], expected);
+    }
+    let unknown = desk
+        .client
+        .ask("chat.seen", json!({ "chat_id": "none", "change": 1 }));
+    assert_eq!(unknown["error"]["data"]["code"], "unknown_chat");
+    desk.close();
+}
+
+#[test]
+fn a_chat_that_can_not_start_is_not_saved() {
+    let mut desk = Desk::open();
+    let params = json!({ "folder": "/no/such/folder", "agent": "claude", "text": "Hello" });
+    let missing = desk.client.ask("chat.start", params);
+    assert_eq!(missing["error"]["data"]["code"], "folder_missing");
+    let folder = desk.folder("work", &json!({}));
+    let params = json!({ "folder": folder, "agent": "claude", "text": " \n" });
+    assert_eq!(
+        desk.client.ask("chat.start", params)["error"]["data"]["code"],
+        "bad_params"
+    );
+    let list = desk.client.result("chats.list", json!({}));
+    assert_eq!(list["chats"], json!([]));
+    desk.close();
+}

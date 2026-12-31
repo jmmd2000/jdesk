@@ -24,6 +24,7 @@ export type HelloParams = {
   /** From the fragment of the address that `/start` redirects to. */
   page_secret?: string | null;
 };
+
 export type HelloReply = {
   api_version: number;
   /** The helper's own version. */
@@ -36,6 +37,7 @@ export type HelloReply = {
   /** The change number now. Every later write reaches this client as a `changed` message. */
   change: number;
 };
+
 /** Asks for a page of the chats that are not archived, the latest activity first. */
 export type ChatsListParams = {
   /** The `next` of the page before. Leave it out for the first page. */
@@ -43,8 +45,10 @@ export type ChatsListParams = {
   /** From 1 to 200. 50 when left out. */
   limit?: number | null;
 };
+
 /** A chat's place in the list. */
 export type ChatPlace = { last_activity_at: number; id: string };
+
 export type ChatsListReply = {
   /** The change number of the snapshot the page was read from. */
   change: number;
@@ -57,6 +61,7 @@ export type ChatsListReply = {
   /** Where the next page starts. Null on the last page. */
   next: ChatPlace | null;
 };
+
 /** Asks for a page of one chat's thread, newest first. */
 export type ChatHistoryParams = {
   chat_id: string;
@@ -65,6 +70,7 @@ export type ChatHistoryParams = {
   /** From 1 to 200. 50 when left out. */
   limit?: number | null;
 };
+
 export type ChatHistoryReply = {
   /** The change number of the snapshot the page was read from. */
   change: number;
@@ -78,12 +84,14 @@ export type ChatHistoryReply = {
   /** Where the next page starts. Null once the start of the chat is reached. */
   next: number | null;
 };
+
 /** Asks for a page of the rows written after a change number, the oldest change first. */
 export type ChangesSinceParams = {
   change: number;
   /** From 1 to 200. 200 when left out. A page can hold more, because one write is never split. */
   limit?: number | null;
 };
+
 export type ChangesSinceReply = {
   /** The change number to ask from next time. The client now has everything up to it. */
   change: number;
@@ -91,8 +99,10 @@ export type ChangesSinceReply = {
   /** True when there are later changes to ask for now. */
   more: boolean;
 };
+
 /** The reply of a method that has nothing to tell. */
 export type Done = Record<symbol, never>;
+
 /** Makes a chat and sends its first prompt. */
 export type ChatStartParams = {
   /** The working folder: a full path, or one that starts with `~`. */
@@ -105,22 +115,29 @@ export type ChatStartParams = {
   mode?: string | null;
   text: string;
 };
+
 /** The chat's rows have gone out in a `changed` before this. */
 export type ChatStartReply = { chat_id: string };
+
 /** Sends a prompt. It waits in the queue while a turn runs, and it wakes a chat that sleeps. */
 export type ChatPromptParams = { chat_id: string; text: string };
+
 /** Takes a waiting prompt out of the queue. With none left, the queue is no longer held. */
 export type ChatRemovePromptParams = { chat_id: string; prompt_id: string };
+
 /** Sends the prompts that are held. */
 export type ChatReleaseQueueParams = { chat_id: string };
+
 /** Cancels a turn. Naming it keeps a late cancel from hitting the turn that follows. */
 export type ChatCancelParams = {
   chat_id: string;
   /** The turn to cancel. Null cancels what a turn left running in the background. */
   turn_id: string | null;
 };
+
 /** Records that the user has seen the chat up to a change number. A lower number than before changes nothing. */
 export type ChatSeenParams = { chat_id: string; change: number };
+
 /** Answers an approval. The first answer wins, and a later one gets `already_answered`. */
 export type ApprovalAnswerParams = {
   /** The ID of the approval's row. */
@@ -128,32 +145,42 @@ export type ApprovalAnswerParams = {
   /** The `optionId` of one of its options. */
   option_id: string;
 };
+
 /** Answers a question, in the same way. */
 export type QuestionAnswerParams = {
   /** The ID of the question's row. */
   id: string;
   answer: QuestionAnswer;
 };
+
 export type QuestionAnswer = { action: "accept"; content: { [key in string]: JsonValue } } | { action: "decline" };
+
 /** The protocol's own version, `"2.0"` in every message. */
 export type Protocol = "2.0";
+
 /** Chosen by the client, and sent back with the reply. */
 export type RequestID = number | string;
+
 export type RequestMessage = { jsonrpc: Protocol; id: RequestID; method: string; params: JsonValue };
+
 export type ReplyMessage = { jsonrpc: Protocol; id: RequestID; result: JsonValue };
+
 export type ErrorMessage = {
   jsonrpc: Protocol;
   /** Null when the request was too broken to read its ID. */
   id: RequestID | null;
   error: ErrorBody;
 };
+
 export type ErrorBody = {
   /** The JSON-RPC number. */
   code: number;
   message: string;
   data: ErrorData;
 };
+
 export type ErrorData = { code: ErrorCode };
+
 /** The reason for an error, for code to act on. */
 export type ErrorCode =
   | "bad_request"
@@ -172,13 +199,17 @@ export type ErrorCode =
   | "already_answered"
   | "not_queued"
   | "internal";
+
 /** A message the helper sends without being asked. */
 export type HelperMessage = { jsonrpc: Protocol } & (
   { method: "changed"; params: Changed } | { method: "stream"; params: Stream } | { method: "gone"; params: Gone } | { method: "behind" } | { method: "heartbeat" }
 );
+
 export type HelperEvent = { method: "changed"; params: Changed } | { method: "stream"; params: Stream } | { method: "gone"; params: Gone } | { method: "behind" } | { method: "heartbeat" };
+
 /** The rows of one write, each as it is after the write. */
 export type Changed = { change: number; rows: Array<Row> };
+
 /**
  * New text at the end of a message that is still being written. The message's row comes first, in a `changed`,
  * and its text is saved about four times a second. A client adds the text when `offset` is the length of the text
@@ -191,12 +222,14 @@ export type Stream = {
   offset: number;
   text: string;
 };
+
 /**
  * A chat was rebuilt or deleted. The client drops the rows it holds of the chat, except the chat's own row
  * and its queued prompts, and then asks for `chat.history` again. It does the same when `changes.since`
  * brings a chat's row with a new `generation`, once it has the last page.
  */
 export type Gone = { chat_id: string; generation: number; change: number };
+
 /** One row of any table, with the table's name beside it. */
 export type Row =
   | { table: "chat"; row: Chat }
@@ -209,6 +242,7 @@ export type Row =
   | { table: "question"; row: AgentRequest }
   | { table: "usage"; row: Usage }
   | { table: "queued_prompt"; row: QueuedPrompt };
+
 export type Chat = {
   id: string;
   /** Null for a chat in no project. */
@@ -247,11 +281,15 @@ export type Chat = {
   change: number;
   extra: { [key in string]: JsonValue };
 };
+
 /** What the chat does now. `approval` and `question` are a turn that waits for the user. */
 export type ChatStatus = "idle" | "working" | "stopping" | "approval" | "question";
+
 /** Why the waiting prompts are held. */
 export type HoldReason = "turn_failed" | "cancelled" | "start_failed" | "agent_stopped";
+
 export type Origin = "jdesk" | "outside";
+
 /** One stretch of a chat in one agent session. */
 export type Segment = {
   id: string;
@@ -281,9 +319,12 @@ export type Segment = {
   change: number;
   extra: { [key in string]: JsonValue };
 };
+
 export type Agent = "claude" | "codex" | "antigravity";
+
 /** How a segment's rows arrived: from a session jdesk ran, or from one it read or loaded. */
 export type SegmentSource = "live" | "read" | "load";
+
 export type Turn = {
   id: string;
   segment_id: string;
@@ -306,11 +347,15 @@ export type Turn = {
   change: number;
   extra: { [key in string]: JsonValue };
 };
+
 /** `late` is a turn the agent started with no prompt open. */
 export type TurnKind = "prompt" | "late";
+
 export type TurnStatus = "running" | "ended" | "cancelled" | "cut_short" | "failed";
+
 /** The step of a cancel that ended the turn. */
 export type CancelStep = "cancel_sent" | "input_closed";
+
 export type Message = {
   id: string;
   turn_id: string;
@@ -335,8 +380,10 @@ export type Message = {
   change: number;
   extra: { [key in string]: JsonValue };
 };
+
 /** `handover` is the text jdesk sends to start a segment. */
 export type Role = "user" | "agent" | "thought" | "handover";
+
 export type ToolCall = {
   id: string;
   turn_id: string;
@@ -366,8 +413,10 @@ export type ToolCall = {
   change: number;
   extra: { [key in string]: JsonValue };
 };
+
 /** A file's content before and after a tool call. A new file has no old hash, and a deleted one no new hash. */
 export type FileDiff = { path: string; old_hash: string | null; new_hash: string | null };
+
 export type Subagent = {
   id: string;
   chat_id: string;
@@ -385,6 +434,7 @@ export type Subagent = {
   change: number;
   extra: { [key in string]: JsonValue };
 };
+
 /** Something the agent waits for an answer to: a row of the `approval` table or the `question` table. */
 export type AgentRequest = {
   id: string;
@@ -410,6 +460,7 @@ export type AgentRequest = {
   change: number;
   extra: { [key in string]: JsonValue };
 };
+
 export type Usage = {
   id: string;
   turn_id: string;
@@ -423,6 +474,7 @@ export type Usage = {
   change: number;
   extra: { [key in string]: JsonValue };
 };
+
 /** A prompt that waits to be sent. When it is sent, the row goes and its ID becomes the turn's. */
 export type QueuedPrompt = {
   id: string;
@@ -438,4 +490,5 @@ export type QueuedPrompt = {
   change: number;
   extra: { [key in string]: JsonValue };
 };
+
 export type JsonValue = number | string | boolean | Array<JsonValue> | { [key in string]: JsonValue } | null;

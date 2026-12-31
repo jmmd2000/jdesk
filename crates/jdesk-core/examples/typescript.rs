@@ -102,7 +102,7 @@ where
 fn print_type<Type: TS>(config: &Config) {
     let docs = Type::docs().unwrap_or_default();
     let text = format!("{docs}export {}\n", Type::decl(config));
-    println!("{}", with_short_comments(&text));
+    println!("{}\n", with_short_comments(&text));
 }
 
 /// Puts each comment that holds one line of text on one line. `ts-rs` gives every comment three or more.
