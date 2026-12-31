@@ -236,7 +236,7 @@ fn hello_comes_first_and_in_the_right_version() {
     assert_eq!(reply["error"]["data"]["code"], "wrong_version");
     let text = reply["error"]["message"].as_str().unwrap();
     assert!(
-        text.contains("version 7") && text.contains("version 5"),
+        text.contains("version 7") && text.contains("version 6"),
         "{text}"
     );
     assert_eq!(wrong_version.next(), None);
