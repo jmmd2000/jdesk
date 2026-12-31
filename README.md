@@ -2,28 +2,34 @@
 
 jdesk is a desktop app for chatting with Claude Code, Codex and Antigravity from one window. Each agent runs through the Agent Client Protocol (ACP), signed in with its own subscription. It is built for one person on Windows with WSL.
 
-The build is under way. The helper starts with Windows, looks after its own database, serves an API and runs chats with Claude Code. Codex and Antigravity can be started too, and are not tested against the real programs yet.
+The build is under way. The parts under In progress are not ready to use yet.
 
 ## Features
 
-- **Chats:** messages, a queue while the agent works, approvals, questions and a way to stop a turn.
+- **Chats:** messages, a queue while the agent works, approvals, questions and a way to stop a turn, in Claude Code, Codex and Antigravity.
 - **Message box:** one picker for every agent's models, effort levels, slash commands, images, files and `@` file names.
-- **Handover:** a chat continues in another agent, after a look at the exact text that goes out, with secrets hidden.
-- **Notes:** an agent sums up a chat, and the next chat in the project starts with it.
-- **Subagents:** what each one did, also in another agent, with answers to one prompt side by side.
+- **Diagrams:** a Mermaid block in a reply is drawn, and a Markdown block is shown as a document.
+- **Subagents:** a map of who started whom and when each one worked, with its prompt, its work and its answer.
+- **Usage:** how much of each plan's limits is gone, and when they reset.
 - **Desk:** every chat in one table, with the ones that wait for an answer first.
-- **Chats from outside:** what was started in a terminal is in the list, can be read as it grows, and continues in a copy.
-- **Search:** the text of every chat, with each result opened at its place.
 - **Archive:** a chat is kept until it is archived or deleted by hand.
-- **Set-up check:** the instructions, skills, MCP servers and push guard of each agent, side by side.
 - **Private address:** the interface opens only on this PC, after a sign-in with a one-time address from `jdesk open`.
 - **Trusted folders:** a folder's hooks and MCP servers run only after a yes to the exact list.
 - **Artefacts:** each version of a file that an agent makes to be looked at is kept, and an HTML one is shown with no network.
 - **Projects:** chats are grouped by the git repo they work in.
 - **Backups:** the helper copies its database and its content files once a day, and the database before every change to its layout.
-- **Starts at sign-in:** a Windows task starts WSL and the helper, with no terminal open.
 - **Rebuild:** `jdesk rebuild` makes a chat's record again from the raw lines that its agent sent.
 - **Status:** `jdesk status` prints sizes, free space, the last backup, the chats that are awake and anything that needs attention.
+
+## In progress
+
+- **Starts at sign-in:** a Windows task starts WSL and the helper, with no terminal open. `make install` sets it up, and it has not been tried through a restart of Windows yet.
+- **Search:** the text of every chat. Only titles are searched now.
+- **Notes:** an agent sums up a chat, and the next chat in the project starts with it.
+- **Handover:** a chat continues in another agent, after a look at the exact text that goes out, with secrets hidden.
+- **One prompt, several agents:** their answers side by side.
+- **Chats from outside:** what was started in a terminal is in the list, can be read as it grows, and continues in a copy.
+- **Set-up check:** the instructions, skills, MCP servers and push guard of each agent, side by side.
 
 ## Stack
 

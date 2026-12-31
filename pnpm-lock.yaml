@@ -64,7 +64,7 @@ importers:
     dependencies:
       '@agentclientprotocol/claude-agent-acp':
         specifier: 0.120.1
-        version: 0.120.1(@anthropic-ai/sdk@1.25.0(zod@4.6.5))(@modelcontextprotocol/sdk@1.32.3(zod@4.6.5))
+        version: 0.120.1(@anthropic-ai/sdk@1.25.0(zod@4.6.7))(@modelcontextprotocol/sdk@1.32.3(zod@4.6.7))
       '@agentclientprotocol/codex-acp':
         specifier: 2.18.0
         version: 2.18.0
@@ -87,8 +87,8 @@ importers:
         specifier: 13.0.0
         version: 13.0.0
       zod:
-        specifier: 4.6.5
-        version: 4.6.5
+        specifier: 4.6.7
+        version: 4.6.7
     devDependencies:
       '@playwright/test':
         specifier: 1.63.0
@@ -2600,18 +2600,15 @@ packages:
     peerDependencies:
       zod: ^3.25.28 || ^4
 
-  zod@4.6.5:
-    resolution: {integrity: sha512-v5l/aFXZQeai4awLbOpSoHecE9UiMrnfx75tEXLjNonXVARxQ5mOeipTjROUchszUNCqnE+hqAMujRsRHsut2Q==}
-
   zod@4.6.7:
     resolution: {integrity: sha512-g8W2D2kU6a8untc053fX1uVBKzM7yqAxW/3zwk83+6RyF2+SKOuV+c0wBDhUwzV1PaGapmZH+rmcUzPf+3CGwg==}
 
 snapshots:
 
-  '@agentclientprotocol/claude-agent-acp@0.120.1(@anthropic-ai/sdk@1.25.0(zod@4.6.5))(@modelcontextprotocol/sdk@1.32.3(zod@4.6.5))':
+  '@agentclientprotocol/claude-agent-acp@0.120.1(@anthropic-ai/sdk@1.25.0(zod@4.6.7))(@modelcontextprotocol/sdk@1.32.3(zod@4.6.7))':
     dependencies:
       '@agentclientprotocol/sdk': 2.16.0(zod@4.6.7)
-      '@anthropic-ai/claude-agent-sdk': 0.3.355(@anthropic-ai/sdk@1.25.0(zod@4.6.5))(@modelcontextprotocol/sdk@1.32.3(zod@4.6.5))(zod@4.6.7)
+      '@anthropic-ai/claude-agent-sdk': 0.3.355(@anthropic-ai/sdk@1.25.0(zod@4.6.7))(@modelcontextprotocol/sdk@1.32.3(zod@4.6.7))(zod@4.6.7)
       diff: 9.0.0
       zod: 4.6.7
     transitivePeerDependencies:
@@ -2621,13 +2618,13 @@ snapshots:
 
   '@agentclientprotocol/codex-acp@2.18.0':
     dependencies:
-      '@agentclientprotocol/sdk': 2.16.1(zod@4.6.5)
+      '@agentclientprotocol/sdk': 2.16.1(zod@4.6.7)
       '@openai/codex': 0.180.0
       cross-spawn: 7.1.2
       diff: 9.0.0
       open: 11.0.4
       vscode-jsonrpc: 9.0.3
-      zod: 4.6.5
+      zod: 4.6.7
     transitivePeerDependencies:
       - '@modelcontextprotocol/server'
 
@@ -2635,9 +2632,9 @@ snapshots:
     dependencies:
       zod: 4.6.7
 
-  '@agentclientprotocol/sdk@2.16.1(zod@4.6.5)':
+  '@agentclientprotocol/sdk@2.16.1(zod@4.6.7)':
     dependencies:
-      zod: 4.6.5
+      zod: 4.6.7
 
   '@anthropic-ai/claude-agent-sdk-darwin-arm64@0.3.355':
     optional: true
@@ -2663,10 +2660,10 @@ snapshots:
   '@anthropic-ai/claude-agent-sdk-win32-x64@0.3.355':
     optional: true
 
-  '@anthropic-ai/claude-agent-sdk@0.3.355(@anthropic-ai/sdk@1.25.0(zod@4.6.5))(@modelcontextprotocol/sdk@1.32.3(zod@4.6.5))(zod@4.6.7)':
+  '@anthropic-ai/claude-agent-sdk@0.3.355(@anthropic-ai/sdk@1.25.0(zod@4.6.7))(@modelcontextprotocol/sdk@1.32.3(zod@4.6.7))(zod@4.6.7)':
     dependencies:
-      '@anthropic-ai/sdk': 1.25.0(zod@4.6.5)
-      '@modelcontextprotocol/sdk': 1.32.3(zod@4.6.5)
+      '@anthropic-ai/sdk': 1.25.0(zod@4.6.7)
+      '@modelcontextprotocol/sdk': 1.32.3(zod@4.6.7)
       zod: 4.6.7
     optionalDependencies:
       '@anthropic-ai/claude-agent-sdk-darwin-arm64': 0.3.355
@@ -2678,13 +2675,13 @@ snapshots:
       '@anthropic-ai/claude-agent-sdk-win32-arm64': 0.3.355
       '@anthropic-ai/claude-agent-sdk-win32-x64': 0.3.355
 
-  '@anthropic-ai/sdk@1.25.0(zod@4.6.5)':
+  '@anthropic-ai/sdk@1.25.0(zod@4.6.7)':
     dependencies:
       '@opentelemetry/api': 1.10.0
       json-schema-to-ts: 3.1.1
       standardwebhooks: 1.3.0
     optionalDependencies:
-      zod: 4.6.5
+      zod: 4.6.7
 
   '@babel/runtime@7.29.20': {}
 
@@ -3002,7 +2999,7 @@ snapshots:
     dependencies:
       '@mermaid-js/core': 13.0.0
 
-  '@modelcontextprotocol/sdk@1.32.3(zod@4.6.5)':
+  '@modelcontextprotocol/sdk@1.32.3(zod@4.6.7)':
     dependencies:
       '@hono/node-server': 2.2.0(hono@4.13.28)
       ajv: 8.21.0
@@ -3019,8 +3016,8 @@ snapshots:
       json-schema-typed: 8.0.2
       pkce-challenge: 5.0.2
       raw-body: 3.0.2
-      zod: 4.6.5
-      zod-to-json-schema: 3.25.2(zod@4.6.5)
+      zod: 4.6.7
+      zod-to-json-schema: 3.25.2(zod@4.6.7)
     transitivePeerDependencies:
       - supports-color
 
@@ -3857,7 +3854,7 @@ snapshots:
       package-manager-detector: 1.11.0
       parse-standard-args: 0.3.0
       tinyexec: 1.6.0
-      zod: 4.6.5
+      zod: 4.6.7
     transitivePeerDependencies:
       - '@clack/prompts'
 
@@ -4822,10 +4819,8 @@ snapshots:
 
   zimmerframe@1.1.5: {}
 
-  zod-to-json-schema@3.25.2(zod@4.6.5):
+  zod-to-json-schema@3.25.2(zod@4.6.7):
     dependencies:
-      zod: 4.6.5
-
-  zod@4.6.5: {}
+      zod: 4.6.7
 
   zod@4.6.7: {}

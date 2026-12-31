@@ -278,7 +278,7 @@ With no list set, the check prints a line and lets the commit through.
 
 ## Tests
 
-Three tiers run with `pnpm test`, and a fourth only by hand.
+Three tiers run with `pnpm test`, and a fourth only by hand. `.github/workflows/ci.yml` runs the three on GitHub, with the format, lint, type and audit checks, for each push to `main` and each pull request.
 
 - **Unit tests** sit beside the code, in Rust and in the interface, and run in the commit hook. One of them starts a systemd scope of its own. The backup keep rule and the three paged reads also have property tests, which check them against made-up dates and rows.
 - **Integration tests** are in `crates/jdesk/tests`. Each starts `jdesk serve` as a process on a data folder in a temporary place and on any free port, then stops it. The API tests write their rows through `helper.sock`, which only a test instance allows. They stay out of the commit hook.
