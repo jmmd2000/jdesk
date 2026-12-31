@@ -51,6 +51,8 @@ The scope is the group of processes that the chat's agent started. It is busy wh
 - A start that fails, or takes 60 seconds from the first tick after the process was started, leaves its reason on the chat. The next start clears it.
 - Sleep is taken only while the chat is idle and not working.
 
+**A session that is gone.** An agent may no longer have the session of a chat that wakes. The chat then goes on in a new segment with a new session. The first prompt there goes out after a text with what was said last: the user's and the agent's messages up to 32 KB in all and 8 KB each, with secrets hidden. The text has a message of its own in the thread, with the role `handover`. `segment.handover_pending` is true until it has gone out. An agent that crashes as it wakes keeps its session, because it has to answer once more after the error.
+
 **Clean-up** follows every way to `Asleep`. Each row of the chat still marked as running is marked as cut short, and each open request as cancelled. The scope is ended, by the number of the process it belongs to. Waiting prompts are held.
 
 When a write fails, the task ends the agent and gives the chat's place back all the same. The rows it could not write are put right when the helper next starts.

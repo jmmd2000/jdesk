@@ -76,6 +76,7 @@ impl Chat<'_> {
             Event::RequestReceived { line, request, .. } => self.request_received(line, request),
             Event::TurnEnded { line, end, .. } => self.prompt_ended(line, end),
             Event::LateTurnEnded { .. } => self.late_turn_ended(),
+            Event::HandoverReady { text } => self.state.handover = Some(text),
             Event::PromptSubmitted { prompt_id } => {
                 self.state.queue.push(prompt_id);
                 self.send_next_prompt();
@@ -206,8 +207,15 @@ impl Chat<'_> {
             return;
         }
         let prompt_id = self.state.queue.remove(0);
+        let handover = self.state.handover.take();
+        if let Some(text) = &handover {
+            self.write(None, vec![Change::Handover(text.clone())]);
+        }
         self.open_turn(prompt_id.clone(), TurnKind::Prompt, None);
-        self.effects.push(Effect::SendPrompt { turn_id: prompt_id });
+        self.effects.push(Effect::SendPrompt {
+            turn_id: prompt_id,
+            handover,
+        });
     }
 
     fn open_turn(&mut self, id: String, kind: TurnKind, line: Option<&LinePlace>) {

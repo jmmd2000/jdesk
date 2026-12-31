@@ -8,6 +8,7 @@ use std::time::Duration;
 use jdesk_core::agent::Agent;
 use jdesk_core::change::RecordWrite;
 use jdesk_core::chat::{ChatState, Effect, Event, Limits, Phase, Report, StartOptions, step};
+use jdesk_core::handover::{LONGEST_HANDOVER, handover_text};
 use jdesk_core::options::OptionKind;
 use jdesk_core::record::{Chat, Patch, Table};
 use jdesk_core::recorder::Recorder;
@@ -165,6 +166,7 @@ impl ChatTask {
             FromAgent::NewSegment { process, id } => {
                 if process == self.state.process {
                     self.recorder.start_segment(id);
+                    self.prepare_handover().await;
                 }
             }
             FromAgent::Opened {
@@ -418,7 +420,30 @@ impl ChatTask {
                 return Err(error);
             }
         };
-        self.step(Event::StartAsked(options)).await
+        self.step(Event::StartAsked(options)).await?;
+        let start = self.awake.as_ref().map(|awake| &awake.start);
+        if start.is_some_and(|start| start.segment.handover_pending) {
+            self.prepare_handover().await;
+        }
+        Ok(())
+    }
+
+    /// Has what was said last sent before the next prompt, because the session is new.
+    async fn prepare_handover(&mut self) {
+        let id = self.id.clone();
+        let said = self
+            .services
+            .readers
+            .read(move |reader| reader.last_said(&id, LONGEST_HANDOVER))
+            .await;
+        match said {
+            Ok(said) => {
+                if let Some(text) = handover_text(&said) {
+                    self.step_or_log(Event::HandoverReady { text }).await;
+                }
+            }
+            Err(error) => self.log_failure("read what was said before", &error),
+        }
     }
 
     /// Gets what the agent's lines need ready, and gives what to start the agent with.
@@ -655,7 +680,9 @@ impl ChatTask {
                 self.close_input();
                 self.end_scope(process).await;
             }
-            Effect::SendPrompt { turn_id } => self.send_prompt(&turn_id).await?,
+            Effect::SendPrompt { turn_id, handover } => {
+                self.send_prompt(&turn_id, handover).await?;
+            }
             Effect::SendCancel => {
                 if let Some(Err(error)) = self.connection().map(Connection::send_cancel) {
                     self.log_refused_send(&error);
@@ -699,11 +726,18 @@ impl ChatTask {
         }
     }
 
-    async fn send_prompt(&mut self, turn_id: &str) -> Result<(), HelperError> {
+    async fn send_prompt(
+        &mut self,
+        turn_id: &str,
+        handover: Option<String>,
+    ) -> Result<(), HelperError> {
         let Some(prompt) = self.prompts.remove(turn_id) else {
             return Ok(());
         };
-        let content = prompt.content(&self.services.contents).await?;
+        let mut content = prompt.content(&self.services.contents).await?;
+        if let Some(text) = handover {
+            content.insert(0, json!({ "type": "text", "text": text }));
+        }
         let Some(awake) = &mut self.awake else {
             return Ok(());
         };

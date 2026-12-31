@@ -856,7 +856,7 @@ mod tests {
                             .apply(&mut self.store.database, writes, write.at)
                             .unwrap();
                     }
-                    Effect::SendPrompt { turn_id } => {
+                    Effect::SendPrompt { turn_id, .. } => {
                         let request = json!({ "id": turn_id, "method": "session/prompt" });
                         self.sent.note_sent(&request.to_string());
                     }

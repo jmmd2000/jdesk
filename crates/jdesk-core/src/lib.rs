@@ -10,12 +10,14 @@ pub mod change;
 pub mod chat;
 pub mod claude;
 pub mod codex;
+pub mod handover;
 pub mod line;
 pub mod options;
 pub mod project;
 pub mod quota;
 pub mod record;
 pub mod recorder;
+mod secrets;
 mod subagents;
 #[cfg(test)]
 mod testing;

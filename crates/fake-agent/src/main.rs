@@ -217,7 +217,11 @@ impl Agent {
 
     /// Runs the prompt's steps on a thread, so that a cancel or an answer is heard while they run.
     fn start_prompt(self: &Arc<Self>, id: Value, params: &Value) {
-        let text = params["prompt"][0]["text"].as_str().unwrap_or_default();
+        // A handover comes in a block of its own, before the prompt.
+        let blocks = params["prompt"].as_array().into_iter().flatten();
+        let mut texts = blocks.filter_map(|block| block["text"].as_str());
+        let text = texts.find(|text| self.script.prompts.contains_key(*text));
+        let text = text.unwrap_or_default();
         let Some(steps) = self.script.prompts.get(text).cloned() else {
             refuse(&id, -32602, "The script has no such prompt");
             return;

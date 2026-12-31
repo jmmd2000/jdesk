@@ -4,7 +4,8 @@ use std::collections::BTreeSet;
 use std::time::Duration;
 
 use jdesk_core::api::{ChangesSinceReply, ChatHistoryReply, ChatRowsReply, ChatsListReply};
-use jdesk_core::record::{Agent, Chat, Layout, QueuedPrompt, Row, Segment, Table};
+use jdesk_core::handover::Said;
+use jdesk_core::record::{Agent, Chat, Layout, QueuedPrompt, Role, Row, Segment, Table};
 use jdesk_core::recorder::NextPositions;
 use rusqlite::{Connection, OpenFlags, OptionalExtension};
 use serde_json::Value;
@@ -321,6 +322,33 @@ impl Reader {
             chat,
             segment,
         }))
+    }
+
+    /// What the user and the agent said last in a chat, oldest first. It stops once the texts have `bytes` bytes.
+    /// What a subagent said is left out.
+    pub fn last_said(&mut self, chat_id: &str, bytes: usize) -> Result<Vec<Said>, StoreError> {
+        let mut statement = self.connection.prepare_cached(
+            "SELECT role = 'user', text FROM message
+             WHERE chat_id = ?1 AND role IN ('user', 'agent') AND subagent_id IS NULL
+             ORDER BY position DESC",
+        )?;
+        let mut found = statement.query([chat_id])?;
+        let mut said = Vec::new();
+        let mut total = 0;
+        while let Some(row) = found.next()? {
+            let is_user: bool = row.get(0)?;
+            let text: String = row.get(1)?;
+            total += text.len();
+            said.push(Said {
+                role: if is_user { Role::User } else { Role::Agent },
+                text,
+            });
+            if total >= bytes {
+                break;
+            }
+        }
+        said.reverse();
+        Ok(said)
     }
 
     /// The segment with a session of the agent that was written last, with its chat. `None` before the first one.

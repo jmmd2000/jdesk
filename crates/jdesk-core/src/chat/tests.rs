@@ -341,7 +341,8 @@ fn agent_ready() {
     assert_eq!(
         actions(&step),
         [Effect::SendPrompt {
-            turn_id: "next".to_string()
+            turn_id: "next".to_string(),
+            handover: None,
         }]
     );
     assert_eq!(step.state.phase, Phase::Running);
@@ -469,7 +470,8 @@ fn prompt_submitted() {
     assert_eq!(
         actions(&step),
         [Effect::SendPrompt {
-            turn_id: "new".to_string()
+            turn_id: "new".to_string(),
+            handover: None,
         }]
     );
 

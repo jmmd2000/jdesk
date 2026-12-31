@@ -52,6 +52,8 @@ pub enum Change {
         fields: Map<String, Value>,
     },
 
+    /// The text that goes to a new session before its first prompt. The turn that sends it opens next.
+    Handover(String),
     TurnOpened(TurnKind),
     TurnClosed(TurnClose),
     TurnStalled(bool),

@@ -63,6 +63,8 @@ pub struct ChatState {
     pub queue: Vec<String>,
     /// Set when prompts were waiting as a turn ended badly or the agent stopped. They then wait for the user.
     pub queue_held: Option<HoldReason>,
+    /// What a new session is told before its first prompt.
+    pub handover: Option<String>,
     /// True while the chat's scope holds a process that is neither the agent nor one of its MCP servers.
     pub scope_busy: bool,
     /// The tool calls that were still running when their turn ended.
@@ -82,6 +84,7 @@ impl ChatState {
             open_requests: BTreeMap::new(),
             queue_held: (!queue.is_empty()).then_some(HoldReason::AgentStopped),
             queue,
+            handover: None,
             scope_busy: false,
             tools_left_running: BTreeSet::new(),
             subagents: BTreeSet::new(),
@@ -215,6 +218,11 @@ pub enum Event {
         line: LinePlace,
     },
 
+    /// The session is new and knows nothing of what was said before.
+    HandoverReady {
+        text: String,
+    },
+
     /// Comes after the prompt is saved as a queued prompt with this ID.
     PromptSubmitted {
         prompt_id: String,
@@ -254,6 +262,7 @@ impl Event {
             Event::StartAsked(_)
             | Event::SleepAsked
             | Event::Tick
+            | Event::HandoverReady { .. }
             | Event::PromptSubmitted { .. }
             | Event::QueueReleased
             | Event::PromptRemoved { .. }
@@ -279,6 +288,8 @@ pub enum Effect {
     /// Sends the prompt that opened this turn. The write before it saved the text as the turn's first message.
     SendPrompt {
         turn_id: String,
+        /// What goes in front of the prompt.
+        handover: Option<String>,
     },
     SendCancel,
     SendAnswer {

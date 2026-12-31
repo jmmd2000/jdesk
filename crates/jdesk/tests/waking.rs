@@ -75,12 +75,17 @@ fn a_chat_whose_session_is_gone_goes_on_in_a_new_segment() {
     desk.client.result("chat.prompt", params);
     desk.wait_for_state(&id, "idle");
 
-    assert_eq!(desk.messages(&id)[3], "agent: Two.");
+    let messages = desk.messages(&id);
+    assert_eq!(messages[..2], ["user: First", "agent: One."]);
+    assert!(messages[2].starts_with("handover: "));
+    assert!(messages[2].contains("User:\nFirst\n\nAgent:\nOne."));
+    assert_eq!(messages[3..], ["user: Second", "agent: Two."]);
+    assert!(desk.trace_has(&id, "to_agent", "User:\\nFirst"));
     let segments = desk.rows(&id, "segment");
     let field =
         |name: &str| -> Vec<Value> { segments.iter().map(|row| row[name].clone()).collect() };
     assert_eq!(field("position"), [1, 2]);
-    assert_eq!(field("handover_pending"), [false, true]);
+    assert_eq!(field("handover_pending"), [false, false]);
     assert!(segments[0]["ended_at"].is_number() && segments[1]["ended_at"].is_null());
     assert_ne!(segments[0]["session_id"], segments[1]["session_id"]);
     let turns = desk.rows(&id, "turn");
