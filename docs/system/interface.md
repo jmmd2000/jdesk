@@ -563,6 +563,7 @@ Scripts are off until they are allowed for that artefact. The choice covers all 
 ## Look
 
 - Colours are custom properties in `tokens.css`, each with a light and a dark value in `light-dark()`. The theme follows the system until another is picked in the [settings](#settings).
+- Scrollbars are thin and in the colours of the theme, from `base.css`. The page inside an HTML artefact keeps its own.
 - Inter and Geist Mono come from Fontsource packages and are built into the app. Both have the SIL Open Font License, which allows bundling.
 - Icons are drawn in `Icon.svelte`. An agent is shown by the logo of its models: Claude, GPT or Gemini. The files are in `lib/assets/agents`, and the last two come from LobeHub Icons, under the MIT licence. The logos are trademarks of their owners.
 - The app's icons are drawn from `static/icon.svg` with `pnpm --filter jdesk-ui draw:icons`.
