@@ -4,7 +4,7 @@ import { alertPath, reportPath } from "./fakeHelper/artefacts";
 import { chatIDs, hostileDescription, hostileTitle } from "./fakeHelper/chats";
 import { hostileLine } from "./fakeHelper/diffs";
 import { hostileFile } from "./fakeHelper/files";
-import { askHelper, expectNoSidewaysScroll, watchProblems } from "./page";
+import { askHelper, clickAnswer, expectNoSidewaysScroll, watchProblems } from "./page";
 
 /** What went wrong in the page. */
 let problems: string[];
@@ -63,7 +63,7 @@ test("a reply grows while its turn runs", async ({ page }) => {
   expect(problems).toEqual([]);
 });
 
-/** A key does nothing just after the approval appears, so it is pressed until the approval has gone. */
+/** A key does nothing just after the approval appears or the message box is left, so it is pressed until the approval has gone. */
 async function pressUntilGone(page: Page, key: string, name: string): Promise<void> {
   await expect(async () => {
     await page.keyboard.press(key);
@@ -77,6 +77,7 @@ test("a message is sent, its approval is answered with a key and the turn ends",
   await page.keyboard.press("Enter");
   await expect(page.getByLabel("Message")).toHaveValue("");
   await expect(page.getByRole("region", { name: "Claude Code wants to run a command" })).toBeVisible();
+  await page.keyboard.press("Escape");
   await pressUntilGone(page, "y", "Claude Code wants to run a command");
   await expect(page.getByText("That is done, and nothing else needed changing.")).toBeVisible();
   await expect(page.getByRole("button", { name: "Stop" })).toBeHidden();
@@ -96,12 +97,12 @@ test("the keys of an approval are letters while a message is being written", asy
 
 test("a question is answered with a choice and a note", async ({ page }) => {
   await page.goto(`/chat/${chatIDs.pruning}`);
-  await page.getByRole("button", { name: "Answer" }).click();
+  await clickAnswer(page.getByRole("button", { name: "Answer" }));
   await expect(page.getByText("Needs an answer")).toBeVisible();
   await page.getByRole("radio", { name: "South wall" }).check();
   await page.getByLabel("Other").fill("Only this year");
   await expectNoSidewaysScroll(page);
-  await page.getByRole("button", { name: "Answer" }).click();
+  await clickAnswer(page.getByRole("button", { name: "Answer" }));
   await expect(page.getByText("South wall, Only this year")).toBeVisible();
   await expect(page.getByText("Thanks. I'll go with that.")).toBeVisible();
   expect(problems).toEqual([]);
@@ -109,7 +110,7 @@ test("a question is answered with a choice and a note", async ({ page }) => {
 
 test("an approval that another window answered first says so", async ({ page }) => {
   await page.goto(`/chat/${chatIDs.bait}`);
-  await page.getByRole("button", { name: "Deny" }).click();
+  await clickAnswer(page.getByRole("button", { name: "Deny" }));
   await expect(page.getByText("Allowed in another window")).toBeVisible();
   await expect(page.getByRole("button", { name: "Stop" })).toBeHidden();
   await expect(page.getByText("Allowed in another window")).toBeVisible();
@@ -279,7 +280,7 @@ test("a subagent's approval and a child's are answered in the parent", async ({ 
   await expect(page.getByRole("region", { name: "Claude Code's subagent “Test the bell timer” wants to run a command" })).toBeVisible();
   const child = page.getByRole("region", { name: "“Check the rope” in Codex wants to run a command" });
   await expectNoSidewaysScroll(page);
-  await child.getByRole("button", { name: "Allow", exact: true }).click();
+  await clickAnswer(child.getByRole("button", { name: "Allow", exact: true }));
   await expect(child).toBeHidden();
   await expect(page.locator(".approval").getByText("Allowed")).toBeVisible();
   expect(problems).toEqual([]);

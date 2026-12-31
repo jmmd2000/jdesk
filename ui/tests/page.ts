@@ -1,4 +1,4 @@
-import { expect, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 
 /** Page errors and console errors, as they come. The browser reports a break of the content policy as a console error. */
 export function watchProblems(page: Page): string[] {
@@ -40,4 +40,20 @@ export function askHelper(page: Page, method: string, params: object): Promise<R
 export async function startChat(page: Page, text: string): Promise<string> {
   const { chat_id: chatID } = await askHelper(page, "chat.start", { folder: "~/notes", agent: "claude", text });
   return String(chatID);
+}
+
+/** Clicks a button where it is now, whether it can be clicked or not, and returns the place. */
+export async function clickAtOnce(button: Locator): Promise<{ x: number; y: number }> {
+  const box = await button.boundingBox();
+  if (!box) throw new Error("The button isn't drawn");
+  const place = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  await button.page().mouse.click(place.x, place.y);
+  return place;
+}
+
+/** Clicks a button of an approval or a question. Playwright's own click can scroll the card first, and a card that just moved takes no answer. */
+export async function clickAnswer(button: Locator): Promise<void> {
+  await button.scrollIntoViewIfNeeded();
+  await expect(button).toHaveAttribute("aria-disabled", "false");
+  await clickAtOnce(button);
 }

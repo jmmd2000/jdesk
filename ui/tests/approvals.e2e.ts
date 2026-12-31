@@ -1,6 +1,7 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { bellCommand, trimCommand } from "./fakeHelper/approvalRequests";
-import { startChat, watchProblems } from "./page";
+import { chatIDs } from "./fakeHelper/chats";
+import { askHelper, clickAnswer, clickAtOnce, startChat, watchProblems } from "./page";
 
 // An approval lets an agent run a command, so a press that was meant for something else never answers one.
 
@@ -28,17 +29,21 @@ function allowButton(card: Locator): Locator {
   return card.getByRole("button", { name: /^Allow/ });
 }
 
-/** Clicks a button where it is now, and doesn't wait until it can be clicked. */
-async function clickAtOnce(page: Page, button: Locator): Promise<{ x: number; y: number }> {
-  const box = await button.boundingBox();
-  if (!box) throw new Error("The button isn't drawn");
-  const place = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
-  await page.mouse.click(place.x, place.y);
-  return place;
+/** Makes the thread longer, so the card moves up. */
+async function moveCard(page: Page, card: Locator): Promise<void> {
+  const before = await card.boundingBox();
+  await page
+    .locator(".column")
+    .first()
+    .evaluate(element => (element.style.paddingBottom = "40px"));
+  await expect.poll(async () => (await card.boundingBox())?.y, { intervals: [20] }).not.toBe(before?.y);
 }
 
+/** Opens a new chat and leaves its message box once the approval is there. */
 async function openChat(page: Page, text: string): Promise<void> {
   await page.goto(`/chat/${await startChat(page, text)}`);
+  await expect(page.locator("main pre").first()).toBeVisible();
+  await page.getByLabel("Message").blur();
 }
 
 test("a second Y pressed at once doesn't answer the next approval", async ({ page }) => {
@@ -59,13 +64,13 @@ test("a double-click on the Desk doesn't answer the approval that takes the plac
   const first = cardOf(page, trimCommand).first();
   await expect(first).toBeVisible();
   await page.waitForTimeout(afterPause);
-  const place = await clickAtOnce(page, allowButton(first));
+  const place = await clickAtOnce(allowButton(first));
   const second = cardOf(page, bellCommand).first();
   await expect(second).toBeVisible();
   await page.mouse.click(place.x, place.y);
   await page.waitForTimeout(afterPause);
   await expect(second).toBeVisible();
-  await allowButton(second).click();
+  await clickAnswer(allowButton(second));
   await expect(second).toBeHidden();
 });
 
@@ -74,14 +79,11 @@ test("a click just after the card moved doesn't answer it", async ({ page }) => 
   const card = cardOf(page, trimCommand);
   await expect(card).toBeVisible();
   await page.waitForTimeout(afterPause);
-  await page
-    .locator(".column")
-    .first()
-    .evaluate(element => (element.style.paddingBottom = "40px"));
-  await clickAtOnce(page, allowButton(card));
+  await moveCard(page, card);
+  await clickAtOnce(allowButton(card));
   await page.waitForTimeout(afterPause);
   await expect(card).toBeVisible();
-  await allowButton(card).click();
+  await clickAnswer(allowButton(card));
   await expect(card).toBeHidden();
 });
 
@@ -90,10 +92,7 @@ test("a press that starts in the pause doesn't answer when it ends after it", as
   const card = cardOf(page, trimCommand);
   await expect(card).toBeVisible();
   await page.waitForTimeout(afterPause);
-  await page
-    .locator(".column")
-    .first()
-    .evaluate(element => (element.style.paddingBottom = "40px"));
+  await moveCard(page, card);
   const box = await allowButton(card).boundingBox();
   await page.mouse.move((box?.x ?? 0) + 10, (box?.y ?? 0) + 10);
   await page.mouse.down();
@@ -101,6 +100,76 @@ test("a press that starts in the pause doesn't answer when it ends after it", as
   await page.mouse.up();
   await page.waitForTimeout(200);
   await expect(card).toBeVisible();
-  await allowButton(card).click();
+  await clickAnswer(allowButton(card));
+  await expect(card).toBeHidden();
+});
+
+test("a card that appears while the message box is empty leaves the keyboard to it", async ({ page }) => {
+  const chatID = await startChat(page, "Trim the lamp.");
+  await page.goto(`/chat/${chatID}`);
+  const box = page.getByLabel("Message");
+  await box.focus();
+  await askHelper(page, "chat.prompt", { chat_id: chatID, text: "Run the command." });
+  const card = cardOf(page, trimCommand);
+  await expect(card).toBeVisible();
+  await page.waitForTimeout(afterPause);
+  await page.keyboard.type("yes");
+  await expect(box).toHaveValue("yes");
+  await page.waitForTimeout(200);
+  await expect(card).toBeVisible();
+
+  // Y answers once the box has been left for a moment.
+  await box.fill("");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("y");
+  await page.waitForTimeout(afterPause);
+  await expect(card).toBeVisible();
+  await page.keyboard.press("y");
+  await expect(card).toBeHidden();
+});
+
+test("the keys answer nothing while the card is out of view or a button has the focus", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 720 });
+  await askHelper(page, "chat.prompt", { chat_id: chatIDs.long, text: "Run the command." });
+  await page.goto(`/chat/${chatIDs.long}`);
+  const card = cardOf(page, trimCommand);
+  await expect(card).toBeInViewport({ ratio: 0.99 });
+  const thread = page.locator(".scroller");
+  await thread.evaluate(element => (element.scrollTop -= element.clientHeight));
+  await expect(card).not.toBeInViewport();
+  await page.waitForTimeout(afterPause);
+  await page.keyboard.press("y");
+  await page.waitForTimeout(200);
+
+  await thread.evaluate(element => (element.scrollTop = element.scrollHeight));
+  await expect(card).toBeInViewport({ ratio: 0.99 });
+  await page.getByRole("button", { name: "Attach" }).focus();
+  await page.waitForTimeout(afterPause);
+  await page.keyboard.press("y");
+  await page.waitForTimeout(200);
+  await expect(card).toBeVisible();
+  await page.getByRole("button", { name: "Attach" }).blur();
+  await page.waitForTimeout(afterPause);
+  await page.keyboard.press("y");
+  await expect(card).toBeHidden();
+});
+
+test("a word typed with nothing focused doesn't answer with the Y in it, and nor does a key held down", async ({ page }) => {
+  await openChat(page, "Run the command.");
+  const card = cardOf(page, trimCommand);
+  await expect(card).toBeVisible();
+  await page.waitForTimeout(afterPause);
+  await page.keyboard.type("try", { delay: 80 });
+  await page.waitForTimeout(200);
+  await expect(card).toBeVisible();
+  // The browser sees a second press with no release as a key that repeats.
+  await page.keyboard.down("y");
+  await page.waitForTimeout(afterPause);
+  await page.keyboard.down("y");
+  await page.waitForTimeout(200);
+  await page.keyboard.up("y");
+  await expect(card).toBeVisible();
+  await page.waitForTimeout(afterPause);
+  await page.keyboard.press("y");
   await expect(card).toBeHidden();
 });

@@ -162,7 +162,7 @@ Find is in the left dock, and Ctrl K leads to it. While it holds text, the resul
 
 ## Messages
 
-Enter sends and Shift+Enter starts a new line. On a touch screen Enter starts a new line. The text and the files of a message box are kept while another screen is open, and lost with the page.
+Enter sends and Shift+Enter starts a new line. On a touch screen Enter starts a new line. Escape leaves the box. The text and the files of a message box are kept while another screen is open, and lost with the page.
 
 The helper holds the queue. A message sent while a turn runs waits there and shows over the box.
 
@@ -284,7 +284,8 @@ sequenceDiagram
 ## Approvals and questions
 
 - An approval has a button for each option the agent sent. A plain yes or no is "Allow" or "Deny" when it is the only one of its kind. Any other option keeps the agent's words, because they say how far it reaches.
-- Y and N answer the oldest approval in the chat, unless a message is being written.
+- Y and N answer the oldest approval in the chat. They work only while its whole card is in view and nothing outside the card has the focus. A card never takes the focus. The letters on the buttons are faint while the keys do nothing.
+- The keys wait half a second more after the focus is let go and after any other key, so the rest of a word answers nothing.
 - A card takes no answer, by key or by button, for half a second after it appears, moves, changes or becomes the one that the keys answer. A click also has to start on the card after that time.
 - Characters that draw nothing or turn the text around them are written out, such as `\u202e`.
 - `readForm` reads a question's JSON schema into fields, and `checkAnswer` checks what was filled in before it is sent. A schema with something the form can't hold shows only Decline.

@@ -123,12 +123,16 @@
     readCursor();
   }
 
-  /** Enter sends and Shift+Enter starts a new line. On a touch keyboard, which has no Shift+Enter, Enter starts a new line. */
+  /**
+   * Enter sends and Shift+Enter starts a new line. On a touch keyboard, which has no Shift+Enter, Enter starts a new line.
+   * Escape leaves the box, so the keys of an approval work.
+   */
   function handleKey(event: KeyboardEvent): void {
     if (suggestions?.handleKey(event)) {
       event.preventDefault();
       return;
     }
+    if (event.key === "Escape") box.blur();
     if (event.key !== "Enter" || event.shiftKey || event.isComposing || isTouch) return;
     event.preventDefault();
     void submit();

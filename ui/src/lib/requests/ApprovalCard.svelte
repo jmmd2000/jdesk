@@ -36,32 +36,23 @@
     void answering.send(() => helper.actions.answerApproval(approval.id, optionID));
   }
 
-  function isTyping(target: EventTarget | null): boolean {
-    return target instanceof Element && target.closest("input, textarea") !== null;
-  }
-
   function handleKey(event: KeyboardEvent): void {
     if (!hasKeys || approval.answered_at !== null || event.repeat || event.ctrlKey || event.altKey || event.metaKey) return;
-    if (isTyping(event.target)) return;
     const button = buttons.find(candidate => candidate.key === event.key.toUpperCase());
-    if (!button || !guard.allowsKey()) return;
+    if (!button) {
+      guard.restartKeys();
+      return;
+    }
+    if (event.defaultPrevented || !guard.allowsKey()) return;
     event.preventDefault();
     answer(button.optionID);
-  }
-
-  /** Takes the keyboard from an empty message box, so the keys work at once. A message half written keeps it. */
-  function takeKeyboard(card: HTMLElement): void {
-    if (!hasKeys) return;
-    const focused = document.activeElement;
-    const isFree = focused === document.body || (focused instanceof HTMLTextAreaElement && focused.value === "");
-    if (isFree) card.focus({ preventScroll: true });
   }
 </script>
 
 <svelte:window onkeydown={handleKey} />
 
 {#if approval.answered_at === null}
-  <div class={{ isOnDesk }} tabindex="-1" {@attach guard.watch} {@attach takeKeyboard}>
+  <div class={{ isOnDesk }} {@attach guard.watch}>
     <RequestCard {chat} {sentence} askedAt={approval.asked_at} {isOnDesk} problem={answering.problem}>
       <pre>{wanted}</pre>
       <p>{place}</p>
@@ -74,7 +65,7 @@
             aria-disabled={!guard.isReady}
             onclick={event => guard.allowsClick(event) && answer(button.optionID)}
           >
-            <span>{button.label}</span>{#if hasKeys && button.key}<kbd>{button.key}</kbd>{/if}
+            <span>{button.label}</span>{#if hasKeys && button.key}<kbd class={{ isOff: !guard.hasKeys }}>{button.key}</kbd>{/if}
           </Button>
         {/each}
       {/snippet}
@@ -87,8 +78,6 @@
 
 <style>
   div {
-    outline: none;
-
     &.isOnDesk {
       display: grid;
 
@@ -162,6 +151,11 @@
     font: 500 11px/16px var(--mono);
     letter-spacing: 0;
     opacity: 0.8;
+
+    /* The key keeps its room, so the buttons stay where they are. */
+    &.isOff {
+      opacity: 0.3;
+    }
 
     @media (width < 720px) {
       display: none;
