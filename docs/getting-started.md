@@ -111,7 +111,7 @@ Add each server once, under "MCP servers" on the Settings page. jdesk hands each
 
 ## Installing it
 
-[The README](../README.md#installing) has the steps for a release. From the repo, `make install` builds the same thing and installs it. Both make a daily copy that starts with Windows. They add a user service, a Windows task and one WSL setting. [Operations](system/operations.md#changes-to-the-pc) lists every change, and `jdesk uninstall` reverses them and keeps the chats.
+[The README](../README.md#installing) has the steps for a release. From the repo, `make install` builds the same thing and installs it. Both make a daily copy that starts when you open it. They add a user service and turn on linger, which starts your services when WSL starts. [Operations](system/operations.md#changes-to-the-pc) lists every change, and `jdesk uninstall` reverses them and keeps the chats.
 
 Name a backup folder on another physical disk from the one that holds WSL:
 
@@ -119,7 +119,9 @@ Name a backup folder on another physical disk from the one that holds WSL:
 make install BACKUP='X:\jdesk backup'
 ```
 
-You can also name it later, under "Backups" on the Settings page.
+The Settings page has a switch that starts jdesk with Windows and keeps it running, and one for each kind of alert. Both are off at first.
+
+You can also name the folder later, under "Backups" on the Settings page.
 
 The daily copy has its own chats. Those of the copy you tried stay in `~/.local/share/jdesk_dev`.
 

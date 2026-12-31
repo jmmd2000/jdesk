@@ -56,7 +56,7 @@ News of one chat in the same 3 seconds becomes one alert, about the newest. A qu
 
 An alert about several chats opens the Desk. The script looks for the window's link in the registry each time, so the window can be installed or removed at any moment.
 
-**Name and icon.** The install registers the app `dev.jdesk.helper` for the current Windows user. Until then an alert carries the name Windows PowerShell.
+**Name and icon.** Every alert is off until the user turns it on. The helper registers the app `dev.jdesk.helper` for the current Windows user when the first one is turned on, and takes it away when the last one is turned off. The development copy leaves the registration alone. An alert without it carries the name Windows PowerShell.
 
 **When they can't be sent.** `jdesk status` has a warning with the reason: `powershell.exe` was not found, the last script failed, or Windows has the alerts turned off. The next alert that works takes it away. There is no warning while every alert is off in the settings. Focus and Do Not Disturb hold an alert back as they do any other, and that is no failure.
 

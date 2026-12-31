@@ -5,6 +5,7 @@ mod alerts;
 mod awake;
 mod folders;
 mod power_shell;
+mod registration;
 mod screens;
 mod scripts;
 
@@ -15,6 +16,7 @@ use jdesk_core::settings::Settings;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
 use self::screens::Screens;
+use crate::config::Instance;
 use crate::log::Log;
 use crate::readers::Readers;
 
@@ -25,9 +27,7 @@ pub use self::folders::{
 };
 pub use self::power_shell::PowerShell;
 pub use self::screens::OnScreen;
-pub use self::scripts::{
-    Scripts, TASK_NAME, is_plain_name, start_error, start_log_file, wsl_config_file,
-};
+pub use self::scripts::{Scripts, TASK_NAME, is_plain_name, start_error};
 
 pub struct Windows {
     readers: Arc<Readers>,
@@ -39,6 +39,8 @@ pub struct Windows {
     news: UnboundedSender<News>,
     /// Why the last alert was not shown.
     problem: Mutex<Option<String>>,
+    /// Whether Windows knows jdesk as an app with alerts. `None` for an instance that leaves the registration alone.
+    is_registered: tokio::sync::Mutex<Option<bool>>,
 }
 
 impl Windows {
@@ -48,9 +50,12 @@ impl Windows {
         log: Arc<Log>,
         power_shell: PowerShell,
         links: Links,
+        instance: Instance,
         chosen: Settings,
     ) -> (Windows, UnboundedReceiver<News>) {
         let (news, received) = unbounded_channel();
+        // The daily copy and the development copy would share it.
+        let is_registered = (instance != Instance::Dev).then_some(chosen.alerts.has_any());
         let windows = Windows {
             readers,
             log,
@@ -60,6 +65,7 @@ impl Windows {
             screens: Arc::default(),
             news,
             problem: Mutex::new(None),
+            is_registered: tokio::sync::Mutex::new(is_registered),
         };
         (windows, received)
     }

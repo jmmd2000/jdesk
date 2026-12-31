@@ -13,9 +13,10 @@ It is a crate of its own, outside the workspace, because it builds only with the
 
 ```mermaid
 flowchart TD
-  start[The window opens with a waiting page] --> ask["wsl.exe runs jdesk open"]
+  start[The window opens with a waiting page] --> session[Hold a WSL session]
+  session --> ask["wsl.exe runs jdesk open, which starts the helper"]
   ask -- an address --> reach{Does the port answer in Windows?}
-  ask -- no helper runs --> task[Start the Windows task and the service]
+  ask -- no answer yet --> task[Start the Windows task, if there is one]
   task --> again["jdesk open, each second for a minute"]
   again -- an address --> reach
   reach -- yes --> page[Open the start address, which signs in]
@@ -25,17 +26,19 @@ flowchart TD
 ```
 
 - The window looks for the daily instance in WSL's default distribution, at `~/.local/bin/jdesk`.
-- The Windows task `jdesk helper` keeps WSL running after the window has closed. The window starts the task first, and then the service, which a task that already runs doesn't start again.
+- The window keeps one hidden `wsl.exe` that runs `cat`, for as long as it is open. WSL stops a distro 15 seconds after its last session, so the helper and its chats go on while the window is open. Windows closes the pipe to `cat` when the window ends in any way, and both programs then end.
+- With the [background](operations.md#running-in-the-background) on, the Windows task `jdesk helper` keeps WSL running after the window has closed.
+- `jdesk open` starts the service when the helper doesn't run.
 - A second start of the program brings the open window to the front.
 
-| Problem                                      | What the page says to run                        |
-| -------------------------------------------- | ------------------------------------------------ |
-| Windows has no `wsl.exe`                     | `wsl --install`                                  |
-| WSL fails, or gives no answer in 60 seconds  | `wsl --status`                                   |
-| The program or the Windows task is not there | The address of the README's steps                |
-| The service does not start                   | `journalctl --user -u jdesk.service -n 50`       |
-| The address is not the helper's own          | The same, for a window and helper of one version |
-| Windows can't reach the port                 | `JDESK_INSTANCE=daily jdesk status`              |
+| Problem                                     | What the page says to run                        |
+| ------------------------------------------- | ------------------------------------------------ |
+| Windows has no `wsl.exe`                    | `wsl --install`                                  |
+| WSL fails, or gives no answer in 60 seconds | `wsl --status`                                   |
+| The program is not there                    | The address of the README's steps                |
+| The service does not start                  | `journalctl --user -u jdesk.service -n 50`       |
+| The address is not the helper's own         | The same, for a window and helper of one version |
+| Windows can't reach the port                | `JDESK_INSTANCE=daily jdesk status`              |
 
 ## Links
 

@@ -1,6 +1,7 @@
 //! The HTTP server: the interface's files, the sign-in, the health route and the WebSocket.
 
 mod artefacts;
+mod background;
 mod chats;
 mod client;
 mod connections;

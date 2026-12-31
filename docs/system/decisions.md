@@ -35,11 +35,11 @@ Turned down:
 - A command that the page or the helper sends to the window. The page may call no command, and a closed window would hear nothing.
 - Loading the chat's address in the window. A message that is half typed would be lost.
 
-## The window starts the Windows task
+## The window holds a WSL session
 
-A helper runs only while its WSL distro does. The task keeps the distro up after the window has closed.
+A helper runs only while its WSL distro does, and WSL stops a distro soon after its last session. So the window holds one for as long as it is open, and closing it can end the chats when nothing else keeps WSL up.
 
-Turned down: starting only the service through `wsl.exe`. WSL could then stop once the window's own session has ended, and take the chats with it.
+Turned down: only the Windows task. It would have to be there for everyone, and it is a change to Windows that a user may not want.
 
 ## Rust for the helper
 
@@ -132,9 +132,11 @@ ACP lists four statuses for a tool call, and an agent may send others. A status 
 
 Turned down: counting it as running. A turn with a tool call that never ends could not be marked as stalled.
 
-## A Windows task starts the helper
+## The background is a switch, and off
 
-The task starts WSL at sign-in and keeps it running. `jdesk hold`, inside that session, starts the service.
+An install leaves Windows as it is. A user who wants chats to go on with no window open turns one switch on. A Windows task then starts WSL at sign-in and keeps it running, and `jdesk hold`, inside that session, starts the service.
+
+Turned down: `vmIdleTimeout` in `.wslconfig`. It counts only once no distro runs, so a held session makes it needless, and it changes every distro of the user.
 
 Turned down: enabling the service so systemd starts it at boot. It would start before the session's variables are known, and the agents could not run Windows programs.
 
@@ -151,9 +153,9 @@ Turned down:
 
 ## The installer is part of the program
 
-`jdesk install` edits `.wslconfig`, keeps a record and reverses its own changes. Rust gives those steps types, lints and tests like the rest of the helper.
+`jdesk install` keeps a record of its changes and reverses them. Rust gives those steps types, lints and tests like the rest of the helper.
 
-Turned down: a shell script. It is shorter for running commands, but the edit and its reversal would be harder to test.
+Turned down: a shell script. It is shorter for running commands, but the reversal would be harder to test.
 
 ## jdesk hands over the MCP servers that an agent lacks
 

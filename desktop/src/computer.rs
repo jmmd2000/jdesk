@@ -4,7 +4,7 @@ use std::io::{self, Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpStream};
 use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -44,6 +44,31 @@ pub trait Computer {
 }
 
 pub struct Windows;
+
+/// A WSL session that stays open until it is dropped, or until this program ends in any way. WSL stops a distro
+/// 15 seconds after its last session, whatever services run in it.
+pub struct Session {
+    child: Child,
+}
+
+impl Session {
+    pub fn open() -> io::Result<Session> {
+        // `cat` ends when its input closes, and Windows closes the pipe when this program is gone.
+        let child = Command::new(system_program("wsl.exe"))
+            .args(["--exec", "/bin/cat"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn()?;
+        Ok(Session { child })
+    }
+
+    /// False after `wsl --shutdown`.
+    pub fn is_open(&mut self) -> bool {
+        matches!(self.child.try_wait(), Ok(None))
+    }
+}
 
 impl Computer for Windows {
     fn run(&self, program: &str, arguments: &[&str]) -> Result<Output, RunError> {
@@ -118,6 +143,17 @@ mod tests {
         assert_eq!(output.code, Some(3));
         assert_eq!(output.printed.trim(), "one");
         assert_eq!(output.errors.trim(), "two");
+    }
+
+    /// It needs WSL, which a runner of GitHub lacks.
+    #[test]
+    #[ignore = "it opens a WSL session"]
+    fn a_session_is_open_until_it_is_dropped() {
+        let mut session = Session::open().unwrap();
+        thread::sleep(Duration::from_secs(3));
+        assert!(session.is_open());
+        drop(session.child.stdin.take());
+        assert!(session.child.wait().unwrap().success());
     }
 
     #[test]

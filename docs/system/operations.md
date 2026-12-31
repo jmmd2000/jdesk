@@ -64,9 +64,19 @@ The install refuses while a chat is working, because it restarts the helper and 
 
 To install the [window](#the-window) too, add `WINDOW=yes`. Its installer starts at the end.
 
-The name of the WSL distro may hold only letters, digits, `.`, `_` and `-`, because `wsl.exe` takes no quotes around it in the command of the Windows task. The install refuses any other name before it changes anything. When the task opens no session within 30 seconds, the install warns and gives the last error in the task's log.
+An install changes nothing in Windows, unless a backup folder on a Windows drive is named, or an older install set up the task.
 
-The WSL setting takes effect when WSL next starts: after `wsl --shutdown` in PowerShell, or after a restart of Windows.
+### Running in the background
+
+WSL stops a distro 15 seconds after its last session, whatever services run in it. The [window](window.md) and a terminal each hold a session. "Keep jdesk running in the background" on the Settings page has a Windows task hold one from sign-in on. It is off after a new install. From a terminal:
+
+```bash
+~/.local/bin/jdesk background on
+```
+
+- **The switch** shows whether Windows has the task. When the task opens no session, the page gives the last error in the task's log. Turning it on takes up to 30 seconds.
+- **`jdesk background off`** and the switch take the task away. The helper keeps running, and WSL stops with it once no window and no terminal is open.
+- **The name of the distro** may hold only letters, digits, `.`, `_` and `-`, because `wsl.exe` takes no quotes around it in the task's command. With another name there is no task.
 
 ### The backup folder
 
@@ -80,22 +90,24 @@ The Settings page turns the daily backup on and off, changes its folder and make
 
 ### Changes to the PC
 
-| Change                                                                                                                                       | How `jdesk uninstall` reverses it                                                        |
-| -------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| The program at `~/.local/bin/jdesk`, with the one it replaced beside it as `jdesk.previous`                                                  | Deletes both                                                                             |
-| The interface in `~/.local/lib/jdesk/interface`, with the one it replaced beside it as `interface.previous`                                  | Deletes both                                                                             |
-| The adapters in `~/.local/lib/jdesk/adapters`, with the ones they replaced beside them as `adapters.previous`. Each copy takes about 800 MB  | Deletes both                                                                             |
-| The unit `~/.config/systemd/user/jdesk.service`                                                                                              | Stops the service and deletes the unit                                                   |
-| `JDESK_BACKUP` taken out of `~/.config/jdesk/service.env`, when `BACKUP` is given and an older install wrote it                              | Removes the line of an older install, and the file if nothing else is in it              |
-| Linger, which lets the user's services run with no terminal open                                                                             | Turns it off, if the install turned it on and nothing else would stop with it. See below |
-| The Windows task `jdesk helper`, with its script and log in `%LOCALAPPDATA%\jdesk`                                                           | Stops and removes the task and those files                                               |
-| The app `dev.jdesk.helper` under `HKCU\Software\Classes\AppUserModelId`, with its icon in `%LOCALAPPDATA%\jdesk`, for the name on the alerts | Deletes both                                                                             |
-| `vmIdleTimeout=-1` under `[wsl2]` in the Windows user's `.wslconfig`, which turns off WSL's idle shutdown                                    | Takes the edit back and keeps later edits. Does nothing if the key was already negative  |
-| `.wslconfig.before-jdesk`, a copy from before the first edit                                                                                 | Deletes it, unless `.wslconfig` has other edits since                                    |
-| The backup folder, which only the owner's Windows account can open                                                                           | Leaves it, with the backups                                                              |
-| The installer's record and scripts in `~/.local/lib/jdesk`                                                                                   | Deletes them last                                                                        |
+| Change                                                                                                                                                         | How `jdesk uninstall` reverses it                                                        |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| The program at `~/.local/bin/jdesk`, with the one it replaced beside it as `jdesk.previous`                                                                    | Deletes both                                                                             |
+| The interface in `~/.local/lib/jdesk/interface`, with the one it replaced beside it as `interface.previous`                                                    | Deletes both                                                                             |
+| The adapters in `~/.local/lib/jdesk/adapters`, with the ones they replaced beside them as `adapters.previous`. Each copy takes about 800 MB                    | Deletes both                                                                             |
+| The unit `~/.config/systemd/user/jdesk.service`                                                                                                                | Stops the service and deletes the unit                                                   |
+| `JDESK_BACKUP` taken out of `~/.config/jdesk/service.env`, when `BACKUP` is given and an older install wrote it                                                | Removes the line of an older install, and the file if nothing else is in it              |
+| Linger, which starts the user's services when WSL starts. It does not keep WSL running                                                                         | Turns it off, if the install turned it on and nothing else would stop with it. See below |
+| With the background on: the Windows task `jdesk helper`, with its script and log in `%LOCALAPPDATA%\jdesk`                                                     | Stops and removes the task and those files                                               |
+| With an alert on: the app `dev.jdesk.helper` under `HKCU\Software\Classes\AppUserModelId`, with its icon in `%LOCALAPPDATA%\jdesk`, for the name on the alerts | Deletes both                                                                             |
+| The backup folder, which only the owner's Windows account can open                                                                                             | Leaves it, with the backups                                                              |
+| The installer's record and scripts in `~/.local/lib/jdesk`                                                                                                     | Deletes them last                                                                        |
+
+An older install set `vmIdleTimeout=-1` in the Windows user's `.wslconfig`. An update and an uninstall take that edit back and keep later edits. The copy from before it, `.wslconfig.before-jdesk`, goes too, unless the file has other edits since. Such an install always had the task, so the background stays on after an update.
 
 An older install wrote `JDESK_BACKUP` for the service, and the Settings page can't change the folder while it is there. `make install BACKUP=…` takes it out and sets the folder on the page. When the new helper doesn't start, the line is put back for the previous program.
+
+Without linger, WSL starts the user's systemd itself, once, when the distro starts. That can fail, and then no service of the user runs until WSL is started again. When linger can't be turned on, the install warns and goes on. When the user's systemd doesn't run at all, `jdesk open` and the install say so.
 
 In WSL a user is often not logged in as far as systemd knows, and only linger keeps their systemd up. Turning linger off then stops every service and scope of that user, not only jdesk's. So the uninstall leaves it on while others run, names them and prints the command that turns it off.
 
@@ -177,13 +189,14 @@ Delete `replaced` once the helper works. An open page loads everything again by 
 | ------------------------------------------------------ | -------------------------------------------------------------- |
 | Restart the helper                                     | `systemctl --user restart jdesk.service`                       |
 | Read why the helper would not start                    | `journalctl --user -u jdesk.service -n 50`                     |
-| Start WSL and the helper from PowerShell               | `Start-ScheduledTask -TaskName 'jdesk helper'`                 |
+| Start the helper and get an address                    | `JDESK_INSTANCE=daily jdesk open`                              |
+| Start the task from PowerShell                         | `Start-ScheduledTask -TaskName 'jdesk helper'`                 |
 | Stop the task from starting WSL again                  | `Stop-ScheduledTask -TaskName 'jdesk helper'`                  |
 | Read when the task started WSL, and why a start failed | `Get-Content "$env:LOCALAPPDATA\jdesk\start-wsl.log" -Tail 20` |
 
 The log holds each start and stop, and what `wsl.exe` and `jdesk hold` printed. At 1 MB the task deletes it and starts a new one.
 
-The task starts WSL again 10 seconds after `wsl --shutdown`. Stop the task first when WSL must stay down.
+The last three are for when the background is on. The task starts WSL again 10 seconds after `wsl --shutdown`. Stop the task first when WSL must stay down.
 
 ### Agents
 

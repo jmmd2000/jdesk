@@ -299,6 +299,10 @@ export const backupSetFolderReply = z.object({ old_folder: z.string().nullable()
 /** The other Windows accounts that can open the backup folder, or null when that can't be told. */
 export const backupAccessReply = z.object({ others: z.array(z.string()).nullable() });
 
+/** Whether jdesk keeps running with no window open, as Windows has it. `problem` says why that doesn't work. */
+export const backgroundReply = z.object({ is_on: z.boolean(), problem: z.string().nullable() });
+export type Background = z.infer<typeof backgroundReply>;
+
 export const settingsGetReply = z.object({ settings, idle_minutes: limit, live_limit: limit, older_chats: olderChats, backup: backupState });
 export type SavedSettings = z.infer<typeof settingsGetReply>;
 

@@ -16,13 +16,14 @@ use crate::artefacts::ArtefactWatch;
 use crate::backups::Backups;
 use crate::chats::{Agents, Chats, OutsideFolders, Settings};
 use crate::clock;
-use crate::config::Config;
+use crate::config::{Config, Instance};
 use crate::control;
 use crate::control_server::ControlServer;
 use crate::crash;
 use crate::environment::{self, Source};
 use crate::error::HelperError;
 use crate::hold;
+use crate::install::Places;
 use crate::limits::FixedLimits;
 use crate::lock::InstanceLock;
 use crate::log::Log;
@@ -166,6 +167,7 @@ pub async fn serve(config: Config) -> Result<(), HelperError> {
         log.clone(),
         power_shell,
         Links::new(config.instance, api::address(port)),
+        config.instance,
         chosen.clone(),
     );
     let windows = Arc::new(windows);
@@ -208,6 +210,7 @@ pub async fn serve(config: Config) -> Result<(), HelperError> {
         settings: SettingsPlace {
             limits,
             backups: backups.clone(),
+            installed: installed_places(config.instance),
             changing: Mutex::default(),
         },
         windows: windows.clone(),
@@ -287,6 +290,14 @@ pub async fn serve(config: Config) -> Result<(), HelperError> {
     let _ = std::fs::remove_file(&socket);
     log.info("stopped");
     ended
+}
+
+fn installed_places(instance: Instance) -> Option<Places> {
+    if instance != Instance::Daily {
+        return None;
+    }
+    let places = Places::read(|name| std::env::var(name).ok()).ok()?;
+    places.record.is_file().then_some(places)
 }
 
 fn port_error(ended: Result<(), JoinError>) -> HelperError {

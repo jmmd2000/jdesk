@@ -17,7 +17,7 @@ These docs describe the commit before the one that last changed them (2026-12-31
 | Version              | `package.json` at the root, for the helper and the window too. The crates have none of their own                                |
 | Language and runtime | Rust 1.97 for the helper. TypeScript on Node 26 for the tooling                                                                 |
 | Frameworks           | Axum for the API. SvelteKit 2 with the static adapter, Svelte 5. Tauri 2 for the window                                         |
-| Database             | SQLite, 32 migrations                                                                                                           |
+| Database             | SQLite, 33 migrations                                                                                                           |
 | Tests                | Rust and Vitest unit tests, tests that run the helper as a process, Playwright tests, and tests by hand against the real Claude |
 | Error tracking       | None                                                                                                                            |
 | Where it runs        | The PC it is installed on. It is not deployed                                                                                   |

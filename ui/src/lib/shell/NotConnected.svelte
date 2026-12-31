@@ -20,7 +20,7 @@
     </Notice>
   {:else}
     <Notice title="Can't reach the helper">
-      Run this in PowerShell to start it.
+      Run this in a WSL terminal to start it.
       <code>{startCommand}</code>
     </Notice>
   {/if}

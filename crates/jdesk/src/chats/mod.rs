@@ -1155,6 +1155,7 @@ mod tests {
             Arc::clone(&log),
             power_shell,
             Links::new(Instance::Test, String::new()),
+            Instance::Test,
             jdesk_core::settings::Settings::default(),
         );
         Chats::new(Settings {

@@ -26,7 +26,7 @@ pub trait Method {
 }
 
 /// Every method that the helper answers. One that is not in the list is an unknown one.
-pub const METHODS: [&str; 56] = [
+pub const METHODS: [&str; 58] = [
     HelloParams::NAME,
     ChatsListParams::NAME,
     ChatHistoryParams::NAME,
@@ -80,6 +80,8 @@ pub const METHODS: [&str; 56] = [
     BackupSetFolderParams::NAME,
     BackupRunParams::NAME,
     BackupAccessParams::NAME,
+    BackgroundGetParams::NAME,
+    BackgroundSetParams::NAME,
     ScreenSetParams::NAME,
     AgentsCheckParams::NAME,
     SetupGetParams::NAME,
@@ -190,6 +192,8 @@ pub enum ErrorCode {
     SummariesOff,
     /// The folder can't take the backups. The message says why.
     BackupFolderRefused,
+    /// Windows did not add, take away or show the task that keeps jdesk running. The message says why.
+    BackgroundFailed,
     /// Nothing was said in the chat, so there is nothing to sum up.
     NothingSaid,
     /// The chat is archived or another program runs it, so it takes no prompt.
@@ -715,6 +719,36 @@ pub struct BackupAccessReply {
 impl Method for BackupAccessParams {
     const NAME: &'static str = "backup.access";
     type Reply = BackupAccessReply;
+}
+
+/// Asks whether jdesk keeps running with no window open, as Windows has it. Only the installed copy answers it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct BackgroundGetParams {}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+pub struct BackgroundReply {
+    /// Whether the Windows task is there.
+    pub is_on: bool,
+    /// Why the task doesn't do its work.
+    pub problem: Option<String>,
+}
+
+impl Method for BackgroundGetParams {
+    const NAME: &'static str = "background.get";
+    type Reply = BackgroundReply;
+}
+
+/// Adds the Windows task or takes it away. It can take half a minute, until the task runs.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct BackgroundSetParams {
+    pub is_on: bool,
+}
+
+impl Method for BackgroundSetParams {
+    const NAME: &'static str = "background.set";
+    type Reply = BackgroundReply;
 }
 
 impl Method for SettingsGetParams {

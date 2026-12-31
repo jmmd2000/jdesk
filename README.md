@@ -19,7 +19,8 @@ What has not been tried on a PC yet is under [In progress](#in-progress).
 - **Desk:** every chat in one table, with the ones that wait for an answer first.
 - **Archive:** a chat is kept until it is archived or deleted by hand.
 - **Private address:** the interface opens only on this PC, after a sign-in with a one-time address from `jdesk open`.
-- **Alerts:** a Windows alert when a chat needs an answer, finishes, fails or stalls, unless it is on screen.
+- **Alerts:** a Windows alert when a chat needs an answer, finishes, fails or stalls, unless it is on screen. They are off until you turn them on.
+- **Background:** one switch keeps jdesk running with no window open, from the Windows sign-in on. It is off until you turn it on.
 - **Awake:** the PC doesn't go to sleep by itself while a chat works.
 - **Window:** a Windows program that finds the helper, signs in and shows jdesk in a window of its own, with the number of chats that wait on its taskbar icon.
 - **MCP servers:** one list, added once, that every agent gets. No agent's own config is changed. A panel shows the servers of a chat, how often it has called each tool and in which turns. A server can have an image of your own.
@@ -33,7 +34,7 @@ What has not been tried on a PC yet is under [In progress](#in-progress).
 
 ## In progress
 
-- **Starts at sign-in:** a Windows task starts WSL and the helper, with no terminal open. The install sets it up, and it has not been tried through a restart of Windows yet.
+- **Background:** with the switch on, a Windows task starts WSL and the helper at sign-in, with no terminal open. It has not been tried through a restart of Windows yet.
 - **Window's installer:** it is built, and has not been run in Windows yet.
 
 ## Stack
@@ -70,7 +71,8 @@ jdesk/install --backup 'X:\jdesk backup'
 ```
 
 - It fetches the adapters of Claude and Codex from npm, about 700 MB, at the versions that the release was tested with.
-- It prints what it changes on the PC, then changes it: a user service, a Windows task, a name for the alerts and one WSL setting. [Operations](docs/system/operations.md#changes-to-the-pc) lists every change.
+- It prints what it changes on the PC, then changes it: a user service, and linger, which starts your services when WSL starts. In Windows it only makes the backup folder. [Operations](docs/system/operations.md#changes-to-the-pc) lists every change.
+- Chats run while the jdesk window or a WSL terminal is open. For chats that go on without them, turn on "Keep jdesk running in the background" on the Settings page.
 - Without `--backup`, the backups stay on the same disk as the chats. The Settings page can change the folder later.
 
 ### The window, in Windows

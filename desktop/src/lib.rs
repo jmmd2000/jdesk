@@ -10,7 +10,7 @@ mod place;
 mod problem;
 
 pub use address::StartAddress;
-pub use computer::{Computer, Output, RunError, Windows};
+pub use computer::{Computer, Output, RunError, Session, Windows};
 pub use connect::connect;
 pub use count::waiting_count;
 pub use links::{Destination, destination, is_interface};
