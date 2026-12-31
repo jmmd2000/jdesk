@@ -18,6 +18,11 @@ pub enum Tier {
 }
 
 impl Tier {
+    /// The tier of the folder at `path`, read from its name. `None` when the name names no tier.
+    pub fn of_folder(path: &Path) -> Option<Tier> {
+        Tier::from_folder_name(path.file_name()?.to_str()?)
+    }
+
     fn from_folder_name(name: &str) -> Option<Tier> {
         if name == "jdesk" {
             return Some(Tier::Daily);

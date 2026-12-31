@@ -1,0 +1,42 @@
+use std::io;
+use std::path::{Path, PathBuf};
+
+use jdesk_store::StoreError;
+
+use crate::config::ConfigError;
+
+/// Everything that can stop the helper.
+#[derive(Debug, thiserror::Error)]
+pub enum HelperError {
+    #[error(transparent)]
+    Config(#[from] ConfigError),
+
+    #[error(transparent)]
+    Store(#[from] StoreError),
+
+    #[error("another jdesk is already running on {0}")]
+    AlreadyRunning(PathBuf),
+
+    #[error("could not {action} {path}: {source}")]
+    Io {
+        action: &'static str,
+        path: PathBuf,
+        #[source]
+        source: io::Error,
+    },
+
+    #[error("could not start the runtime: {0}")]
+    Runtime(#[source] io::Error),
+}
+
+impl HelperError {
+    /// Builds the `Io` error for a failed file operation, for use with `map_err`.
+    pub fn io(action: &'static str, path: &Path) -> impl FnOnce(io::Error) -> HelperError {
+        let path = path.to_path_buf();
+        move |source| HelperError::Io {
+            action,
+            path,
+            source,
+        }
+    }
+}

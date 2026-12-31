@@ -1,0 +1,253 @@
+//! The helper's settings, read from the environment and checked once at start.
+
+use std::path::PathBuf;
+
+use jdesk_store::Tier;
+
+/// Which copy of jdesk this is. Each has its own data folder and lock.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Instance {
+    Daily,
+    Dev,
+    Test,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Config {
+    pub instance: Instance,
+    /// The folder that holds the database, logs and crash records.
+    pub data: PathBuf,
+    /// Where the daily backup goes. With none set, it stays inside the data folder.
+    pub backup: Option<PathBuf>,
+}
+
+#[derive(Debug, PartialEq, Eq, thiserror::Error)]
+pub enum ConfigError {
+    #[error("{0} is not set. See .env.example")]
+    Missing(&'static str),
+
+    #[error("{name} is {value:?}, but it must be {expected}")]
+    Invalid {
+        name: &'static str,
+        value: String,
+        expected: &'static str,
+    },
+}
+
+impl Config {
+    /// Reads and checks every setting. `variable` looks one up by name, as `std::env::var` does.
+    pub fn read(variable: impl Fn(&str) -> Option<String>) -> Result<Config, ConfigError> {
+        // An empty value counts as not set.
+        let variable = |name: &str| variable(name).filter(|value| !value.is_empty());
+
+        let instance = match variable("JDESK_INSTANCE").as_deref() {
+            None => return Err(ConfigError::Missing("JDESK_INSTANCE")),
+            Some("daily") => Instance::Daily,
+            Some("dev") => Instance::Dev,
+            Some("test") => Instance::Test,
+            Some(other) => {
+                return Err(ConfigError::Invalid {
+                    name: "JDESK_INSTANCE",
+                    value: other.to_string(),
+                    expected: "daily, dev or test",
+                });
+            }
+        };
+
+        let data = match (variable("JDESK_DATA"), instance) {
+            (Some(path), _) => absolute_path("JDESK_DATA", path)?,
+            (None, Instance::Test) => return Err(ConfigError::Missing("JDESK_DATA")),
+            (None, Instance::Daily) => default_data_folder(&variable, "jdesk")?,
+            (None, Instance::Dev) => default_data_folder(&variable, "jdesk_dev")?,
+        };
+        check_tier(instance, &data)?;
+
+        let backup = match variable("JDESK_BACKUP") {
+            Some(path) => Some(absolute_path("JDESK_BACKUP", path)?),
+            None => None,
+        };
+
+        Ok(Config {
+            instance,
+            data,
+            backup,
+        })
+    }
+}
+
+fn default_data_folder(
+    variable: &impl Fn(&str) -> Option<String>,
+    name: &str,
+) -> Result<PathBuf, ConfigError> {
+    let home = variable("HOME").ok_or(ConfigError::Missing("HOME"))?;
+    Ok(absolute_path("HOME", home)?.join(".local/share").join(name))
+}
+
+fn absolute_path(name: &'static str, value: String) -> Result<PathBuf, ConfigError> {
+    let path = PathBuf::from(&value);
+    if !path.is_absolute() {
+        return Err(ConfigError::Invalid {
+            name,
+            value,
+            expected: "an absolute path",
+        });
+    }
+    Ok(path)
+}
+
+/// Stops one instance from opening another's data, such as a test run pointed at the daily folder.
+fn check_tier(instance: Instance, data: &std::path::Path) -> Result<(), ConfigError> {
+    let tier = Tier::of_folder(data);
+    let (fits, expected) = match instance {
+        Instance::Daily => (
+            tier == Some(Tier::Daily),
+            "a folder named jdesk, for the daily instance",
+        ),
+        Instance::Dev => (
+            tier == Some(Tier::Dev),
+            "a folder whose name ends in _dev, for the dev instance",
+        ),
+        Instance::Test => (
+            matches!(tier, Some(Tier::Test | Tier::TestE2E)),
+            "a folder whose name ends in _test or _test_e2e, for the test instance",
+        ),
+    };
+    if fits {
+        return Ok(());
+    }
+    Err(ConfigError::Invalid {
+        name: "JDESK_DATA",
+        value: data.display().to_string(),
+        expected,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashMap;
+
+    use super::*;
+
+    fn read(pairs: &[(&str, &str)]) -> Result<Config, ConfigError> {
+        let values: HashMap<String, String> = pairs
+            .iter()
+            .map(|(name, value)| (name.to_string(), value.to_string()))
+            .collect();
+        Config::read(|name| values.get(name).cloned())
+    }
+
+    #[test]
+    fn the_daily_instance_defaults_to_the_jdesk_folder() {
+        let config = read(&[("JDESK_INSTANCE", "daily"), ("HOME", "/home/someone")]).unwrap();
+        assert_eq!(
+            config.data,
+            PathBuf::from("/home/someone/.local/share/jdesk")
+        );
+        assert_eq!(config.backup, None);
+    }
+
+    #[test]
+    fn the_dev_instance_defaults_to_its_own_folder() {
+        let config = read(&[("JDESK_INSTANCE", "dev"), ("HOME", "/home/someone")]).unwrap();
+        assert_eq!(
+            config.data,
+            PathBuf::from("/home/someone/.local/share/jdesk_dev")
+        );
+    }
+
+    #[test]
+    fn the_instance_must_be_set() {
+        assert_eq!(
+            read(&[("HOME", "/home/someone")]),
+            Err(ConfigError::Missing("JDESK_INSTANCE"))
+        );
+        assert_eq!(
+            read(&[("JDESK_INSTANCE", ""), ("HOME", "/home/someone")]),
+            Err(ConfigError::Missing("JDESK_INSTANCE"))
+        );
+    }
+
+    #[test]
+    fn an_unknown_instance_is_refused() {
+        let result = read(&[("JDESK_INSTANCE", "prod"), ("HOME", "/home/someone")]);
+        assert!(matches!(
+            result,
+            Err(ConfigError::Invalid {
+                name: "JDESK_INSTANCE",
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn the_test_instance_needs_a_data_folder() {
+        assert_eq!(
+            read(&[("JDESK_INSTANCE", "test"), ("HOME", "/home/someone")]),
+            Err(ConfigError::Missing("JDESK_DATA"))
+        );
+    }
+
+    #[test]
+    fn an_instance_can_not_open_another_tiers_folder() {
+        let dev_on_daily = read(&[
+            ("JDESK_INSTANCE", "dev"),
+            ("JDESK_DATA", "/home/someone/.local/share/jdesk"),
+        ]);
+        assert!(matches!(
+            dev_on_daily,
+            Err(ConfigError::Invalid {
+                name: "JDESK_DATA",
+                ..
+            })
+        ));
+
+        let test_on_dev = read(&[("JDESK_INSTANCE", "test"), ("JDESK_DATA", "/tmp/jdesk_dev")]);
+        assert!(matches!(
+            test_on_dev,
+            Err(ConfigError::Invalid {
+                name: "JDESK_DATA",
+                ..
+            })
+        ));
+
+        let daily_on_test = read(&[
+            ("JDESK_INSTANCE", "daily"),
+            ("JDESK_DATA", "/tmp/jdesk_test"),
+        ]);
+        assert!(matches!(
+            daily_on_test,
+            Err(ConfigError::Invalid {
+                name: "JDESK_DATA",
+                ..
+            })
+        ));
+    }
+
+    #[test]
+    fn a_relative_path_is_refused() {
+        let result = read(&[
+            ("JDESK_INSTANCE", "test"),
+            ("JDESK_DATA", "data/jdesk_test"),
+        ]);
+        assert!(matches!(
+            result,
+            Err(ConfigError::Invalid {
+                name: "JDESK_DATA",
+                ..
+            })
+        ));
+
+        let result = read(&[
+            ("JDESK_INSTANCE", "test"),
+            ("JDESK_DATA", "/tmp/jdesk_test"),
+            ("JDESK_BACKUP", "backups"),
+        ]);
+        assert!(matches!(
+            result,
+            Err(ConfigError::Invalid {
+                name: "JDESK_BACKUP",
+                ..
+            })
+        ));
+    }
+}
