@@ -27,3 +27,17 @@ test("the order of the chats doesn't follow a clock that jumped back", () => {
 test("leaves out an archived chat and a child", () => {
   expect(listEntries([chatRow({ archived_at: 1 }), childChat("child")], [])).toEqual([]);
 });
+
+test("a chat is unread from the end of its turn until that is seen, and one that another program runs never is", () => {
+  const seen = { activity_change: 5, seen_change: 5 };
+  const news = { activity_change: 6, seen_change: 5 };
+  const chats = [
+    chatRow({ id: "seen", ...seen }),
+    chatRow({ id: "new", ...news }),
+    chatRow({ id: "working", ...news, state: "working" }),
+    chatRow({ id: "asks", ...news, state: "approval" }),
+    chatRow({ id: "outside", ...news, source: "read" }),
+  ];
+  const entries = listEntries(chats, [outsideSession({ id: "listed" })]);
+  expect(entries.filter(entry => entry.isUnread).map(entry => entry.id)).toEqual(["new"]);
+});

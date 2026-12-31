@@ -27,6 +27,9 @@
 
   /** A session from outside that was not read has no chat yet. */
   const chat = $derived(helper.rows.findChat(entry.id));
+  const isCurrent = $derived(page.params.id === entry.id);
+  /** The open chat is marked as seen a moment after its turn ends. */
+  const isUnread = $derived(entry.isUnread && !isCurrent);
   const needsAnswer = $derived(isWaitingForAnswer(entry));
   const startedAt = $derived(entry.chat?.turn_started_at ?? null);
   /** It can be a subagent's or a child's, so not always the chat's own. */
@@ -50,12 +53,14 @@
   data-entry={entry.id}
   oncontextmenu={openMenu}
   href={entryAddress(entry)}
-  aria-current={page.params.id === entry.id ? "page" : undefined}
-  class={{ outside: entry.mark !== null, hasTwoLines, isLit: finishedTurns.isLit(entry.id) }}
+  aria-current={isCurrent ? "page" : undefined}
+  class={{ outside: entry.mark !== null, hasTwoLines, isUnread, isLit: finishedTurns.isLit(entry.id) }}
   style:--agent-colour={entry.agents.length > 0 ? `var(--agent-${entry.agents[0]})` : null}
 >
   <span class="mark"><AgentStack agents={entry.agents} /></span>
-  <span class="title">{entry.title}</span>
+  <span class="title"
+    >{entry.title}{#if isUnread}<span class="unseen">, not read</span>{/if}</span
+  >
   <span class="end">
     {#if entry.mark}<abbr title="Started outside jdesk"><Icon name="outside" size={14} /></abbr>{/if}
     {#if entry.state === "idle" || (isStateHidden && needsAnswer)}
@@ -78,6 +83,7 @@
 
 <style>
   a {
+    position: relative;
     height: 32px;
     padding: 0 8px;
     border-radius: var(--radius-small);
@@ -95,7 +101,16 @@
 
     &[aria-current="page"] {
       background: var(--fill);
-      font-weight: 500;
+
+      & .title {
+        font-weight: 500;
+        color: var(--text);
+      }
+    }
+
+    &.isUnread .title {
+      font-weight: 650;
+      color: var(--text);
     }
 
     &.isLit {
@@ -104,21 +119,13 @@
       }
     }
 
-    &.outside {
-      color: var(--text-secondary);
-
-      & .mark {
-        color: var(--text-tertiary);
-      }
+    &.outside .mark {
+      color: var(--text-tertiary);
     }
 
     &.hasTwoLines {
       height: 48px;
       align-content: center;
-
-      &:not(.outside) .title {
-        font-weight: 500;
-      }
     }
 
     @media (width < 720px) {
@@ -147,6 +154,10 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  .title {
+    color: var(--text-secondary);
   }
 
   small {

@@ -157,6 +157,8 @@ A chat opens at its end and stays there while it grows. Scrolling near the top l
 
 The chat list, the Desk, the search page and the archive show the marks of every agent in `chat.agents`, three at most. They share the place of one mark, so every title starts at the same line. The current one is at the lower right.
 
+The title of a chat is heavier and brighter from the end of its turn until the user has seen that, and a screen reader hears "not read". Then `activity_change` is higher than `seen_change`. A chat that another program runs counts as seen.
+
 A chat at work has "Working" and its time as plain text in the list. Only a chat that waits for an answer has a badge.
 
 The row of a chat in the list lights up once, in the agent's colour, when its turn ends while another page is open. `finishedChats` finds these by the state that a chat had before, so a chat that is loaded for the first time doesn't count. With reduced motion nothing lights up.
@@ -433,7 +435,7 @@ The Desk shows each chat that waits for an answer, with the oldest thing it asks
 
 The page tells the helper which chat the user looks at, with `lookedAt` in `lib/shell`. Only `/chat/[id]` counts, and only while the window has the focus. `#open=/chat/<id>` or `#open=/desk` in the address has the page go there without loading again. The window uses it, and `askedPlace.ts` refuses every other place.
 
-An open chat is marked as seen up to its latest change, when its turn has ended or waits and the page is in view.
+An open chat is marked as seen up to its latest change or activity, when its turn has ended or waits and the page is in view.
 
 ## Markdown
 

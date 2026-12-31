@@ -83,6 +83,8 @@ export interface FakeChat {
   /** How long ago the chat was archived. */
   archivedAge?: number;
   activity?: string;
+  /** Its last turn ended while nobody looked. */
+  isUnread?: boolean;
   /** Messages that wait. They are held when no turn runs. */
   queue?: string[];
   model?: string;
@@ -580,13 +582,13 @@ export function saveChat(record: FakeRecord, chat: FakeChat, now: number): void 
     table: "chat",
     row: {
       ...{ id: chat.id, project_id: chat.project, folder: chatFolder(chat), title: chat.title, title_by_user: null },
-      ...{ origin: chat.origin ?? "jdesk", archived_at: chat.archivedAge === undefined ? null : now - chat.archivedAge, last_error: null, last_activity_at: now - chat.age, seen_change: 0 },
+      ...{ origin: chat.origin ?? "jdesk", archived_at: chat.archivedAge === undefined ? null : now - chat.archivedAge, last_error: null, last_activity_at: now - chat.age },
       ...{ state: chat.state ?? "idle", agent, ...firstChoices(agent ?? "claude"), ...(chat.model && { model: chat.model }) },
       ...{ queue, queue_held: isIdle && queue.length > 0, activity: chat.activity ?? null, turn_started_at: isIdle ? null : now - 42_000 },
       agents: [...new Set(chat.segments.map(segment => segment.agent).reverse())],
       ...{ source, is_shared: source !== "live", queue_held_reason: null },
       child: childOrigin(chat, now),
-      generation: 0,
+      ...{ generation: 0, seen_change: chat.isUnread ? 0 : record.change + 1 },
     },
   });
 }

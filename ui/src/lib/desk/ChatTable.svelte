@@ -16,13 +16,15 @@
     <tr><th class="chat">Chat</th><th class="project">Project</th><th class="now">Now</th><th class="last">Last</th></tr>
   </thead>
   <tbody>
-    {#each entries as { id, title, agents, projectID, mark, state, lastActivityAt, chat } (id)}
+    {#each entries as { id, title, agents, projectID, mark, isUnread, state, lastActivityAt, chat } (id)}
       {@const activity = chat ? describeActivity(chat, helper.rows.openRequests(id)[0]) : { state: null, detail: "" }}
-      <tr class={{ outside: mark !== null }}>
+      <tr class={{ isUnread }}>
         <td class="chat">
           <span class="name">
             {#if agents.length > 0}<AgentStack {agents} />{/if}
-            <a href={chat ? resolve("/chat/[id]", { id }) : resolve("/outside/[id]", { id })}>{title}</a>
+            <a href={chat ? resolve("/chat/[id]", { id }) : resolve("/outside/[id]", { id })}
+              >{title}{#if isUnread}<span class="unseen">, not read</span>{/if}</a
+            >
             {#if mark}<abbr title="Started outside jdesk"><Icon name="outside" size={14} /></abbr>{/if}
           </span>
         </td>
@@ -135,8 +137,7 @@
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
-    font-weight: 500;
-    color: var(--text);
+    color: var(--text-secondary);
     text-decoration: none;
 
     /* The whole row opens the chat. */
@@ -146,9 +147,9 @@
       inset: 0;
     }
 
-    .outside & {
-      font-weight: 400;
-      color: var(--text-secondary);
+    .isUnread & {
+      font-weight: 650;
+      color: var(--text);
     }
 
     &:focus-visible {

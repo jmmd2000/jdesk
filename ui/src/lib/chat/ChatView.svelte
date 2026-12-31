@@ -94,7 +94,7 @@
   $effect(() => {
     const isBusy = chat.state === "working" || chat.state === "stopping";
     if (visibility === "hidden" || isBusy || history?.status !== "ready") return;
-    const change = helper.rows.latestChange(chat.id);
+    const change = Math.max(helper.rows.latestChange(chat.id), chat.activity_change);
     if (change > Math.max(chat.seen_change, toldChange)) void markSeen(change);
   });
 

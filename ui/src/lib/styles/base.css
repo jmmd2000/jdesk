@@ -69,6 +69,16 @@ a {
   outline-offset: 2px;
 }
 
+/* Only for a screen reader. */
+.unseen {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 /* Drawn part by part, because the standard properties leave the arrows on Windows. A browser takes one way or the other. */
 ::-webkit-scrollbar {
   width: 10px;
