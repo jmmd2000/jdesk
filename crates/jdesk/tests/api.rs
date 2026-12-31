@@ -364,7 +364,7 @@ fn the_layout_is_one_row_that_every_client_gets_before_the_reply() {
         json!({ "layout": null })
     );
 
-    let dock = |panels: Value| json!({ "is_open": true, "panels": panels });
+    let dock = |panels: Value| json!({ "is_open": true, "panels": panels, "width": 320 });
     let layout = |hidden: Value| {
         let docks = json!({ "left": dock(json!(["chats"])), "right": dock(json!(["usage", "a new one"])), "bottom": dock(json!([])) });
         json!({ "docks": docks, "folded": [], "hidden": hidden })
