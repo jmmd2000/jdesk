@@ -82,7 +82,3 @@ Turned down: enabling the service so systemd starts it at boot. It would start b
 `jdesk install` edits `.wslconfig`, keeps a record and reverses its own changes. Rust gives those steps types, lints and tests like the rest of the helper.
 
 Turned down: a shell script. It is shorter for running commands, but the edit and its reversal would be harder to test.
-
-## Planning stays out of the repo
-
-The repo is public. The plan, the design notes and the test captures are kept outside it. The docs here describe what is built.
