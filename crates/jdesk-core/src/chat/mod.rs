@@ -101,19 +101,13 @@ impl ChatState {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Phase {
     Asleep,
-    Starting {
-        since: SteadyTime,
-        options: StartOptions,
-    },
+    Starting { since: SteadyTime },
     Idle,
     Running,
-    Stopping {
-        step: CancelStep,
-        since: SteadyTime,
-    },
+    Stopping { step: CancelStep, since: SteadyTime },
 }
 
-/// What to set in the session after a start. Without a model or an effort, the agent's own choice stands.
+/// What to set in the session before the agent counts as ready. Without a model or an effort, the agent's own choice stands.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct StartOptions {
     pub mode: String,
@@ -156,9 +150,11 @@ pub enum Event {
     /// Comes once a second.
     Tick,
 
+    /// The session is open and has the chat's mode, model and effort.
     AgentReady {
         process: u32,
     },
+    /// Comes too when the agent refuses the mode, so that no prompt goes out in another one.
     AgentFailed {
         process: u32,
         reason: String,
@@ -242,15 +238,14 @@ impl Event {
 pub enum Effect {
     StartAgent {
         process: u32,
+        options: StartOptions,
     },
     CloseSession,
     CloseInput,
-    /// Ends the chat's scope, with everything still in it.
-    EndScope,
-    SetMode(String),
-    SetModel(String),
-    /// Sets the session option whose category is `thought_level`.
-    SetEffort(String),
+    /// Ends the scope of this process, with everything still in it. A newer process has a scope of its own.
+    EndScope {
+        process: u32,
+    },
     /// Sends the prompt that opened this turn. The write before it saved the text as the turn's first message.
     SendPrompt {
         turn_id: String,

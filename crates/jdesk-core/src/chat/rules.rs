@@ -103,25 +103,21 @@ impl Chat<'_> {
         self.state.process += 1;
         self.state.phase = Phase::Starting {
             since: self.now.steady,
-            options,
         };
         self.state.last_tick = Some(self.now);
         self.write(None, vec![Change::LastError(None)]);
         self.effects.push(Effect::StartAgent {
             process: self.state.process,
+            options,
         });
         Ok(())
     }
 
     fn agent_ready(&mut self) {
-        let Phase::Starting { options, .. } = self.state.phase.clone() else {
-            return;
-        };
-        self.effects.push(Effect::SetMode(options.mode));
-        self.effects.extend(options.model.map(Effect::SetModel));
-        self.effects.extend(options.effort.map(Effect::SetEffort));
-        self.state.phase = Phase::Idle;
-        self.send_next_prompt();
+        if matches!(self.state.phase, Phase::Starting { .. }) {
+            self.state.phase = Phase::Idle;
+            self.send_next_prompt();
+        }
     }
 
     fn agent_failed(&mut self, reason: String) {
@@ -171,7 +167,9 @@ impl Chat<'_> {
         }
         self.state.turn = None;
         self.write(None, vec![Change::CutShort]);
-        self.effects.push(Effect::EndScope);
+        self.effects.push(Effect::EndScope {
+            process: self.state.process,
+        });
 
         self.state.open_requests.clear();
         self.state.tools_left_running.clear();

@@ -20,6 +20,8 @@ const UNMARKED: Limits = Limits {
 };
 const PROCESS: u32 = 3;
 
+const END_SCOPE: Effect = Effect::EndScope { process: PROCESS };
+
 // Builders
 
 fn clocks(seconds: i64) -> Clocks {
@@ -50,7 +52,6 @@ fn starting() -> ChatState {
     ChatState {
         phase: Phase::Starting {
             since: SteadyTime(0),
-            options: options(),
         },
         ..idle()
     }
@@ -286,7 +287,7 @@ fn assert_cleaned_up(step: &Step) {
     assert!(!step.state.scope_busy);
     assert_eq!(step.state.last_tick, None);
     assert!(changes(step).contains(&Change::CutShort));
-    assert!(step.effects.contains(&Effect::EndScope));
+    assert!(step.effects.contains(&END_SCOPE));
 }
 
 // Starting and stopping
@@ -302,11 +303,16 @@ fn start_asked_while_asleep() {
     assert_eq!(
         step.state.phase,
         Phase::Starting {
-            since: SteadyTime(4000),
-            options: options()
+            since: SteadyTime(4000)
         }
     );
-    assert_eq!(actions(&step), [Effect::StartAgent { process: 3 }]);
+    assert_eq!(
+        actions(&step),
+        [Effect::StartAgent {
+            process: 3,
+            options: options()
+        }]
+    );
     assert_eq!(changes(&step), [Change::LastError(None)]);
 }
 
@@ -329,14 +335,9 @@ fn agent_ready() {
     let step = take(&state, Event::AgentReady { process: PROCESS }, 1);
     assert_eq!(
         actions(&step),
-        [
-            Effect::SetMode("default".to_string()),
-            Effect::SetModel("small".to_string()),
-            Effect::SetEffort("low".to_string()),
-            Effect::SendPrompt {
-                turn_id: "next".to_string()
-            }
-        ]
+        [Effect::SendPrompt {
+            turn_id: "next".to_string()
+        }]
     );
     assert_eq!(step.state.phase, Phase::Running);
 }
@@ -374,7 +375,7 @@ fn sleep_asked_while_idle_and_not_working() {
     assert_cleaned_up(&step);
     assert_eq!(
         actions(&step),
-        [Effect::CloseSession, Effect::CloseInput, Effect::EndScope]
+        [Effect::CloseSession, Effect::CloseInput, END_SCOPE]
     );
 }
 
@@ -421,7 +422,7 @@ fn agent_exited_while_stopping() {
     assert_eq!(closed(&step).cancel_step, Some(CancelStep::InputClosed));
     // The turn is closed before everything still running is cut short.
     assert_eq!(changes(&step).last(), Some(&Change::CutShort));
-    assert_eq!(actions(&step), [Effect::EndScope]);
+    assert_eq!(actions(&step), [END_SCOPE]);
 }
 
 #[test]
@@ -1081,7 +1082,7 @@ fn cancel_asked_while_idle_with_a_busy_scope() {
     };
     let step = take(&state, cancel_background_work(), 1);
     assert_cleaned_up(&step);
-    assert_eq!(actions(&step), [Effect::EndScope]);
+    assert_eq!(actions(&step), [END_SCOPE]);
 }
 
 #[test]
