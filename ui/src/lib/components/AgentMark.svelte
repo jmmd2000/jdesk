@@ -1,38 +1,41 @@
 <script lang="ts">
-  // The content policy blocks images that are written into the code, so an icon stays a file.
-  import claudeIcon from "$lib/assets/agents/claude.svg?no-inline";
+  // The content policy blocks images that are written into the code, so a logo stays a file.
+  import claudeLogo from "$lib/assets/agents/claude.svg?no-inline";
+  import geminiLogo from "$lib/assets/agents/gemini.svg?no-inline";
+  import gptLogo from "$lib/assets/agents/gpt.svg?no-inline";
   import { agentNames } from "$lib/chats/labels";
   import type { Agent } from "$lib/messages/rows";
 
-  const icons: Partial<Record<Agent, string>> = { claude: claudeIcon };
+  /** The logo of the models that the agent runs. A plain one has no colour of its own, so it takes the text's. */
+  const logos: Record<Agent, { file: string; isPlain: boolean }> = {
+    claude: { file: claudeLogo, isPlain: false },
+    codex: { file: gptLogo, isPlain: true },
+    antigravity: { file: geminiLogo, isPlain: false },
+  };
 
   let { agent }: { agent: Agent } = $props();
+
+  const name = $derived(agentNames[agent]);
+  const logo = $derived(logos[agent]);
 </script>
 
-{#if icons[agent]}
-  <img src={icons[agent]} alt={agentNames[agent]} title={agentNames[agent]} />
+{#if logo.isPlain}
+  <span role="img" aria-label={name} title={name} style:mask-image="url({logo.file})"></span>
 {:else}
-  <abbr title={agentNames[agent]}>{agentNames[agent][0]}</abbr>
+  <img src={logo.file} alt={name} title={name} />
 {/if}
 
 <style>
   img,
-  abbr {
+  span {
     flex: none;
     width: 14px;
-  }
-
-  img {
     height: 14px;
     display: block;
   }
 
-  abbr {
-    font-size: 11px;
-    font-weight: 600;
-    line-height: 1;
-    letter-spacing: 0;
-    text-align: center;
-    text-decoration: none;
+  span {
+    background: currentColor;
+    mask-size: contain;
   }
 </style>

@@ -513,7 +513,7 @@ Scripts are off until they are allowed for that artefact. The choice covers all 
 
 - Colours are custom properties in `tokens.css`, each with a light and a dark value in `light-dark()`. The theme follows the system.
 - Inter and Geist Mono come from Fontsource packages and are built into the app. Both have the SIL Open Font License, which allows bundling.
-- Icons are drawn in `Icon.svelte`. An agent is shown by the first letter of its name.
+- Icons are drawn in `Icon.svelte`. An agent is shown by the logo of its models: Claude, GPT or Gemini. The files are in `lib/assets/agents`, and the last two come from LobeHub Icons, under the MIT licence. The logos are trademarks of their owners.
 - The app's icons are drawn from `static/icon.svg` with `pnpm --filter jdesk-ui draw:icons`.
 - `hills.png` is the dithered picture behind empty space. `pnpm --filter jdesk-ui draw:hills` draws it again. It is used as a mask, so its colour comes from the theme.
 
