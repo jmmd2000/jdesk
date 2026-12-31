@@ -59,7 +59,8 @@ jobs:
 
       - name: Install Rust
         run: |
-          curl --proto '=https' --tlsv1.2 --silent --show-error --fail https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain 1.97.1
+          curl --proto '=https' --tlsv1.2 --silent --show-error --fail https://sh.rustup.rs | sh -s -- -y --default-toolchain none
+          "$HOME/.cargo/bin/rustup" toolchain install
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
 
       - name: Install
@@ -93,9 +94,7 @@ jobs:
           package-manager-cache: false
 
       - name: Install Rust
-        run: |
-          rustup toolchain install 1.100.1 --profile minimal
-          rustup default 1.100.1
+        run: rustup toolchain install
 
       - name: Write the notices
         run: node scripts/writeNotices.mjs window desktop/notices

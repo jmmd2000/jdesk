@@ -28,9 +28,7 @@ jobs:
           cache: true
 
       - name: Install Rust
-        run: |
-          rustup toolchain install 1.97.1 --profile minimal --component clippy,rustfmt
-          rustup default 1.97.1
+        run: rustup toolchain install
 
       - uses: Swatinem/rust-cache@v2
 
@@ -80,9 +78,7 @@ jobs:
           persist-credentials: false
 
       - name: Install Rust
-        run: |
-          rustup toolchain install 1.100.1 --profile minimal --component clippy
-          rustup default 1.100.1
+        run: rustup toolchain install
 
       - uses: Swatinem/rust-cache@v2
         with:
