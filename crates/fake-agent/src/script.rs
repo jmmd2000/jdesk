@@ -58,6 +58,9 @@ pub struct Session {
     pub updated_at: String,
     #[serde(default)]
     pub updates: Vec<Value>,
+    /// Can only be read from the start.
+    #[serde(default)]
+    pub forgets_cursors: bool,
     /// Is listed but can't be opened or read any more.
     #[serde(default)]
     pub is_gone: bool,

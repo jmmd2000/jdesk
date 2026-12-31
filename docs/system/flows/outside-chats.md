@@ -62,7 +62,7 @@ The history comes as `session/update` lines, and `HistoryReader` in `crates/jdes
 - The rows are made in a scratch database and put in the record in one write. A read that fails leaves nothing.
 - The chat's place in the list is by its time. See [Reads](../data-model.md#reads).
 
-A later read starts at `segment.read_cursor` and adds to the last turn. After a load, a session that has changed is loaded again when the user asks. The new copy is a segment of its own and the chat's generation goes up. The old copy is hidden, unless it holds more than the new one.
+A later read starts at `segment.read_cursor` and adds to the last turn. When the agent refuses that place, the whole history is read again as a new copy, as after a load. After a load, a session that has changed is loaded again when the user asks. The new copy is a segment of its own and the chat's generation goes up. The old copy is hidden, unless it holds more than the new one.
 
 ## The copy
 

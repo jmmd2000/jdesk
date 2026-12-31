@@ -221,7 +221,12 @@ impl Agent {
         let Some(session) = self.find_session(id, params) else {
             return;
         };
-        let from = params["replayFrom"]["cursorId"].as_str().map_or(0, number);
+        let cursor = params["replayFrom"]["cursorId"].as_str();
+        if session.forgets_cursors && cursor.is_some() {
+            refuse(id, -32602, "Unknown cursor");
+            return;
+        }
+        let from = cursor.map_or(0, number);
         for update in session.updates.iter().skip(from) {
             send_update(&params["sessionId"], update);
         }

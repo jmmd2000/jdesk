@@ -217,6 +217,30 @@ fn a_chat_on_screen_grows_with_its_session_and_an_unwatched_one_does_not() {
     home.write(&[pond]);
     refresh(&mut desk);
     desk.wait_until(|desk| desk.messages(&id).len() == 5);
+    assert_eq!(sources(&mut desk, &id), [json!(["read", false, false])]);
+    desk.close();
+}
+
+#[test]
+fn a_session_whose_place_the_agent_has_lost_is_read_again_from_the_start() {
+    let home = Home::new();
+    let mut pond = session("codex", "Pond", &home.folder(), 3);
+    home.write(std::slice::from_ref(&pond));
+    let mut desk = home.open();
+    refresh(&mut desk);
+    let id = wait_for_chat_of(&mut desk, "Pond");
+
+    pond["forgets_cursors"] = json!(true);
+    pond["updated_at"] = json!("2026-12-30T11:00:00Z");
+    let updates = pond["updates"].as_array_mut().unwrap();
+    updates.push(asks("3", "And now?"));
+    home.write(&[pond]);
+    refresh(&mut desk);
+    desk.wait_until(|desk| sources(desk, &id).len() == 2);
+    assert_eq!(
+        sources(&mut desk, &id),
+        [json!(["read", true, false]), json!(["read", false, false])]
+    );
     desk.close();
 }
 

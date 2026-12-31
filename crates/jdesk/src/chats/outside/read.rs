@@ -15,7 +15,7 @@ use super::super::error::ChatError;
 use super::super::{Services, agents, patch};
 use super::list;
 use super::seat::{Answered, Lease, Seat, Urgency};
-use crate::acp::{error_value, refused};
+use crate::acp::{AgentError, error_value, refused};
 use crate::clock;
 use crate::error::HelperError;
 use crate::random;
@@ -141,8 +141,15 @@ async fn bring_in(
             let row = patch(Table::OutsideSession, &session.id, seen);
             services.writer.write(vec![row]).await?;
         }
-        Some(chat) if chat.segment.source == SegmentSource::Read => {
-            catch_up(services, lease, &session, &chat.segment, session.updated_at).await?;
+        Some(chat) if chat.segment.read_cursor.is_some() => {
+            let segment = &chat.segment;
+            match catch_up(services, lease, &session, segment, session.updated_at).await {
+                // The agent does not know the place any more, so the whole history is read again.
+                Err(ChatError::Agent(AgentError::Refused { .. })) => {
+                    return add(services, lease, &session, Some(chat)).await;
+                }
+                caught_up => caught_up?,
+            }
         }
         _ => return add(services, lease, &session, chat.as_ref()).await,
     }

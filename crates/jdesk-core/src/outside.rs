@@ -232,9 +232,13 @@ impl HistoryReader {
     }
 }
 
-/// A cursor is for the next read, and says nothing of the chat.
+/// A cursor is for the next read. What the session lets a user choose is for the program that runs it.
 fn is_kept(change: &Change) -> bool {
-    !matches!(change, Change::Unknown { kind, .. } if kind == "cursor_update")
+    match change {
+        Change::Unknown { kind, .. } => kind != "cursor_update",
+        Change::Options(_) | Change::Chosen(_) | Change::Commands(_) => false,
+        _ => true,
+    }
 }
 
 /// Whether the change is a part of the chat's thread.
