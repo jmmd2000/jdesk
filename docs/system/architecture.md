@@ -94,6 +94,7 @@ Each chat that is awake has one agent process, in a systemd scope of its own. Th
 - **Name.** `jdesk-<instance>-<hash>-<chat>-<process number>.scope`. The instance is `daily`, `dev` or `test`, and the hash is of the data folder's path. A helper ends only scopes with its own instance and hash in the name.
 - **Environment.** The login shell's, with the variables of the WSL session that is open now. `JDESK_ARTEFACTS` is the only `JDESK_` variable in it.
 - **Memory.** The agent has an `oom_score_adj` of 800, so when memory runs out Linux ends an agent before the helper.
+- **Left over.** A helper that starts ends every scope that an earlier run left before it takes a request. It ends them all at the same time, and tries three times when one stays.
 - **End.** The agent is asked to close its session, its input is closed and the scope is stopped. A process still there after 5 seconds is killed. The helper then ends its own child too, for a scope that systemd has not made yet: the child joins its scope before it becomes the agent.
 
 The helper offers an agent no access to files and no terminal in `initialize`, so an agent's commands run in its own scope.

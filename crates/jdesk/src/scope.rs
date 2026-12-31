@@ -4,9 +4,12 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
+use std::time::Duration;
 
+use futures_util::future::join_all;
 use sha2::{Digest, Sha256};
 use tokio::process::Command;
+use tokio::time::timeout;
 
 use crate::config::Instance;
 use crate::error::HelperError;
@@ -14,6 +17,8 @@ use crate::random::hexadecimal;
 
 /// The exit code of `systemctl stop` for a unit that does not exist.
 const NO_SUCH_UNIT: i32 = 5;
+/// How long `systemctl` may take. A scope's processes get 5 seconds of it to end by themselves.
+const SYSTEMCTL_LIMIT: Duration = Duration::from_secs(10);
 
 /// Names the scopes of one helper's chats, so that no helper ends those of another.
 #[derive(Debug, Clone)]
@@ -41,8 +46,8 @@ impl Scopes {
         format!("{}-{chat_id}-{process}.scope", self.prefix)
     }
 
-    /// Ends every scope of this helper and gives how many there were.
-    pub async fn end_all(&self) -> Result<usize, HelperError> {
+    /// Ends every scope of this helper, all at the same time. One that does not end leaves the others alone.
+    pub async fn end_all(&self) -> Result<Ended, HelperError> {
         let pattern = format!("{}-*.scope", self.prefix);
         let list = [
             "list-units",
@@ -53,15 +58,27 @@ impl Scopes {
             &pattern,
         ];
         let text = systemctl(&list).await?.unwrap_or_default();
-        let mut ended = 0;
-        for name in text.lines().filter_map(|line| line.split(' ').next()) {
-            if name.starts_with(&self.prefix) {
-                end(name).await?;
-                ended += 1;
+        let names = text
+            .lines()
+            .filter_map(|line| line.split(' ').next())
+            .filter(|name| name.starts_with(&self.prefix));
+        let mut ended = Ended::default();
+        for result in join_all(names.map(end)).await {
+            match result {
+                Ok(_) => ended.count += 1,
+                Err(error) => ended.errors.push(error),
             }
         }
         Ok(ended)
     }
+}
+
+/// What became of the scopes that `end_all` found.
+#[derive(Debug, Default)]
+pub struct Ended {
+    pub count: usize,
+    /// One for each scope that did not end.
+    pub errors: Vec<HelperError>,
 }
 
 /// Ends the scope with every process in it. Returns once they are gone. Gives false when there was no such scope.
@@ -76,12 +93,15 @@ async fn systemctl(arguments: &[&str]) -> Result<Option<String>, HelperError> {
         command: format!("systemctl --user {}", arguments.join(" ")),
         reason,
     };
-    let output = Command::new("systemctl")
+    let run = Command::new("systemctl")
         .arg("--user")
         .args(arguments)
         .stdin(Stdio::null())
-        .output()
+        .kill_on_drop(true)
+        .output();
+    let output = timeout(SYSTEMCTL_LIMIT, run)
         .await
+        .map_err(|_| failed("it took too long".to_string()))?
         .map_err(|error| failed(error.to_string()))?;
     if output.status.code() == Some(NO_SUCH_UNIT) {
         return Ok(None);

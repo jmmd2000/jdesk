@@ -15,7 +15,7 @@ use std::process::Command;
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
-use agent::{Desk, ends, says};
+use agent::{Desk, ends, says, with_program};
 use serde_json::{Value, json};
 use time::OffsetDateTime;
 
@@ -172,6 +172,37 @@ fn a_turn_is_cut_short_by_a_crash_of_the_helper_and_the_chat_goes_on() {
     let number: usize = reply.rsplit('-').nth(1).unwrap().parse().unwrap();
     assert!(number >= next_line, "{reply} is not after line {next_line}");
     assert_eq!(desk.chat(&id)["trace_whole"], true);
+    desk.close();
+}
+
+#[test]
+fn a_scope_that_does_not_stop_at_first_keeps_no_other_and_is_tried_again() {
+    let programs = tempfile::tempdir().unwrap();
+    // While the file `refuse` is there, the first call that stops a unit fails.
+    let refuse = programs.path().join("refuse");
+    let body = format!(
+        "if [ \"$2\" = stop ] && rm '{}' 2> /dev/null; then echo 'Refused.' >&2; exit 1; fi
+         exec /usr/bin/systemctl \"$@\"",
+        refuse.display()
+    );
+    let mut desk = Desk::open_with(with_program(programs.path(), "systemctl", &body));
+    let script = json!({ "ignores_closed_input": true, "prompts": two_prompts() });
+    for _ in 0..2 {
+        let id = desk.start_chat(&script, "First");
+        desk.wait_for_state(&id, "idle");
+    }
+    desk.helper.kill();
+    assert_eq!(desk.scopes().len(), 2);
+    fs::write(&refuse, "").unwrap();
+    desk.helper.run();
+    assert_eq!(desk.scopes(), Vec::<String>::new());
+    let log = common::log_text(&desk.helper.data());
+    assert!(log.contains("Refused."), "{log}");
+    assert_eq!(
+        log.matches("ended the agents of 1 chats").count(),
+        2,
+        "{log}"
+    );
     desk.close();
 }
 

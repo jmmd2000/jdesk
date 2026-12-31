@@ -133,7 +133,7 @@ pub async fn serve(config: Config) -> Result<(), HelperError> {
         idle: config.idle,
         stall: config.stall,
     }));
-    chats.end_scopes().await;
+    chats.end_agents_left_running().await;
     let artefacts = ArtefactWatch::start(&folder, &readers, writer.clone(), log.clone()).await?;
     let api = Arc::new(Api {
         port,

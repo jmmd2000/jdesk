@@ -44,6 +44,9 @@ pub use self::prompt::NewPrompt;
 const TICK_EVERY: Duration = Duration::from_secs(1);
 /// How long the chats may take to save their turns when the helper stops.
 const STOP_LIMIT: Duration = Duration::from_secs(5);
+/// How often the helper tries to end the agents of an earlier run.
+const SWEEPS_AT_START: usize = 3;
+const PAUSE_BETWEEN_SWEEPS: Duration = Duration::from_secs(1);
 /// How many requests may wait for a chat that is in the middle of something.
 const REQUEST_ROOM: usize = 32;
 
@@ -381,14 +384,36 @@ impl Chats {
         }
     }
 
-    /// Ends the scope of every chat. Call it before the first chat starts, for what an earlier run left.
-    pub async fn end_scopes(&self) {
-        let log = &self.services.log;
-        match self.services.scopes.end_all().await {
-            Ok(0) => {}
-            Ok(count) => log.info(&format!("ended the agents of {count} chats")),
-            Err(error) => log.error(&format!("could not look for agents left running: {error}")),
+    /// Ends the agents that an earlier run left. Call it before the first chat starts: process numbers begin again
+    /// with each run, so the next start of a chat needs the name of a scope that is left.
+    pub async fn end_agents_left_running(&self) {
+        for _ in 0..SWEEPS_AT_START {
+            if self.end_scopes().await {
+                return;
+            }
+            tokio::time::sleep(PAUSE_BETWEEN_SWEEPS).await;
         }
+        let log = &self.services.log;
+        log.error("agents of an earlier run are still there, and their chats can't start");
+    }
+
+    /// Ends the scope of every chat. Gives false when one may be left.
+    async fn end_scopes(&self) -> bool {
+        let log = &self.services.log;
+        let ended = match self.services.scopes.end_all().await {
+            Ok(ended) => ended,
+            Err(error) => {
+                log.warn(&format!("could not look for agents left running: {error}"));
+                return false;
+            }
+        };
+        if ended.count > 0 {
+            log.info(&format!("ended the agents of {} chats", ended.count));
+        }
+        for error in &ended.errors {
+            log.warn(&format!("could not end an agent: {error}"));
+        }
+        ended.errors.is_empty()
     }
 
     async fn send_event(&self, chat_id: &str, event: Event) -> Result<(), ChatError> {
