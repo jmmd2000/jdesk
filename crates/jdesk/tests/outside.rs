@@ -793,6 +793,57 @@ fn a_program_that_works_or_runs_a_command_is_left_alone_and_one_that_stays_is_to
     desk.close();
 }
 
+fn chosen(desk: &mut Desk, id: &str) -> Value {
+    let chat = desk.chat(id);
+    json!([chat["model"], chat["effort"]])
+}
+
+#[test]
+fn a_chat_goes_on_with_what_its_session_last_ran_on_until_the_user_picks() {
+    let home = Home::new();
+    let mut weir = session("codex", "Weir", &home.folder(), 3);
+    weir["model"] = json!("large");
+    weir["effort"] = json!("high");
+    home.write(std::slice::from_ref(&weir));
+    let mut desk = home.open();
+    refresh(&mut desk);
+    let id = open_chat_of(&mut desk, "Weir");
+    desk.wait_until(|desk| chosen(desk, &id) == json!(["large", "high"]));
+
+    // The other program goes on with another model, and the chat is not opened again before the prompt.
+    weir["model"] = json!("small");
+    home.write(std::slice::from_ref(&weir));
+    send(&mut desk, &id, "And the middle?");
+    wait_for_answer(&mut desk, &id, "Three metres.");
+    let asked = fs::read_to_string(home.parent.path().join("asked.txt")).unwrap();
+    let asked: Value = serde_json::from_str(asked.lines().last().unwrap()).unwrap();
+    assert_eq!(asked["chosen"]["model"], "small");
+    assert_eq!(asked["chosen"]["reasoning_effort"], "high");
+    desk.close();
+}
+
+#[test]
+fn a_model_that_the_user_picked_stays_and_one_that_is_no_longer_offered_is_left_out() {
+    let home = Home::new();
+    let mut weir = session("codex", "Weir", &home.folder(), 3);
+    weir["model"] = json!("retired");
+    weir["effort"] = json!("high");
+    home.write(std::slice::from_ref(&weir));
+    let mut desk = home.open();
+    refresh(&mut desk);
+    let id = open_chat_of(&mut desk, "Weir");
+    desk.wait_until(|desk| chosen(desk, &id) == json!([null, "high"]));
+
+    let pick = json!({ "chat_id": id, "option": "model", "value": "large" });
+    desk.client.result("chat.setOption", pick);
+    weir["model"] = json!("small");
+    weir["effort"] = json!("low");
+    home.write(&[weir]);
+    open_chat_of(&mut desk, "Weir");
+    desk.wait_until(|desk| chosen(desk, &id) == json!(["large", "low"]));
+    desk.close();
+}
+
 #[test]
 fn codex_tells_by_its_refusal_that_another_program_has_the_session() {
     let home = Home::new();

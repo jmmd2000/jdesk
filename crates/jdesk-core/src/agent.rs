@@ -11,7 +11,7 @@ use crate::chat::Event;
 use crate::child_mode::AgentMode;
 use crate::line::{RawLine, SentRequests};
 use crate::mcp_use::{ServerCall, StoredCall};
-use crate::options::OptionChoice;
+use crate::options::{OptionChoice, OptionKind};
 use crate::own_server::{OwnServer, ServerFiles, own_servers_in_json};
 use crate::quota::MeterNews;
 use crate::record::Agent as AgentKind;
@@ -114,6 +114,10 @@ pub trait Agent: Send + Sync {
 
     /// Whether the program at this path is the agent's own.
     fn is_own_program(&self, path: &str) -> bool;
+
+    /// The options that `session/options` gives as they were at the last reply of a stored session. Empty for an agent that
+    /// does not know the request, or gives its default there.
+    fn told_options(&self) -> &'static [OptionKind];
 
     /// Whether the error in a reply to `session/resume` means that another program has the session open.
     fn session_is_open_elsewhere(&self, error: &Value) -> bool;
@@ -512,6 +516,10 @@ impl Agent for StandardAgent {
 
     fn is_own_program(&self, _path: &str) -> bool {
         false
+    }
+
+    fn told_options(&self) -> &'static [OptionKind] {
+        &[]
     }
 
     fn session_is_open_elsewhere(&self, _error: &Value) -> bool {

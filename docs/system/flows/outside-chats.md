@@ -125,7 +125,20 @@ A process that stays gets no other signal, and `outside.close` fails with `not_c
 
 **What is left.** A program that opens the session between the look and the prompt is not seen. For Claude that is the time of one short read. An `agy` that was started in another folder, and has the session open without naming it in its arguments, is not seen either. A change that adds no message, such as when another program shortens the history, does not start the agent again.
 
-The first prompt adds a `live` segment with the ID of the session. The session keeps its model unless the user picks another. The chat's mode is the one that asks first until the user picks another.
+The first prompt adds a `live` segment with the ID of the session. The session keeps its model unless the user picks another. See [The model](#the-model). The chat's mode is the one that asks first until the user picks another.
+
+## The model
+
+A chat goes on with what the last reply of its session ran on. The helper asks for it with `session/options`, which opens no session and runs no hook and no MCP server. It does so when the user opens the chat, and before the first prompt after another program's turn.
+
+| Agent       | Model | Effort level                                    |
+| ----------- | ----- | ----------------------------------------------- |
+| Claude      | Yes   | No. It gives the level of the user's settings   |
+| Codex       | Yes   | Yes                                             |
+| Antigravity | No    | No. After a load it gives its own default model |
+
+- `outside_session.model` and `outside_session.effort` keep what was told last. The chat takes a new value over only while its own is the same as that. So what the user picked stays.
+- A model that the agent no longer offers is left out. The chat shows the agent's default and goes on with it.
 
 ## Turns of both programs
 

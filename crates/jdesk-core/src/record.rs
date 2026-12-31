@@ -404,6 +404,14 @@ pub struct OutsideSession {
     #[serde(default, skip_serializing)]
     #[ts(skip)]
     pub updated_when_failed: Option<i64>,
+    /// The model of the session's last reply, as its agent last told it. The helper's own.
+    #[serde(default, skip_serializing)]
+    #[ts(skip)]
+    pub model: Option<String>,
+    /// The effort level of the same reply. The helper's own.
+    #[serde(default, skip_serializing)]
+    #[ts(skip)]
+    pub effort: Option<String>,
     /// The chat that the session became.
     pub chat_id: Option<String>,
     /// True once its chat is deleted, or the agent no longer lists the session.

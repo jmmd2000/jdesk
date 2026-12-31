@@ -73,6 +73,9 @@ pub struct Session {
     pub updated_at: String,
     #[serde(default)]
     pub updates: Vec<Value>,
+    /// What its last reply ran on.
+    pub model: Option<String>,
+    pub effort: Option<String>,
     /// Can only be read from the start.
     #[serde(default)]
     pub forgets_cursors: bool,

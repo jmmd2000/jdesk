@@ -18,7 +18,7 @@ use crate::agent::{
 use crate::child_mode::AgentMode;
 use crate::line::{RawLine, SentRequests};
 use crate::mcp_use::{ServerCall, StoredCall};
-use crate::options::OptionChoice;
+use crate::options::{OptionChoice, OptionKind};
 use crate::own_server::{OwnServer, ServerFiles};
 use crate::quota::MeterNews;
 use crate::record::Agent as AgentKind;
@@ -256,6 +256,11 @@ impl Agent for AntigravityAgent {
 
     fn is_own_program(&self, path: &str) -> bool {
         self.standard.is_own_program(path)
+    }
+
+    /// After a load it says its own default, whatever the session ran on.
+    fn told_options(&self) -> &'static [OptionKind] {
+        self.standard.told_options()
     }
 
     fn session_is_open_elsewhere(&self, error: &Value) -> bool {

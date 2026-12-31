@@ -220,6 +220,8 @@ pub(crate) fn columns(table: Table) -> &'static [Column] {
             ("updated_after_load", Integer),
             ("updated_when_read", Integer),
             ("updated_when_failed", Integer),
+            ("model", Text),
+            ("effort", Text),
             ("chat_id", Text),
             ("hidden", Boolean),
         ],

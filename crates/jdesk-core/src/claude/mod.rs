@@ -19,7 +19,7 @@ use crate::agent::{
 use crate::child_mode::AgentMode;
 use crate::line::{RawLine, SentRequests};
 use crate::mcp_use::{ServerCall, StoredCall};
-use crate::options::OptionChoice;
+use crate::options::{OptionChoice, OptionKind};
 use crate::own_server::{OwnServer, ServerFiles};
 use crate::quota::MeterNews;
 use crate::record::Agent as AgentKind;
@@ -254,6 +254,11 @@ impl Agent for ClaudeAgent {
     /// Each program that carries Claude Code names it in the path, such as `.claude/remote` or `claude-agent-sdk`.
     fn is_own_program(&self, path: &str) -> bool {
         path.split('/').any(|part| part.contains("claude"))
+    }
+
+    /// The effort level that it gives is the one of the user's settings.
+    fn told_options(&self) -> &'static [OptionKind] {
+        &[OptionKind::Model]
     }
 
     fn session_is_open_elsewhere(&self, error: &Value) -> bool {

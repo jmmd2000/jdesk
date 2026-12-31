@@ -711,6 +711,12 @@ impl Chats {
         }
     }
 
+    /// Gives the chat the model and the effort level that its session last ran on, unless the user chose others.
+    pub async fn note_told_options(&self, chat_id: &str) -> Result<(), ChatError> {
+        self.ask(chat_id, |reply| Request::NoteToldOptions { reply })
+            .await
+    }
+
     /// Names the program that has the chat's session open, when it can be closed from here.
     pub async fn closable_holder(&self, chat_id: &str) -> Result<Option<String>, ChatError> {
         let session = self.outside_session(chat_id).await?;

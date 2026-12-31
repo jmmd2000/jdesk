@@ -1,5 +1,7 @@
 //! The methods that ask something of a chat.
 
+use std::sync::Arc;
+
 use jdesk_core::api::{
     AgentsCheckParams, AgentsListParams, AgentsListReply, ApprovalAnswerParams, ChatArchiveParams,
     ChatCancelParams, ChatDeleteParams, ChatHandoverParams, ChatPreviewHandoverParams,
@@ -160,6 +162,7 @@ pub async fn call(api: &Api, request: &RequestMessage) -> Result<Value, ApiError
             let OutsideReadParams { id } = params(request)?;
             let read = chats.read_outside(&id).await;
             let chat_id = read.map_err(|error| refusal(api, &error))?;
+            note_told_options(api, chat_id.clone());
             return result::<OutsideReadParams>(api, &OutsideReadReply { chat_id });
         }
         SetupGetParams::NAME => {
@@ -190,6 +193,18 @@ pub async fn call(api: &Api, request: &RequestMessage) -> Result<Value, ApiError
     done.map_err(|error| refusal(api, &error))?;
     // Every method that comes to here replies with `Done`.
     result::<ChatPromptParams>(api, &Done {})
+}
+
+/// Shows what the session last ran on, a moment after the chat is there. The agent takes too long for the user to wait.
+fn note_told_options(api: &Api, chat_id: String) {
+    let (chats, log) = (Arc::clone(&api.chats), api.log.clone());
+    tokio::spawn(async move {
+        if let Err(error) = chats.note_told_options(&chat_id).await {
+            log.warn(&format!(
+                "chat {chat_id} has no model from its session: {error}"
+            ));
+        }
+    });
 }
 
 fn refusal(api: &Api, error: &ChatError) -> ApiError {

@@ -21,7 +21,7 @@ use crate::agent::{
 use crate::child_mode::AgentMode;
 use crate::line::{RawLine, SentRequests};
 use crate::mcp_use::{ServerCall, StoredCall};
-use crate::options::OptionChoice;
+use crate::options::{OptionChoice, OptionKind};
 use crate::own_server::{OwnServer, ServerFiles, own_servers_in_toml};
 use crate::quota::MeterNews;
 use crate::record::Agent as AgentKind;
@@ -263,6 +263,10 @@ impl Agent for CodexAgent {
 
     fn is_own_program(&self, path: &str) -> bool {
         self.standard.is_own_program(path)
+    }
+
+    fn told_options(&self) -> &'static [OptionKind] {
+        &[OptionKind::Model, OptionKind::Effort]
     }
 
     fn session_is_open_elsewhere(&self, error: &Value) -> bool {

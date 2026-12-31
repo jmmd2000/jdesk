@@ -189,6 +189,7 @@ impl Agent {
             "session/list" if self.script.sessions.is_some() => self.list_sessions(id, params),
             "_session/read" if self.reads_sessions() => self.read_session(id, params),
             "session/load" if self.script.sessions.is_some() => self.load_session(id, params),
+            "session/options" if self.script.sessions.is_some() => self.tell_options(id, params),
             "session/fork" if self.script.sessions.is_some() => self.fork_session(id, params),
             "session/close" => reply(id, &json!({})),
             "quota/status" => match &self.script.quota {
@@ -354,6 +355,25 @@ impl Agent {
         let update = json!({ "sessionUpdate": "cursor_update", "cursorId": cursor });
         send_update(&params["sessionId"], &update);
         reply(id, &json!({ "cursorId": cursor }));
+    }
+
+    /// Tells what the last reply of a session ran on, without opening the session.
+    fn tell_options(&self, id: &Value, params: &Value) {
+        let Some(session) = self.find_session(id, params) else {
+            return;
+        };
+        let mut told = self.options();
+        for option in told["configOptions"].as_array_mut().into_iter().flatten() {
+            let value = match option["id"].as_str() {
+                Some("model") => &session.model,
+                Some("reasoning_effort") => &session.effort,
+                _ => continue,
+            };
+            if let Some(value) = value {
+                option["currentValue"] = json!(value);
+            }
+        }
+        reply(id, &told);
     }
 
     fn load_session(&self, id: &Value, params: &Value) {

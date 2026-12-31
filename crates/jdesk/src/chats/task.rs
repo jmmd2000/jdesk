@@ -109,6 +109,10 @@ pub enum Request {
         is_forced: bool,
         reply: Reply,
     },
+    /// Take the model and the effort level that the session last ran on. A chat that works is left as it is.
+    NoteToldOptions {
+        reply: Reply,
+    },
     /// Go on in a copy of the session. Refused while the chat has work to do.
     Fork {
         reply: Reply,
@@ -424,6 +428,9 @@ impl ChatTask {
             Request::BringIn { is_forced, reply } => {
                 let _ = reply.send(self.bring_in(is_forced).await);
             }
+            Request::NoteToldOptions { reply } => {
+                let _ = reply.send(self.note_told_options().await);
+            }
             Request::Fork { reply } => {
                 let _ = reply.send(self.fork().await);
             }
@@ -719,6 +726,14 @@ impl ChatTask {
         }
         let chat = self.resume_point().await?;
         if chat.segment.source != SegmentSource::Live {
+            if let Err(error) = self.note_told_options().await {
+                // The session goes on with what its agent chooses then.
+                let log = &self.services.log;
+                log.warn(&format!(
+                    "chat {} has no model from its session: {error}",
+                    self.id
+                ));
+            }
             outside::go_on(&self.services, &chat, &session).await?;
         }
         Ok(())
@@ -772,6 +787,18 @@ impl ChatTask {
         }
         if !was_held {
             self.step_or_log(Event::QueueReleased).await;
+        }
+    }
+
+    async fn note_told_options(&self) -> Result<(), ChatError> {
+        if self.state.is_working() {
+            return Ok(());
+        }
+        match self.shared().await? {
+            Some((chat, session)) => {
+                outside::note_told_options(&self.services, &chat.chat, &session).await
+            }
+            None => Ok(()),
         }
     }
 
