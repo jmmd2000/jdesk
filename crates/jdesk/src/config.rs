@@ -63,6 +63,7 @@ impl Config {
             (None, Instance::Dev) => default_data_folder(&variable, "jdesk_dev")?,
         };
         check_tier(instance, &data)?;
+        check_socket_fits(&data)?;
 
         let backup = match variable("JDESK_BACKUP") {
             Some(path) => Some(absolute_path("JDESK_BACKUP", path)?),
@@ -101,6 +102,19 @@ fn absolute_path(name: &'static str, value: String) -> Result<PathBuf, ConfigErr
         });
     }
     Ok(path)
+}
+
+/// Linux allows a socket file's path 107 bytes. The helper's socket is a file inside the data folder.
+fn check_socket_fits(data: &std::path::Path) -> Result<(), ConfigError> {
+    const LONGEST_SOCKET_PATH: usize = 107;
+    if data.join(crate::control::SOCKET_NAME).as_os_str().len() <= LONGEST_SOCKET_PATH {
+        return Ok(());
+    }
+    Err(ConfigError::Invalid {
+        name: "JDESK_DATA",
+        value: data.display().to_string(),
+        expected: "a shorter path, of 95 characters or fewer",
+    })
 }
 
 /// Stops one instance from opening another's data, such as a test run pointed at the daily folder.
@@ -230,6 +244,22 @@ mod tests {
                 ..
             })
         ));
+    }
+
+    #[test]
+    fn a_data_folder_too_long_for_its_socket_is_refused() {
+        let long = format!("/tmp/{}/jdesk_test", "a".repeat(90));
+        let result = read(&[("JDESK_INSTANCE", "test"), ("JDESK_DATA", &long)]);
+        assert!(matches!(
+            result,
+            Err(ConfigError::Invalid {
+                name: "JDESK_DATA",
+                ..
+            })
+        ));
+
+        let fits = format!("/tmp/{}/jdesk_test", "a".repeat(79));
+        assert!(read(&[("JDESK_INSTANCE", "test"), ("JDESK_DATA", &fits)]).is_ok());
     }
 
     #[test]

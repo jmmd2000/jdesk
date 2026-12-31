@@ -39,7 +39,6 @@ pub async fn serve(config: Config) -> Result<(), HelperError> {
         log.warn("the last run did not stop cleanly, so the database is being checked");
         check_database(&database)?;
     }
-    database.set_meta_time(MetaKey::RunningSince, clock::now_milliseconds())?;
 
     let (login_environment, source) = environment::read(
         &config.shell,
@@ -69,6 +68,14 @@ pub async fn serve(config: Config) -> Result<(), HelperError> {
         .backup
         .clone()
         .unwrap_or_else(|| folder.backups().join("daily"));
+    let socket = folder.root().join(control::SOCKET_NAME);
+    // A socket file left by a run that was killed. The lock above proves no other helper is using it.
+    if socket.exists() {
+        std::fs::remove_file(&socket).map_err(HelperError::io("delete", &socket))?;
+    }
+    let listener = UnixListener::bind(&socket).map_err(HelperError::io("listen on", &socket))?;
+
+    database.set_meta_time(MetaKey::RunningSince, clock::now_milliseconds())?;
     log.info(&format!(
         "ready: version {}, data in {}",
         env!("CARGO_PKG_VERSION"),
@@ -78,12 +85,6 @@ pub async fn serve(config: Config) -> Result<(), HelperError> {
     let mut terminate = signal(SignalKind::terminate()).map_err(HelperError::Runtime)?;
     let mut interrupt = signal(SignalKind::interrupt()).map_err(HelperError::Runtime)?;
     let mut upkeep = tokio::time::interval(UPKEEP_EVERY);
-    let socket = folder.root().join(control::SOCKET_NAME);
-    // A socket file left by a run that was killed. The lock above proves no other helper is using it.
-    if socket.exists() {
-        std::fs::remove_file(&socket).map_err(HelperError::io("delete", &socket))?;
-    }
-    let listener = UnixListener::bind(&socket).map_err(HelperError::io("listen on", &socket))?;
     loop {
         tokio::select! {
             _ = terminate.recv() => break,
