@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use jdesk_core::api::{ChangesSinceReply, ChatHistoryReply, ChatRowsReply, ChatsListReply};
 use jdesk_core::handover::{Past, Said};
-use jdesk_core::mcp_use::StoredCall;
+use jdesk_core::mcp_use::{CallInTurn, StoredCall};
 use jdesk_core::record::{Agent, Chat, Layout, QueuedPrompt, Role, Row, Segment, Table};
 use jdesk_core::recorder::NextPositions;
 use jdesk_core::summary::Entry;
@@ -475,26 +475,40 @@ impl Reader {
         }))
     }
 
-    /// The calls of the chat that may be to a tool of an MCP server, each with its agent. One that was refused is left out.
-    pub fn server_calls(&self, chat_id: &str) -> Result<Vec<(Agent, StoredCall)>, StoreError> {
-        let mut query = self.connection.prepare_cached(
-            "SELECT segment.agent, tool_call.title, tool_call.extra FROM tool_call
-             JOIN turn ON turn.id = tool_call.turn_id JOIN segment ON segment.id = turn.segment_id
-             WHERE tool_call.chat_id = ?1 AND tool_call.status != 'cancelled' AND NOT segment.hidden
-               AND tool_call.extra LIKE '%mcp%'",
+    /// The number of turns in the chat, without those that wrote a summary, and its calls that may be to a tool of an MCP
+    /// server. One that was refused is left out.
+    pub fn server_calls(&mut self, chat_id: &str) -> Result<(u32, Vec<CallInTurn>), StoreError> {
+        let snapshot = self.connection.transaction()?;
+        let turns = snapshot
+            .prepare_cached(
+                "SELECT COUNT(*) FROM turn JOIN segment ON segment.id = turn.segment_id
+                 WHERE segment.chat_id = ?1 AND NOT segment.hidden AND turn.kind != 'summary'",
+            )?
+            .query_row([chat_id], |row| row.get(0))?;
+        let mut query = snapshot.prepare_cached(
+            "WITH numbered AS MATERIALIZED (
+               SELECT turn.id, segment.agent, row_number() OVER (ORDER BY segment.position, turn.position) AS number
+               FROM turn JOIN segment ON segment.id = turn.segment_id
+               WHERE segment.chat_id = ?1 AND NOT segment.hidden AND turn.kind != 'summary'
+             )
+             SELECT numbered.agent, numbered.number, tool_call.title, tool_call.extra
+             FROM tool_call JOIN numbered ON numbered.id = tool_call.turn_id
+             WHERE tool_call.chat_id = ?1 AND tool_call.status != 'cancelled' AND tool_call.extra LIKE '%mcp%'",
         )?;
         let mut rows = query.query([chat_id])?;
         let mut calls = Vec::new();
         while let Some(row) = rows.next()? {
-            let (agent, extra): (String, String) = (row.get(0)?, row.get(2)?);
-            let call = StoredCall {
-                title: row.get(1)?,
-                extra: serde_json::from_str(&extra).map_err(StoreError::BadRow)?,
-            };
-            let agent = serde_json::from_value(Value::from(agent)).map_err(StoreError::BadRow)?;
-            calls.push((agent, call));
+            let (agent, extra): (String, String) = (row.get(0)?, row.get(3)?);
+            calls.push(CallInTurn {
+                agent: serde_json::from_value(Value::from(agent)).map_err(StoreError::BadRow)?,
+                turn: row.get(1)?,
+                call: StoredCall {
+                    title: row.get(2)?,
+                    extra: serde_json::from_str(&extra).map_err(StoreError::BadRow)?,
+                },
+            });
         }
-        Ok(calls)
+        Ok((turns, calls))
     }
 
     /// The chat's newest summary, unless summaries are off, and what the user and the agent said last. The messages stop once they have `bytes` bytes.

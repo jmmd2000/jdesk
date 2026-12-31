@@ -68,10 +68,10 @@ test("the MCP panel tells of the servers of the open chat and leads to the list 
   await page.setViewportSize({ width: 1440, height: 1500 });
   await page.goto(`/chat/${chatIDs.tideAlerts}`);
   const panel = page.getByRole("region", { name: "MCP", exact: true });
-  const ownServers = panel.getByRole("region", { name: "Codex's config" });
-  await expect(ownServers.getByText("read_entries")).toBeVisible();
-  await expect(ownServers.getByText("12 calls")).toBeVisible();
-  await expect(panel.getByRole("region", { name: "jdesk's list" }).getByText("Didn't start")).toBeVisible();
+  await expect(panel.getByText("13 calls")).toBeVisible();
+  const bars = panel.getByRole("list", { name: "Calls of harbour-log by turn" });
+  await expect(bars.getByRole("listitem")).toHaveText(["Turn 3: 3 calls", "Turn 4: 1 call", "Turn 8: 5 calls", "Turn 9: 2 calls", "Turn 13: 1 call", "Turn 19: 1 call"]);
+  await expect(panel.getByRole("region", { name: "Not used" }).getByText("Didn't start")).toBeVisible();
 
   await page.goto(`/chat/${chatIDs.long}`);
   await expect(page.getByRole("region", { name: "Summary", exact: true })).toBeVisible();

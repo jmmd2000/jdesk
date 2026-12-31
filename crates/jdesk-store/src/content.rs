@@ -40,6 +40,7 @@ pub(crate) const NAMED_HASHES: &str = "
     UNION SELECT value FROM tool_call, json_each(tool_call.attachments)
     UNION SELECT value ->> 'diff_hash' FROM tool_call, json_each(tool_call.diffs)
     UNION SELECT content_hash FROM artefact_version
+    UNION SELECT content_hash FROM server_image
     UNION SELECT value ->> 'hash' FROM queued_prompt, json_each(queued_prompt.attachments)";
 
 /// The tables whose rows name content files.
@@ -51,7 +52,7 @@ const NAMING_TABLES: [Table; 4] = [
 ];
 
 /// The hashes of the content files that a row names. A new column of hashes goes here and in `NAMED_HASHES`, and a new
-/// table goes in `NAMING_TABLES`.
+/// table goes in `NAMING_TABLES`. The images of servers are no rows of the record, so `is_named_since` looks at them.
 pub(crate) fn named_hashes(row: &Row) -> Vec<&str> {
     let mut hashes: Vec<&String> = Vec::new();
     match row {
@@ -320,6 +321,14 @@ pub(crate) fn hashes(
 
 /// Whether a write after `change` has left a row that names the hash.
 fn is_named_since(connection: &Connection, hash: &str, change: i64) -> Result<bool, StoreError> {
+    let is_server_image: bool = connection.query_row(
+        "SELECT EXISTS (SELECT 1 FROM server_image WHERE content_hash = ?1)",
+        [hash],
+        |row| row.get(0),
+    )?;
+    if is_server_image {
+        return Ok(true);
+    }
     for table in NAMING_TABLES {
         let rows = read_rows(connection, table, "WHERE change > ?1", [change])?;
         if rows.iter().any(|row| named_hashes(row).contains(&hash)) {
@@ -558,7 +567,7 @@ mod tests {
     fn a_file_that_is_named_or_saved_during_a_sweep_stays() {
         let parent = tempfile::tempdir().unwrap();
         let (mut database, contents) = store(&parent);
-        let hashes = ["unused", "named", "saved"].map(|text| {
+        let hashes = ["unused", "named", "saved", "image"].map(|text| {
             let hash = contents.save(&database, text.as_bytes(), 1).unwrap();
             let file = File::options().append(true).open(contents.path(&hash));
             let long_ago = SystemTime::now() - HOURS;
@@ -567,16 +576,22 @@ mod tests {
         });
         let now = SystemTime::now();
         let unused = contents.find_unused(&database, now).unwrap();
-        assert_eq!(unused.files.len(), 3);
+        assert_eq!(unused.files.len(), 4);
 
         database.write(&[name_place(8, &hashes[1])]).unwrap();
         contents.save(&database, b"saved", 2).unwrap();
+        database
+            .set_server_image("tides", Some(&hashes[3]))
+            .unwrap();
         let mut deleted = |hash: &str| {
             let file = contents.path(hash);
             let deleted = contents.delete_unused(&mut database, &file, unused.change, now);
             deleted.unwrap()
         };
-        assert_eq!(hashes.map(|hash| deleted(&hash)), [true, false, false]);
+        assert_eq!(
+            hashes.map(|hash| deleted(&hash)),
+            [true, false, false, false]
+        );
     }
 
     #[test]

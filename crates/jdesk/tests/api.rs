@@ -110,11 +110,11 @@ fn the_cookie_alone_does_not_open_the_api() {
     for page_secret in [Value::Null, json!(""), json!(other_browser.page_secret)] {
         let reply = hello(
             &helper,
-            json!({ "api_version": 5, "page_secret": page_secret }),
+            json!({ "api_version": 6, "page_secret": page_secret }),
         );
         assert_eq!(reply["error"]["data"]["code"], "not_signed_in");
     }
-    let reply = hello(&helper, json!({ "api_version": 5 }));
+    let reply = hello(&helper, json!({ "api_version": 6 }));
     assert_eq!(reply["error"]["data"]["code"], "not_signed_in");
 
     helper.restart();

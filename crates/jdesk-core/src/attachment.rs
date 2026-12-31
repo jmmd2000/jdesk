@@ -50,6 +50,30 @@ pub fn image_type(bytes: &[u8]) -> Option<&'static str> {
     None
 }
 
+/// The largest image that an MCP server can have.
+pub const LARGEST_SERVER_IMAGE: usize = 1024 * 1024;
+
+/// Why a file can't be the image of an MCP server.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum BadServerImage {
+    #[error("the image is larger than 1 MB")]
+    TooLarge,
+    #[error("the file is not a PNG, JPEG, WebP or GIF image")]
+    WrongKind,
+}
+
+/// Whether a file can be the image of an MCP server. It is read from the bytes. An SVG is refused, because it can hold
+/// scripts.
+pub fn check_server_image(bytes: &[u8]) -> Result<(), BadServerImage> {
+    if image_type(bytes).is_none() {
+        return Err(BadServerImage::WrongKind);
+    }
+    if bytes.len() > LARGEST_SERVER_IMAGE {
+        return Err(BadServerImage::TooLarge);
+    }
+    Ok(())
+}
+
 /// The bytes as text. `None` when they are not UTF-8, or hold a zero, which no text file does.
 pub fn as_text(bytes: &[u8]) -> Option<&str> {
     let text = std::str::from_utf8(bytes).ok()?;
@@ -141,6 +165,19 @@ mod tests {
             check_file(&image(LARGEST_IMAGE + 1)),
             Err(BadFile::TooLarge)
         );
+    }
+
+    #[test]
+    fn only_a_small_image_can_be_that_of_a_server() {
+        let mut image = b"\x89PNG\r\n\x1a\n".to_vec();
+        image.resize(LARGEST_SERVER_IMAGE, 0);
+        assert_eq!(check_server_image(&image), Ok(()));
+        image.push(0);
+        assert_eq!(check_server_image(&image), Err(BadServerImage::TooLarge));
+        let svg = b"<svg xmlns=\"http://www.w3.org/2000/svg\"/>".as_slice();
+        for bytes in [svg, b"", b"\x89PNG", b"RIFF\x04\0\0\0WAVE"] {
+            assert_eq!(check_server_image(bytes), Err(BadServerImage::WrongKind));
+        }
     }
 
     #[test]

@@ -1,4 +1,4 @@
-//! Content files: `POST /content` keeps a file for a prompt, and `GET /content/<hash>` gives any file to a signed-in
+//! Content files: `POST /content` keeps a file for a prompt or a server, and `GET /content/<hash>` gives any file to a signed-in
 //! browser.
 
 use std::sync::Arc;

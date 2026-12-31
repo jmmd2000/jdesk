@@ -21,6 +21,7 @@
   import EmptyMain from "$lib/shell/EmptyMain.svelte";
   import LeftDock from "$lib/shell/LeftDock.svelte";
   import LiftedPanel from "$lib/shell/LiftedPanel.svelte";
+  import { serverImages } from "$lib/mcp/serverImages.svelte";
   import { lookedAt } from "$lib/shell/lookedAt.svelte";
   import NotConnected from "$lib/shell/NotConnected.svelte";
   import { dockWidth, isDockShown, type DockSide } from "$lib/shell/layout";
@@ -48,6 +49,10 @@
 
   $effect(() => {
     if (helper.settingsVersion > 0 && helper.offers("settings")) void helperSettings.load();
+  });
+
+  $effect(() => {
+    if (helper.settingsVersion > 0 && helper.offers("serverImages")) void serverImages.load();
   });
 
   $effect(() => {

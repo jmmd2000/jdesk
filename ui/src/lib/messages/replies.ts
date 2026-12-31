@@ -176,18 +176,28 @@ export type McpServer = z.infer<typeof mcpServer>;
  * - `origin`: null for one that is known only by its calls.
  * - `state`: null when the agent has told nothing of it.
  * - `tools`: only the ones that the chat has called, the most used first.
+ * - `turns`: only the ones that called it, counted from 1.
  */
 const chatServer = z.object({
   name: z.string(),
   origin: z.enum(["agent", "jdesk"]).nullable(),
   state: z.enum(["failed", "needs_sign_in"]).nullable(),
   tools: z.array(z.object({ name: z.string(), calls: z.number().int().positive() })),
+  turns: z.array(z.object({ turn: z.number().int().positive(), calls: z.number().int().positive() })),
 });
 export type ChatServer = z.infer<typeof chatServer>;
 
-export const chatServersReply = z.object({ servers: z.array(chatServer) });
+/** `turns` counts every turn of the chat. */
+export const chatServersReply = z.object({ servers: z.array(chatServer), turns: z.number().int().nonnegative() });
+export type ChatServers = z.infer<typeof chatServersReply>;
 
 export const serversListReply = z.object({ servers: z.array(mcpServer) });
+
+/** The image of each server that has one, by the server's name. */
+const serverImage = z.object({ server: z.string(), hash: z.string() });
+export type ServerImage = z.infer<typeof serverImage>;
+
+export const serversImagesReply = z.object({ images: z.array(serverImage) });
 
 /** How a new chat starts. A null model is the one of the last chat, and a null effort level the one that its agent used last. */
 const newChatSettings = z.object({

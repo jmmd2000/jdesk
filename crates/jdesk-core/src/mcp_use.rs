@@ -3,13 +3,12 @@
 //! No agent lists the tools of a server over ACP, and none says that a server works. Claude and Codex tell of a server
 //! from jdesk's list that did not start. Antigravity tells nothing.
 
-use std::collections::BTreeMap;
-
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use ts_rs::TS;
 
 use crate::change::Change;
+use crate::record::Agent;
 
 /// The field in a segment's `extra` with the state of each server that its agent told of.
 const STATES: &str = "server_states";
@@ -53,6 +52,14 @@ pub struct StoredCall {
     pub extra: Map<String, Value>,
 }
 
+/// A stored tool call with its agent and the number of its turn in the chat, from 1.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CallInTurn {
+    pub agent: Agent,
+    pub turn: u32,
+    pub call: StoredCall,
+}
+
 /// One MCP server of a chat.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 pub struct ChatServer {
@@ -63,11 +70,20 @@ pub struct ChatServer {
     pub state: Option<ServerState>,
     /// The tools that the chat has called, the most used first.
     pub tools: Vec<CalledTool>,
+    /// The turns that called it, in order. A turn that didn't is left out.
+    pub turns: Vec<CallingTurn>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 pub struct CalledTool {
     pub name: String,
+    pub calls: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+pub struct CallingTurn {
+    /// The number of the turn in the chat, from 1.
+    pub turn: u32,
     pub calls: u32,
 }
 
@@ -88,11 +104,12 @@ pub fn no_states() -> Change {
     Change::SegmentExtra(Map::from_iter([(STATES.to_string(), Value::Null)]))
 }
 
-/// Joins the servers that the agent started with and the ones that the chat has called.
+/// Joins the servers that the agent started with and the ones that the chat has called. Each call comes with the number of
+/// its turn.
 pub fn chat_servers(
     started: &[StartedServer],
     segment_extra: &Map<String, Value>,
-    calls: impl IntoIterator<Item = ServerCall>,
+    calls: impl IntoIterator<Item = (u32, ServerCall)>,
 ) -> Vec<ChatServer> {
     let states = segment_extra.get(STATES).unwrap_or(&Value::Null);
     let mut servers: Vec<ChatServer> = started
@@ -102,34 +119,50 @@ pub fn chat_servers(
             origin: Some(server.origin),
             state: serde_json::from_value(states[&server.name].clone()).ok(),
             tools: Vec::new(),
+            turns: Vec::new(),
         })
         .collect();
 
-    let mut counts: BTreeMap<ServerCall, u32> = BTreeMap::new();
-    for call in calls {
-        *counts.entry(call).or_default() += 1;
-    }
-    for (ServerCall { server, tool }, calls) in counts {
-        let known = servers
-            .iter_mut()
-            .find(|known| known.name == server || name_in_tools(&known.name) == server);
-        let tool = CalledTool { name: tool, calls };
-        match known {
-            Some(known) => known.tools.push(tool),
-            None => servers.push(ChatServer {
-                name: server,
+    for (turn, call) in calls {
+        let known = servers.iter().position(|known| {
+            known.name == call.server || name_in_tools(&known.name) == call.server
+        });
+        let place = known.unwrap_or_else(|| {
+            servers.push(ChatServer {
+                name: call.server,
                 origin: None,
                 state: None,
-                tools: vec![tool],
-            }),
-        }
+                tools: Vec::new(),
+                turns: Vec::new(),
+            });
+            servers.len() - 1
+        });
+        servers[place].count(turn, &call.tool);
     }
     for server in &mut servers {
-        server
-            .tools
-            .sort_by_key(|tool| std::cmp::Reverse(tool.calls));
+        server.tools.sort_by(|one, other| {
+            let by_calls = other.calls.cmp(&one.calls);
+            by_calls.then_with(|| one.name.cmp(&other.name))
+        });
+        server.turns.sort_by_key(|calling| calling.turn);
     }
     servers
+}
+
+impl ChatServer {
+    fn count(&mut self, turn: u32, tool: &str) {
+        match self.tools.iter_mut().find(|called| called.name == tool) {
+            Some(called) => called.calls += 1,
+            None => self.tools.push(CalledTool {
+                name: tool.to_string(),
+                calls: 1,
+            }),
+        }
+        match self.turns.iter_mut().find(|calling| calling.turn == turn) {
+            Some(calling) => calling.calls += 1,
+            None => self.turns.push(CallingTurn { turn, calls: 1 }),
+        }
+    }
 }
 
 /// The name of a server as Claude writes it in the names of its tools.
@@ -167,10 +200,11 @@ mod tests {
             panic!("another change");
         };
         let calls = [
-            call("my_tides", "read"),
-            call("bells", "ring"),
-            call("my_tides", "list"),
-            call("my_tides", "list"),
+            (4, call("my_tides", "read")),
+            (1, call("bells", "ring")),
+            (4, call("my_tides", "list")),
+            // Another agent writes the same name in full.
+            (2, call("my tides", "list")),
         ];
         let servers = chat_servers(&started, &extra, calls);
         let tool = |name: &str, calls: u32| CalledTool {
@@ -178,6 +212,11 @@ mod tests {
             calls,
         };
         assert_eq!(servers[0].tools, [tool("list", 2), tool("read", 1)]);
+        let turns = [
+            CallingTurn { turn: 2, calls: 1 },
+            CallingTurn { turn: 4, calls: 2 },
+        ];
+        assert_eq!(servers[0].turns, turns);
         assert_eq!(
             (servers[0].state, servers[1].state),
             (None, Some(ServerState::Failed))

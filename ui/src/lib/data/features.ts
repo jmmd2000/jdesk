@@ -10,6 +10,7 @@ export const featureMethods = {
   outside: "outside.refresh",
   rename: "chat.rename",
   search: "search.find",
+  serverImages: "servers.setImage",
   settings: "settings.get",
   setUp: "setup.get",
   subagents: "chat.subagents",

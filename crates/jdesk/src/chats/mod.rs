@@ -24,13 +24,14 @@ use std::time::Duration;
 
 use futures_util::future::join_all;
 use jdesk_core::agent::{Agent as AgentRules, AgentCommand};
+use jdesk_core::api::ChatServersReply;
 use jdesk_core::api::{
     AgentChoice, AgentSetup, ChatStartParams, FolderInspectReply, HandoverPreview, OlderChats,
     ProjectSummaryReply, ProjectUpdateCostReply, SummaryWorkReply,
 };
 use jdesk_core::change::{Answer, RecordWrite};
 use jdesk_core::chat::{Alert, CancelTarget, Event, Refused};
-use jdesk_core::mcp_use::{ChatServer, chat_servers};
+use jdesk_core::mcp_use::chat_servers;
 use jdesk_core::options::{ChosenOptions, Offer, OptionKind, SessionOptions, stored_commands};
 use jdesk_core::project_summary::project_text;
 use jdesk_core::record::{Agent, ChatStatus, HoldReason, Patch, Table};
@@ -475,21 +476,25 @@ impl Chats {
     }
 
     /// The MCP servers of a chat. `None` when there is no such chat.
-    pub async fn servers(&self, chat_id: &str) -> Result<Option<Vec<ChatServer>>, HelperError> {
+    pub async fn servers(&self, chat_id: &str) -> Result<Option<ChatServersReply>, HelperError> {
         let id = chat_id.to_string();
         let read = self
             .services
             .readers
             .read(move |reader| Ok((reader.resume_point(&id)?, reader.server_calls(&id)?)));
-        let (resume, calls) = read.await?;
+        let (resume, (turns, calls)) = read.await?;
         let Some(ResumePoint { segment, .. }) = resume else {
             return Ok(None);
         };
-        let calls = calls
-            .into_iter()
-            .filter_map(|(agent, call)| agents::reader(agent).server_call(&call));
+        let calls = calls.into_iter().filter_map(|one| {
+            let call = agents::reader(one.agent).server_call(&one.call)?;
+            Some((one.turn, call))
+        });
         let started = segment.servers.unwrap_or_default();
-        Ok(Some(chat_servers(&started, &segment.extra, calls)))
+        Ok(Some(ChatServersReply {
+            servers: chat_servers(&started, &segment.extra, calls),
+            turns,
+        }))
     }
 
     /// Has the summary model sum up a chat in the background. The chat may sleep, be archived or be from outside.

@@ -22,6 +22,7 @@ mod read;
 mod rebuild;
 mod record_writer;
 mod search;
+mod server_images;
 mod settings;
 mod sizes;
 mod stop;

@@ -1,7 +1,7 @@
 // Generated from the Rust types by `pnpm types`. Do not edit.
 /* eslint-disable max-lines -- it has every type of the API */
 
-export const API_VERSION = 5;
+export const API_VERSION = 6;
 
 /** Each method's parameters and the `result` of its reply. */
 export interface Methods {
@@ -51,6 +51,8 @@ export interface Methods {
   "servers.list": { params: ServersListParams; result: ServersListReply };
   "servers.save": { params: ServersSaveParams; result: Done };
   "servers.remove": { params: ServersRemoveParams; result: Done };
+  "servers.images": { params: ServersImagesParams; result: ServersImagesReply };
+  "servers.setImage": { params: ServersSetImageParams; result: Done };
   "settings.get": { params: SettingsGetParams; result: SettingsGetReply };
   "settings.set": { params: SettingsSetParams; result: Done };
   "backup.setFolder": { params: BackupSetFolderParams; result: BackupSetFolderReply };
@@ -601,7 +603,11 @@ export type OutsideArchiveParams = {
 /** Asks for the MCP servers of a chat: the ones that its agent last started with, and the ones it has called. */
 export type ChatServersParams = { chat_id: string };
 
-export type ChatServersReply = { servers: Array<ChatServer> };
+export type ChatServersReply = {
+  servers: Array<ChatServer>;
+  /** How many turns the chat has, also those that called no server. */
+  turns: number;
+};
 
 /** One MCP server of a chat. */
 export type ChatServer = {
@@ -612,6 +618,8 @@ export type ChatServer = {
   state: ServerState | null;
   /** The tools that the chat has called, the most used first. */
   tools: Array<CalledTool>;
+  /** The turns that called it, in order. A turn that didn't is left out. */
+  turns: Array<CallingTurn>;
 };
 
 /** Where a server of a chat is from. */
@@ -621,6 +629,12 @@ export type ServerOrigin = "agent" | "jdesk";
 export type ServerState = "failed" | "needs_sign_in";
 
 export type CalledTool = { name: string; calls: number };
+
+export type CallingTurn = {
+  /** The number of the turn in the chat, from 1. */
+  turn: number;
+  calls: number;
+};
 
 /** Asks for the user's list of MCP servers. */
 export type ServersListParams = Record<symbol, never>;
@@ -635,6 +649,25 @@ export type ServersSaveParams = { server: McpServer };
 
 /** Takes a server off the list. One that is not there changes nothing. */
 export type ServersRemoveParams = { server_id: string };
+
+/** Asks for the images that the user has given to MCP servers. */
+export type ServersImagesParams = Record<symbol, never>;
+
+export type ServersImagesReply = { images: Array<ServerImage> };
+
+/** An image that belongs to the name of a server, whether or not a server has that name now. */
+export type ServerImage = {
+  server: string;
+  /** The hash of its content file. */
+  hash: string;
+};
+
+/** Gives the servers of this name an image that was uploaded, or takes theirs away. */
+export type ServersSetImageParams = {
+  server: string;
+  /** The hash of the upload. Null for no image. */
+  hash: string | null;
+};
 
 /** One MCP server. */
 export type McpServer = {

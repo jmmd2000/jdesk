@@ -69,6 +69,8 @@ fn main() {
     print_method::<ServersListParams>(&config);
     print_method::<ServersSaveParams>(&config);
     print_method::<ServersRemoveParams>(&config);
+    print_method::<ServersImagesParams>(&config);
+    print_method::<ServersSetImageParams>(&config);
     print_method::<SettingsGetParams>(&config);
     print_method::<SettingsSetParams>(&config);
     print_method::<BackupSetFolderParams>(&config);
@@ -163,10 +165,15 @@ fn main() {
     print_type::<ServerOrigin>(&config);
     print_type::<ServerState>(&config);
     print_type::<CalledTool>(&config);
+    print_type::<CallingTurn>(&config);
     print_type::<ServersListParams>(&config);
     print_type::<ServersListReply>(&config);
     print_type::<ServersSaveParams>(&config);
     print_type::<ServersRemoveParams>(&config);
+    print_type::<ServersImagesParams>(&config);
+    print_type::<ServersImagesReply>(&config);
+    print_type::<ServerImage>(&config);
+    print_type::<ServersSetImageParams>(&config);
     print_type::<McpServer>(&config);
     print_type::<ServerConnection>(&config);
     print_type::<ServerValue>(&config);

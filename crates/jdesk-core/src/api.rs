@@ -17,7 +17,7 @@ use crate::settings::Settings;
 use crate::trust::FolderRun;
 
 /// Goes up when a message or a row changes in a way that breaks an older interface.
-pub const API_VERSION: u32 = 5;
+pub const API_VERSION: u32 = 6;
 
 /// The parameters of one method, which name the method and the reply it gets.
 pub trait Method {
@@ -26,7 +26,7 @@ pub trait Method {
 }
 
 /// Every method that the helper answers. One that is not in the list is an unknown one.
-pub const METHODS: [&str; 54] = [
+pub const METHODS: [&str; 56] = [
     HelloParams::NAME,
     ChatsListParams::NAME,
     ChatHistoryParams::NAME,
@@ -73,6 +73,8 @@ pub const METHODS: [&str; 54] = [
     ServersListParams::NAME,
     ServersSaveParams::NAME,
     ServersRemoveParams::NAME,
+    ServersImagesParams::NAME,
+    ServersSetImageParams::NAME,
     SettingsGetParams::NAME,
     SettingsSetParams::NAME,
     BackupSetFolderParams::NAME,
@@ -226,7 +228,7 @@ pub enum HelperEvent {
     AgentsChanged,
     /// The figures of a plan in `usage.get` are new.
     QuotaChanged,
-    /// `servers.list` or `settings.get` has something new to give.
+    /// `servers.list`, `servers.images` or `settings.get` has something new to give.
     SettingsChanged,
     /// `summary.work` or `project.summary` has something new to give.
     SummaryWorkChanged,
@@ -739,6 +741,8 @@ pub struct ChatServersParams {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 pub struct ChatServersReply {
     pub servers: Vec<ChatServer>,
+    /// How many turns the chat has, also those that called no server.
+    pub turns: u32,
 }
 
 impl Method for ChatServersParams {
@@ -796,6 +800,43 @@ pub struct ServersRemoveParams {
 
 impl Method for ServersRemoveParams {
     const NAME: &'static str = "servers.remove";
+    type Reply = Done;
+}
+
+/// Asks for the images that the user has given to MCP servers.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct ServersImagesParams {}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+pub struct ServersImagesReply {
+    pub images: Vec<ServerImage>,
+}
+
+/// An image that belongs to the name of a server, whether or not a server has that name now.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+pub struct ServerImage {
+    pub server: String,
+    /// The hash of its content file.
+    pub hash: String,
+}
+
+impl Method for ServersImagesParams {
+    const NAME: &'static str = "servers.images";
+    type Reply = ServersImagesReply;
+}
+
+/// Gives the servers of this name an image that was uploaded, or takes theirs away.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct ServersSetImageParams {
+    pub server: String,
+    /// The hash of the upload. Null for no image.
+    pub hash: Option<String>,
+}
+
+impl Method for ServersSetImageParams {
+    const NAME: &'static str = "servers.setImage";
     type Reply = Done;
 }
 
