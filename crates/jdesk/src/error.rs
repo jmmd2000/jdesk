@@ -40,6 +40,9 @@ pub enum HelperError {
     #[error("{path:?} can't be the backup folder: {reason}")]
     BackupFolder { path: String, reason: String },
 
+    #[error("there is no built interface in {0}. Run `pnpm build` first")]
+    NoInterface(PathBuf),
+
     #[error(
         "the helper did not answer within {seconds} seconds. Its messages: journalctl --user -u jdesk.service -n 50\n{way_back}"
     )]

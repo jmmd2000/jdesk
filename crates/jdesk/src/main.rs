@@ -23,7 +23,7 @@ mod status;
 mod upkeep;
 mod writer;
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::time::Duration;
 
@@ -59,6 +59,9 @@ enum Command {
         /// A folder on a Windows drive for the daily backup, such as 'D:\jdesk backup'
         #[arg(long)]
         backup: Option<String>,
+        /// The folder of the built interface
+        #[arg(long)]
+        interface: PathBuf,
         /// How many seconds the helper may take to answer
         #[arg(long, default_value_t = 60)]
         wait: u64,
@@ -74,9 +77,11 @@ fn main() -> ExitCode {
         Command::Open => open(),
         Command::Status => status(),
         Command::Hold => hold::hold(),
-        Command::Install { backup, wait } => {
-            install::install(backup.as_deref(), Duration::from_secs(wait))
-        }
+        Command::Install {
+            backup,
+            interface,
+            wait,
+        } => install::install(backup.as_deref(), &interface, Duration::from_secs(wait)),
         Command::Uninstall => install::uninstall(),
     };
     match result {

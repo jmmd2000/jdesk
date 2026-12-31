@@ -15,7 +15,7 @@ test\:integration:
 # BACKUP is a folder on a Windows drive: make install BACKUP='D:\jdesk backup'
 install:
 	pnpm build
-	cargo run --release --locked -p jdesk -- install $(if $(BACKUP),--backup "$$BACKUP")
+	cargo run --release --locked -p jdesk -- install --interface ui/build $(if $(BACKUP),--backup "$$BACKUP")
 
 uninstall:
 	cargo run --release --locked -p jdesk -- uninstall

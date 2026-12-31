@@ -35,3 +35,36 @@ pub fn remove_if_present(file: &Path) -> Result<(), HelperError> {
         _ => Ok(()),
     }
 }
+
+pub fn rename_if_present(from: &Path, to: &Path) -> Result<(), HelperError> {
+    match fs::rename(from, to) {
+        Err(error) if error.kind() != ErrorKind::NotFound => {
+            Err(HelperError::io("rename", from)(error))
+        }
+        _ => Ok(()),
+    }
+}
+
+pub fn remove_folder_if_present(folder: &Path) -> Result<(), HelperError> {
+    match fs::remove_dir_all(folder) {
+        Err(error) if error.kind() != ErrorKind::NotFound => {
+            Err(HelperError::io("delete", folder)(error))
+        }
+        _ => Ok(()),
+    }
+}
+
+/// Copies the files and folders in `from` into a new folder at `to`.
+pub fn copy_folder(from: &Path, to: &Path) -> Result<(), HelperError> {
+    fs::create_dir_all(to).map_err(HelperError::io("create", to))?;
+    for entry in fs::read_dir(from).map_err(HelperError::io("list", from))? {
+        let source = entry.map_err(HelperError::io("list", from))?.path();
+        let target = to.join(source.file_name().unwrap_or_default());
+        if source.is_dir() {
+            copy_folder(&source, &target)?;
+        } else {
+            fs::copy(&source, &target).map_err(HelperError::io("copy to", &target))?;
+        }
+    }
+    Ok(())
+}
