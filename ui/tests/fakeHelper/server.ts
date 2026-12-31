@@ -4,7 +4,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import path from "node:path";
 import { WebSocketServer, type WebSocket } from "ws";
 import type { Agent, QuestionAnswer } from "../../src/lib/messages/rows.ts";
-import { agentChoices, homeFolder, inspectFolder, modes } from "./agents.ts";
+import { agentChoices, firstChoices, homeFolder, inspectFolder, sessionOptions } from "./agents.ts";
 import { ApiError } from "./apiError.ts";
 import { chatIDs, fillRecord, liveReply } from "./chats.ts";
 import { FakeRecord } from "./record.ts";
@@ -29,7 +29,12 @@ const contentTypes: Record<string, string> = {
 interface Request {
   id: number;
   method: string;
-  params: { change?: number; before?: number | null; limit?: number } & Partial<TextParams> & { agent?: Agent; mode?: string | null; answer?: QuestionAnswer };
+  params: { change?: number; before?: number | null; limit?: number } & Partial<TextParams> & { agent?: Agent; answer?: QuestionAnswer } & {
+      model?: string | null;
+      effort?: string | null;
+      mode?: string | null;
+      option?: "model" | "effort" | "mode";
+    };
 }
 
 type TextParams = Record<"id" | "chat_id" | "prompt_id" | "option_id" | "folder" | "listed" | "text" | "value", string>;
@@ -84,17 +89,19 @@ function checkFolder(folder: string): string {
   return path;
 }
 
-function startChat(record: FakeRecord, turns: FakeTurns, { folder = "", agent = "claude", mode = null, text = "" }: Request["params"]): object {
+function startChat(record: FakeRecord, turns: FakeTurns, { folder = "", agent = "claude", text = "", ...params }: Request["params"]): object {
+  const first = firstChoices(agent);
   const path = checkFolder(folder);
   checkTrust(path, agent);
   const id = turns.newID("chat");
   const project = record.list("project").find(row => row.path === path);
-  record.save({ table: "segment", row: { id: `${id}-segment`, chat_id: id, position: 0, agent, hidden: false, options: { modes: modes[agent] }, started_at: Date.now() } });
+  record.save({ table: "segment", row: { id: `${id}-segment`, chat_id: id, position: 0, agent, hidden: false, options: sessionOptions(agent), started_at: Date.now() } });
   record.save({
     table: "chat",
     row: {
       ...{ id, project_id: project?.id ?? null, folder: path, title: text.slice(0, 60), title_by_user: null, origin: "jdesk", archived_at: null, last_error: null },
-      ...{ last_activity_at: Date.now(), seen_change: 0, mode, state: "idle", agent, queue: [], queue_held: false, activity: null, turn_started_at: null },
+      ...{ last_activity_at: Date.now(), seen_change: 0, state: "idle", agent, queue: [], queue_held: false, activity: null, turn_started_at: null },
+      ...{ model: params.model ?? first.model, effort: params.effort ?? first.effort, mode: params.mode ?? first.mode },
     },
   });
   turns.submit(id, text);
@@ -130,7 +137,7 @@ const actions: Record<string, Action> = {
   "chat.removePrompt": (turns, { chat_id = "", prompt_id = "" }) => turns.removePrompt(chat_id, prompt_id),
   "chat.releaseQueue": (turns, { chat_id = "" }) => turns.releaseQueue(chat_id),
   "chat.cancel": (turns, { chat_id = "" }) => turns.cancel(chat_id),
-  "chat.setOption": (_, { chat_id = "", value }, record) => record.updateChat(chat_id, { mode: value }),
+  "chat.setOption": (_, { chat_id = "", option = "mode", value }, record) => record.updateChat(chat_id, { [option]: value }),
   "chat.seen": (_, { chat_id = "", change }, record) => record.updateChat(chat_id, { seen_change: change }),
   "approval.answer": (turns, { id = "", option_id = "" }) => turns.answerApproval(id, option_id),
   "question.answer": (turns, { id = "", answer = { action: "decline" } }) => turns.answerQuestion(id, answer),

@@ -5,7 +5,9 @@ import type { HelperClient } from "./helperClient";
 interface NewChat {
   folder: string;
   agent: Agent;
-  /** Null for the agent's own default. */
+  /** The model, the effort and the mode are null for the agent's own default. */
+  model: string | null;
+  effort: string | null;
   mode: string | null;
   text: string;
 }
@@ -41,8 +43,8 @@ export class HelperActions {
     await this.client.request("chat.cancel", { chat_id: chatID }, doneReply);
   }
 
-  async setMode(chatID: string, mode: string): Promise<void> {
-    await this.client.request("chat.setOption", { chat_id: chatID, option: "mode", value: mode }, doneReply);
+  async setOption(chatID: string, option: "model" | "effort" | "mode", value: string): Promise<void> {
+    await this.client.request("chat.setOption", { chat_id: chatID, option, value }, doneReply);
   }
 
   async markSeen(chatID: string, change: number): Promise<void> {

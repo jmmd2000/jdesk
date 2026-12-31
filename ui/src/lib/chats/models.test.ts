@@ -1,0 +1,47 @@
+import { describe, expect, test } from "vitest";
+import type { AgentChoice } from "$lib/messages/replies";
+import type { Agent } from "$lib/messages/rows";
+import { modelGroups, modelName, withSession } from "./models";
+
+function agentChoice(agent: Agent, models: Record<string, string>, columns: Partial<AgentChoice> = {}): AgentChoice {
+  const options = { models: Object.entries(models).map(([value, name]) => ({ value, name })), efforts: [], modes: [] };
+  return { agent, is_available: true, options, model: null, effort: null, mode: null, ...columns };
+}
+
+const claude = agentChoice("claude", { opus: "Opus", shared: "Sonnet" });
+const antigravity = agentChoice("antigravity", { gemini: "Gemini", shared: "Sonnet" });
+
+function outline(...parameters: Parameters<typeof modelGroups>): string[] {
+  return modelGroups(...parameters).map(({ agent, note, models }) => `${agent} (${note ?? ""}): ${models.map(model => model.name + (model.isChosen ? "*" : "")).join(", ")}`);
+}
+
+describe("the groups of models", () => {
+  test("a model that two agents offer is in both, and chosen only under the agent that runs it", () => {
+    expect(outline([claude, antigravity], { agent: "antigravity", model: "shared" }, false)).toEqual(["claude (): Opus, Sonnet", "antigravity (): Gemini, Sonnet*"]);
+  });
+
+  test("a chat that has started is handed over to any other agent", () => {
+    expect(outline([claude, antigravity], { agent: "claude", model: "opus" }, true)).toEqual(["claude (): Opus*, Sonnet", "antigravity (Hands over): Gemini, Sonnet"]);
+  });
+
+  test("an agent with no list yet offers its default, and one that isn't installed offers nothing", () => {
+    const agents = [agentChoice("codex", {}), { ...antigravity, is_available: false }];
+    expect(outline(agents, { agent: "codex", model: null }, false)).toEqual(["codex (): Default model*", "antigravity (Not installed): "]);
+  });
+});
+
+test("a model is named by its own agent, and by its value when it is no longer offered", () => {
+  const renamed = agentChoice("codex", { shared: "Another name" });
+  expect(modelName([renamed, claude], { agent: "claude", model: "shared" })).toBe("Sonnet");
+  expect(modelName([renamed, claude], { agent: "claude", model: "opus-old" })).toBe("opus-old");
+});
+
+test("a chat's own session wins over what its agent offered last", () => {
+  const { options } = agentChoice("claude", { haiku: "Haiku" });
+  const names = (agents: AgentChoice[]) => withSession(agents, "claude", options).map(choice => [choice.agent, choice.options.models[0].name]);
+  expect(names([claude, antigravity])).toEqual([
+    ["claude", "Haiku"],
+    ["antigravity", "Gemini"],
+  ]);
+  expect(names([])).toEqual([["claude", "Haiku"]]);
+});

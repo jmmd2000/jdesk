@@ -31,6 +31,8 @@ const chatRow = rowBase.extend({
   last_error: z.string().nullable(),
   last_activity_at: z.number(),
   seen_change: z.number().int(),
+  model: z.string().nullable(),
+  effort: z.string().nullable(),
   mode: z.string().nullable(),
   state: z.enum(["approval", "question", "working", "stopping", "idle"]),
   agent: agent.nullable(),
@@ -44,9 +46,13 @@ export type ChatRow = z.infer<typeof chatRow>;
 const projectRow = rowBase.extend({ name: z.string(), path: z.string().nullable() });
 export type ProjectRow = z.infer<typeof projectRow>;
 
-/** A permission mode as the agent offers it. */
-export const mode = z.object({ value: z.string(), name: z.string() });
-export type Mode = z.infer<typeof mode>;
+/** A model, an effort level or a permission mode, as the agent offers it. */
+const option = z.object({ value: z.string(), name: z.string() });
+export type Option = z.infer<typeof option>;
+
+/** What an agent's session offers. The agents name these options differently, and the helper gives each one the same name here. */
+export const sessionOptions = z.object({ models: z.array(option), efforts: z.array(option), modes: z.array(option) });
+export type SessionOptions = z.infer<typeof sessionOptions>;
 
 /** `options` is null until the agent's session is open. */
 const segmentRow = rowBase.extend({
@@ -54,7 +60,7 @@ const segmentRow = rowBase.extend({
   position: z.number().int(),
   agent,
   hidden: z.boolean(),
-  options: z.object({ modes: z.array(mode) }).nullable(),
+  options: sessionOptions.nullable(),
   started_at: z.number(),
 });
 export type SegmentRow = z.infer<typeof segmentRow>;

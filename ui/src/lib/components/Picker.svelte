@@ -10,11 +10,12 @@
     items: MenuItem[];
     side?: "below" | "above";
     size?: "small" | "medium";
+    isWide?: boolean;
     children: Snippet;
   }
 
   /** A button that shows the current choice and opens a menu of the others. */
-  let { label, menuLabel, items, side, size = "small", children }: Props = $props();
+  let { label, menuLabel, items, side, size = "small", isWide, children }: Props = $props();
 
   let isOpen = $state(false);
   let button: HTMLButtonElement;
@@ -36,7 +37,7 @@
   <button type="button" aria-haspopup="menu" aria-expanded={isOpen} aria-label={label} bind:this={button} onclick={() => (isOpen = !isOpen)}>
     {@render children()}<Icon name="down" size={14} />
   </button>
-  {#if isOpen}<Menu label={menuLabel} {items} {side} {close} />{/if}
+  {#if isOpen}<Menu label={menuLabel} {items} {side} {isWide} {close} />{/if}
 </div>
 
 <style>
@@ -71,7 +72,17 @@
       }
     }
 
+    /* On a phone the menu sits over the whole row, because a button near the edge has no room for it. */
+    &.medium {
+      min-width: 0;
+
+      @media (width < 720px) {
+        position: static;
+      }
+    }
+
     &.medium > button {
+      max-width: 100%;
       height: 26px;
       padding: 0 8px;
       border-radius: var(--radius-small);

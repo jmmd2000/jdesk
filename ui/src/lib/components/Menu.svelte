@@ -1,21 +1,33 @@
 <script lang="ts" module>
+  import type { Agent } from "$lib/messages/rows";
   import type { IconName } from "./Icon.svelte";
 
   export type MenuItem =
-    | { type: "heading"; label: string }
+    | { type: "heading"; label: string; agent?: Agent; note?: string }
     | { type: "line" }
     | { type: "choice"; label: string; isChosen: boolean; note?: string; isDisabled?: boolean; choose: () => void }
     | { type: "action"; label: string; icon: IconName; isDisabled: boolean; run: () => void };
 </script>
 
 <script lang="ts">
+  import AgentMark from "./AgentMark.svelte";
   import Icon from "./Icon.svelte";
 
-  /** Arrow keys move, Escape closes. The menu sits under or over the element it is put in, which needs a position. */
-  let { label, items, side = "below", close }: { label: string; items: MenuItem[]; side?: "below" | "above"; close: () => void } = $props();
+  interface Props {
+    label: string;
+    items: MenuItem[];
+    side?: "below" | "above";
+    /** A wide menu is for groups of choices, each under its own heading. */
+    isWide?: boolean;
+    close: () => void;
+  }
 
-  function focusFirst(menu: HTMLElement): void {
-    menu.querySelector<HTMLElement>("button:enabled")?.focus();
+  /** Arrow keys move, Escape closes. The menu sits under or over the element it is put in, which needs a position. */
+  let { label, items, side = "below", isWide = false, close }: Props = $props();
+
+  function focusChosen(menu: HTMLElement): void {
+    const chosen = menu.querySelector<HTMLElement>("[aria-checked=true]:enabled");
+    (chosen ?? menu.querySelector<HTMLElement>("button:enabled"))?.focus();
   }
 
   function moveFocus(menu: HTMLElement, step: 1 | -1): void {
@@ -38,10 +50,12 @@
   }
 </script>
 
-<div class={["menu", side]} role="menu" aria-label={label} tabindex="-1" onkeydown={handleKey} {@attach focusFirst}>
+<div class={["menu", side, { wide: isWide }]} role="menu" aria-label={label} tabindex="-1" onkeydown={handleKey} {@attach focusChosen}>
   {#each items as item, index (index)}
     {#if item.type === "heading"}
-      <h3>{item.label}</h3>
+      <h3>
+        {#if item.agent}<AgentMark agent={item.agent} />{/if}{item.label}{#if item.note}<small>{item.note}</small>{/if}
+      </h3>
     {:else if item.type === "line"}
       <hr />
     {:else if item.type === "choice"}
@@ -62,12 +76,14 @@
     z-index: 4;
     left: 0;
     width: 208px;
+    max-height: 40dvh;
     padding: 4px;
     border: 1px solid var(--border-strong);
     border-radius: var(--radius-medium);
     background: var(--background);
     box-shadow: var(--shadow-medium);
     outline: none;
+    overflow: hidden auto;
     animation: land 160ms var(--ease);
 
     &.below {
@@ -136,6 +152,46 @@
     border: 0;
     border-top: 1px solid var(--border);
     margin: 4px -4px;
+  }
+
+  .wide {
+    width: min(304px, 100vw - 32px);
+
+    & h3 {
+      height: 30px;
+      gap: 8px;
+      color: var(--text-secondary);
+
+      &:not(:first-child) {
+        margin-top: 4px;
+        border-top: 1px solid var(--border);
+      }
+    }
+
+    & h3 small {
+      font-weight: 400;
+    }
+
+    & button {
+      height: 32px;
+      padding-left: 26px;
+      font-size: 13.5px;
+
+      &[aria-checked="true"] {
+        background: var(--fill);
+        font-weight: 500;
+      }
+
+      @media (width < 720px) {
+        height: 44px;
+        font-size: 15px;
+      }
+    }
+
+    & .check {
+      order: 1;
+      margin-left: auto;
+    }
   }
 
   @keyframes land {

@@ -128,6 +128,7 @@
 
   .pickers {
     grid-area: pickers;
+    position: relative;
     margin-left: -8px;
     display: flex;
     align-items: center;

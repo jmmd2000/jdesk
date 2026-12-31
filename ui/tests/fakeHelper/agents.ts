@@ -1,24 +1,124 @@
 import type { AgentChoice, FolderInspection } from "../../src/lib/messages/replies.ts";
-import type { Agent, ApprovalOption, Mode } from "../../src/lib/messages/rows.ts";
+import type { Agent, ApprovalOption, Option, SessionOptions } from "../../src/lib/messages/rows.ts";
 
 // What each made-up agent offers, and what the made-up folders make it run.
 
 export const homeFolder = "/home/keeper";
 
-export const modes: Record<Agent, Mode[]> = {
+/** One option of a session, in the shape ACP gives it. */
+interface ConfigOption {
+  id: string;
+  currentValue: string;
+  options: Option[];
+}
+
+/** Each agent calls its effort option something else. */
+const effortIDs: Record<Agent, string> = { claude: "effort", codex: "reasoning_effort", antigravity: "thought_level" };
+
+const configOptions: Record<Agent, ConfigOption[]> = {
   claude: [
-    { value: "default", name: "Manual" },
-    { value: "acceptEdits", name: "Accept edits" },
-    { value: "plan", name: "Plan" },
-    { value: "auto", name: "Auto" },
+    {
+      id: "model",
+      currentValue: "opus",
+      options: [
+        { value: "opus", name: "Opus 5.6" },
+        { value: "sonnet", name: "Sonnet 5.6" },
+        { value: "haiku", name: "Haiku 5.5" },
+      ],
+    },
+    {
+      id: "effort",
+      currentValue: "high",
+      options: [
+        { value: "low", name: "Low" },
+        { value: "medium", name: "Medium" },
+        { value: "high", name: "High" },
+        { value: "xhigh", name: "Xhigh" },
+        { value: "max", name: "Max" },
+      ],
+    },
+    {
+      id: "mode",
+      currentValue: "default",
+      options: [
+        { value: "default", name: "Manual" },
+        { value: "acceptEdits", name: "Accept edits" },
+        { value: "plan", name: "Plan" },
+        { value: "auto", name: "Auto" },
+      ],
+    },
   ],
   codex: [
-    { value: "read-only", name: "Read-only" },
-    { value: "workspace-write", name: "Workspace access" },
-    { value: "agent", name: "Auto review" },
+    {
+      id: "model",
+      currentValue: "gpt-5-codex",
+      options: [
+        { value: "gpt-5-codex", name: "GPT-5 Codex" },
+        { value: "gpt-5", name: "GPT-5" },
+      ],
+    },
+    {
+      id: "reasoning_effort",
+      currentValue: "medium",
+      options: [
+        { value: "low", name: "Low" },
+        { value: "medium", name: "Medium" },
+        { value: "high", name: "High" },
+      ],
+    },
+    {
+      id: "mode",
+      currentValue: "read-only",
+      options: [
+        { value: "read-only", name: "Read-only" },
+        { value: "workspace-write", name: "Workspace access" },
+        { value: "agent", name: "Auto review" },
+      ],
+    },
   ],
-  antigravity: [],
+  antigravity: [
+    {
+      id: "model",
+      currentValue: "gemini-3-pro",
+      options: [
+        { value: "gemini-3-pro", name: "Gemini 3 Pro" },
+        { value: "claude-sonnet-5-6", name: "Sonnet 5.6" },
+      ],
+    },
+    {
+      id: "thought_level",
+      currentValue: "high",
+      options: [
+        { value: "low", name: "Low" },
+        { value: "high", name: "High" },
+      ],
+    },
+    {
+      id: "mode",
+      currentValue: "default",
+      options: [
+        { value: "default", name: "Default" },
+        { value: "plan", name: "Plan" },
+      ],
+    },
+  ],
 };
+
+function findOption(agent: Agent, id: string): ConfigOption {
+  const option = configOptions[agent].find(candidate => candidate.id === id);
+  if (!option) throw new Error(`${agent} has no option ${id}`);
+  return option;
+}
+
+/** What an agent's session offers, with one name for each option. */
+export function sessionOptions(agent: Agent): SessionOptions {
+  return { models: findOption(agent, "model").options, efforts: findOption(agent, effortIDs[agent]).options, modes: findOption(agent, "mode").options };
+}
+
+/** What a new session of an agent starts with. */
+export function firstChoices(agent: Agent): { model: string; effort: string; mode: string } {
+  return { model: findOption(agent, "model").currentValue, effort: findOption(agent, effortIDs[agent]).currentValue, mode: findOption(agent, "mode").currentValue };
+}
 
 export const approvalOptions: Record<Agent, ApprovalOption[]> = {
   claude: [
@@ -37,11 +137,7 @@ export const approvalOptions: Record<Agent, ApprovalOption[]> = {
   ],
 };
 
-export const agentChoices: AgentChoice[] = [
-  { agent: "claude", is_available: true, modes: modes.claude, mode: "default" },
-  { agent: "codex", is_available: true, modes: modes.codex, mode: "read-only" },
-  { agent: "antigravity", is_available: false, modes: [], mode: null },
-];
+export const agentChoices: AgentChoice[] = (["claude", "codex", "antigravity"] as const).map(agent => ({ agent, is_available: true, options: sessionOptions(agent), ...firstChoices(agent) }));
 
 /** The one folder that makes an agent run something. */
 export const riskyFolder = `${homeFolder}/orchard`;

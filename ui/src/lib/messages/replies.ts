@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { agent, mode, uncheckedRow } from "./rows";
+import { agent, sessionOptions, uncheckedRow } from "./rows";
 
 // The helper's replies to requests. Every read carries the change number of the snapshot it was made from.
 
@@ -32,8 +32,18 @@ export const doneReply = z.object({});
 
 export const startReply = z.object({ chat_id: z.string() });
 
-/** `modes` is what the agent offered in its last session, and empty before the first one. `mode` is the one a new chat gets. */
-const agentChoice = z.object({ agent, is_available: z.boolean(), modes: z.array(mode), mode: z.string().nullable() });
+/**
+ * `options` is what the agent offered in its last session, with empty lists before the first one. `model`, `effort` and `mode`
+ * are the ones a new chat gets.
+ */
+const agentChoice = z.object({
+  agent,
+  is_available: z.boolean(),
+  options: sessionOptions,
+  model: z.string().nullable(),
+  effort: z.string().nullable(),
+  mode: z.string().nullable(),
+});
 export type AgentChoice = z.infer<typeof agentChoice>;
 
 export const agentsListReply = z.object({ agents: z.array(agentChoice) });

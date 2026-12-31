@@ -1,5 +1,5 @@
 import type { Agent, ApprovalRow, ChatRow, QuestionRow, TurnRow } from "../../src/lib/messages/rows.ts";
-import { approvalOptions, homeFolder, modes } from "./agents.ts";
+import { approvalOptions, firstChoices, homeFolder, sessionOptions } from "./agents.ts";
 import type { FakeRecord } from "./record.ts";
 
 // Made-up projects and chats. None of them is real.
@@ -400,7 +400,7 @@ function saveChat(record: FakeRecord, chat: FakeChat, now: number): void {
     const segmentID = `${chat.id}-segment-${segmentIndex}`;
     record.save({
       table: "segment",
-      row: { id: segmentID, chat_id: chat.id, position: segmentIndex, agent: segment.agent, hidden: false, options: { modes: modes[segment.agent] }, started_at: now - segment.age },
+      row: { id: segmentID, chat_id: chat.id, position: segmentIndex, agent: segment.agent, hidden: false, options: sessionOptions(segment.agent), started_at: now - segment.age },
     });
     segment.turns.forEach((turn, turnIndex) => {
       // A running turn started a moment ago, so its clock shows a short time.
@@ -416,7 +416,7 @@ function saveChat(record: FakeRecord, chat: FakeChat, now: number): void {
     row: {
       ...{ id: chat.id, project_id: chat.project, folder: `${homeFolder}/${chat.project ?? "notes"}`, title: chat.title, title_by_user: null },
       ...{ origin: chat.origin ?? "jdesk", archived_at: null, last_error: null, last_activity_at: now - chat.age, seen_change: 0 },
-      ...{ state: chat.state ?? "idle", agent, mode: agent === null ? null : (modes[agent][0]?.value ?? null) },
+      ...{ state: chat.state ?? "idle", agent, ...firstChoices(agent ?? "claude") },
       ...{ queue, queue_held: isIdle && queue.length > 0, activity: chat.activity ?? null, turn_started_at: isIdle ? null : now - 42_000 },
     },
   });
