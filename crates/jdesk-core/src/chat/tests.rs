@@ -191,6 +191,14 @@ fn late_turn_ended() -> Event {
     }
 }
 
+fn cancel_turn(id: &str) -> Event {
+    Event::CancelAsked(CancelTarget::Turn(id.to_string()))
+}
+
+fn cancel_background_work() -> Event {
+    Event::CancelAsked(CancelTarget::BackgroundWork)
+}
+
 fn chosen() -> Answer {
     Answer::Chosen {
         option_id: "allow".to_string(),
@@ -940,7 +948,7 @@ fn tick_when_a_tool_call_runs_long() {
 
 #[test]
 fn cancel_asked_while_running() {
-    let step = take(&with_request(running()), Event::CancelAsked, 6);
+    let step = take(&with_request(running()), cancel_turn("turn"), 6);
     assert_eq!(actions(&step), [cancel_answer(7), Effect::SendCancel]);
     assert_eq!(
         changes(&step),
@@ -962,23 +970,30 @@ fn cancel_asked_while_idle_with_a_busy_scope() {
         scope_busy: true,
         ..idle()
     };
-    let step = take(&state, Event::CancelAsked, 1);
+    let step = take(&state, cancel_background_work(), 1);
     assert_cleaned_up(&step);
     assert_eq!(actions(&step), [Effect::EndScope]);
 }
 
 #[test]
-fn cancel_asked_in_any_other_case() {
-    for state in [
-        ChatState::asleep(Vec::new()),
-        starting(),
-        idle(),
-        stopping(CancelStep::CancelSent),
+fn cancel_asked_for_work_that_has_ended() {
+    let busy = ChatState {
+        scope_busy: true,
+        ..idle()
+    };
+    let mut running_and_busy = running();
+    running_and_busy.scope_busy = true;
+    for (state, event) in [
+        // The turn ended just before the cancel came, and a prompt from the queue followed it.
+        (running(), cancel_turn("turn before")),
+        (busy, cancel_turn("turn before")),
+        (running_and_busy, cancel_background_work()),
+        (idle(), cancel_background_work()),
+        (ChatState::asleep(Vec::new()), cancel_turn("turn")),
+        (starting(), cancel_background_work()),
+        (stopping(CancelStep::CancelSent), cancel_turn("turn")),
     ] {
-        assert_eq!(
-            refused(&state, Event::CancelAsked),
-            Refused::NothingToCancel
-        );
+        assert_eq!(refused(&state, event), Refused::NothingToCancel);
     }
 }
 
@@ -1042,14 +1057,22 @@ fn any_event() -> impl Strategy<Value = Event> {
         2 => Just(Event::LateTurnEnded { process, line: line() }),
         3 => "[a-z]{3}".prop_map(|prompt_id| Event::PromptSubmitted { prompt_id }),
         1 => Just(Event::QueueReleased),
-        2 => Just(Event::CancelAsked),
+        2 => prop_oneof![Just(cancel_background_work()), Just(cancel_turn(""))],
         2 => (0i64..4).prop_map(|number| answered(&LinePlace { number, ..line() }.row_id(Table::Approval))),
     ]
 }
 
-fn from_process(event: Event, number: u32) -> Event {
+/// The event as it comes from the chat's process with this number, with a cancel aimed at the open turn.
+fn aimed_at(state: &ChatState, event: Event, number: u32) -> Event {
     let mut event = event;
     match &mut event {
+        Event::CancelAsked(CancelTarget::Turn(id)) => {
+            *id = state
+                .turn
+                .as_ref()
+                .map(|turn| turn.id.clone())
+                .unwrap_or_default();
+        }
         Event::ScopeBusyChanged { process, .. }
         | Event::AgentReady { process }
         | Event::AgentFailed { process, .. }
@@ -1081,7 +1104,7 @@ proptest! {
             now.steady.0 += passed;
             now.wall.0 += passed + jump;
             let process = if is_newest_process { state.process } else { state.process.wrapping_sub(1) };
-            let Ok(step) = step(&state, from_process(event, process), now, &limits) else {
+            let Ok(step) = step(&state, aimed_at(&state, event, process), now, &limits) else {
                 continue;
             };
 

@@ -93,7 +93,9 @@ The turn's end or the agent's exit stops the steps early. The turn's row keeps t
 
 A late turn of an agent that sends no end mark has nothing to report its end. After the first 10 s it is closed as cancelled, unless a tool call still runs.
 
-A cancel with no turn open is taken only when the scope is busy. It ends the scope, and with it the background command and the agent.
+A cancel names what it is for: a turn by its ID, or the work left in the background. It is refused when that no longer runs, because the chat may have moved on to a waiting prompt.
+
+A cancel of background work is taken only when no turn is open and the scope is busy. It ends the scope, and with it the background command and the agent.
 
 ## Time
 

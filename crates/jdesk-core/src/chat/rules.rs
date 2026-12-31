@@ -3,8 +3,8 @@ use std::mem::discriminant;
 use std::time::Duration;
 
 use super::{
-    Alert, ChatState, Clocks, Effect, Event, Limits, OpenRequest, Phase, Refused, StartOptions,
-    SteadyTime, Step, ToolRun, TurnState,
+    Alert, CancelTarget, ChatState, Clocks, Effect, Event, Limits, OpenRequest, Phase, Refused,
+    StartOptions, SteadyTime, Step, ToolRun, TurnState,
 };
 use crate::change::{
     Answer, Change, NewRequest, PromptEnd, ToolCallChange, TurnClose, UsageChange, Write,
@@ -87,7 +87,7 @@ impl Chat<'_> {
                 self.state.queue_held = false;
                 self.send_next_prompt();
             }
-            Event::CancelAsked => self.cancel_asked()?,
+            Event::CancelAsked(target) => self.cancel_asked(&target)?,
             Event::RequestAnswered { row_id, answer } => self.request_answered(row_id, answer)?,
         }
         Ok(())
@@ -467,21 +467,25 @@ impl Chat<'_> {
         }
     }
 
-    fn cancel_asked(&mut self) -> Result<(), Refused> {
-        match self.state.phase {
-            Phase::Running => {
+    fn cancel_asked(&mut self, target: &CancelTarget) -> Result<(), Refused> {
+        match (&self.state.phase, target) {
+            (Phase::Running, CancelTarget::Turn(id)) if self.is_open_turn(id) => {
                 let changes = self.cancel_open_requests();
                 self.write(None, changes);
                 self.effects.push(Effect::SendCancel);
                 self.stop(CancelStep::CancelSent);
                 Ok(())
             }
-            Phase::Idle if self.state.scope_busy => {
+            (Phase::Idle, CancelTarget::BackgroundWork) if self.state.scope_busy => {
                 self.clean_up();
                 Ok(())
             }
             _ => Err(Refused::NothingToCancel),
         }
+    }
+
+    fn is_open_turn(&self, id: &str) -> bool {
+        self.state.turn.as_ref().is_some_and(|turn| turn.id == id)
     }
 
     fn stop(&mut self, step: CancelStep) {

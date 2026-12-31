@@ -192,11 +192,20 @@ pub enum Event {
         prompt_id: String,
     },
     QueueReleased,
-    CancelAsked,
+    /// Names what to cancel, because the chat may have moved on to other work by the time this comes.
+    CancelAsked(CancelTarget),
     RequestAnswered {
         row_id: String,
         answer: Answer,
     },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub enum CancelTarget {
+    /// The open turn, by its ID.
+    Turn(String),
+    /// What still runs in the chat's scope with no turn open.
+    BackgroundWork,
 }
 
 impl Event {
@@ -216,7 +225,7 @@ impl Event {
             | Event::Tick
             | Event::PromptSubmitted { .. }
             | Event::QueueReleased
-            | Event::CancelAsked
+            | Event::CancelAsked(_)
             | Event::RequestAnswered { .. } => None,
         }
     }
@@ -279,7 +288,7 @@ pub enum Refused {
     AlreadyAwake,
     #[error("the chat is not idle")]
     NotIdle,
-    #[error("the chat has nothing to cancel")]
+    #[error("the work to cancel no longer runs")]
     NothingToCancel,
     #[error("the request no longer waits for an answer")]
     RequestNotOpen,

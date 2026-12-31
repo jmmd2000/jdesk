@@ -334,7 +334,8 @@ mod tests {
 
     use jdesk_core::agent::{AgentCommand, StandardAgent, read_line};
     use jdesk_core::chat::{
-        ChatState, Clocks, Effect, Event, Limits, Phase, StartOptions, SteadyTime, WallTime, step,
+        CancelTarget, ChatState, Clocks, Effect, Event, Limits, Phase, StartOptions, SteadyTime,
+        WallTime, step,
     };
     use jdesk_core::line::{LinePlace, RawLine, SentRequests};
     use jdesk_core::record::{Agent, Message, ToolCall, TurnStatus};
@@ -869,7 +870,13 @@ mod tests {
                         let row_id = run.state.open_requests.keys().next().cloned().unwrap_or_default();
                         run.take(Event::RequestAnswered { row_id, answer: jdesk_core::change::Answer::Cancelled });
                     }
-                    Action::Cancel => run.take(Event::CancelAsked),
+                    Action::Cancel => {
+                        let target = match &run.state.turn {
+                            Some(turn) => CancelTarget::Turn(turn.id.clone()),
+                            None => CancelTarget::BackgroundWork,
+                        };
+                        run.take(Event::CancelAsked(target));
+                    }
                     Action::Sleep => run.take(Event::SleepAsked),
                     Action::Release => run.take(Event::QueueReleased),
                     Action::Exit => run.take(Event::AgentExited { process, code: None }),
