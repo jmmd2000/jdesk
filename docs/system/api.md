@@ -38,6 +38,7 @@ The first message must be `hello`. After an error to it, the helper closes the s
 | `chats.list`           | `after`, `limit`, both optional                                                                          | `change`, `rows`, `next`                                |
 | `chat.history`         | `chat_id`, and optional `before`, `limit`                                                                | `change`, `rows`, `before`                              |
 | `chat.changes`         | `chat_id`                                                                                                | `change`, `rows`                                        |
+| `chat.subagents`       | `chat_id`                                                                                                | `change`, `rows`                                        |
 | `chat.artefacts`       | `chat_id`                                                                                                | `change`, `rows`                                        |
 | `artefacts.list`       | `after`, `limit`, both optional                                                                          | `change`, `rows`, `next`                                |
 | `artefact.open`        | `artefact_id`, `position`                                                                                | `address`                                               |
@@ -80,6 +81,8 @@ The first message must be `hello`. After an error to it, the helper closes the s
 `chat.history` gives a chat's messages, tool calls, approvals and questions, newest first. After them in `rows` come the turns they belong to, with their segments, subagents and usage. A turn that spans two pages comes with both.
 
 `chat.changes` gives every tool call that changed a file, with their turns and the chat's segments. A call that failed or was refused changed nothing.
+
+`chat.subagents` gives every subagent of a chat, however old, with the turns that started a subagent or a chat, and the chat's segments. What a subagent said and did comes with `chat.history`. Until then `prompt_start` and `answer_start` on its row, and `prompt_start` on its turn's row, say how each text begins, with 300 characters at most.
 
 `chat.artefacts` and `artefacts.list` give artefacts with all their versions. The first gives those of one chat, and the second those of every chat in pages, the one found last first.
 

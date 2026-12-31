@@ -5,6 +5,9 @@ use rusqlite::{Connection, OptionalExtension, TransactionBehavior};
 
 use crate::{DataFolder, StopSign, StoreError, backup};
 
+/// How long slow work waits for its turn to write.
+const UPKEEP_WAIT: Duration = Duration::from_secs(30);
+
 /// Each entry takes the schema from one version to the next. Never change or remove one: add another.
 const MIGRATIONS: &[&str] = &[
     include_str!("migrations/0001_meta.sql"),
@@ -28,6 +31,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("migrations/0019_deleted.sql"),
     include_str!("migrations/0020_standing_question.sql"),
     include_str!("migrations/0021_note.sql"),
+    include_str!("migrations/0022_message_owner.sql"),
 ];
 
 /// A single value the helper keeps about itself, in the `meta` table.
@@ -77,6 +81,8 @@ impl Database {
     /// is given, every query on it fails.
     pub fn open_for_upkeep(folder: &DataFolder, stop: &StopSign) -> Result<Database, StoreError> {
         let mut database = Database::open(folder)?;
+        // Chats that write without a pause leave it few chances, and it has the time.
+        database.connection.busy_timeout(UPKEEP_WAIT)?;
         stop.watch(&mut database.connection)?;
         Ok(database)
     }

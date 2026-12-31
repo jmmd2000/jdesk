@@ -23,6 +23,7 @@ fn main() {
     print_method::<ChatsListParams>(&config);
     print_method::<ChatHistoryParams>(&config);
     print_method::<ChatChangesParams>(&config);
+    print_method::<ChatSubagentsParams>(&config);
     print_method::<ChatArtefactsParams>(&config);
     print_method::<ArtefactsListParams>(&config);
     print_method::<ArtefactOpenParams>(&config);
@@ -61,6 +62,7 @@ fn main() {
     print_type::<ChatHistoryReply>(&config);
     print_type::<ChatChangesParams>(&config);
     print_type::<ChatRowsReply>(&config);
+    print_type::<ChatSubagentsParams>(&config);
     print_type::<ChatArtefactsParams>(&config);
     print_type::<ArtefactsListParams>(&config);
     print_type::<ArtefactsListReply>(&config);

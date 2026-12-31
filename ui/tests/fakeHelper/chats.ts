@@ -481,10 +481,13 @@ function saveSubagent(record: FakeRecord, place: TurnPlace, subagent: FakeSubage
   }
   const isRunning = seconds === undefined;
   const start = startedAt + after * 1000;
+  const prompt = subagent.steps.flatMap(step => ("prompt" in step ? step.prompt : []))[0];
+  const answer = subagent.steps.flatMap(step => ("reply" in step ? step.reply : [])).at(-1);
   record.save({
     table: "subagent",
     row: {
       ...{ id, chat_id: chatID, turn_id: turnID, position, agent_tool_id: agentToolID, parent_subagent_id: parentID, title, kind, model, effort: null },
+      ...{ prompt_start: prompt ?? null, answer_start: isRunning ? null : (answer ?? null) },
       ...{ state: isRunning ? "running" : "idle", stop_reason: isRunning ? null : stopReason, started_at: start, ended_at: isRunning ? null : start + seconds * 1000 },
     },
   });

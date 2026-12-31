@@ -93,7 +93,7 @@ A chat, a segment, a project, an artefact and a version get a random UUID.
 
 Fixed sets of values, such as a turn's `status`, are checked when a row is written. The `kind` and `status` of a tool call and the `state` of a subagent are kept as the agent sent them. The helper adds two values of its own: `cut_short`, for a call or a subagent whose agent stopped first, and `cancelled`, for a call that still ran when its turn was cancelled.
 
-Some fields of a row are read from other tables with it: `chat.agent`, `chat.queue`, `chat.turn_started_at`, `subagent_title` in `tool_call`, `approval` and `question`, and `subagent.parent_subagent_id`, `subagent.model` and `subagent.effort`, which come from the `extra` of the subagent.
+Some fields of a row are read from other tables with it: `chat.agent`, `chat.queue`, `chat.turn_started_at`, `subagent_title` in `tool_call`, `approval` and `question`, and `subagent.parent_subagent_id`, `subagent.model` and `subagent.effort`, which come from the `extra` of the subagent. `position`, `prompt_start` and `answer_start` of a subagent and `prompt_start` of a turn come from the messages and calls. The recorder writes a subagent's row again when a message of it ends, so a client gets them.
 
 `chat.activity` is one line on what the chat does or did last: the title of the newest tool call, or the first line of the newest reply. A subagent's work does not show there, and neither does a note.
 
@@ -203,19 +203,20 @@ A page is cut at a position or at a change number, never between two rows that s
 
 ## Indexes
 
-| Index                                                                   | Serves                                      |
-| ----------------------------------------------------------------------- | ------------------------------------------- |
-| `<table>_by_change`                                                     | `changes.since`                             |
-| `<table>_by_position`                                                   | `chat.history`, on the four thread tables   |
-| `chat_by_activity`                                                      | `chats.list`                                |
-| `segment_by_chat`, `turn_by_segment`, `note_by_chat`                    | The newest segment, turn and note of a chat |
-| `approval_open`, `question_open`                                        | The requests that wait for an answer        |
-| `subagent_by_turn`, `usage_by_turn`                                     | The parts of a turn                         |
-| `queued_prompt_by_position`                                             | A chat's queue                              |
-| `project_by_remote`, `project_by_path`                                  | The project of a repo. Each allows one      |
-| `artefact_by_path`, `artefact_version_by_position`                      | A file's newest version. Each allows one    |
-| `artefact_version_by_change`                                            | `artefacts.list`                            |
-| `turn_running`, `message_open`, `tool_call_running`, `subagent_running` | The rows to mark as cut short               |
+| Index                                                                                                                        | Serves                                                              |
+| ---------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| `<table>_by_change`                                                                                                          | `changes.since`                                                     |
+| `<table>_by_position`                                                                                                        | `chat.history`, on the four thread tables                           |
+| `chat_by_activity`                                                                                                           | `chats.list`                                                        |
+| `segment_by_chat`, `turn_by_segment`, `note_by_chat`                                                                         | The newest segment, turn and note of a chat                         |
+| `approval_open`, `question_open`                                                                                             | The requests that wait for an answer                                |
+| `subagent_by_turn`, `usage_by_turn`                                                                                          | The parts of a turn                                                 |
+| `message_by_turn`, `message_by_subagent`, `tool_call_by_turn`, `tool_call_by_subagent`, `subagent_by_chat`, `chat_by_parent` | `chat.subagents`, and the fields of a row that come from other rows |
+| `queued_prompt_by_position`                                                                                                  | A chat's queue                                                      |
+| `project_by_remote`, `project_by_path`                                                                                       | The project of a repo. Each allows one                              |
+| `artefact_by_path`, `artefact_version_by_position`                                                                           | A file's newest version. Each allows one                            |
+| `artefact_version_by_change`                                                                                                 | `artefacts.list`                                                    |
+| `turn_running`, `message_open`, `tool_call_running`, `subagent_running`                                                      | The rows to mark as cut short                                       |
 
 ## Migrations
 
@@ -244,3 +245,4 @@ A page is cut at a position or at a change number, never between two rows that s
 | `0019_deleted.sql`            | `deleted_chat` and `deleted_session`. Puts archived chats in `chat_by_activity`         |
 | `0020_standing_question.sql`  | Lets `question.request_id` be null                                                      |
 | `0021_note.sql`               | `note` and `segment.handover_text`                                                      |
+| `0022_message_owner.sql`      | Indexes for the messages and calls of a turn or a subagent                              |

@@ -27,7 +27,6 @@ import {
  * names them in its reply to `hello`.
  */
 export interface PlannedParams {
-  "chat.subagents": { chat_id: string };
   "outside.refresh": Record<never, never>;
   "outside.read": { id: string };
   "outside.follow": { chat_id: string | null };

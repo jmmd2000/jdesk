@@ -20,7 +20,7 @@ type ResultOf<Name extends MethodName> = Name extends keyof Methods ? Methods[Na
 type Handlers<Name extends MethodName> = { [Method in Name]: (params: ParamsOf<Method>) => ResultOf<Method> | Promise<ResultOf<Method>> };
 
 /** The methods of the parts beside a chat's turns. */
-type PartMethod = keyof PlannedParams | "chat.rename" | "chat.archive" | "chat.delete" | "note.write" | "search.find" | "chat.previewHandover" | "chat.handover";
+type PartMethod = keyof PlannedParams | "chat.rename" | "chat.archive" | "chat.delete" | "note.write" | "search.find" | "chat.subagents" | "chat.previewHandover" | "chat.handover";
 
 const done = {};
 const runID = randomUUID();
@@ -177,7 +177,7 @@ function builtMethods(record: FakeRecord, turns: FakeTurns, artefactServer: Arte
 function partMethods(record: FakeRecord, turns: FakeTurns, tellGone: (chatID: string) => void): Handlers<PartMethod> {
   const outside = new FakeOutside(record, checkTrust);
   return {
-    "chat.subagents": ({ chat_id: chatID }) => ({ change: record.change, rows: record.chatSubagents(record.findChat(chatID).id) }),
+    "chat.subagents": ({ chat_id: chatID }) => ({ change: record.change, rows: asHelperRows(record.listSubagents(record.findChat(chatID).id)) }),
     "chat.previewHandover": ({ chat_id: chatID }) => previewHandover(record, chatID),
     "chat.handover": ({ chat_id: chatID, agent, model, preview_id: previewID }) => {
       handOver(record, chatID, { agent, model, previewID });

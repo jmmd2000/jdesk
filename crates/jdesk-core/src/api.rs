@@ -22,11 +22,12 @@ pub trait Method {
 }
 
 /// Every method that the helper answers. One that is not in the list is an unknown one.
-pub const METHODS: [&str; 32] = [
+pub const METHODS: [&str; 33] = [
     HelloParams::NAME,
     ChatsListParams::NAME,
     ChatHistoryParams::NAME,
     ChatChangesParams::NAME,
+    ChatSubagentsParams::NAME,
     ChatArtefactsParams::NAME,
     ArtefactsListParams::NAME,
     ArtefactOpenParams::NAME,
@@ -324,6 +325,20 @@ pub struct ChatRowsReply {
 /// It gets the tool calls that changed a file, with their turns and the chat's segments.
 impl Method for ChatChangesParams {
     const NAME: &'static str = "chat.changes";
+    type Reply = ChatRowsReply;
+}
+
+/// Asks for every subagent of a chat, however old.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct ChatSubagentsParams {
+    pub chat_id: String,
+}
+
+/// It gets the subagents, the turns that started a subagent or a chat, and the chat's segments. What a subagent said and
+/// did is in `chat.history`.
+impl Method for ChatSubagentsParams {
+    const NAME: &'static str = "chat.subagents";
     type Reply = ChatRowsReply;
 }
 

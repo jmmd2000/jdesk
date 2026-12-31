@@ -7,10 +7,10 @@ use axum::extract::ws::{CloseFrame, Message, WebSocket, close_code};
 use jdesk_core::api::{
     API_VERSION, ArtefactOpenParams, ArtefactSetScriptsParams, ArtefactsListParams,
     ChangesSinceParams, ChatArtefactsParams, ChatChangesParams, ChatHistoryParams,
-    ChatHistoryReply, ChatsListParams, Done, ErrorBody, ErrorCode, ErrorData, ErrorMessage,
-    HelloParams, HelloReply, HelperEvent, HelperMessage, LayoutGetParams, LayoutGetReply,
-    LayoutSetParams, METHODS, Method, Protocol, ReplyMessage, RequestID, RequestMessage,
-    SearchFindParams, UsageGetParams, UsageGetReply,
+    ChatHistoryReply, ChatSubagentsParams, ChatsListParams, Done, ErrorBody, ErrorCode, ErrorData,
+    ErrorMessage, HelloParams, HelloReply, HelperEvent, HelperMessage, LayoutGetParams,
+    LayoutGetReply, LayoutSetParams, METHODS, Method, Protocol, ReplyMessage, RequestID,
+    RequestMessage, SearchFindParams, UsageGetParams, UsageGetReply,
 };
 use jdesk_core::record::{Layout, Patch, Table};
 use jdesk_store::ListPlace;
@@ -207,6 +207,14 @@ async fn call(
                 .read(move |reader| reader.chat_changes(&chat_id));
             let changes = read.await.map_err(|error| failed(api, &error))?;
             result::<ChatChangesParams>(api, &changes.ok_or_else(unknown_chat)?)
+        }
+        ChatSubagentsParams::NAME => {
+            let ChatSubagentsParams { chat_id } = params(request)?;
+            let read = api
+                .readers
+                .read(move |reader| reader.chat_subagents(&chat_id));
+            let subagents = read.await.map_err(|error| failed(api, &error))?;
+            result::<ChatSubagentsParams>(api, &subagents.ok_or_else(unknown_chat)?)
         }
         ChatArtefactsParams::NAME
         | ArtefactsListParams::NAME

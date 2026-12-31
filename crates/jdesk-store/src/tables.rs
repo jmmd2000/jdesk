@@ -273,7 +273,36 @@ fn read_columns(table: Table) -> &'static [ReadColumn] {
             Text,
             "(SELECT title FROM subagent WHERE id = tool_call.subagent_id)",
         )],
+        Table::Turn => &[(
+            "prompt_start",
+            Text,
+            "(SELECT substr(text, 1, 300) FROM message
+              WHERE turn_id = turn.id AND role = 'user' AND subagent_id IS NULL ORDER BY position LIMIT 1)",
+        )],
         Table::Subagent => &[
+            (
+                "position",
+                Integer,
+                "COALESCE(
+                   (SELECT MIN(position) FROM tool_call
+                    WHERE turn_id = subagent.turn_id AND agent_tool_id = subagent.agent_tool_id),
+                   (SELECT MIN(position) FROM message WHERE subagent_id = subagent.id),
+                   (SELECT MIN(position) FROM tool_call WHERE subagent_id = subagent.id),
+                   (SELECT MIN(position) FROM message WHERE turn_id = subagent.turn_id))",
+            ),
+            // The prompt is the first message, and the answer is the last one.
+            (
+                "prompt_start",
+                Text,
+                "(SELECT CASE role WHEN 'user' THEN substr(text, 1, 300) END FROM message
+                  WHERE subagent_id = subagent.id ORDER BY position LIMIT 1)",
+            ),
+            (
+                "answer_start",
+                Text,
+                "(SELECT CASE WHEN role = 'agent' AND subagent.state != 'running' THEN substr(text, 1, 300) END
+                  FROM message WHERE subagent_id = subagent.id ORDER BY position DESC LIMIT 1)",
+            ),
             (
                 "parent_subagent_id",
                 Text,

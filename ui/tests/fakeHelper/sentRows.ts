@@ -1,10 +1,10 @@
 import type { Row } from "../../src/lib/generated/api.ts";
-import type { NoteRow, OutsideSessionRow, TableRow } from "../../src/lib/messages/rows.ts";
+import type { OutsideSessionRow, TableRow } from "../../src/lib/messages/rows.ts";
 
 // The rows as the helper sends them. A made-up row has the columns that the interface reads, and the rest are filled in here.
 
-/** A row of any table. The last two tables are not in the helper yet. */
-export type SentRow = Row | { table: "note"; row: NoteRow } | { table: "outside_session"; row: OutsideSessionRow };
+/** A row of any table. The last table is not in the helper yet. */
+export type SentRow = Row | { table: "outside_session"; row: OutsideSessionRow };
 
 /** The helper's types leave out the tables it doesn't have yet. */
 export function asHelperRows(rows: SentRow[]): Row[] {
@@ -17,7 +17,7 @@ const segmentColumns = {
   ...{ session_id: null, adapter_version: null, engine_version: null, next_line: 1, handover_pending: false, read_cursor: null, ended_at: null },
   ...noExtra,
 };
-const turnColumns = { position: 1, slept: false, stop_reason: null, cancel_step: null, plan: null, ended_at: null, ...noExtra };
+const turnColumns = { position: 1, slept: false, stop_reason: null, cancel_step: null, plan: null, ended_at: null, prompt_start: null, ...noExtra };
 const messageColumns = { agent_message_id: null, text_bytes: null, content_hash: null, ...noExtra };
 const toolCallColumns = { input_preview: null, input_hash: null, output_preview: null, output_hash: null, attachments: [], ...noExtra };
 const requestColumns = { request_id: 1, subagent_id: null, ...noExtra };
@@ -33,8 +33,7 @@ export function completeRow(entry: TableRow): SentRow {
     case "segment":
       return { table: "segment", row: { ...segmentColumns, ...entry.row, commands: entry.row.commands?.map(command => ({ ...command, input: command.input ?? null })) ?? null } };
     case "turn":
-      // The helper has no turns that write a note yet.
-      return { table: "turn", row: { ...turnColumns, ...entry.row, kind: entry.row.kind as "prompt" | "late" } };
+      return { table: "turn", row: { ...turnColumns, ...entry.row } };
     case "message":
       return { table: "message", row: { ...messageColumns, ...entry.row } };
     case "tool_call":

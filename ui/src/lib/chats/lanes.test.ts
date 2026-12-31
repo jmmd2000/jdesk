@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import type { MessageRow, SubagentRow, ToolCallRow } from "$lib/messages/rows";
 import { childChat } from "$lib/messages/testRows";
-import { findAnswer, groupByPrompt, laneEntries, laneWork, subagentLine, subagentStatus, turnLanes } from "./lanes";
+import { findAnswer, groupByPrompt, laneEntries, laneWork, subagentLine, subagentStatus, subagentTitle, turnLanes } from "./lanes";
 
 function message(id: string, position: number, columns: Partial<MessageRow> = {}): MessageRow {
   return { id, change: 1, turn_id: "turn", chat_id: "chat", position, role: "agent", subagent_id: null, text: id, attachments: [], final: true, ...columns };
@@ -18,7 +18,7 @@ function toolCall(id: string, position: number, columns: Partial<ToolCallRow> = 
 function subagent(id: string, columns: Partial<SubagentRow> = {}): SubagentRow {
   return {
     ...{ id, change: 1, chat_id: "chat", turn_id: "turn", agent_tool_id: null, parent_subagent_id: null, title: id, kind: null },
-    ...{ state: "idle", stop_reason: null, model: null, effort: null, position: null, started_at: 0, ended_at: 1 },
+    ...{ state: "idle", stop_reason: null, model: null, effort: null, position: null, prompt_start: null, answer_start: null, started_at: 0, ended_at: 1 },
     ...columns,
   };
 }
@@ -86,4 +86,12 @@ test("a lane's line tells what it does now, then what it answered or did", () =>
   expect(line({}, [prompt], [toolCall("a", 2)])).toBe("Read 1 file");
   expect(line({}, [prompt])).toBe("Count all plants.");
   expect(line({ title: null }, [prompt])).toBe("");
+});
+
+test("a subagent whose messages are not loaded is named and described by its row", () => {
+  const nothing = laneWork([], [], true);
+  const row = subagent("a", { title: null, kind: "Explore", prompt_start: "# Count the *plants*\nAll", answer_start: "```\nx\n```\n**12** plants" });
+  expect(subagentTitle(row, nothing)).toBe("Count the *plants*");
+  expect(subagentLine(row, nothing)).toBe("x");
+  expect(subagentLine(subagent("b", { prompt_start: "Count them." }), nothing)).toBe("Count them.");
 });

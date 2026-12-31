@@ -177,8 +177,7 @@ export type ToolCallRow = z.infer<typeof toolCallRow>;
  * - `agent_tool_id`: the agent's own ID of the call that started it, when there is one.
  * - `state` and `stop_reason`: as sent. An idle one with no reason, or with `end_turn`, is done.
  * - `position`: where it started in the chat.
- *
- * A helper that doesn't list the subagents of a whole chat leaves out `position`.
+ * - `prompt_start` and `answer_start`: how what it was asked and its answer begin, for a subagent whose messages are not loaded.
  */
 const subagentRow = rowColumns.extend({
   chat_id: z.string(),
@@ -191,7 +190,9 @@ const subagentRow = rowColumns.extend({
   effort: z.string().nullable(),
   state: z.string(),
   stop_reason: z.string().nullable(),
-  position: z.number().int().nullable().default(null),
+  position: z.number().int().nullable(),
+  prompt_start: z.string().nullable(),
+  answer_start: z.string().nullable(),
   started_at: z.number(),
   ended_at: z.number().nullable(),
 });

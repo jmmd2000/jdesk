@@ -289,6 +289,31 @@ impl Reader {
         })
     }
 
+    /// Every subagent of a chat, with the turns that started one or started a chat, and the chat's segments. `None` when there
+    /// is no such chat.
+    pub fn chat_subagents(&mut self, chat_id: &str) -> Result<Option<ChatRowsReply>, StoreError> {
+        let snapshot = self.connection.transaction()?;
+        if read_rows(&snapshot, Table::Chat, "WHERE id = ?1", [chat_id])?.is_empty() {
+            return Ok(None);
+        }
+        let mut rows = Vec::new();
+        for (table, rest) in [
+            (Table::Segment, "WHERE chat_id = ?1 ORDER BY position"),
+            (
+                Table::Turn,
+                "WHERE id IN (SELECT turn_id FROM subagent WHERE chat_id = ?1
+                   UNION SELECT parent_turn_id FROM chat WHERE parent_chat_id = ?1)",
+            ),
+            (Table::Subagent, "WHERE chat_id = ?1 ORDER BY rowid"),
+        ] {
+            rows.extend(read_rows(&snapshot, table, rest, [chat_id])?);
+        }
+        Ok(Some(ChatRowsReply {
+            change: change_number(&snapshot)?,
+            rows,
+        }))
+    }
+
     /// What a chat that is about to wake has to know of its own past. `None` when there is no such chat.
     pub fn resume_point(&mut self, chat_id: &str) -> Result<Option<ResumePoint>, StoreError> {
         let snapshot = self.connection.transaction()?;
@@ -816,6 +841,98 @@ mod tests {
                 ("outer".to_string(), None, Some("opus".to_string())),
             ]
         );
+    }
+
+    /// The columns of a subagent that are read from other rows.
+    fn shown_of_subagents(rows: &[Row]) -> Vec<(&str, i64, Option<&str>, Option<&str>)> {
+        let shown = rows.iter().filter_map(|row| match row {
+            Row::Subagent(row) => Some((
+                row.id.as_str(),
+                row.position.unwrap(),
+                row.prompt_start.as_deref(),
+                row.answer_start.as_deref(),
+            )),
+            _ => None,
+        });
+        shown.collect()
+    }
+
+    #[test]
+    fn every_subagent_comes_with_its_place_and_how_its_prompt_and_answer_start() {
+        let said = |id: &str, turn_id: &str, position: i64, fields: Value| {
+            [
+                message(id, "one", turn_id, position),
+                patch(Table::Message, id, fields),
+            ]
+        };
+        let subagent = |id: &str, turn_id: &str, state: &str, call: Value| {
+            let fields = json!({ "chat_id": "one", "turn_id": turn_id, "agent_tool_id": call, "state": state, "started_at": 1 });
+            patch(Table::Subagent, id, fields)
+        };
+        let of = |id: &str, role: &str, text: &str| json!({ "subagent_id": id, "role": role, "text": text });
+        let long = "é".repeat(301);
+        let mut rows = vec![
+            chat("one", 1),
+            segment("s", "one", 1),
+            turn("t1", "s", 1),
+            turn("t2", "s", 2),
+            turn("t3", "s", 3),
+        ];
+        rows.extend(said("p1", "t1", 1, json!({ "role": "user", "text": long })));
+        rows.extend(said("p2", "t2", 10, json!({ "role": "user" })));
+        rows.extend([
+            // Its call has the place, and it says what it was asked and what it found.
+            subagent("called", "t1", "idle", json!("launch")),
+            tool_call("launch", "one", "t1", 2),
+            patch(
+                Table::ToolCall,
+                "launch",
+                json!({ "agent_tool_id": "launch" }),
+            ),
+            // It names no call.
+            subagent("alone", "t1", "running", Value::Null),
+            // Nothing is said of what it was asked.
+            subagent("silent", "t1", "idle", Value::Null),
+            tool_call("its-call", "one", "t1", 8),
+            patch(
+                Table::ToolCall,
+                "its-call",
+                json!({ "subagent_id": "silent" }),
+            ),
+        ]);
+        rows.extend(said("a", "t1", 3, of("called", "user", "Count them")));
+        rows.extend(said("b", "t1", 4, of("called", "agent", "I start")));
+        rows.extend(said("c", "t1", 5, of("called", "agent", "Twelve")));
+        rows.extend(said("d", "t1", 6, of("alone", "user", "Label them")));
+        rows.extend(said("e", "t1", 7, of("alone", "agent", "I start")));
+        // A chat that the third turn started.
+        rows.push(chat("child", 2));
+        let started_by = json!({ "parent_chat_id": "one", "parent_turn_id": "t3" });
+        rows.push(patch(Table::Chat, "child", started_by));
+        let (_parent, _database, mut reader) = store_with(&rows);
+
+        let reply = reader.chat_subagents("one").unwrap().unwrap();
+        assert_eq!(
+            shown_of_subagents(&reply.rows),
+            [
+                ("called", 2, Some("Count them"), Some("Twelve")),
+                ("alone", 6, Some("Label them"), None),
+                ("silent", 8, None, None),
+            ]
+        );
+        let turns: Vec<(&str, Option<usize>)> = reply
+            .rows
+            .iter()
+            .filter_map(|row| match row {
+                Row::Turn(row) => {
+                    let start = row.prompt_start.as_ref();
+                    Some((row.id.as_str(), start.map(|text| text.chars().count())))
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(turns, [("t1", Some(300)), ("t3", None)]);
+        assert_eq!(reader.chat_subagents("none").unwrap(), None);
     }
 
     #[test]

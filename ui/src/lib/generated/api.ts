@@ -9,6 +9,7 @@ export interface Methods {
   "chats.list": { params: ChatsListParams; result: ChatsListReply };
   "chat.history": { params: ChatHistoryParams; result: ChatHistoryReply };
   "chat.changes": { params: ChatChangesParams; result: ChatRowsReply };
+  "chat.subagents": { params: ChatSubagentsParams; result: ChatRowsReply };
   "chat.artefacts": { params: ChatArtefactsParams; result: ChatRowsReply };
   "artefacts.list": { params: ArtefactsListParams; result: ArtefactsListReply };
   "artefact.open": { params: ArtefactOpenParams; result: ArtefactOpenReply };
@@ -111,6 +112,9 @@ export type ChatRowsReply = {
   change: number;
   rows: Array<Row>;
 };
+
+/** Asks for every subagent of a chat, however old. */
+export type ChatSubagentsParams = { chat_id: string };
 
 /** Asks for every artefact of a chat, with all its versions. */
 export type ChatArtefactsParams = { chat_id: string };
@@ -734,6 +738,8 @@ export type Turn = {
   plan: JsonValue | null;
   started_at: number;
   ended_at: number | null;
+  /** The start of what the user asked, 300 characters at most. Null for a turn with no prompt. */
+  prompt_start: string | null;
   change: number;
   extra: { [key in string]: JsonValue };
 };
@@ -845,6 +851,15 @@ export type Subagent = {
   /** As the agent gave it, such as `running` or `idle`. */
   state: string;
   stop_reason: string | null;
+  /**
+   * Where the subagent started in the chat's thread: at the call that started it, or else at the first thing it
+   * said or did.
+   */
+  position: number | null;
+  /** The start of what the subagent was asked, 300 characters at most. Null when its agent does not send it. */
+  prompt_start: string | null;
+  /** The start of its answer, in the same way. Null until it is done. */
+  answer_start: string | null;
   started_at: number;
   ended_at: number | null;
   change: number;

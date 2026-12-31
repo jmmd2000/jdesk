@@ -52,7 +52,8 @@ pub struct Recorder {
 struct OpenMessage {
     id: String,
     role: Role,
-    is_of_subagent: bool,
+    /// The row of the subagent that writes it.
+    subagent_id: Option<String>,
     agent_message_id: Option<String>,
     other_content: Vec<Value>,
     /// The first line that says something, as far as it has come.
@@ -389,7 +390,7 @@ impl Recorder {
         let open = OpenMessage {
             id,
             role: piece.role,
-            is_of_subagent: self.subagents.contains_key(&piece.session_id),
+            subagent_id: self.subagents.get(&piece.session_id).cloned(),
             agent_message_id: piece.agent_message_id.clone(),
             other_content: Vec::new(),
             first_line: FirstLine::default(),
@@ -409,9 +410,13 @@ impl Recorder {
         writes.push(RecordWrite::FinishMessage {
             message_id: message.id,
         });
+        if let Some(id) = &message.subagent_id {
+            // The subagent's row has the start of what it was asked and of its answer, so it is sent again.
+            writes.push(row(Table::Subagent, id, json!({})));
+            return;
+        }
         let line = message.first_line.text.trim();
-        let is_reply = message.role == Role::Agent && !message.is_of_subagent;
-        if is_reply && !self.is_writing_note && !line.is_empty() {
+        if message.role == Role::Agent && !self.is_writing_note && !line.is_empty() {
             writes.push(self.chat_row(json!({ "activity": line })));
         }
     }
@@ -959,6 +964,10 @@ mod tests {
         assert_eq!(fields(&child[0])["subagent_id"], "seg-2-subagent");
         assert_eq!(thread.add(reply()), [append(3)]);
         assert_eq!(thread.add(piece("child", Role::Agent, "m-9")), [append(4)]);
+        // The subagent's row is sent again once a message of it has ended.
+        let next = thread.add(piece("child", Role::Agent, "m-10"));
+        let again = row(Table::Subagent, "seg-2-subagent", json!({}));
+        assert_eq!(next[..2], [finish(4), again]);
     }
 
     #[test]

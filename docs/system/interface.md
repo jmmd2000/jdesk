@@ -283,7 +283,7 @@ A lane holds the work of one subagent. Closed, it has the subagent's title, mode
 - An approval or a question of a subagent is a card in the chat, with the subagent's title on it.
 - A turn with several lanes shows them as a map or as a list. `laneView` keeps the pick in the browser. Under 560 px there is only the list.
 - In the map each lane is a card, joined to the one that started it. `placeLanes` puts a lane one column after its parent, which `parent_subagent_id` names. The main agent has the first column. A card opens its lane under the map.
-- The Subagents panel lists every subagent of the open chat, with the same line as its lane. Of one from before the loaded pages it has no line. A link leads to the lane, and loads older pages until its turn is in.
+- The Subagents panel lists every subagent of the open chat, with the same line as its lane. Of one from before the loaded pages, `prompt_start` and `answer_start` on its row give the title and the line. A link leads to the lane, and loads older pages until its turn is in.
 
 ### Children in other agents
 

@@ -145,7 +145,12 @@ export class FakeRecord {
     return [...this.turnsAndSegments(chatID, calls), ...calls];
   }
 
-  chatSubagents(chatID: string): SentRow[] {
+  /** Every subagent of a chat, with its turn and the chat's segments. */
+  listSubagents(chatID: string): SentRow[] {
+    return this.turnsAndSegments(chatID, this.positionedRows(chatID));
+  }
+
+  private chatSubagents(chatID: string): SentRow[] {
     return [...this.rows.values()].filter(entry => entry.table === "subagent" && entry.row.chat_id === chatID);
   }
 

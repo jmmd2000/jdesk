@@ -352,6 +352,8 @@ pub struct Turn {
     pub plan: Option<Value>,
     pub started_at: i64,
     pub ended_at: Option<i64>,
+    /// The start of what the user asked, 300 characters at most. Null for a turn with no prompt.
+    pub prompt_start: Option<String>,
     pub change: i64,
     pub extra: Map<String, Value>,
 }
@@ -483,6 +485,13 @@ pub struct Subagent {
     /// As the agent gave it, such as `running` or `idle`.
     pub state: String,
     pub stop_reason: Option<String>,
+    /// Where the subagent started in the chat's thread: at the call that started it, or else at the first thing it
+    /// said or did.
+    pub position: Option<i64>,
+    /// The start of what the subagent was asked, 300 characters at most. Null when its agent does not send it.
+    pub prompt_start: Option<String>,
+    /// The start of its answer, in the same way. Null until it is done.
+    pub answer_start: Option<String>,
     pub started_at: i64,
     pub ended_at: Option<i64>,
     pub change: i64,

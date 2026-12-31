@@ -5,7 +5,7 @@ tags: [ai_made, jdesk, docs]
 
 # jdesk system docs
 
-jdesk is a desktop app for chatting with Claude Code, Codex and Antigravity from one window. A helper written in Rust runs as a service in WSL, and an interface built with SvelteKit runs in a browser. The helper keeps a database with backups, serves the interface and answers its API. It can run a chat, and the only agent it can start so far is the fake one of the tests. The interface starts chats, sends messages, answers approvals and questions, and shows usage, changed files and artefacts in panels that can be moved. It also has notes, handovers, search and an archive. Its subagents, chats from outside jdesk and set-up check have only the fake helper to answer them so far.
+jdesk is a desktop app for chatting with Claude Code, Codex and Antigravity from one window. A helper written in Rust runs as a service in WSL, and an interface built with SvelteKit runs in a browser. The helper keeps a database with backups, serves the interface and answers its API. It can run a chat, and the only agent it can start so far is the fake one of the tests. The interface starts chats, sends messages, answers approvals and questions, and shows usage, changed files and artefacts in panels that can be moved. It also has notes, handovers, search and an archive. Its chats from outside jdesk and set-up check have only the fake helper to answer them so far.
 
 These docs describe the commit before the one that last changed them (2026-12-31, version 0.1.0). Where the code and an older doc disagree, the code wins.
 
@@ -17,7 +17,7 @@ These docs describe the commit before the one that last changed them (2026-12-31
 | Version              | `package.json` at the root, and `Cargo.toml` at the root                                                                        |
 | Language and runtime | Rust 1.97 for the helper. TypeScript on Node 26 for the tooling                                                                 |
 | Frameworks           | Axum for the API. SvelteKit 2 with the static adapter, Svelte 5                                                                 |
-| Database             | SQLite, 21 migrations                                                                                                           |
+| Database             | SQLite, 22 migrations                                                                                                           |
 | Tests                | Rust and Vitest unit tests, tests that run the helper as a process, Playwright tests, and tests by hand against the real Claude |
 | Error tracking       | None                                                                                                                            |
 | Where it runs        | The PC it is built on. It is not deployed                                                                                       |
