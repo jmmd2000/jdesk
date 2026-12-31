@@ -1,0 +1,261 @@
+use proptest::prelude::*;
+use serde_json::json;
+
+use super::*;
+use crate::chat::Phase;
+use crate::record::Table;
+use crate::testing::{Row, Thread};
+
+const MAIN: &str = "main-session";
+const CHILD: &str = "aaaaaaaa-0000-4000-8000-000000000001";
+const OTHER_CHILD: &str = "aaaaaaaa-0000-4000-8000-000000000002";
+
+fn agent() -> AntigravityAgent {
+    AntigravityAgent::new()
+}
+
+// Lines
+
+/// A line of a command's call. Each one repeats the whole call.
+fn command(kind: &str, id: &str, status: &str) -> Value {
+    json!({
+        "sessionUpdate": kind,
+        "toolCallId": id,
+        "name": "run_command",
+        "args": { "CommandLine": "ls /work" },
+        "status": status,
+        "kind": "execute",
+        "title": "ls /work",
+        "rawInput": { "CommandLine": "ls /work" },
+    })
+}
+
+fn launch(id: &str, role: &str) -> [Value; 2] {
+    let input = json!({ "Prompt": "Count the plants.", "Role": role, "TypeName": "research" });
+    ["tool_call", "tool_call_update"].map(|kind| {
+        let has_started = kind == "tool_call_update";
+        json!({
+            "sessionUpdate": kind,
+            "toolCallId": id,
+            "name": "invoke_subagent",
+            "args": input,
+            "status": if has_started { "completed" } else { "in_progress" },
+            "kind": "other",
+            "title": "Run invoke_subagent",
+            "rawInput": input,
+        })
+    })
+}
+
+fn asks_to_run(id: &str) -> Value {
+    json!({
+        "id": "1",
+        "method": "session/request_permission",
+        "params": {
+            "sessionId": MAIN,
+            "toolCall": command("tool_call", id, "pending"),
+            "options": [
+                { "optionId": "allow", "name": "Allow", "kind": "allow_once" },
+                { "optionId": "deny", "name": "Deny", "kind": "reject_once" },
+            ],
+        },
+    })
+}
+
+fn prompt_ends() -> Value {
+    json!({ "id": "p-1", "result": { "stopReason": "end_turn" } })
+}
+
+// Subagents
+
+#[test]
+fn the_prefix_of_a_calls_id_gives_the_call_to_a_subagent() {
+    let mut thread = Thread::prompted(agent());
+    for line in launch("call_1", "Plant Counter") {
+        thread.update(MAIN, line);
+    }
+    assert!(thread.rows(Table::Subagent).is_empty());
+
+    let child_call = format!("{CHILD}:call_2");
+    thread.update(MAIN, command("tool_call", &child_call, "pending"));
+    thread.hear(&asks_to_run(&child_call));
+    thread.update(MAIN, command("tool_call_update", &child_call, "completed"));
+    thread.update(MAIN, command("tool_call", "call_3", "in_progress"));
+
+    let subagents = thread.rows(Table::Subagent);
+    assert_eq!(subagents.len(), 1);
+    assert_eq!(subagents[0].fields["agent_session_id"], CHILD);
+    assert_eq!(subagents[0].fields["title"], "Plant Counter");
+    assert_eq!(subagents[0].fields["kind"], "research");
+    assert_eq!(subagents[0].fields["state"], "running");
+    let subagent_id = json!(subagents[0].id);
+    let callers: Vec<_> = thread
+        .rows(Table::ToolCall)
+        .into_iter()
+        .map(|row| (&row.fields["agent_tool_id"], &row.fields["subagent_id"]))
+        .collect();
+    assert_eq!(
+        callers,
+        [
+            (&json!("call_1"), &Value::Null),
+            (&json!(child_call), &subagent_id),
+            (&json!("call_3"), &Value::Null),
+        ]
+    );
+    let approval = &thread.rows(Table::Approval)[0].fields;
+    assert_eq!(approval["subagent_id"], subagent_id);
+    let call = thread.rows(Table::ToolCall)[1];
+    assert_eq!(approval["tool_call_id"], json!(call.id));
+
+    thread.hear(&prompt_ends());
+    assert_eq!(thread.rows(Table::Subagent)[0].fields["state"], "idle");
+}
+
+#[test]
+fn subagents_started_together_get_no_title_that_may_be_another_ones() {
+    let mut thread = Thread::prompted(agent());
+    for (id, role) in [("call_1", "Plant Counter"), ("call_2", "Pot Counter")] {
+        for line in launch(id, role) {
+            thread.update(MAIN, line);
+        }
+    }
+    for child in [OTHER_CHILD, CHILD] {
+        let id = format!("{child}:call_3");
+        thread.update(MAIN, command("tool_call", &id, "completed"));
+    }
+    let subagents = thread.rows(Table::Subagent);
+    assert_eq!(subagents.len(), 2);
+    for subagent in subagents {
+        assert!(!subagent.fields.contains_key("title"));
+    }
+}
+
+#[test]
+fn a_subagent_that_works_in_a_later_turn_runs_again() {
+    let mut thread = Thread::prompted(agent());
+    let call = |id: &str| format!("{CHILD}:{id}");
+    thread.update(MAIN, command("tool_call", &call("call_1"), "in_progress"));
+    thread.hear(&prompt_ends());
+    let state = |thread: &Thread| thread.rows(Table::Subagent)[0].fields["state"].clone();
+
+    // The end of an old call starts nothing.
+    thread.update(
+        MAIN,
+        command("tool_call_update", &call("call_1"), "completed"),
+    );
+    assert_eq!(state(&thread), "idle");
+    assert_eq!(thread.state.phase, Phase::Idle);
+
+    thread.update(MAIN, command("tool_call", &call("call_2"), "in_progress"));
+    assert_eq!(state(&thread), "running");
+    assert_eq!(thread.rows(Table::Subagent).len(), 1);
+}
+
+#[test]
+fn another_kind_of_prefix_makes_no_subagent() {
+    let mut thread = Thread::prompted(agent());
+    for id in ["server:call_1", "a-b-c-d-e:call_2", ":call_3", "call_4:"] {
+        thread.update(MAIN, command("tool_call", id, "completed"));
+    }
+    assert!(thread.rows(Table::Subagent).is_empty());
+    assert_eq!(thread.rows(Table::ToolCall).len(), 4);
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(64))]
+
+    /// Whatever the order, each call has one row, and it belongs to whoever the ID names.
+    #[test]
+    fn every_call_reaches_its_caller(calls in proptest::collection::vec((0usize..3, any::<bool>()), 1..24)) {
+        let mut thread = Thread::prompted(agent());
+        for (index, (caller, ends)) in calls.iter().enumerate() {
+            let prefix = ["", CHILD, OTHER_CHILD][*caller];
+            let id = if prefix.is_empty() { format!("call_{index}") } else { format!("{prefix}:call_{index}") };
+            thread.update(MAIN, command("tool_call", &id, "in_progress"));
+            if *ends {
+                thread.update(MAIN, command("tool_call_update", &id, "completed"));
+            }
+            let caller_of = |call: &Row| {
+                let subagents = thread.rows(Table::Subagent);
+                let subagent = subagents.iter().find(|row| json!(row.id) == call.fields["subagent_id"]);
+                subagent.map_or(json!(""), |row| row.fields["agent_session_id"].clone())
+            };
+            let rows = thread.rows(Table::ToolCall);
+            prop_assert_eq!(rows.len(), index + 1);
+            prop_assert_eq!(caller_of(rows[index]), json!(prefix));
+        }
+    }
+}
+
+// Quota
+
+#[test]
+fn reads_the_plan_from_the_text_of_its_command() {
+    let text = "### Session\n- Context: 0 / 1048576 tokens (0%)\n- Total tokens: 0\n\n### Quota\n\
+        - **Gemini Models**\n  - Weekly Limit Remaining: 97% (resets 2030-01-07 00:42 GMT)\n\
+        - **Other Models**\n  - Daily Limit Remaining: 12.5%\n  - Weekly Limit Remaining: 0% (resets 07.01.2030 9:00 GMT)";
+    let meters = agent().quota_from_text(text).unwrap();
+    let week = MeterNews {
+        pool: "Gemini Models".to_string(),
+        meter: "Weekly Limit".to_string(),
+        label: "Weekly Limit".to_string(),
+        window: Some("P7D".to_string()),
+        used_percent: Some(3.0),
+        resets_at: Some(1_893_976_920_000),
+        state: None,
+    };
+    let other_day = MeterNews {
+        pool: "Other Models".to_string(),
+        meter: "Daily Limit".to_string(),
+        label: "Daily Limit".to_string(),
+        window: None,
+        used_percent: Some(87.5),
+        resets_at: None,
+        state: None,
+    };
+    let other_week = MeterNews {
+        pool: "Other Models".to_string(),
+        used_percent: Some(100.0),
+        resets_at: None,
+        ..week.clone()
+    };
+    assert_eq!(meters, [week, other_day, other_week]);
+}
+
+#[test]
+fn text_with_no_limit_does_not_count_as_an_empty_plan() {
+    for text in [
+        "",
+        "Sign in to see your plan.",
+        "### Session\n- **Models**\n  - Weekly Limit Remaining: 97%",
+        "### Quota\n- **Gemini Models**\n  - Weekly Limit Remaining: most of it",
+        "### Quota\n- **Gemini Models**\n  - Weekly Limit Remaining: 970%",
+        "### Quota\n  - Weekly Limit Remaining: 97%",
+    ] {
+        assert_eq!(agent().quota_from_text(text), None, "{text}");
+    }
+}
+
+// What Antigravity offers
+
+#[test]
+fn offers_only_modes_that_ask() {
+    let modes = ["default", "accept-edits", "auto", "plan", "made-up"];
+    let options = json!([
+        { "id": "model", "currentValue": "gemini-helium" },
+        { "id": "thought_level", "currentValue": "high" },
+        { "id": "mode", "currentValue": "default", "options": modes.map(|value| json!({ "value": value })) },
+    ]);
+    let settings = agent().settings(&options);
+    assert_eq!(settings.model.as_ref(), Some(&options[0]));
+    assert_eq!(settings.effort.as_ref(), Some(&options[1]));
+    let mode = settings.mode.unwrap();
+    assert_eq!(mode["options"], json!([{ "value": "default" }]));
+    assert_eq!(agent().ask_first_mode(), "default");
+}
+
+#[test]
+fn any_failed_resume_counts_as_a_session_that_is_gone() {
+    let error = json!({ "code": -32603, "message": "Failed to read session made-up" });
+    assert!(agent().session_is_gone(&error));
+}

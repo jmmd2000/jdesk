@@ -1,12 +1,14 @@
 //! What differs between one agent and another.
 
 use std::collections::BTreeMap;
+use std::time::Duration;
 
 use serde_json::{Value, json};
 
 use crate::change::{Change, NewRequest, PromptEnd};
 use crate::chat::Event;
 use crate::line::{RawLine, SentRequests};
+use crate::quota::MeterNews;
 use crate::record::Agent as AgentKind;
 use crate::translate::translate_standard;
 use crate::trust::{RunKind, runs_in_json};
@@ -25,10 +27,28 @@ pub trait Agent: Send + Sync {
     /// The reply is `None` for an agent that has no `auth/status`.
     fn sign_in(&self, status: Option<&Value>) -> SignIn;
 
+    /// The request to send after `initialize`, before a session is opened. `None` when the agent needs none.
+    fn sign_in_call(&self) -> Option<SignInCall>;
+
+    /// The account the agent uses, if the line tells of it.
+    fn account(&self, line: &RawLine) -> Option<Account>;
+
+    /// The agent's own command that prints how much of the plan is used, sent as a prompt.
+    /// `None` when the agent has no such command, or tells of the plan by itself.
+    fn quota_command(&self) -> Option<&str>;
+
+    /// The meters of the plan in what the quota command printed. `None` when the text tells of none.
+    fn quota_from_text(&self, text: &str) -> Option<Vec<MeterNews>>;
+
     /// The mode in which the agent asks before it acts.
     fn ask_first_mode(&self) -> &str;
 
+    /// The options of an open session that a chat can set, out of the session's `configOptions`.
+    /// Every other option is left as the agent has it.
+    fn settings(&self, config_options: &Value) -> SessionSettings;
+
     /// What one line from the agent says. `sent` tells which request a reply belongs to.
+    /// It must see each line once, in order, because a line may lean on an earlier one.
     fn translate(&self, line: &RawLine, sent: &SentRequests) -> Translated;
 
     /// Whether the line ends a turn that the agent started by itself.
@@ -40,10 +60,11 @@ pub trait Agent: Send + Sync {
     /// Whether the error in a reply to `session/resume` means that the session no longer exists.
     fn session_is_gone(&self, error: &Value) -> bool;
 
+    /// Whether the agent can read a chat that it did not start, without opening it, by its reply to `initialize`.
+    fn reads_outside_chats(&self, initialized: &Value) -> bool;
+
     /// The files that can make this agent run something without asking, as paths from the working folder.
-    fn trust_files(&self) -> &[&'static str] {
-        &[]
-    }
+    fn trust_files(&self) -> &[&'static str];
 
     /// What one of `trust_files` makes the agent run. `None` when the text can't be understood.
     fn folder_runs(&self, _file: &str, text: &str) -> Option<Vec<(RunKind, String)>> {
@@ -66,6 +87,49 @@ pub enum SignIn {
     Unknown,
 }
 
+/// An `authenticate` request that uses the sign-in the agent has stored.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SignInCall {
+    pub method_id: &'static str,
+    /// How long the reply may take.
+    pub time_limit: Duration,
+    /// What it means when no reply has come by then.
+    pub without_reply: SignIn,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Account {
+    pub sign_in: SignIn,
+    /// The plan's name, such as "Claude Pro".
+    pub plan: Option<String>,
+}
+
+/// The options that set the model, the effort and the mode of a session, as the agent gave them.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SessionSettings {
+    pub model: Option<Value>,
+    pub effort: Option<Value>,
+    pub mode: Option<Value>,
+}
+
+impl SessionSettings {
+    /// Finds the options whose `field` has the value given for the model, the effort and the mode, in that order.
+    pub fn find(config_options: &Value, field: &str, values: [&str; 3]) -> SessionSettings {
+        let options = config_options.as_array();
+        let [model, effort, mode] = values.map(|value| {
+            options?
+                .iter()
+                .find(|option| option[field] == value)
+                .cloned()
+        });
+        SessionSettings {
+            model,
+            effort,
+            mode,
+        }
+    }
+}
+
 /// What a line from an agent says.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Translated {
@@ -73,7 +137,11 @@ pub enum Translated {
     Nothing,
     Update(Vec<Change>),
     Request(Box<NewRequest>),
-    PromptEnded(PromptEnd),
+    PromptEnded {
+        /// What the end of the turn says of the turn's rows.
+        changes: Vec<Change>,
+        end: PromptEnd,
+    },
 }
 
 /// Turns one line from the agent into events for the chat, and forgets the request it replies to.
@@ -97,11 +165,20 @@ pub fn read_line(
             line: place,
             request,
         }),
-        Translated::PromptEnded(end) => events.push(Event::TurnEnded {
-            process,
-            line: place,
-            end,
-        }),
+        Translated::PromptEnded { changes, end } => {
+            if !changes.is_empty() {
+                events.push(Event::Update {
+                    process,
+                    line: place.clone(),
+                    changes,
+                });
+            }
+            events.push(Event::TurnEnded {
+                process,
+                line: place,
+                end,
+            });
+        }
     }
     if agent.ends_late_turn(line) {
         events.push(Event::LateTurnEnded {
@@ -147,8 +224,44 @@ impl Agent for StandardAgent {
         }
     }
 
+    fn sign_in_call(&self) -> Option<SignInCall> {
+        None
+    }
+
+    fn account(&self, line: &RawLine) -> Option<Account> {
+        if line.message["method"] != "auth/status_update" {
+            return None;
+        }
+        let status = &line.message["params"];
+        let active = status["accounts"]
+            .as_array()
+            .and_then(|accounts| accounts.iter().find(|account| account["active"] == true));
+        Some(Account {
+            sign_in: self.sign_in(Some(status)),
+            plan: active
+                .and_then(|account| account["label"].as_str())
+                .map(str::to_string),
+        })
+    }
+
+    fn quota_command(&self) -> Option<&str> {
+        None
+    }
+
+    fn quota_from_text(&self, _text: &str) -> Option<Vec<MeterNews>> {
+        None
+    }
+
     fn ask_first_mode(&self) -> &str {
         "default"
+    }
+
+    fn settings(&self, config_options: &Value) -> SessionSettings {
+        SessionSettings::find(
+            config_options,
+            "category",
+            ["model", "thought_level", "mode"],
+        )
     }
 
     fn translate(&self, line: &RawLine, sent: &SentRequests) -> Translated {
@@ -166,6 +279,10 @@ impl Agent for StandardAgent {
     fn session_is_gone(&self, error: &Value) -> bool {
         const RESOURCE_NOT_FOUND: i64 = -32002;
         error["code"] == RESOURCE_NOT_FOUND
+    }
+
+    fn reads_outside_chats(&self, _initialized: &Value) -> bool {
+        false
     }
 
     fn trust_files(&self) -> &[&'static str] {
