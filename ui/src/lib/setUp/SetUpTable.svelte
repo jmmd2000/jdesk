@@ -142,7 +142,7 @@
     }
 
     .name {
-      width: 25%;
+      width: 27%;
     }
 
     .missing {
