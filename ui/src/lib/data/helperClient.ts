@@ -1,15 +1,16 @@
 import type { z } from "zod";
 import { changedMessage, goneMessage, streamMessage } from "$lib/messages/notifications";
-import { changesSinceReply, chatChangesReply, chatHistoryReply, chatsListReply, helloReply, layoutGetReply } from "$lib/messages/replies";
+import { artefactsListReply, changesSinceReply, chatHistoryReply, chatPartReply, chatsListReply, helloReply, layoutGetReply } from "$lib/messages/replies";
 import { drawnTables, tableRow, type TableRow, type uncheckedRow } from "$lib/messages/rows";
 import { Listeners } from "./listeners";
-import type { RowStore } from "./rowStore";
+import type { ChatPart, RowStore } from "./rowStore";
 import { ConnectionLostError, RequestError, RpcSocket } from "./rpcSocket";
 
 const apiVersion = 1;
 const chatsPerPage = 100;
 const rowsPerPage = 60;
 const changesPerPage = 200;
+const artefactsPerPage = 100;
 
 const heartbeatLimit = 15_000;
 const retryDelay = 2_000;
@@ -40,8 +41,9 @@ export class HelperClient {
   /** While older changes are still being read, a newer one doesn't mean everything before it is in. */
   private isSynchronising = false;
   private readonly openedChats = new Set<string>();
-  /** The chats whose changes to files are wanted, however old. */
-  private readonly chatsWithChanges = new Set<string>();
+  /** The chats that each part is wanted of. */
+  private readonly wantedParts: Record<ChatPart, Set<string>> = { changes: new Set(), artefacts: new Set() };
+  private isGalleryWanted = false;
   private readonly loadingOlder = new Map<string, Promise<void>>();
 
   constructor(private readonly options: HelperClientOptions) {
@@ -78,13 +80,20 @@ export class HelperClient {
     if (this.currentStatus === "ready") void this.loadNewestPage(chatID);
   }
 
-  /** Opens a chat and loads every change to a file in it, unless they are held already. */
-  openChanges(chatID: string): void {
+  /** Opens a chat and loads the whole of one part, unless it is held already. */
+  openPart(part: ChatPart, chatID: string): void {
     this.openChat(chatID);
-    this.chatsWithChanges.add(chatID);
-    if (this.store.findChangesStatus(chatID) === "failed") this.store.setChangesStatus(chatID, "loading");
-    else if (this.store.findChangesStatus(chatID)) return;
-    if (this.currentStatus === "ready") void this.loadChanges(chatID);
+    this.wantedParts[part].add(chatID);
+    if (this.store.findPartStatus(part, chatID) === "failed") this.store.setPartStatus(part, chatID, "loading");
+    else if (this.store.findPartStatus(part, chatID)) return;
+    if (this.currentStatus === "ready") void this.loadPart(part, chatID);
+  }
+
+  /** Loads the artefacts of every chat, unless they are held already. */
+  openGallery(): void {
+    this.isGalleryWanted = true;
+    if (this.store.galleryStatus && this.store.galleryStatus !== "failed") return;
+    if (this.currentStatus === "ready") void this.loadGallery();
   }
 
   /** Loads the page before the oldest one held. Asking again while it is on its way waits for the same page. */
@@ -170,7 +179,7 @@ export class HelperClient {
       }
       this.failedAttempts = 0;
       this.setStatus("ready");
-      this.loadOpenedChats();
+      this.loadWanted();
     } catch (error) {
       if (!(error instanceof ConnectionLostError)) this.options.report("The chats could not be loaded", error);
       connection.close();
@@ -225,30 +234,52 @@ export class HelperClient {
     }
   }
 
-  /** Loads the newest page of each opened chat that has none, such as one opened while there was no connection. */
-  private loadOpenedChats(): void {
+  /** Loads what was asked for and is not held, such as a chat opened while there was no connection. */
+  private loadWanted(): void {
     for (const chatID of this.openedChats) {
       if (this.store.findHistory(chatID)?.status === "ready") continue;
       this.store.setHistory(chatID, { status: "loading", before: null });
       void this.loadNewestPage(chatID);
     }
-    for (const chatID of this.chatsWithChanges) {
-      if (this.store.findChangesStatus(chatID) !== "ready") void this.loadChanges(chatID);
+    for (const part of ["changes", "artefacts"] as const) {
+      for (const chatID of this.wantedParts[part]) {
+        if (this.store.findPartStatus(part, chatID) !== "ready") void this.loadPart(part, chatID);
+      }
+    }
+    if (this.isGalleryWanted && this.store.galleryStatus !== "ready") void this.loadGallery();
+  }
+
+  private async loadPart(part: ChatPart, chatID: string): Promise<void> {
+    this.store.setPartStatus(part, chatID, "loading");
+    try {
+      const page = await this.request(`chat.${part}`, { chat_id: chatID }, chatPartReply);
+      // The chat was dropped meanwhile, so its rows may no longer exist.
+      if (!this.store.findPartStatus(part, chatID)) return;
+      this.store.apply(this.readRows(page.rows));
+      this.store.setPartStatus(part, chatID, "ready");
+    } catch (error) {
+      if (error instanceof ConnectionLostError) return;
+      this.options.report(`The ${part} of the chat could not be loaded`, error);
+      this.store.setPartStatus(part, chatID, "failed");
     }
   }
 
-  private async loadChanges(chatID: string): Promise<void> {
-    this.store.setChangesStatus(chatID, "loading");
+  private async loadGallery(): Promise<void> {
+    this.store.setGalleryStatus("loading");
     try {
-      const page = await this.request("chat.changes", { chat_id: chatID }, chatChangesReply);
-      // The chat was dropped meanwhile, so its rows may no longer exist.
-      if (!this.store.findChangesStatus(chatID)) return;
-      this.store.apply(this.readRows(page.rows));
-      this.store.setChangesStatus(chatID, "ready");
+      let after: string | null = null;
+      do {
+        const page: z.infer<typeof artefactsListReply> = await this.request("artefacts.list", { after, limit: artefactsPerPage }, artefactsListReply);
+        // A chat was dropped meanwhile, so the gallery is read again from the start.
+        if (!this.store.galleryStatus) return;
+        this.store.apply(this.readRows(page.rows));
+        after = page.next;
+      } while (after !== null);
+      this.store.setGalleryStatus("ready");
     } catch (error) {
       if (error instanceof ConnectionLostError) return;
-      this.options.report("The changes of the chat could not be loaded", error);
-      this.store.setChangesStatus(chatID, "failed");
+      this.options.report("The artefacts could not be loaded", error);
+      this.store.setGalleryStatus("failed");
     }
   }
 
@@ -309,9 +340,10 @@ export class HelperClient {
       await this.loadChatList();
       if (!this.store.findChat(chatID)) {
         this.openedChats.delete(chatID);
-        this.chatsWithChanges.delete(chatID);
+        this.wantedParts.changes.delete(chatID);
+        this.wantedParts.artefacts.delete(chatID);
       }
-      this.loadOpenedChats();
+      this.loadWanted();
     } catch (error) {
       if (!(error instanceof ConnectionLostError)) this.options.report("The chats could not be loaded", error);
     }

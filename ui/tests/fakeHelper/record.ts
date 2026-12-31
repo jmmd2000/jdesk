@@ -1,4 +1,4 @@
-import type { ApprovalRow, ChatRow, LayoutRow, MessageRow, ProjectRow, QuestionRow, SegmentRow, TableRow, ToolCallRow, TurnRow } from "../../src/lib/messages/rows.ts";
+import type { ApprovalRow, ArtefactRow, ArtefactVersionRow, ChatRow, LayoutRow, MessageRow, ProjectRow, QuestionRow, SegmentRow, TableRow, ToolCallRow, TurnRow } from "../../src/lib/messages/rows.ts";
 
 type PositionedRow = Extract<TableRow, { table: "message" | "tool_call" | "approval" | "question" }>;
 type RowOf<Table extends TableRow["table"]> = Extract<TableRow, { table: Table }>["row"];
@@ -34,6 +34,8 @@ export class FakeRecord {
       | { table: "approval"; row: Columns<ApprovalRow> }
       | { table: "question"; row: Columns<QuestionRow> }
       | { table: "layout"; row: Columns<LayoutRow> }
+      | { table: "artefact"; row: Columns<ArtefactRow> }
+      | { table: "artefact_version"; row: Columns<ArtefactVersionRow> }
   ): void {
     this.change += 1;
     const saved = { table: entry.table, row: { ...entry.row, change: this.change } } as TableRow;
@@ -97,6 +99,32 @@ export class FakeRecord {
   chatChanges(chatID: string): TableRow[] {
     const calls = this.positionedRows(chatID).filter(entry => entry.table === "tool_call" && entry.row.diffs.length > 0);
     return [...this.turnsAndSegments(chatID, calls), ...calls];
+  }
+
+  /** The artefacts of one chat, or of every chat, with all their versions. */
+  listArtefacts(chatID?: string): TableRow[] {
+    const isWanted = (artefact: ArtefactRow) => chatID === undefined || artefact.chat_id === chatID;
+    const wantedIDs = new Set(
+      this.list("artefact")
+        .filter(isWanted)
+        .map(artefact => artefact.id)
+    );
+    return [...this.rows.values()].filter(entry => {
+      if (entry.table === "artefact") return wantedIDs.has(entry.row.id);
+      return entry.table === "artefact_version" && wantedIDs.has(entry.row.artefact_id);
+    });
+  }
+
+  findArtefact(artefactID: string): ArtefactRow {
+    const artefact = this.list("artefact").find(row => row.id === artefactID);
+    if (!artefact) throw new Error("No such artefact");
+    return artefact;
+  }
+
+  findArtefactVersion(artefactID: string, position: number): ArtefactVersionRow {
+    const version = this.list("artefact_version").find(row => row.artefact_id === artefactID && row.position === position);
+    if (!version) throw new Error("No such version");
+    return version;
   }
 
   private turnsAndSegments(chatID: string, page: PositionedRow[]): TableRow[] {

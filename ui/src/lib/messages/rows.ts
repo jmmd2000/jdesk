@@ -167,6 +167,30 @@ export type SavedLayout = z.infer<typeof savedLayout>;
 export const layoutRow = rowBase.extend({ layout: savedLayout });
 export type LayoutRow = z.infer<typeof layoutRow>;
 
+/**
+ * A file that an agent made to be looked at. `path` is its path in the chat's artefacts folder. A kind that is not known here counts as `other`.
+ * `scripts_allowed` is for a page only.
+ */
+const artefactRow = rowBase.extend({
+  chat_id: z.string(),
+  path: z.string(),
+  kind: z.enum(["markdown", "image", "text", "html", "other"]).catch("other"),
+  scripts_allowed: z.boolean(),
+  created_at: z.number(),
+});
+export type ArtefactRow = z.infer<typeof artefactRow>;
+
+/** `position` counts an artefact's versions from 1. `turn_id` is the turn that ran when the file changed, and null when none did. */
+const artefactVersionRow = rowBase.extend({
+  artefact_id: z.string(),
+  turn_id: z.string().nullable(),
+  position: z.number().int(),
+  content_hash: contentHash,
+  size: z.number().int().nonnegative(),
+  seen_at: z.number(),
+});
+export type ArtefactVersionRow = z.infer<typeof artefactVersionRow>;
+
 /** A row on its way to the interface, with the table it belongs to. */
 export const tableRow = z.discriminatedUnion("table", [
   z.object({ table: z.literal("chat"), row: chatRow }),
@@ -178,10 +202,15 @@ export const tableRow = z.discriminatedUnion("table", [
   z.object({ table: z.literal("approval"), row: approvalRow }),
   z.object({ table: z.literal("question"), row: questionRow }),
   z.object({ table: z.literal("layout"), row: layoutRow }),
+  z.object({ table: z.literal("artefact"), row: artefactRow }),
+  z.object({ table: z.literal("artefact_version"), row: artefactVersionRow }),
 ]);
 export type TableRow = z.infer<typeof tableRow>;
 
-export const drawnTables: ReadonlySet<string> = new Set<TableRow["table"]>(["chat", "project", "segment", "turn", "message", "tool_call", "approval", "question", "layout"]);
+export const drawnTables: ReadonlySet<string> = new Set<TableRow["table"]>([
+  ...(["chat", "project", "segment", "turn", "message", "tool_call"] as const),
+  ...(["approval", "question", "layout", "artefact", "artefact_version"] as const),
+]);
 
 /** A row before its columns are checked. The helper also sends rows of tables the interface doesn't draw. */
 export const uncheckedRow = z.object({ table: z.string(), row: z.unknown() });

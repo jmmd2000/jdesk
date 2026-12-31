@@ -27,8 +27,18 @@ export const changesSinceReply = z.object({
   more: z.boolean(),
 });
 
-/** Every tool call of a chat that changed a file, with its turn and the chat's segments. */
-export const chatChangesReply = z.object({ change: z.number().int(), rows: z.array(uncheckedRow) });
+/**
+ * One part of a chat, whole:
+ * - `chat.changes`: every tool call that changed a file, with its turn and the chat's segments.
+ * - `chat.artefacts`: every artefact with all its versions.
+ */
+export const chatPartReply = z.object({ change: z.number().int(), rows: z.array(uncheckedRow) });
+
+/** A page of the artefacts of every chat, each with all its versions. `next` is the cursor of the next page, and null on the last one. */
+export const artefactsListReply = z.object({ change: z.number().int(), rows: z.array(uncheckedRow), next: z.string().nullable() });
+
+/** Where the helper serves a page an agent made, on its second port. The address works once. */
+export const artefactOpenReply = z.object({ address: z.url({ protocol: /^https?$/ }) });
 
 /** Null until a layout is saved. */
 export const layoutGetReply = z.object({ layout: layoutRow.nullable() });

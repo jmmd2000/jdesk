@@ -38,7 +38,7 @@ function approval(id: string, position: number, columns: Partial<ApprovalRow> = 
 
 function rows(parts: { segments: SegmentRow[]; turns: TurnRow[]; messages?: MessageRow[]; toolCalls?: ToolCallRow[]; approvals?: ApprovalRow[] }): ChatRows {
   const turns = new Map(parts.turns.map(row => [row.id, row]));
-  return { segments: parts.segments, turns, messages: parts.messages ?? [], toolCalls: parts.toolCalls ?? [], approvals: parts.approvals ?? [], questions: [] };
+  return { segments: parts.segments, turns, messages: parts.messages ?? [], toolCalls: parts.toolCalls ?? [], approvals: parts.approvals ?? [], questions: [], artefacts: [] };
 }
 
 function outline(chatRows: ChatRows, hasOlder = false): string[] {

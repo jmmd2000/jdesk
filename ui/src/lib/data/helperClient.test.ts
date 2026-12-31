@@ -160,14 +160,29 @@ describe("a chat that is gone", () => {
 
   test("the changes of a rebuilt chat are loaded again", async () => {
     const socket = await connectWithChat();
-    client.openChanges("chat-1");
+    client.openPart("changes", "chat-1");
     await socket.answer("chat.changes", { change: 10, rows: [] });
-    expect(store.findChangesStatus("chat-1")).toBe("ready");
+    expect(store.findPartStatus("changes", "chat-1")).toBe("ready");
     await socket.say({ method: "gone", params: { chat_id: "chat-1" } });
     await socket.answer("chats.list", { change: 20, rows: [{ table: "chat", row: { ...chat, change: 20 } }], next: null });
-    expect(store.findChangesStatus("chat-1")).toBe("loading");
+    expect(store.findPartStatus("changes", "chat-1")).toBe("loading");
     await socket.answer("chat.changes", { change: 20, rows: [] });
-    expect(store.findChangesStatus("chat-1")).toBe("ready");
+    expect(store.findPartStatus("changes", "chat-1")).toBe("ready");
+  });
+
+  test("the artefacts of a deleted chat go, and the gallery is read again", async () => {
+    const artefact = { id: "art", change: 5, chat_id: "chat-1", path: "flow.html", kind: "html", scripts_allowed: false, created_at: 0 };
+    const version = { id: "art-1", change: 6, artefact_id: "art", turn_id: null, position: 1, content_hash: "a".repeat(64), size: 1, seen_at: 0 };
+    const socket = await connectWithChat();
+    client.openGallery();
+    await socket.answer("artefacts.list", { change: 10, rows: [{ table: "artefact", row: artefact }], next: "art" });
+    await socket.answer("artefacts.list", { change: 10, rows: [{ table: "artefact_version", row: version }], next: null });
+    expect(store.listArtefacts().map(({ row, versions }) => [row.path, versions.length])).toEqual([["flow.html", 1]]);
+    await socket.say({ method: "gone", params: { chat_id: "chat-1" } });
+    expect(store.listArtefacts()).toEqual([]);
+    await socket.answer("chats.list", { change: 20, rows: [], next: null });
+    await socket.answer("artefacts.list", { change: 20, rows: [], next: null });
+    expect(store.galleryStatus).toBe("ready");
   });
 
   test("a page asked for before the chat went is not used", async () => {

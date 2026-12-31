@@ -1,5 +1,6 @@
 import {
   agentsListReply,
+  artefactOpenReply,
   doneReply,
   folderFilesReply,
   folderInspectReply,
@@ -89,6 +90,17 @@ export class HelperActions {
   /** The plans of every agent, and what one chat has used. */
   async readUsage(chatID: string | null): Promise<Usage> {
     return this.client.request("usage.get", { chat_id: chatID }, usageGetReply);
+  }
+
+  /** Asks for an address that shows one version of a page. It works once, and has scripts on or off as the artefact is set now. */
+  async openArtefact(artefactID: string, position: number): Promise<string> {
+    const reply = await this.client.request("artefact.open", { artefact_id: artefactID, position }, artefactOpenReply);
+    return reply.address;
+  }
+
+  /** Allows scripts in every version of one artefact, or turns them off again. */
+  async setScripts(artefactID: string, isAllowed: boolean): Promise<void> {
+    await this.client.request("artefact.setScripts", { artefact_id: artefactID, allowed: isAllowed }, doneReply);
   }
 
   async saveLayout(layout: SavedLayout): Promise<void> {

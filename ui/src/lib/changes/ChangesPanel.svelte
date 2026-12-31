@@ -11,7 +11,7 @@
 
   const chat = $derived(openChat.row);
   const chatID = $derived(chat?.id);
-  const status = $derived(chatID === undefined ? undefined : helper.rows.findChangesStatus(chatID));
+  const status = $derived(chatID === undefined ? undefined : helper.rows.findPartStatus("changes", chatID));
   const files = $derived(chatID !== undefined && status === "ready" ? groupByFile(helper.rows.changingCalls(chatID), helper.rows.chatRows(chatID)) : []);
 
   $effect(() => {

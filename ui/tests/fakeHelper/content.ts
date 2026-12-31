@@ -10,6 +10,10 @@ export function hasContent(hash: string): boolean {
   return contents.has(hash);
 }
 
+export function readBytes(hash: string): Buffer | undefined {
+  return contents.get(hash);
+}
+
 /** Keeps the bytes and returns their hash. */
 export function storeBytes(bytes: Buffer): string {
   const hash = createHash("sha256").update(bytes).digest("hex");

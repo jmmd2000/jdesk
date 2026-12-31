@@ -1,5 +1,5 @@
 import type { StreamMessage } from "$lib/messages/notifications";
-import type { ApprovalRow, ChatRow, LayoutRow, MessageRow, ProjectRow, QuestionRow, SegmentRow, TableRow, ToolCallRow, TurnRow } from "$lib/messages/rows";
+import type { ApprovalRow, ArtefactRow, ArtefactVersionRow, ChatRow, LayoutRow, MessageRow, ProjectRow, QuestionRow, SegmentRow, TableRow, ToolCallRow, TurnRow } from "$lib/messages/rows";
 import { Listeners } from "./listeners";
 
 /** How much of one chat's history is held. */
@@ -18,13 +18,22 @@ export interface ChatRows {
   toolCalls: ToolCallRow[];
   approvals: ApprovalRow[];
   questions: QuestionRow[];
+  artefacts: Artefact[];
+}
+
+/** An artefact with its versions, oldest first. There is always at least one. */
+export interface Artefact {
+  row: ArtefactRow;
+  versions: ArtefactVersionRow[];
 }
 
 /** An approval or a question that waits for an answer. */
 export type OpenRequest = { type: "approval"; row: ApprovalRow } | { type: "question"; row: QuestionRow };
 
-/** Whether every change to a file in a chat is held, however old. */
-type ChangesStatus = "loading" | "ready" | "failed";
+/** What can be loaded of a chat as a whole, however old: its changes to files, and its artefacts. */
+export type ChatPart = "changes" | "artefacts";
+
+type LoadStatus = "loading" | "ready" | "failed";
 
 /** Puts a row in its table, unless the copy held is as new. */
 function keepNewer<Row extends { id: string; change: number }>(table: Map<string, Row>, row: Row): void {
@@ -44,7 +53,10 @@ export class RowStore {
   private readonly approvals = new Map<string, ApprovalRow>();
   private readonly questions = new Map<string, QuestionRow>();
   private readonly histories = new Map<string, ChatHistory>();
-  private readonly changesStatuses = new Map<string, ChangesStatus>();
+  private readonly artefacts = new Map<string, ArtefactRow>();
+  private readonly artefactVersions = new Map<string, ArtefactVersionRow>();
+  private readonly partStatuses: Record<ChatPart, Map<string, LoadStatus>> = { changes: new Map(), artefacts: new Map() };
+  private currentGalleryStatus: LoadStatus | undefined;
   private savedLayout: LayoutRow | null | undefined;
   private readonly listeners = new Listeners();
 
@@ -77,12 +89,22 @@ export class RowStore {
     this.listeners.notify();
   }
 
-  findChangesStatus(chatID: string): ChangesStatus | undefined {
-    return this.changesStatuses.get(chatID);
+  findPartStatus(part: ChatPart, chatID: string): LoadStatus | undefined {
+    return this.partStatuses[part].get(chatID);
   }
 
-  setChangesStatus(chatID: string, status: ChangesStatus): void {
-    this.changesStatuses.set(chatID, status);
+  setPartStatus(part: ChatPart, chatID: string, status: LoadStatus): void {
+    this.partStatuses[part].set(chatID, status);
+    this.listeners.notify();
+  }
+
+  /** Whether the artefacts of every chat are held. */
+  get galleryStatus(): LoadStatus | undefined {
+    return this.currentGalleryStatus;
+  }
+
+  setGalleryStatus(status: LoadStatus): void {
+    this.currentGalleryStatus = status;
     this.listeners.notify();
   }
 
@@ -105,7 +127,7 @@ export class RowStore {
 
   /**
    * Messages and tool calls are kept only for a chat whose history is held. The rest are read when their chat is opened.
-   * An approval or a question is always kept, because the Desk shows the open ones of every chat.
+   * An approval or a question is always kept, because the Desk shows the open ones of every chat. So is an artefact, for the gallery.
    */
   apply(rows: TableRow[]): void {
     for (const row of rows) this.keep(row);
@@ -134,6 +156,10 @@ export class RowStore {
         return keepNewer(this.questions, entry.row);
       case "layout":
         return this.keepLayout(entry.row);
+      case "artefact":
+        return keepNewer(this.artefacts, entry.row);
+      case "artefact_version":
+        return keepNewer(this.artefactVersions, entry.row);
     }
   }
 
@@ -163,7 +189,21 @@ export class RowStore {
       toolCalls: [...this.toolCalls.values()].filter(isLoaded).sort(byPosition),
       approvals: [...this.approvals.values()].filter(isLoaded).sort(byPosition),
       questions: [...this.questions.values()].filter(isLoaded).sort(byPosition),
+      artefacts: this.chatArtefacts(chatID),
     };
+  }
+
+  /** The artefacts held, of every chat, with the newest version first. */
+  listArtefacts(): Artefact[] {
+    const versions = Map.groupBy(this.artefactVersions.values(), version => version.artefact_id);
+    return [...this.artefacts.values()]
+      .map(row => ({ row, versions: (versions.get(row.id) ?? []).toSorted((first, second) => first.position - second.position) }))
+      .filter(artefact => artefact.versions.length > 0)
+      .sort((first, second) => (second.versions.at(-1)?.seen_at ?? 0) - (first.versions.at(-1)?.seen_at ?? 0) || first.row.path.localeCompare(second.row.path));
+  }
+
+  chatArtefacts(chatID: string): Artefact[] {
+    return this.listArtefacts().filter(artefact => artefact.row.chat_id === chatID);
   }
 
   /** The calls of a chat that changed a file, oldest first. Those from before the loaded pages are in it too. */
@@ -201,14 +241,22 @@ export class RowStore {
     for (const toolCall of this.toolCalls.values()) if (toolCall.chat_id === chatID) this.toolCalls.delete(toolCall.id);
     for (const approval of this.approvals.values()) if (approval.chat_id === chatID) this.approvals.delete(approval.id);
     for (const question of this.questions.values()) if (question.chat_id === chatID) this.questions.delete(question.id);
+    const artefactIDs = new Set([...this.artefacts.values()].filter(artefact => artefact.chat_id === chatID).map(artefact => artefact.id));
+    for (const version of this.artefactVersions.values()) if (artefactIDs.has(version.artefact_id)) this.artefactVersions.delete(version.id);
+    for (const artefactID of artefactIDs) this.artefacts.delete(artefactID);
     this.histories.delete(chatID);
-    this.changesStatuses.delete(chatID);
+    this.partStatuses.changes.delete(chatID);
+    this.partStatuses.artefacts.delete(chatID);
+    // A chat that was rebuilt still has its artefacts, so the gallery is read again.
+    this.currentGalleryStatus = undefined;
     this.chats.delete(chatID);
     this.listeners.notify();
   }
 
   clear(): void {
-    for (const table of [this.chats, this.projects, this.segments, this.turns, this.messages, this.toolCalls, this.approvals, this.questions, this.histories, this.changesStatuses]) table.clear();
+    for (const table of [this.chats, this.projects, this.segments, this.turns, this.messages, this.toolCalls, this.approvals, this.questions]) table.clear();
+    for (const table of [this.artefacts, this.artefactVersions, this.histories, this.partStatuses.changes, this.partStatuses.artefacts]) table.clear();
+    this.currentGalleryStatus = undefined;
     this.savedLayout = undefined;
     this.listeners.notify();
   }

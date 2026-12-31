@@ -16,7 +16,7 @@
   /** Every file a chat changed, and the changes to the one that is open. A phone shows the list or the file. */
   let { chat }: { chat: ChatRow } = $props();
 
-  const status = $derived(helper.rows.findChangesStatus(chat.id));
+  const status = $derived(helper.rows.findPartStatus("changes", chat.id));
   const files = $derived(status === "ready" ? groupByFile(helper.rows.changingCalls(chat.id), helper.rows.chatRows(chat.id)) : []);
   const wantedPath = $derived(page.url.searchParams.get("file"));
   const openFile = $derived(files.find(file => file.path === wantedPath) ?? (screen.isPhone ? undefined : files[0]));

@@ -6,8 +6,10 @@ import { WebSocketServer, type WebSocket } from "ws";
 import type { Agent, Attachment, QuestionAnswer, SavedLayout } from "../../src/lib/messages/rows.ts";
 import { agentChoices, commands, firstChoices, homeFolder, inspectFolder, sessionOptions } from "./agents.ts";
 import { ApiError } from "./apiError.ts";
+import { fillArtefacts } from "./artefacts.ts";
+import { ArtefactServer } from "./artefactServer.ts";
 import { chatIDs, fillRecord, liveReply } from "./chats.ts";
-import { hasContent, serveContent, storeContent } from "./content.ts";
+import { hasContent, readBytes, serveContent, storeContent } from "./content.ts";
 import { listFiles } from "./files.ts";
 import { FakeRecord } from "./record.ts";
 import { FakeTurns } from "./turns.ts";
@@ -17,6 +19,9 @@ import { readUsage } from "./usage.ts";
 // It is for tests and for looking at the interface. It checks no sign-in and is not part of the build.
 
 const heartbeatInterval = 5_000;
+
+/** Where `pnpm dev` serves the interface. */
+const developmentOrigins = ["http://localhost:48601", "http://127.0.0.1:48601"];
 
 const buildFolder = path.join(import.meta.dirname, "../../build");
 const contentTypes: Record<string, string> = {
@@ -38,34 +43,37 @@ interface Request {
       mode?: string | null;
       option?: "model" | "effort" | "mode";
       layout?: SavedLayout;
+      position?: number;
+      allowed?: boolean;
     };
 }
 
-type TextParams = Record<"id" | "chat_id" | "prompt_id" | "option_id" | "folder" | "listed" | "text" | "value", string>;
+type TextParams = Record<"id" | "artefact_id" | "chat_id" | "prompt_id" | "option_id" | "folder" | "listed" | "text" | "value", string>;
 
 /** SvelteKit puts an element with this style attribute in every page. It reads out the new page's title to a screen reader. */
 const announcerStyleHash = "sha256-S8qMpvofolR8Mpjy4kQvEm7m1q8clzU4dfDH0AmvZjo=";
 
-/** The policy allows the start script by its hash, and nothing else that is written into the page. */
-function contentPolicy(page: string): string {
+/** The policy allows the start script by its hash, and nothing else that is written into the page. Frames come from the artefacts port only. */
+function contentPolicy(page: string, artefactOrigin: string): string {
   const scripts = [...page.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(match => `'sha256-${createHash("sha256").update(match[1]).digest("base64")}'`);
   return [
     "default-src 'none'",
     `script-src 'self' ${scripts.join(" ")}`,
     `style-src-attr 'unsafe-hashes' '${announcerStyleHash}'`,
     ...["style-src 'self'", "img-src 'self'", "font-src 'self'", "connect-src 'self'", "manifest-src 'self'"],
+    `frame-src ${artefactOrigin}`,
     ...["base-uri 'none'", "form-action 'none'", "frame-ancestors 'none'"],
   ].join("; ");
 }
 
-async function serve(request: IncomingMessage, response: ServerResponse): Promise<void> {
+async function serve(request: IncomingMessage, response: ServerResponse, artefactOrigin: string): Promise<void> {
   const { pathname } = new URL(request.url ?? "/", "http://127.0.0.1");
   if (pathname === "/content" && request.method === "POST") return storeContent(request, response);
   if (pathname.startsWith("/content/")) return serveContent(pathname.slice("/content/".length), response);
-  return serveFile(pathname, response);
+  return serveFile(pathname, response, artefactOrigin);
 }
 
-async function serveFile(pathname: string, response: ServerResponse): Promise<void> {
+async function serveFile(pathname: string, response: ServerResponse, artefactOrigin: string): Promise<void> {
   const file = path.join(buildFolder, pathname);
   const type = contentTypes[path.extname(file)];
   try {
@@ -74,7 +82,7 @@ async function serveFile(pathname: string, response: ServerResponse): Promise<vo
       return;
     }
     const page = await readFile(path.join(buildFolder, "index.html"), "utf8");
-    response.writeHead(200, { "content-type": contentTypes[".html"], "content-security-policy": contentPolicy(page) }).end(page);
+    response.writeHead(200, { "content-type": contentTypes[".html"], "content-security-policy": contentPolicy(page, artefactOrigin) }).end(page);
   } catch {
     response.writeHead(404).end();
   }
@@ -132,6 +140,8 @@ const reads: Record<string, Read> = {
   "chats.list": record => ({ change: record.change, rows: record.listChats(), next: null }),
   "chat.history": (record, { chat_id = "", before = null, limit = 100 }) => ({ change: record.change, ...record.historyPage(record.findChat(chat_id).id, before, limit) }),
   "chat.changes": (record, { chat_id = "" }) => ({ change: record.change, rows: record.chatChanges(record.findChat(chat_id).id) }),
+  "chat.artefacts": (record, { chat_id = "" }) => ({ change: record.change, rows: record.listArtefacts(record.findChat(chat_id).id) }),
+  "artefacts.list": record => ({ change: record.change, rows: record.listArtefacts(), next: null }),
   "changes.since": (record, { change = 0, limit = 100 }) => ({ ...record.changedSince(change, limit), gone: [] }),
   "usage.get": (_, { chat_id }) => readUsage(chat_id ?? null, Date.now()),
   "layout.get": record => ({ layout: record.list("layout")[0] ?? null }),
@@ -152,6 +162,7 @@ const actions: Record<string, Action> = {
   "layout.set": (_, { layout }, record) => {
     if (layout) record.save({ table: "layout", row: { id: "layout", layout } });
   },
+  "artefact.setScripts": (_, { artefact_id = "", allowed = false }, record) => record.save({ table: "artefact", row: { ...record.findArtefact(artefact_id), scripts_allowed: allowed } }),
   "chat.seen": (_, { chat_id = "", change }, record) => record.updateChat(chat_id, { seen_change: change }),
   "approval.answer": (turns, { id = "", option_id = "" }) => turns.answerApproval(id, option_id),
   "question.answer": (turns, { id = "", answer = { action: "decline" } }) => turns.answerQuestion(id, answer),
@@ -166,11 +177,22 @@ function act(record: FakeRecord, turns: FakeTurns, { method, params }: Request):
   return {};
 }
 
+function openArtefact(record: FakeRecord, artefactServer: ArtefactServer, { artefact_id = "", position = 1 }: Request["params"]): object {
+  const bytes = readBytes(record.findArtefactVersion(artefact_id, position).content_hash);
+  if (!bytes) throw new ApiError("content_missing");
+  return { address: artefactServer.offer(bytes, record.findArtefact(artefact_id).scripts_allowed) };
+}
+
+/** HTML artefacts are served from the port after the one given. */
 export function startFakeHelper(port: number): Server {
+  const interfaceOrigin = `http://127.0.0.1:${port}`;
   const record = new FakeRecord();
   fillRecord(record, Date.now());
+  fillArtefacts(record, Date.now(), interfaceOrigin);
+  const artefactServer = new ArtefactServer(port + 1, [interfaceOrigin, ...developmentOrigins]);
+  artefactServer.listen();
 
-  const server = createServer((request, response) => void serve(request, response));
+  const server = createServer((request, response) => void serve(request, response, artefactServer.origin));
   const sockets = new WebSocketServer({ server, path: "/api" });
   const send = (socket: WebSocket, message: object) => socket.send(JSON.stringify({ jsonrpc: "2.0", ...message }));
   const broadcast = (method: string, params: object) => sockets.clients.forEach(socket => send(socket, { method, params }));
@@ -181,7 +203,8 @@ export function startFakeHelper(port: number): Server {
     socket.on("message", data => {
       const request: Request = JSON.parse(String(data));
       try {
-        send(socket, { id: request.id, result: reads[request.method]?.(record, request.params) ?? act(record, turns, request) });
+        const answer = () => reads[request.method]?.(record, request.params) ?? act(record, turns, request);
+        send(socket, { id: request.id, result: request.method === "artefact.open" ? openArtefact(record, artefactServer, request.params) : answer() });
       } catch (error) {
         const code = error instanceof ApiError ? { data: { code: error.code } } : {};
         send(socket, { id: request.id, error: { code: -32000, message: String(error), ...code } });
