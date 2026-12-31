@@ -4,7 +4,7 @@ import type { TableRow } from "../../src/lib/messages/rows.ts";
 // The rows as the helper sends them. A made-up row has the columns that the interface reads, and the rest are filled in here.
 
 const noExtra = { extra: {} };
-const chatColumns = { parent_chat_id: null, parent_turn_id: null, trace_whole: true, queue_held_reason: null, ...noExtra } as const;
+const chatColumns = { parent_chat_id: null, parent_turn_id: null, trace_whole: true, ...noExtra } as const;
 const segmentColumns = {
   ...{ session_id: null, adapter_version: null, engine_version: null, next_line: 1, handover_pending: false, read_cursor: null, ended_at: null },
   ...noExtra,

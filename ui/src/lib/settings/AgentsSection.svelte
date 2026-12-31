@@ -2,12 +2,17 @@
   import { agentNames } from "$lib/chats/labels";
   import AgentMark from "$lib/components/AgentMark.svelte";
   import Button from "$lib/components/Button.svelte";
+  import Switch from "$lib/components/Switch.svelte";
   import { agentList } from "$lib/composer/agentList.svelte";
   import { describeProblem } from "$lib/data/problems";
   import { helper } from "$lib/helper.svelte";
   import type { AgentChoice } from "$lib/messages/replies";
   import type { Agent } from "$lib/messages/rows";
+  import { helperSettings } from "./savedSettings.svelte";
+  import SettingRow from "./SettingRow.svelte";
   import SettingsSection from "./SettingsSection.svelte";
+
+  let { hasSubagents }: { hasSubagents: boolean } = $props();
 
   let checking = $state<Agent | null>(null);
   let problem = $state<string | null>(null);
@@ -50,6 +55,9 @@
       </li>
     {/each}
   </ul>
+  <SettingRow label="Subagents in other agents">
+    <Switch label="Subagents in other agents" isOn={hasSubagents} toggle={() => void helperSettings.change({ subagents_in_other_agents: !hasSubagents })} />
+  </SettingRow>
   {#if problem}<p role="alert">{problem}</p>{/if}
 </SettingsSection>
 

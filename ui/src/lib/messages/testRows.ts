@@ -5,7 +5,7 @@ export function chatRow(columns: Partial<ChatRow> = {}): ChatRow {
   return {
     ...{ id: "chat-1", change: 1, project_id: null, folder: "/srv/garden", title: "Watering plan", title_by_user: null },
     ...{ origin: "jdesk", archived_at: null, last_error: null, last_activity_at: 0, activity_change: 1, seen_change: 0, model: null, effort: null, mode: null },
-    ...{ state: "idle", agent: "codex", source: "live", queue: [], queue_held: false, activity: null, turn_started_at: null, child: null, generation: 0 },
+    ...{ state: "idle", agent: "codex", source: "live", queue: [], queue_held: false, queue_held_reason: null, activity: null, turn_started_at: null, child: null, generation: 0 },
     ...columns,
   };
 }

@@ -181,7 +181,12 @@ const newChatSettings = z.object({
 });
 export type NewChatSettings = z.infer<typeof newChatSettings>;
 
-const settings = z.object({ new_chat: newChatSettings, idle_minutes: z.number().nullable(), live_limit: z.number().nullable() });
+const settings = z.object({
+  new_chat: newChatSettings,
+  idle_minutes: z.number().nullable(),
+  live_limit: z.number().nullable(),
+  subagents_in_other_agents: z.boolean().nullable(),
+});
 export type Settings = z.infer<typeof settings>;
 
 /** A limit that counts now. `variable` names the environment variable that sets it, whatever the settings say. */

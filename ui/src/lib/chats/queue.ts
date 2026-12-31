@@ -11,6 +11,7 @@ export interface WaitingMessages {
 
 function heldLabel(chat: ChatRow, turn: TurnRow | undefined): string {
   if (chat.last_error !== null) return "Held because the agent didn't start";
+  if (chat.queue_held_reason === "no_place") return "Held until another chat is done";
   if (turn?.status === "failed") return "Held because the turn failed";
   if (turn?.status === "cancelled") return "Held because the turn was cancelled";
   if (turn?.status === "cut_short") return "Held because the turn was cut short";

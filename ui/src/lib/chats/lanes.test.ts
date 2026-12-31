@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import type { MessageRow, SubagentRow, ToolCallRow } from "$lib/messages/rows";
 import { childChat } from "$lib/messages/testRows";
-import { findAnswer, groupByPrompt, laneEntries, laneWork, subagentLine, subagentStatus, subagentTitle, turnLanes } from "./lanes";
+import { childStatus, findAnswer, groupByPrompt, laneEntries, laneWork, subagentLine, subagentStatus, subagentTitle, turnLanes } from "./lanes";
 
 function message(id: string, position: number, columns: Partial<MessageRow> = {}): MessageRow {
   return { id, change: 1, turn_id: "turn", chat_id: "chat", position, role: "agent", subagent_id: null, text: id, attachments: [], final: true, ...columns };
@@ -94,4 +94,10 @@ test("a subagent whose messages are not loaded is named and described by its row
   expect(subagentTitle(row, nothing)).toBe("Count the *plants*");
   expect(subagentLine(row, nothing)).toBe("x");
   expect(subagentLine(subagent("b", { prompt_start: "Count them." }), nothing)).toBe("Count them.");
+});
+
+test("a child that has no place yet is queued, until it is cancelled", () => {
+  const child = { ...childChat("child", { status: "running", ended_at: null }), queue_held_reason: "no_place" as const };
+  expect(childStatus(child).label).toBe("Queued");
+  expect(childStatus({ ...child, child: { ...child.child, status: "cancelled" } }).label).toBe("Cancelled");
 });

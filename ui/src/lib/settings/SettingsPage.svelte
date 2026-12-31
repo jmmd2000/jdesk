@@ -55,7 +55,7 @@
         <SettingRow label="Theme"><Segments label="Theme" options={themes} value={themeChoice.current} onpick={theme => themeChoice.pick(theme)} /></SettingRow>
         <SettingRow label="Loading a chat"><Segments label="Loading a chat" options={loadingChoices} value={loadingChoice.current} onpick={choice => loadingChoice.pick(choice)} /></SettingRow>
       </SettingsSection>
-      <AgentsSection />
+      <AgentsSection hasSubagents={saved.settings.subagents_in_other_agents ?? true} />
       <SettingsSection title="Chats">
         <LimitField label="Sleep after" unit="minutes" limit={saved.idle_minutes} most={minutesInWeek} change={idle_minutes => void helperSettings.change({ idle_minutes })} />
         <LimitField label="Awake at once" unit="chats" limit={saved.live_limit} most={20} change={live_limit => void helperSettings.change({ live_limit })} />

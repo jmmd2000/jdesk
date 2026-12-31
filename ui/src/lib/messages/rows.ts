@@ -64,6 +64,7 @@ const chatRow = rowColumns.extend({
   source: segmentSource,
   queue: z.array(queuedPrompt),
   queue_held: z.boolean(),
+  queue_held_reason: z.enum(["turn_failed", "cancelled", "start_failed", "agent_stopped", "no_place"]).nullable(),
   activity: z.string().nullable(),
   turn_started_at: z.number().nullable(),
   child: childOrigin.nullable(),
