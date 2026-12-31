@@ -49,6 +49,8 @@ export class HelperClient {
   private heartbeatTimer: ReturnType<typeof setInterval> | undefined;
   private retryTimer: ReturnType<typeof setTimeout> | undefined;
 
+  /** The run of the helper that the rows came from. */
+  private runID: string | null = null;
   private hasChatList = false;
   /** Every change up to this number is in the store. */
   private syncedChange = 0;
@@ -200,10 +202,11 @@ export class HelperClient {
     try {
       const hello = await this.greet();
       if (!hello) return;
-      // The helper's database was replaced by an older one, so nothing held can be trusted.
-      if (hello.change < this.syncedChange) {
+      // An older database can have been put back while the helper was stopped, so nothing held from another run can be trusted.
+      if (hello.run_id !== this.runID) {
         this.store.clear();
         this.hasChatList = false;
+        this.runID = hello.run_id;
       }
       if (this.store.layout === undefined) void this.loadLayout();
       if (this.hasChatList) {

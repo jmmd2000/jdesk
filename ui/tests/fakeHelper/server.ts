@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import path from "node:path";
@@ -167,11 +167,13 @@ function startChat(record: FakeRecord, turns: FakeTurns, { folder = "", agent = 
   return { chat_id: id };
 }
 
+const runID = randomUUID();
+
 type Read = (record: FakeRecord, params: Request["params"]) => object;
 
 /** The requests that only read. */
 const reads: Record<string, Read> = {
-  hello: record => ({ api_version: API_VERSION, version: "0.0.0", change: record.change }),
+  hello: record => ({ api_version: API_VERSION, version: "0.0.0", run_id: runID, change: record.change }),
   "chats.list": record => ({ change: record.change, rows: record.listChats(), next: null }),
   "chat.history": (record, { chat_id = "", before = null, limit = 100 }) => ({ change: record.change, ...record.historyPage(record.findChat(chat_id).id, before, limit) }),
   "chat.changes": (record, { chat_id = "" }) => ({ change: record.change, rows: record.chatChanges(record.findChat(chat_id).id) }),

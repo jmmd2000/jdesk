@@ -58,8 +58,8 @@ sequenceDiagram
   participant Interface
   participant Helper
   Interface->>Helper: hello
-  Helper-->>Interface: version and change number
-  alt first connection
+  Helper-->>Interface: version, run and change number
+  alt first connection, or another run of the helper
     Interface->>Helper: chats.list, page by page
   else after a lost connection
     Interface->>Helper: changes.since the last change held, page by page
@@ -78,7 +78,7 @@ sequenceDiagram
 - When a socket closes, a new one is tried at once. If that fails too, the interface says so and tries every 2 seconds.
 - With no chats held, the not-connected screen fills the main area and names the command that starts the helper. With chats held, they stay in view under a line that says the same.
 - `wrong_version` in answer to `hello` means that the page is from another version, and it offers a reload.
-- If the helper's change number is lower than the one held, its database was replaced, so everything is loaded again.
+- `run_id` in the reply to `hello` is new each time the helper starts. When it is not the one held, every row is dropped and everything is loaded again, because an older database may have been put back.
 
 Each message is checked with its schema. A message or a row that fails is reported to the browser's console and dropped, and the other rows in the same message are kept. Rows of a table the interface doesn't draw are skipped.
 

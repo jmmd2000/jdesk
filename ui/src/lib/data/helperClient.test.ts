@@ -59,10 +59,10 @@ function latestSocket(): TestSocket {
   return socket;
 }
 
-async function connect(change = 10): Promise<TestSocket> {
+async function connect(change = 10, runID = "run-1"): Promise<TestSocket> {
   const socket = latestSocket();
   socket.open();
-  await socket.answer("hello", { version: "0.1.0", change });
+  await socket.answer("hello", { version: "0.1.0", run_id: runID, change });
   return socket;
 }
 
@@ -146,12 +146,16 @@ describe("a lost connection", () => {
     expect(next.requests.at(-1)).toMatchObject({ method: "chat.history", params: { chat_id: "chat-1", before: null } });
   });
 
-  test("a helper with a lower change number has another database, so everything is loaded again", async () => {
+  test("a helper that was restarted can have another database, so everything is loaded again", async () => {
     const socket = await connectWithChat();
     socket.close();
-    const next = await connect(3);
+    // The number is past the one held, as after an older database was put back and written to.
+    const next = await connect(300, "run-2");
     expect(next.requests.at(-1)?.method).toBe("chats.list");
     expect(store.listChats()).toEqual([]);
+    await next.answer("chats.list", { change: 300, rows: [{ table: "chat", row: { ...chat, change: 2 } }], next: null });
+    expect(next.requests.at(-1)).toMatchObject({ method: "chat.history", params: { chat_id: "chat-1" } });
+    expect(store.findChat("chat-1")?.change).toBe(2);
   });
 });
 
