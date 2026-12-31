@@ -301,7 +301,7 @@ Some of what the helper reads belongs to the adapters and not to ACP, so a new v
 
 ## The introduction
 
-An agent knows nothing of jdesk by itself, and Claude Code takes the session for one with nobody there. So each request that opens a chat's session adds a short text to the agent's own instructions. `introduction` in `crates/jdesk-core/src/introduction.rs` has it. It says that the user is there, what the interface can draw, and that artefacts are files in a folder of the chat. A session that only [writes a text](#writing-a-text) gets none.
+An agent knows nothing of jdesk by itself, and Claude Code takes the session for one with nobody there. So each request that opens a chat's session adds a short text to the agent's own instructions. `introduction` in `crates/jdesk-core/src/introduction.rs` has it. It says that the user is there, what the interface can draw, that artefacts are files in a folder of the chat, and how a page [gives what the user filled in](artefacts.md#answers). A session that only [writes a text](#writing-a-text) gets none.
 
 | Agent            | Where the text goes                                                    |
 | ---------------- | ---------------------------------------------------------------------- |
