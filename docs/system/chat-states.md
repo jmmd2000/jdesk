@@ -135,4 +135,4 @@ flowchart LR
 
 News that has no turn and no row is kept in the segment's `extra`, under `updates`. The newest of each kind stays, as a list of one, because a write merges objects and replaces lists.
 
-Each agent is an implementation of the `Agent` trait. `StandardAgent` uses nothing beyond standard ACP.
+Each agent is an implementation of the `Agent` trait. [Agents](agents.md) says what each one does.

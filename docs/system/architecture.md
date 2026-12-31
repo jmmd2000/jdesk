@@ -31,7 +31,9 @@ A fourth crate, `fake-agent`, is a program for the tests. It speaks ACP and does
 | `jdesk-store` | library | The database, content files, traces and backups     | Plain blocking calls. Uses `jdesk-core` for the record types |
 | `jdesk`       | program | Start-up, the agents, the API and the command line  | The only crate with an async runtime                         |
 
-The agents' own adapters are not built. Only a test, which has a fake agent, can start a chat.
+The helper does not start a real agent yet. Only a test, which has a fake one, can start a chat. See [Agents](agents.md).
+
+A folder beside the crates, `adapters/`, is a pnpm package that pins the adapters for Claude and Codex. It holds no code.
 
 ## What the helper does at start
 
@@ -131,7 +133,9 @@ A chat that has been idle for `JDESK_IDLE_MINUTES` goes to sleep too.
 | `record`               | The rows of the record, and the patch that changes one                       |
 | `api`                  | The messages of the API                                                      |
 | `chat`                 | A chat's state and the rules that move it. See [Chat states](chat-states.md) |
-| `agent`                | What differs between agents, and a standard agent                            |
+| `agent`                | What differs between agents, and a standard agent. See [Agents](agents.md)   |
+| `claude`               | Claude's own messages and ways                                               |
+| `quota`                | Reads how much of a plan is used                                             |
 | `translate`            | Reads the standard ACP messages                                              |
 | `line`                 | A line from an agent, its row IDs, and the requests that wait for a reply    |
 | `change`               | What a line or a step changes in the record                                  |

@@ -13,7 +13,7 @@ You need Rust 1.97, Node 26 and pnpm 11.
 pnpm install
 ```
 
-`pnpm install` also installs the commit hooks.
+`pnpm install` also installs the commit hooks, and fetches the [adapters](agents.md#adapters) for Claude and Codex, which take about 700 MB.
 
 ## Running the helper
 
