@@ -184,7 +184,9 @@ export type HelperEvent = { method: "changed"; params: Changed } | { method: "go
 export type Changed = { change: number; rows: Array<Row> };
 
 /**
- * A chat was rebuilt or deleted. The client drops every row it holds of the chat and asks again.
+ * A chat was rebuilt or deleted. The client drops the rows it holds of the chat, except the chat's own row
+ * and its queued prompts, and then asks for `chat.history` again. It does the same when `changes.since`
+ * brings a chat's row with a new `generation`, once it has the last page.
  */
 export type Gone = { chat_id: string; generation: number; change: number };
 
@@ -244,7 +246,8 @@ export type Chat = {
    */
   last_error: string | null;
   /**
-   * Goes up when the chat is rebuilt or deleted. A client then drops every row it holds of the chat.
+   * Goes up when the chat is rebuilt or deleted. A client then drops what it holds of the chat and asks
+   * for its history again.
    */
   generation: number;
   created_at: number;

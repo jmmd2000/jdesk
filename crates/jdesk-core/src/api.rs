@@ -124,7 +124,9 @@ pub struct Changed {
     pub rows: Vec<Row>,
 }
 
-/// A chat was rebuilt or deleted. The client drops every row it holds of the chat and asks again.
+/// A chat was rebuilt or deleted. The client drops the rows it holds of the chat, except the chat's own row
+/// and its queued prompts, and then asks for `chat.history` again. It does the same when `changes.since`
+/// brings a chat's row with a new `generation`, once it has the last page.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 pub struct Gone {
     pub chat_id: String,

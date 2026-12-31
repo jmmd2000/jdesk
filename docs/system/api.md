@@ -47,14 +47,25 @@ The first message must be `hello`. After an error to it, the helper closes the s
 
 ### Messages from the helper
 
-| Method      | Parameters                        | Meaning                                                                                           |
-| ----------- | --------------------------------- | ------------------------------------------------------------------------------------------------- |
-| `changed`   | `change`, `rows`                  | One write. Each row is whole, as it is after the write                                            |
-| `gone`      | `chat_id`, `generation`, `change` | The chat was rebuilt or deleted. The client drops its rows. The `changed` of the write comes next |
-| `behind`    | None                              | The client missed messages. It asks for `changes.since` the last number it had before this        |
-| `heartbeat` | None                              | Sent every 5 seconds                                                                              |
+| Method      | Parameters                        | Meaning                                                                                                           |
+| ----------- | --------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `changed`   | `change`, `rows`                  | One write. Each row is whole, as it is after the write                                                            |
+| `gone`      | `chat_id`, `generation`, `change` | The chat was rebuilt or deleted. See [A new generation](#a-new-generation). The `changed` of the write comes next |
+| `behind`    | None                              | The client missed messages. It asks for `changes.since` the last number it had before this                        |
+| `heartbeat` | None                              | Sent every 5 seconds                                                                                              |
 
 A client may be 256 messages behind before it gets `behind`.
+
+### A new generation
+
+A chat's `generation` goes up when the chat is rebuilt or deleted. A client learns of it from `gone`, or from the chat's row in `changes.since`. It then does two things, in this order:
+
+1. It drops the rows it holds of that chat, except the chat's own row and its queued prompts.
+2. It asks for `chat.history` again. `unknown_chat` means that the chat was deleted, and the rows kept in step 1 go too.
+
+The second step is always needed. The rows of the rebuild may be written before the generation goes up, so the client may have had them already and dropped them in the first step. They don't come again.
+
+In `changes.since`, the client takes every page first, and then does this once for each such chat.
 
 ### Errors
 

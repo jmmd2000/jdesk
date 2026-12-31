@@ -5,6 +5,7 @@
 
 mod common;
 
+use std::collections::HashMap;
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
@@ -566,6 +567,46 @@ fn changes_since_a_number_are_the_rows_written_after_it() {
     let first_page = client.result("changes.since", json!({ "change": before, "limit": 1 }));
     assert_eq!(ids(&first_page["rows"]), ["m1"]);
     assert_eq!(first_page["more"], true);
+}
+
+/// A client that was away while a chat was rebuilt. The rebuild's rows come before the chat's new generation,
+/// so dropping the chat's rows alone would lose them.
+#[test]
+fn a_client_holds_the_new_rows_of_a_chat_that_was_rebuilt_while_it_was_away() {
+    let helper = Helper::start();
+    helper.write_chat();
+    let before = helper.write(&[message("m1", 1, "Old")]);
+    // The rebuild makes no row for the second message.
+    let mut held = HashMap::from([
+        ("m1".to_string(), json!("Old")),
+        ("m2".to_string(), json!("Old")),
+    ]);
+    helper.write(&[message("m1", 1, "New")]);
+    helper.write(&[message("m3", 2, "New")]);
+    helper.write(&[json!({ "table": "chat", "id": "chat", "fields": { "generation": 1 } })]);
+
+    let mut client = helper.connect();
+    let page = client.result("changes.since", json!({ "change": before }));
+    assert_eq!(ids(&page["rows"]), ["m1", "m3", "chat"]);
+    let mut hold = |rows: &Value| {
+        for row in rows.as_array().unwrap() {
+            if row["table"] == "message" {
+                let id = row["row"]["id"].as_str().unwrap();
+                held.insert(id.to_string(), row["row"]["text"].clone());
+            } else if row["table"] == "chat" && row["row"]["generation"] == 1 {
+                held.clear();
+            }
+        }
+    };
+    hold(&page["rows"]);
+    let history = client.result("chat.history", json!({ "chat_id": "chat" }));
+    hold(&history["rows"]);
+
+    let expected = HashMap::from([
+        ("m1".to_string(), json!("New")),
+        ("m3".to_string(), json!("New")),
+    ]);
+    assert_eq!(held, expected);
 }
 
 #[test]

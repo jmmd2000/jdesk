@@ -133,7 +133,8 @@ pub struct Chat {
     pub seen_change: i64,
     /// Why the last start failed.
     pub last_error: Option<String>,
-    /// Goes up when the chat is rebuilt or deleted. A client then drops every row it holds of the chat.
+    /// Goes up when the chat is rebuilt or deleted. A client then drops what it holds of the chat and asks
+    /// for its history again.
     pub generation: i64,
     pub created_at: i64,
     pub last_activity_at: i64,

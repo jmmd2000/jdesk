@@ -60,4 +60,4 @@ The helper starts to listen before it reads the change number for `hello`, so no
 
 A client that reads too slowly gets `behind` in place of the messages it missed. It catches up in the same way, from the last change number it had before `behind`.
 
-A chat's `generation` goes up when the chat is rebuilt. A client that was away when it happened sees a higher `generation` on the chat's row in `changes.since`, and drops the chat's other rows as it would for `gone`.
+A chat's `generation` goes up when the chat is rebuilt. A client that was away when it happened sees a higher `generation` on the chat's row in `changes.since`. It drops the chat's rows and asks for `chat.history` again, as it does for `gone`. [API](../api.md#a-new-generation) has the rule.
