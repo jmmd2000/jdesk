@@ -116,6 +116,8 @@ Some fields of a row are read from other tables with it: `chat.agent`, `chat.age
 
 `segment.servers` has the MCP servers that the agent last started with. It stays in the helper, and `chat.servers` gives its names.
 
+`segment.introduction` has a hash of the [introduction](agents.md#the-introduction) that the session has been given. It stays in the helper.
+
 A `quota/status_update` replaces every meter of the pools it is about.
 
 `usage.tokens` holds the counts of the whole turn under `total`. `usage.cost` is what the session has cost up to that turn, as the agent gives it.
@@ -268,3 +270,4 @@ A page is cut at a position or at a change number, never between two rows that s
 | `0028_project_summary.sql`    | `project_summary`                                                                        |
 | `0029_backup_folder.sql`      | `backup_folder` and `backup_file.bytes`                                                  |
 | `0030_messages_only.sql`      | `segment.messages_only` and `outside_session.updated_when_failed`                        |
+| `0031_introduction.sql`       | `segment.introduction`                                                                   |

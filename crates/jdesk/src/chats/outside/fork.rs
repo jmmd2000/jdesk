@@ -19,6 +19,7 @@ pub async fn go_on(
         "session_id": session.session_id,
         // What other programs add is read from here on, with jdesk's own turns among it.
         "read_cursor": chat.segment.read_cursor,
+        "introduction": chat.segment.introduction,
     });
     add_segment(
         services,
@@ -37,7 +38,11 @@ pub async fn fork(
     session: &OutsideSession,
 ) -> Result<(), ChatError> {
     let mode = services.agent(session.agent)?.ask_first_mode().to_string();
-    let start = json!({ "fork_of": session.session_id });
+    let start = json!({
+        "fork_of": session.session_id,
+        // The copy has what the session was told.
+        "introduction": chat.segment.introduction,
+    });
     let options = json!({
         "mode": mode,
         "last_error": null,
