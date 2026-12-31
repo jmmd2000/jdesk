@@ -70,19 +70,27 @@ pub struct CodexAgent {
     plan_mode: Mutex<PlanMode>,
 }
 
-/// The adapter's packages.
 const SKILL_FOLDERS: &[&str] = &[".agents/skills", ".codex/skills"];
+
+/// The agent's program, which the user installs.
+pub const PROGRAM: &str = "codex";
+/// What installs it, to run in a terminal.
+pub const INSTALL_COMMAND: &str = "curl -fsSL https://chatgpt.com/codex/install.sh | sh";
 
 pub const ADAPTER: Adapter = Adapter {
     package: "@agentclientprotocol/codex-acp",
     engine: "@openai/codex",
+    program_variable: "CODEX_PATH",
+    needed_version_field: "minimumCodexVersion",
+    update_command: "codex update",
 };
 
 /// The variable with settings that hold for one process only, as JSON.
 const CONFIG: &str = "CODEX_CONFIG";
 
-/// The command that starts the adapter. `adapters` is the folder whose `node_modules` holds it.
-pub fn command(adapters: &Path) -> AgentCommand {
+/// The command that starts the adapter. `adapters` is the folder whose `node_modules` holds it, and `agent` is the
+/// program that it runs.
+pub fn command(adapters: &Path, agent: &Path) -> AgentCommand {
     // Codex reads `AGENTS.md` by itself, and by default asks questions only in its plan mode.
     // The settings are for this process only and leave the user's file alone.
     let config = json!({
@@ -90,7 +98,7 @@ pub fn command(adapters: &Path) -> AgentCommand {
         "features": { "default_mode_request_user_input": true },
     });
     let environment = BTreeMap::from([(CONFIG.to_string(), config.to_string())]);
-    ADAPTER.command(adapters, environment)
+    ADAPTER.command(adapters, agent, environment)
 }
 
 impl CodexAgent {

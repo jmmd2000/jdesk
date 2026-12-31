@@ -1,8 +1,8 @@
-# The daily copy of the jdesk helper. `make install` puts this file in ~/.config/systemd/user.
+# The daily copy of the jdesk helper. `jdesk install` puts this file in ~/.config/systemd/user.
 #
-# There is no [Install] section on purpose. The Windows start task starts this service through
-# `jdesk hold`, which first writes windows.env. A service that systemd starts at boot would start
-# before that file exists, and the agents could not run Windows programs.
+# There is no [Install] section on purpose. `jdesk open` and the Windows start task start this service, and each
+# first writes windows.env. A service that systemd starts at boot would start before that file exists, and the agents
+# would not know the Windows folders.
 
 [Unit]
 Description=jdesk helper
@@ -13,7 +13,7 @@ Environment=JDESK_INSTANCE=daily
 ExecStart=%h/.local/bin/jdesk serve
 # JDESK_BACKUP. A line here replaces a setting above.
 EnvironmentFile=-%h/.config/jdesk/service.env
-# What a WSL terminal has and a service lacks. `jdesk hold` writes it at each sign-in.
+# What a WSL terminal has and a service lacks. `jdesk hold` and `jdesk open` write it.
 EnvironmentFile=-%t/jdesk/windows.env
 
 # The helper ends its agents and saves their turns when it stops, which takes it 35 seconds at most.

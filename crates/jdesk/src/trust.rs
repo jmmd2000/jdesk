@@ -187,7 +187,10 @@ mod tests {
     const HOOKS: &str = r#"{ "hooks": { "Stop": [{ "hooks": [{ "command": "sh stop.sh" }] }] } }"#;
 
     fn agent() -> ClaudeAgent {
-        ClaudeAgent::new(claude::command(Path::new("/opt/adapters")))
+        ClaudeAgent::new(claude::command(
+            Path::new("/opt/adapters"),
+            Path::new("/opt/claude"),
+        ))
     }
 
     fn found(folder: &Path) -> Vec<(String, String)> {

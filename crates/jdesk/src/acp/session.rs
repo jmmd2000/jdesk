@@ -64,7 +64,7 @@ pub struct Start {
     pub options: StartOptions,
     /// The chat's newest segment.
     pub segment: Segment,
-    /// The version of the engine that the agent's adapter carries.
+    /// The version of the agent that its adapter runs. `None` for an agent with no adapter.
     pub engine_version: Option<String>,
     pub lines: Arc<LineLog>,
     pub data: DataFolder,

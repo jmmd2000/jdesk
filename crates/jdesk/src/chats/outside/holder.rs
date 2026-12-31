@@ -79,6 +79,7 @@ enum Found {
 async fn find(services: &Services, session: &OutsideSession) -> Result<Found, String> {
     let agent = services
         .agent(session.agent)
+        .await
         .map_err(|error| error.to_string())?;
     let OpenCheck::List { program, arguments } = agent.open_check() else {
         return Ok(Found::NotClosable);
@@ -203,7 +204,7 @@ mod tests {
 
     #[test]
     fn only_an_idle_agent_of_the_user_with_no_terminal_and_no_command_is_closed() {
-        let agent = ClaudeAgent::new(command(Path::new("")));
+        let agent = ClaudeAgent::new(command(Path::new(""), Path::new("")));
         let holder = Holder {
             process: 7,
             opened_at: Some(1),

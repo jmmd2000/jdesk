@@ -37,7 +37,11 @@ pub async fn fork(
     chat: &ResumePoint,
     session: &OutsideSession,
 ) -> Result<(), ChatError> {
-    let mode = services.agent(session.agent)?.ask_first_mode().to_string();
+    let mode = services
+        .agent(session.agent)
+        .await?
+        .ask_first_mode()
+        .to_string();
     let start = json!({
         "fork_of": session.session_id,
         // The copy has what the session was told.

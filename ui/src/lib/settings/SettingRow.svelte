@@ -17,6 +17,7 @@
     /* On a phone a menu lines up with the row. */
     position: relative;
     min-height: 40px;
+    padding: 2px 0;
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -41,6 +42,7 @@
 
   .name {
     flex: none;
+    max-width: 80%;
   }
 
   small {

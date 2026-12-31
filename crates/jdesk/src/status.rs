@@ -66,10 +66,27 @@ pub struct Table {
     pub bytes: u64,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+/// A program that jdesk runs. An older helper tells only the first two.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Program {
     pub name: String,
     pub path: Option<String>,
+    #[serde(default)]
+    pub is_agent: bool,
+    #[serde(default)]
+    pub version: Option<String>,
+    /// Why an agent that is there can't be started.
+    #[serde(default)]
+    pub problem: Option<String>,
+}
+
+impl Program {
+    fn line(&self) -> String {
+        let path = self.path.as_deref().unwrap_or("not found");
+        let version = self.version.as_ref();
+        let version = version.map_or(String::new(), |version| format!(", version {version}"));
+        format!("{:<14} {path}{version}", self.name)
+    }
 }
 
 /// What the helper found on the PC.
@@ -110,7 +127,7 @@ impl Status {
         let backup = backups.state(reader)?;
 
         Ok(Status {
-            version: env!("CARGO_PKG_VERSION").to_string(),
+            version: env!("JDESK_VERSION").to_string(),
             address,
             data_folder: folder.root().display().to_string(),
             running_since: reader.meta_time(MetaKey::RunningSince)?,
@@ -157,16 +174,7 @@ impl Status {
             warnings
                 .push("The last check of the database failed. The log has the reason.".to_string());
         }
-        for program in self
-            .programs
-            .iter()
-            .filter(|program| program.path.is_none())
-        {
-            warnings.push(format!(
-                "{} is not on the login shell's PATH.",
-                program.name
-            ));
-        }
+        self.warn_about_programs(&mut warnings);
         for adapter in &self.adapters {
             if adapter.version.is_none() {
                 warnings.push(format!("{} is not installed.", adapter.package));
@@ -176,6 +184,29 @@ impl Status {
             warnings.push(format!("Alerts can't be sent: {problem}."));
         }
         warnings
+    }
+
+    /// One agent is enough, so a missing one is worth a warning only when all are.
+    fn warn_about_programs(&self, warnings: &mut Vec<String>) {
+        let (agents, others): (Vec<&Program>, Vec<&Program>) =
+            self.programs.iter().partition(|program| program.is_agent);
+        for program in others {
+            if program.path.is_none() {
+                warnings.push(format!(
+                    "{} is not on the login shell's PATH.",
+                    program.name
+                ));
+            }
+        }
+        if !agents.is_empty() && agents.iter().all(|agent| agent.path.is_none()) {
+            warnings.push(
+                "No agent is installed. The Settings page has the commands that install one."
+                    .to_string(),
+            );
+        }
+        for problem in agents.iter().filter_map(|agent| agent.problem.as_ref()) {
+            warnings.push(format!("{problem}."));
+        }
     }
 
     fn warn_about_backups(&self, now: i64, warnings: &mut Vec<String>) {
@@ -256,17 +287,13 @@ impl Status {
         ));
         lines.push(String::new());
         for program in &self.programs {
-            lines.push(format!(
-                "{:<14} {}",
-                program.name,
-                program.path.as_deref().unwrap_or("not found")
-            ));
+            lines.push(program.line());
         }
         for adapter in &self.adapters {
             let version = adapter.version.as_deref().unwrap_or("not installed");
-            let engine = adapter.engine_version.as_deref();
-            let engine = engine.map_or(String::new(), |engine| format!(", with engine {engine}"));
-            lines.push(format!("{} {version}{engine}", adapter.package));
+            let tested = adapter.tested_version.as_deref();
+            let tested = tested.map_or(String::new(), |tested| format!(", tested with {tested}"));
+            lines.push(format!("{} {version}{tested}", adapter.package));
         }
 
         lines.push(String::new());
@@ -350,6 +377,7 @@ mod tests {
             programs: vec![Program {
                 name: "node".to_string(),
                 path: Some("/usr/bin/node".to_string()),
+                ..Program::default()
             }],
             chats: Vec::new(),
             alerts_problem: None,
@@ -409,12 +437,34 @@ mod tests {
         let status = Status {
             last_check_failed_at: Some(NOW),
             programs: vec![Program {
-                name: "agy".to_string(),
-                path: None,
+                name: "node".to_string(),
+                ..Program::default()
             }],
             ..healthy()
         };
         assert_eq!(status.warnings(NOW).len(), 2);
+    }
+
+    #[test]
+    fn warns_about_missing_agents_only_when_there_is_none() {
+        let agent = |path: Option<&str>| Program {
+            name: "claude".to_string(),
+            path: path.map(str::to_string),
+            is_agent: true,
+            ..Program::default()
+        };
+        let with = |programs: Vec<Program>| Status {
+            programs,
+            ..healthy()
+        };
+        let one = with(vec![agent(Some("/usr/bin/claude")), agent(None)]);
+        assert_eq!(one.warnings(NOW), Vec::<String>::new());
+        assert_eq!(with(vec![agent(None), agent(None)]).warnings(NOW).len(), 1);
+        let too_old = Program {
+            problem: Some("Claude is too old".to_string()),
+            ..agent(Some("/usr/bin/claude"))
+        };
+        assert_eq!(with(vec![too_old]).warnings(NOW), ["Claude is too old."]);
     }
 
     #[test]

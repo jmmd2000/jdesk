@@ -50,8 +50,8 @@ impl Default for Settings {
     }
 }
 
-/// Which news of a chat becomes a Windows alert.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+/// Which news of a chat becomes a Windows alert. None does until the user turns it on.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(default)]
 pub struct AlertSettings {
     pub needs_answer: bool,
@@ -63,16 +63,6 @@ pub struct AlertSettings {
 impl AlertSettings {
     pub fn has_any(self) -> bool {
         self.needs_answer || self.finished || self.failed
-    }
-}
-
-impl Default for AlertSettings {
-    fn default() -> AlertSettings {
-        AlertSettings {
-            needs_answer: true,
-            finished: true,
-            failed: true,
-        }
     }
 }
 
@@ -180,10 +170,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn settings_that_name_no_switch_have_every_switch_on() {
+    fn settings_that_name_no_switch_keep_the_pc_awake_and_show_no_alert() {
         let settings: Settings = serde_json::from_str(r#"{ "idle_minutes": 45 }"#).unwrap();
         assert!(settings.keep_awake);
-        assert_eq!(settings.alerts, AlertSettings::default());
-        assert!(settings.alerts.finished);
+        assert!(!settings.alerts.has_any());
     }
 }

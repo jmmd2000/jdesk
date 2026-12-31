@@ -568,7 +568,7 @@ dependencies = [
 
 [[package]]
 name = "fake-agent"
-version = "0.1.0"
+version = "0.0.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -978,7 +978,7 @@ checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
 
 [[package]]
 name = "jdesk"
-version = "0.1.0"
+version = "0.0.0"
 dependencies = [
  "agent-client-protocol",
  "axum",
@@ -1009,7 +1009,7 @@ dependencies = [
 
 [[package]]
 name = "jdesk-core"
-version = "0.1.0"
+version = "0.0.0"
 dependencies = [
  "proptest",
  "regex",
@@ -1023,7 +1023,7 @@ dependencies = [
 
 [[package]]
 name = "jdesk-store"
-version = "0.1.0"
+version = "0.0.0"
 dependencies = [
  "base64 0.22.1",
  "jdesk-core",

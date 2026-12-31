@@ -62,6 +62,8 @@ export interface Methods {
   "backup.setFolder": { params: BackupSetFolderParams; result: BackupSetFolderReply };
   "backup.run": { params: BackupRunParams; result: Done };
   "backup.access": { params: BackupAccessParams; result: BackupAccessReply };
+  "background.get": { params: BackgroundGetParams; result: BackgroundReply };
+  "background.set": { params: BackgroundSetParams; result: BackgroundReply };
   "screen.set": { params: ScreenSetParams; result: Done };
   "agents.check": { params: AgentsCheckParams; result: Done };
   "setup.get": { params: SetupGetParams; result: SetupGetReply };
@@ -309,11 +311,24 @@ export type AgentsListParams = Record<symbol, never>;
 
 export type AgentsListReply = { agents: Array<AgentChoice> };
 
+/** Why an agent can't be started. The commands are to run in a terminal. */
+export type AgentProblem =
+  | { kind: "not_installed"; install_command: string }
+  | {
+      kind: "too_old";
+      /** The oldest version that works. */
+      needed_version: string;
+      update_command: string;
+    }
+  | { kind: "no_node" }
+  | { kind: "no_adapter" };
+
 /** One agent. `options` and `commands` are those of its last session, and empty before the first one. */
 export type AgentChoice = {
   agent: Agent;
-  /** False when the agent can't be started on this PC. */
+  /** False when the agent can't be started on this PC. `problem` then says why. */
   is_available: boolean;
+  problem: AgentProblem | null;
   /**
    * The name of the plan that the agent's account is on, such as `Claude Pro`. Null until the agent has told of it,
    * and for an agent that never does.
@@ -321,6 +336,8 @@ export type AgentChoice = {
   plan: string | null;
   /** The version of the agent itself, not of its adapter. Null when it is not known. */
   version: string | null;
+  /** The version that jdesk was tested with. Null unless the installed one is newer. */
+  tested_version: string | null;
   /** Whether its stored sign-in worked when it was last used. Null when it has not been used yet. */
   is_signed_in: boolean | null;
   /** What signs it in, to run in a terminal. Null for an agent that is not available. */
@@ -820,7 +837,7 @@ export type Settings = {
   subagents_in_other_agents: boolean | null;
 };
 
-/** Which news of a chat becomes a Windows alert. */
+/** Which news of a chat becomes a Windows alert. None does until the user turns it on. */
 export type AlertSettings = {
   needs_answer: boolean;
   finished: boolean;
@@ -877,6 +894,19 @@ export type BackupAccessReply = {
   /** The other Windows accounts. Null when that can't be told. */
   others: Array<string> | null;
 };
+
+/** Asks whether jdesk keeps running with no window open, as Windows has it. Only the installed copy answers it. */
+export type BackgroundGetParams = Record<symbol, never>;
+
+export type BackgroundReply = {
+  /** Whether the Windows task is there. */
+  is_on: boolean;
+  /** Why the task doesn't do its work. */
+  problem: string | null;
+};
+
+/** Adds the Windows task or takes it away. It can take half a minute, until the task runs. */
+export type BackgroundSetParams = { is_on: boolean };
 
 export type ChosenModel = {
   agent: Agent;
@@ -971,6 +1001,7 @@ export type ErrorCode =
   | "unknown_chat"
   | "unknown_request"
   | "agent_unavailable"
+  | "agent_not_ready"
   | "agent_failed"
   | "option_refused"
   | "folder_missing"
@@ -990,6 +1021,7 @@ export type ErrorCode =
   | "session_gone"
   | "summaries_off"
   | "backup_folder_refused"
+  | "background_failed"
   | "nothing_said"
   | "read_only"
   | "internal";

@@ -41,3 +41,4 @@ mod testing;
 pub mod translate;
 pub mod trust;
 pub mod user_server;
+pub mod version;

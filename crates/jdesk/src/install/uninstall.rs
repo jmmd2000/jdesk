@@ -4,13 +4,14 @@ use std::fs;
 
 use super::places::Places;
 use super::record::{Record, WslConfigEdit};
-use super::{files, remove_backup_setting, user_name, wsl_config};
+use super::{files, linger, remove_backup_setting, user_name, wsl_config};
 use crate::command;
 use crate::error::HelperError;
 use crate::hold::SERVICE;
 use crate::windows::Scripts;
 
-/// Removes the service, the programs and the Windows changes. The data and the backups stay.
+/// Removes the service, the programs and every Windows change, also those of an older install and of the settings page.
+/// The data and the backups stay.
 /// The record goes last, so an uninstall that stops half way can be run again.
 pub fn uninstall() -> Result<(), HelperError> {
     let places = Places::read(|name| std::env::var(name).ok())?;
@@ -40,9 +41,7 @@ pub fn uninstall() -> Result<(), HelperError> {
         remove_backup_setting(&places)?;
     }
     if record.linger_turned_on {
-        let user = user_name()?;
-        command::run("loginctl", &["disable-linger", &user])?;
-        println!("Turned linger off for {user}");
+        linger::turn_off(&user_name()?)?;
     }
 
     files::remove_if_present(&places.program)?;
@@ -60,7 +59,7 @@ pub fn uninstall() -> Result<(), HelperError> {
     Ok(())
 }
 
-fn restore_wsl_config(edit: &WslConfigEdit) -> Result<(), HelperError> {
+pub fn restore_wsl_config(edit: &WslConfigEdit) -> Result<(), HelperError> {
     let text = files::read_if_present(&edit.file)?.unwrap_or_default();
     let Some(restored) = wsl_config::undo(&text, &edit.change) else {
         println!(

@@ -47,7 +47,7 @@ pub async fn greet(
 ) -> Result<Value, AgentError> {
     let params = json!({
         "protocolVersion": PROTOCOL_VERSION,
-        "clientInfo": { "name": "jdesk", "version": env!("CARGO_PKG_VERSION") },
+        "clientInfo": { "name": "jdesk", "version": env!("JDESK_VERSION") },
         "clientCapabilities": agent.client_capabilities(),
     });
     let reply = ask(client, "initialize", params)

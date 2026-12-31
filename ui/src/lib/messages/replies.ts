@@ -4,8 +4,8 @@ import { agent, layoutRow, messageRole, sessionOptions, slashCommand, uncheckedR
 
 // The helper's replies to requests. Every read carries the change number of the snapshot it was made from.
 
-/** `run_id` is new each time the helper starts. `methods` names every method it answers. */
-export const helloReply = z.object({ run_id: z.string(), change: z.number().int(), methods: z.array(z.string()) });
+/** `version` is the helper's own. `run_id` is new each time the helper starts. `methods` names every method it answers. */
+export const helloReply = z.object({ version: z.string(), run_id: z.string(), change: z.number().int(), methods: z.array(z.string()) });
 
 /** A page of `chat` and `project` rows, archived chats included, with the newest summary of each chat, the approvals and questions that wait for an answer, and the sessions from outside jdesk. `next` is the cursor of the next page, and null on the last one. */
 export const chatsListReply = z.object({
@@ -123,6 +123,15 @@ export const outsideReadReply = z.object({ chat_id: z.string() });
 
 export const chatStartReply = z.object({ chat_id: z.string() });
 
+/** Why an agent can't be started. The commands are to run in a terminal. */
+const agentProblem = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("not_installed"), install_command: z.string() }),
+  /** `needed_version` is the oldest one that works. */
+  z.object({ kind: z.literal("too_old"), needed_version: z.string(), update_command: z.string() }),
+  z.object({ kind: z.literal("no_node") }),
+  z.object({ kind: z.literal("no_adapter") }),
+]);
+
 /**
  * `options` and `commands` are what the agent offered in its last session, with empty lists before the first one. `model`, `effort` and `mode`
  * are the ones a new chat gets.
@@ -130,9 +139,12 @@ export const chatStartReply = z.object({ chat_id: z.string() });
 const agentChoice = z.object({
   agent,
   is_available: z.boolean(),
+  problem: agentProblem.nullable(),
   /** The name of the plan that the agent's account is on. */
   plan: z.string().nullable(),
   version: z.string().nullable(),
+  /** The version that jdesk was tested with, when the installed one is newer. */
+  tested_version: z.string().nullable(),
   /** Whether its stored sign-in worked when it was last used. Null when it has not been used yet. */
   is_signed_in: z.boolean().nullable(),
   /** What signs it in, in a terminal. */
@@ -317,6 +329,10 @@ export const backupSetFolderReply = z.object({ old_folder: z.string().nullable()
 
 /** The other Windows accounts that can open the backup folder, or null when that can't be told. */
 export const backupAccessReply = z.object({ others: z.array(z.string()).nullable() });
+
+/** Whether jdesk keeps running with no window open, as Windows has it. `problem` says why that doesn't work. */
+export const backgroundReply = z.object({ is_on: z.boolean(), problem: z.string().nullable() });
+export type Background = z.infer<typeof backgroundReply>;
 
 export const settingsGetReply = z.object({ settings, idle_minutes: limit, live_limit: limit, older_chats: olderChats, backup: backupState });
 export type SavedSettings = z.infer<typeof settingsGetReply>;

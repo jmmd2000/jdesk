@@ -77,14 +77,14 @@ pub enum SaveError {
 impl Servers {
     pub fn new(
         data: &DataFolder,
-        environment: Environment,
+        environment: Arc<Environment>,
         readers: Arc<Readers>,
         writer: Writer,
         log: Arc<Log>,
     ) -> Servers {
         Servers {
             file: data.root().join(FILE_NAME),
-            environment: Arc::new(environment),
+            environment,
             changing: Mutex::new(()),
             readers,
             writer,

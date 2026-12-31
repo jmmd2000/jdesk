@@ -25,7 +25,7 @@ pub async fn check_not_open(
     services: &Services,
     session: &OutsideSession,
 ) -> Result<(), ChatError> {
-    let agent = services.agent(session.agent)?;
+    let agent = services.agent(session.agent).await?;
     let is_open = match agent.open_check() {
         OpenCheck::List { program, arguments } => {
             other_holders(services, agent.as_ref(), session, program, arguments)
@@ -63,12 +63,12 @@ pub(super) async fn other_holders(
     program: &str,
     arguments: &[&str],
 ) -> Result<Vec<Holder>, String> {
-    let path = services.environment.find_program(program);
+    let path = services.environment().find_agent(program);
     let path = path.ok_or_else(|| format!("there is no program {program}"))?;
     let run = Command::new(path)
         .args(arguments)
         .env_clear()
-        .envs(services.environment.for_agent(&services.session_file))
+        .envs(services.environment().for_agent(&services.session_file))
         .current_dir(services.data.root())
         .stdin(Stdio::null())
         .stderr(Stdio::null())

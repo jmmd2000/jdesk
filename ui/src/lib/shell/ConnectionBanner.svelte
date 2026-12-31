@@ -8,7 +8,7 @@
 </script>
 
 {#if isShown}
-  <StatusLine title="Can't reach the helper.">Start it in PowerShell: <code>{startCommand}</code></StatusLine>
+  <StatusLine title="Can't reach the helper.">Start it in a WSL terminal: <code>{startCommand}</code></StatusLine>
 {/if}
 
 <style>

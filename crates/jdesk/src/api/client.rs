@@ -6,15 +6,16 @@ use std::time::Duration;
 use axum::extract::ws::{CloseFrame, Message, WebSocket, close_code};
 use jdesk_core::api::{
     API_VERSION, ArtefactOpenParams, ArtefactSetScriptsParams, ArtefactsListParams,
-    BackupAccessParams, BackupRunParams, BackupSetFolderParams, ChangesSinceParams,
-    ChatArtefactsParams, ChatChangesParams, ChatHistoryParams, ChatHistoryReply, ChatServersParams,
-    ChatSubagentsParams, ChatsListParams, Done, ErrorBody, ErrorCode, ErrorData, ErrorMessage,
-    HelloParams, HelloReply, HelperEvent, HelperMessage, LayoutGetParams, LayoutGetReply,
-    LayoutSetParams, METHODS, Method, OutsideFollowParams, ProjectSummaryParams,
-    ProjectUpdateCostParams, Protocol, ReplyMessage, RequestID, RequestMessage, ScreenSetParams,
-    SearchFindParams, ServersFoundParams, ServersImagesParams, ServersListParams,
-    ServersRemoveParams, ServersSaveParams, ServersSetImageParams, ServersShareParams,
-    SettingsGetParams, SettingsSetParams, SummaryWorkParams, UsageGetParams, UsageGetReply,
+    BackgroundGetParams, BackgroundSetParams, BackupAccessParams, BackupRunParams,
+    BackupSetFolderParams, ChangesSinceParams, ChatArtefactsParams, ChatChangesParams,
+    ChatHistoryParams, ChatHistoryReply, ChatServersParams, ChatSubagentsParams, ChatsListParams,
+    Done, ErrorBody, ErrorCode, ErrorData, ErrorMessage, HelloParams, HelloReply, HelperEvent,
+    HelperMessage, LayoutGetParams, LayoutGetReply, LayoutSetParams, METHODS, Method,
+    OutsideFollowParams, ProjectSummaryParams, ProjectUpdateCostParams, Protocol, ReplyMessage,
+    RequestID, RequestMessage, ScreenSetParams, SearchFindParams, ServersFoundParams,
+    ServersImagesParams, ServersListParams, ServersRemoveParams, ServersSaveParams,
+    ServersSetImageParams, ServersShareParams, SettingsGetParams, SettingsSetParams,
+    SummaryWorkParams, UsageGetParams, UsageGetReply,
 };
 use jdesk_core::record::{Layout, Patch, Table};
 use jdesk_store::{ListPlace, SearchScope};
@@ -28,6 +29,7 @@ use tokio::time::{Instant, interval_at};
 
 use super::Api;
 use super::artefacts;
+use super::background;
 use super::chats;
 use super::servers;
 use super::settings;
@@ -379,6 +381,9 @@ async fn call(
         | BackupSetFolderParams::NAME
         | BackupRunParams::NAME
         | BackupAccessParams::NAME => settings::call(api, request).await,
+        BackgroundGetParams::NAME | BackgroundSetParams::NAME => {
+            background::call(api, request).await
+        }
         LayoutGetParams::NAME => {
             let LayoutGetParams {} = params(request)?;
             let read = api.readers.read(|reader| reader.layout()).await;
@@ -431,11 +436,21 @@ async fn hello(
         .map_err(|error| failed(api, &error))?;
     Ok(HelloReply {
         api_version: API_VERSION,
-        version: env!("CARGO_PKG_VERSION").to_string(),
+        version: env!("JDESK_VERSION").to_string(),
         run_id: api.run_id.clone(),
         change,
-        methods: METHODS.map(str::to_string).to_vec(),
+        methods: methods(api),
     })
+}
+
+/// The methods that this helper answers. The background is a matter of the installed copy.
+fn methods(api: &Api) -> Vec<String> {
+    let is_background =
+        |name: &str| [BackgroundGetParams::NAME, BackgroundSetParams::NAME].contains(&name);
+    let answered = METHODS
+        .into_iter()
+        .filter(|name| api.settings.installed.is_some() || !is_background(name));
+    answered.map(str::to_string).collect()
 }
 
 async fn chat_history(api: &Api, params: ChatHistoryParams) -> Result<ChatHistoryReply, ApiError> {
@@ -573,6 +588,7 @@ fn number(code: ErrorCode) -> i32 {
         | ErrorCode::UnknownChat
         | ErrorCode::UnknownRequest
         | ErrorCode::AgentUnavailable
+        | ErrorCode::AgentNotReady
         | ErrorCode::OptionRefused
         | ErrorCode::AgentFailed
         | ErrorCode::FolderMissing
@@ -593,6 +609,7 @@ fn number(code: ErrorCode) -> i32 {
         | ErrorCode::SummariesOff
         | ErrorCode::NothingSaid
         | ErrorCode::BackupFolderRefused
+        | ErrorCode::BackgroundFailed
         | ErrorCode::ReadOnly => -32000,
     }
 }

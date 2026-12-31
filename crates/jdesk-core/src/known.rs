@@ -257,7 +257,7 @@ mod tests {
     use crate::testing::update_line;
 
     fn agent() -> ClaudeAgent {
-        ClaudeAgent::new(crate::claude::command(Path::new("")))
+        ClaudeAgent::new(crate::claude::command(Path::new(""), Path::new("")))
     }
 
     fn message(kind: &str, id: Option<&str>, text: &str) -> String {

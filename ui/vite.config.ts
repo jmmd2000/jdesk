@@ -28,6 +28,8 @@ export default defineConfig({
     proxy: helperProxy(helperOrigin, developmentPort),
   },
   build: {
+    // `scripts/writeNotices.mjs` reads it. It is not among the files that are served.
+    license: { fileName: ".vite/licenses.json" },
     // The content policy allows files from the app's own address only, so a small picture or font can't be put inside the stylesheet.
     assetsInlineLimit: 0,
     // The first versions with light-dark(). For older ones the build works the colours out once for the whole page.

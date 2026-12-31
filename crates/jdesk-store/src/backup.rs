@@ -4,11 +4,12 @@ use std::fs::{self, File};
 use std::path::{Path, PathBuf};
 
 use rusqlite::backup::{Backup, StepResult};
-use rusqlite::{Connection, Transaction, TransactionBehavior};
+use rusqlite::{Connection, OpenFlags, Transaction, TransactionBehavior};
 use time::{Date, Month};
 
 use crate::backup_content::{copy_new_files, delete_old_files, forget_files};
 use crate::database::check_connection;
+use crate::folders::DATABASE;
 use crate::{ContentStore, DataFolder, Database, StopSign, StoreError};
 
 const COPIES_BEFORE_CHANGE: usize = 3;
@@ -63,6 +64,19 @@ pub(crate) fn copy_before_change(
         fs::remove_file(path).map_err(StoreError::io("delete", path))?;
     }
     Ok(target)
+}
+
+/// Copies the database in the data folder at `root` before another version of jdesk opens it. A helper can be running on
+/// it. `None` when there is no database.
+pub fn copy_before_update(root: &Path) -> Result<Option<PathBuf>, StoreError> {
+    if !root.join(DATABASE).is_file() {
+        return Ok(None);
+    }
+    let folder = DataFolder::open(root)?;
+    // `Database::open` would bring the schema up to date.
+    let connection =
+        Connection::open_with_flags(folder.database_file(), OpenFlags::SQLITE_OPEN_READ_WRITE)?;
+    copy_before_change(&connection, &folder, "update").map(Some)
 }
 
 /// The copies in `directory` with the number each name starts with, lowest first.

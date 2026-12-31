@@ -12,7 +12,7 @@ import { FakeOutside } from "./outside.ts";
 import type { FakeRecord } from "./record.ts";
 import { findText } from "./search.ts";
 import { findServers, listServerImages, listServers, readChatServers, removeServer, saveServer, setServerImage, shareServer } from "./servers.ts";
-import { backUp, backupAccess, readSettings, saveSettings, setBackupFolder } from "./settings.ts";
+import { backUp, backupAccess, readBackground, readSettings, saveSettings, setBackupFolder, turnBackground } from "./settings.ts";
 import { agentSetups } from "./setup.ts";
 import type { FakeTurns } from "./turns.ts";
 import { FakeSummaries } from "./summaries.ts";
@@ -57,6 +57,8 @@ type PartMethod =
   | "backup.setFolder"
   | "backup.run"
   | "backup.access"
+  | "background.get"
+  | "background.set"
   | "screen.set"
   | "agents.check";
 
@@ -341,6 +343,8 @@ function partMethods(record: FakeRecord, turns: FakeTurns, news: News): Handlers
       return done;
     },
     "backup.access": () => ({ others: backupAccess() }),
+    "background.get": readBackground,
+    "background.set": async ({ is_on: isOn }) => await turnBackground(isOn),
     "settings.set": ({ settings }) => {
       saveSettings(settings);
       news.settingsChanged();
@@ -362,6 +366,6 @@ export type AnyHandler = (params: unknown) => object | Promise<object>;
 export function fakeMethods(record: FakeRecord, turns: FakeTurns, artefactServer: ArtefactServer, news: News): Map<string, AnyHandler> {
   const methods = { ...builtMethods(record, turns, artefactServer), ...partMethods(record, turns, news) };
   const names = ["hello", ...Object.keys(methods)];
-  const hello = (): Methods["hello"]["result"] => ({ api_version: API_VERSION, version: "0.0.0", run_id: runID, change: record.change, methods: names });
+  const hello = (): Methods["hello"]["result"] => ({ api_version: API_VERSION, version: "1.2.3", run_id: runID, change: record.change, methods: names });
   return new Map(Object.entries({ hello, ...methods }) as [string, AnyHandler][]);
 }

@@ -78,7 +78,7 @@ fn a_question_waits_through_a_sleep_and_a_restart_and_its_answer_is_the_next_pro
     assert_eq!(kinds, ["prompt", "answer"]);
     let question = desk.rows(&id, "question").remove(0);
     assert_eq!(question["answer"]["content"]["question_0"], "South");
-    assert_eq!(desk.chat(&id)["state"], "idle");
+    desk.wait_for_state(&id, "idle");
     desk.close();
 }
 
@@ -116,7 +116,7 @@ fn a_call_that_never_ends_does_not_keep_the_chat_awake() {
     let mut desk = sleepy_desk();
     let id = desk.start_chat_with("antigravity", &script(), "Plan badly");
     desk.wait_until(|desk| desk.statuses(&id) == ["ended"]);
-    assert_eq!(desk.chat(&id)["state"], "idle");
+    desk.wait_for_state(&id, "idle");
     desk.wait_until(|desk| desk.scopes().is_empty());
     // The agent can be gone a moment before its rows say so.
     desk.wait_until(|desk| desk.rows(&id, "tool_call")[0]["status"] == "cut_short");

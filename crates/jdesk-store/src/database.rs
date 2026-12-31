@@ -42,10 +42,11 @@ const MIGRATIONS: &[&str] = &[
     include_str!("migrations/0030_messages_only.sql"),
     include_str!("migrations/0031_introduction.sql"),
     include_str!("migrations/0032_server_image.sql"),
-    include_str!("migrations/0033_scripts_on.sql"),
-    include_str!("migrations/0034_shared_server.sql"),
-    include_str!("migrations/0035_message_into_turn.sql"),
-    include_str!("migrations/0036_told_options.sql"),
+    include_str!("migrations/0033_alerts.sql"),
+    include_str!("migrations/0034_scripts_on.sql"),
+    include_str!("migrations/0035_shared_server.sql"),
+    include_str!("migrations/0036_message_into_turn.sql"),
+    include_str!("migrations/0037_told_options.sql"),
 ];
 
 /// A single value the helper keeps about itself, in the `meta` table.
@@ -277,6 +278,36 @@ mod tests {
     }
 
     #[test]
+    fn alerts_stay_on_in_a_database_that_was_used_and_are_off_in_a_new_one() {
+        let alerts_after = |fill: &dyn Fn(&Database)| {
+            let parent = tempfile::tempdir().unwrap();
+            let folder = test_folder(&parent);
+            fill(&Database::open_with(&folder, &MIGRATIONS[..32]).unwrap());
+            Database::open(&folder).unwrap();
+            let settings = crate::Reader::open(&folder).unwrap().settings().unwrap();
+            let alerts = settings.alerts;
+            [alerts.needs_answer, alerts.finished, alerts.failed]
+        };
+        let used = |database: &Database| {
+            database.set_meta_time(MetaKey::RunningSince, 7).unwrap();
+        };
+        let saved = |text: &str| {
+            let text = text.to_string();
+            move |database: &Database| {
+                used(database);
+                let sql = "INSERT INTO settings (id, settings) VALUES (1, ?1)";
+                database.connection.execute(sql, [&text]).unwrap();
+            }
+        };
+
+        assert_eq!(alerts_after(&|_| {}), [false; 3]);
+        assert_eq!(alerts_after(&used), [true; 3]);
+        assert_eq!(alerts_after(&saved(r#"{"keep_awake":false}"#)), [true; 3]);
+        let chosen = r#"{"alerts":{"needs_answer":true,"finished":false,"failed":false}}"#;
+        assert_eq!(alerts_after(&saved(chosen)), [true, false, false]);
+    }
+
+    #[test]
     fn a_failed_migration_leaves_the_schema_where_it_was() {
         let parent = tempfile::tempdir().unwrap();
         let folder = test_folder(&parent);
@@ -418,10 +449,35 @@ mod tests {
     }
 
     #[test]
+    fn a_database_from_before_the_shared_servers_keeps_its_settings_and_its_alerts() {
+        let parent = tempfile::tempdir().unwrap();
+        let folder = test_folder(&parent);
+        let old = Database::open_with(&folder, &MIGRATIONS[..33]).unwrap();
+        old.set_meta_time(MetaKey::RunningSince, 7).unwrap();
+        let saved = r#"{"alerts":{"needs_answer":false,"finished":false,"failed":true},"keep_awake":false,"live_limit":4}"#;
+        let insert = "INSERT INTO settings (id, settings) VALUES (1, ?1)";
+        old.connection.execute(insert, [saved]).unwrap();
+        assert_eq!(old.schema_version().unwrap(), 33);
+        drop(old);
+
+        let database = Database::open(&folder).unwrap();
+        assert_eq!(database.schema_version().unwrap(), MIGRATIONS.len());
+        let kept: String = database
+            .connection
+            .query_row("SELECT settings FROM settings", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(kept, saved);
+        let reader = Reader::open(&folder).unwrap();
+        assert_eq!(reader.settings().unwrap().live_limit, Some(4));
+        assert_eq!(reader.shared_servers().unwrap(), []);
+        database.check().unwrap();
+    }
+
+    #[test]
     fn scripts_are_on_for_an_artefact_that_nobody_has_set() {
         let parent = tempfile::tempdir().unwrap();
         let folder = test_folder(&parent);
-        let old = Database::open_with(&folder, &MIGRATIONS[..32]).unwrap();
+        let old = Database::open_with(&folder, &MIGRATIONS[..33]).unwrap();
         // `off` was turned on and off again after its version. `same` has a newer version, written together with its row.
         old.connection
             .execute_batch(

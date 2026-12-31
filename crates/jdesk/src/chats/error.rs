@@ -1,5 +1,6 @@
 use std::path::PathBuf;
 
+use jdesk_core::api::AgentProblem;
 use jdesk_core::attachment::BadFile;
 use jdesk_core::chat::Refused;
 use jdesk_core::options::OptionKind;
@@ -16,8 +17,8 @@ pub enum ChatError {
     UnknownChat,
     #[error("there is no such request")]
     UnknownRequest,
-    #[error("{0:?} is not available")]
-    AgentUnavailable(Agent),
+    #[error("{}", describe_problem(*.0, .1))]
+    AgentUnavailable(Agent, AgentProblem),
     #[error("there is no folder {0}")]
     FolderMissing(PathBuf),
     #[error("the folder would make the agent run something that has not been allowed")]
@@ -80,6 +81,27 @@ pub enum ChatError {
     Refused(#[from] Refused),
     #[error(transparent)]
     Helper(#[from] HelperError),
+}
+
+fn describe_problem(agent: Agent, problem: &AgentProblem) -> String {
+    let name = agent.title();
+    match problem {
+        AgentProblem::NotInstalled { install_command } => {
+            format!("{name} is not installed. To install it, run `{install_command}` in a terminal")
+        }
+        AgentProblem::TooOld {
+            needed_version,
+            update_command,
+        } => format!(
+            "{name} is too old. jdesk needs {needed_version} or newer. To update it, run `{update_command}` in a terminal"
+        ),
+        AgentProblem::NoNode => {
+            format!("{name} needs Node, and `node` is not on the PATH of your login shell")
+        }
+        AgentProblem::NoAdapter => {
+            format!("jdesk's adapter for {name} is not installed. Install jdesk again")
+        }
+    }
 }
 
 impl ChatError {

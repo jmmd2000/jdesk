@@ -275,6 +275,8 @@ A page is cut at a position or at a change number, never between two rows that s
 | `0030_messages_only.sql`      | `segment.messages_only` and `outside_session.updated_when_failed`                        |
 | `0031_introduction.sql`       | `segment.introduction`                                                                   |
 | `0032_server_image.sql`       | `server_image`                                                                           |
-| `0034_shared_server.sql`      | `shared_server`                                                                          |
-| `0035_message_into_turn.sql`  | `queued_prompt.goes_in`                                                                  |
-| `0036_told_options.sql`       | `outside_session.model` and `outside_session.effort`                                     |
+| `0033_alerts.sql`             | Keeps the alerts on in a database that was used, because they are off by default now     |
+| `0034_scripts_on.sql`         | Sets `artefact.scripts_allowed`, except where the user turned the scripts off            |
+| `0035_shared_server.sql`      | `shared_server`                                                                          |
+| `0036_message_into_turn.sql`  | `queued_prompt.goes_in`                                                                  |
+| `0037_told_options.sql`       | `outside_session.model` and `outside_session.effort`                                     |

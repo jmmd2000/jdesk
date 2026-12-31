@@ -12,6 +12,7 @@ use jdesk_core::record::Agent;
 use super::Services;
 use super::beside::{Opening, SideSession};
 use super::error::ChatError;
+use super::look_again;
 use super::places::SidePlace;
 use crate::acp::AgentError;
 
@@ -57,7 +58,7 @@ pub fn ask_in_background(services: &Arc<Services>, agents: Vec<Agent>) {
 }
 
 async fn ask_one(services: &Services, kind: Agent) {
-    let Ok(agent) = services.agent(kind) else {
+    let Ok(agent) = services.agent(kind).await else {
         return;
     };
     let Some(place) = services.places.take_free(&format!("offer-{}", kind.name())) else {
@@ -86,9 +87,16 @@ async fn ask_one(services: &Services, kind: Agent) {
     }
 }
 
-/// Asks one agent now, whatever came of the times before. An agent that is not signed in has told what was asked.
+/// Asks one agent now, whatever came of the times before. An agent that is not signed in, or that can't start, has told
+/// what was asked.
 pub async fn check(services: &Services, kind: Agent) -> Result<(), ChatError> {
-    let agent = services.agent(kind)?;
+    if let Err(ChatError::AgentUnavailable(_, problem)) = services.agent(kind).await {
+        look_again::now(services, &problem).await;
+    }
+    let agent = match services.agent(kind).await {
+        Err(ChatError::AgentUnavailable(..)) => return Ok(()),
+        agent => agent?,
+    };
     let place = services.places.take_free(&format!("offer-{}", kind.name()));
     let place = place.ok_or_else(|| {
         ChatError::AgentFailed("Too many chats are awake. Try again when one sleeps".to_string())

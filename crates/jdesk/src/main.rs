@@ -24,6 +24,7 @@ mod install;
 mod limits;
 mod lock;
 mod log;
+mod login_shell;
 mod private_file;
 mod projects;
 mod random;
@@ -41,18 +42,21 @@ mod writer;
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use clap::{Parser, Subcommand};
+use clap::{Parser, Subcommand, ValueEnum};
 
-use crate::config::Config;
+use crate::config::{Config, Instance};
 use crate::error::HelperError;
+use crate::install::Places;
 use crate::status::Status;
+
+const LOOK_EVERY: Duration = Duration::from_millis(200);
 
 #[derive(Parser)]
 #[command(
     name = "jdesk",
-    version,
+    version = env!("JDESK_VERSION"),
     about = "One desktop app for Claude Code, Codex and Antigravity"
 )]
 struct Cli {
@@ -64,8 +68,13 @@ struct Cli {
 enum Command {
     /// Runs the helper until it is stopped
     Serve,
-    /// Prints a start address that signs a browser in. It works once, within five minutes
-    Open,
+    /// Prints a start address that signs a browser in. It works once, within five minutes. The installed copy starts when
+    /// it doesn't run
+    Open {
+        /// How many seconds a helper that had to be started may take to answer
+        #[arg(long, default_value_t = 60)]
+        wait: u64,
+    },
     /// Prints the running helper's sizes, free space, last backup and last check
     Status,
     /// Makes a chat's rows again from its trace. It needs a running helper, and copies the database first
@@ -75,7 +84,7 @@ enum Command {
     },
     /// Starts the helper and keeps this WSL session open. The Windows start task runs it
     Hold,
-    /// Installs this program as the daily copy. Use `make install`
+    /// Installs this program as the daily copy. `make install` and the `install` of a release run it
     Install {
         /// A folder on another physical disk for the daily backup, as a Windows path such as 'X:\jdesk backup'
         #[arg(long)]
@@ -90,15 +99,23 @@ enum Command {
         #[arg(long, default_value_t = 60)]
         wait: u64,
     },
-    /// Reverses what the installer changed, and keeps the data. Use `make uninstall`
+    /// Keeps the installed copy running with no window and no terminal open, from the Windows sign-in on, or stops that
+    Background { state: Turn },
+    /// Reverses what the installer changed, and keeps the data
     Uninstall,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum Turn {
+    On,
+    Off,
 }
 
 fn main() -> ExitCode {
     let cli = Cli::parse();
     let result = match cli.command {
         Command::Serve => serve(),
-        Command::Open => open(),
+        Command::Open { wait } => open(Duration::from_secs(wait)),
         Command::Status => status(),
         Command::Rebuild { chat } => rebuild(chat),
         Command::Hold => hold::hold(),
@@ -114,6 +131,7 @@ fn main() -> ExitCode {
             };
             install::install(backup.as_deref(), &built, Duration::from_secs(wait))
         }
+        Command::Background { state } => background(state),
         Command::Uninstall => install::uninstall(),
     };
     match result {
@@ -137,10 +155,29 @@ fn runtime() -> Result<tokio::runtime::Runtime, HelperError> {
         .map_err(HelperError::Runtime)
 }
 
-fn open() -> Result<(), HelperError> {
+fn open(wait: Duration) -> Result<(), HelperError> {
     let config = Config::read(|name| std::env::var(name).ok())?;
-    let address: String = control::ask(&config.data, &control::Request::Open)?;
-    println!("{address}");
+    let ask = || control::ask::<String>(&config.data, &control::Request::Open);
+    let mut answer = ask();
+    // Only the installed copy is a service.
+    if config.instance == Instance::Daily && matches!(answer, Err(HelperError::NotRunning(_))) {
+        hold::start_helper()?;
+        let deadline = Instant::now() + wait;
+        answer = ask();
+        while matches!(answer, Err(HelperError::NotRunning(_))) && Instant::now() < deadline {
+            std::thread::sleep(LOOK_EVERY);
+            answer = ask();
+        }
+    }
+    println!("{}", answer?);
+    Ok(())
+}
+
+fn background(state: Turn) -> Result<(), HelperError> {
+    let places = Places::read(|name| std::env::var(name).ok())?;
+    let is_on = matches!(state, Turn::On);
+    let now = install::background::read_or_turn(&places, None, Some(is_on))?;
+    install::report(&now);
     Ok(())
 }
 

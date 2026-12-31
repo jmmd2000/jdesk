@@ -13,6 +13,7 @@
     "dev": "pnpm --filter jdesk-ui dev",
     "fake-helper": "pnpm --filter jdesk-ui fake-helper",
     "test-helper": "pnpm --filter jdesk-ui test-helper",
+    "build:release": "scripts/build-release",
     "build:window": "scripts/window build",
     "build:adapters": "rm -rf build/adapters && pnpm --filter jdesk-adapters --config.node-linker=hoisted deploy --prod --legacy build/adapters && pnpm install --frozen-lockfile",
     "lint": "pnpm lint:rust && eslint .",

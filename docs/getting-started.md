@@ -2,7 +2,7 @@
 
 How to try jdesk, and how to make the skills, instructions and MCP servers you have now work in every agent. You can follow it yourself or [give it to an agent](#for-an-agent).
 
-jdesk runs the CLIs you already use: Claude Code, Codex and Antigravity. It uses their sign-ins and their settings, and moves nothing. One of the three is enough to start.
+jdesk runs the CLIs you already use: Claude Code, Codex and Antigravity. It uses their sign-ins and their settings, and moves nothing. One of the three is enough to start, and one that you install later is found without a restart.
 
 ## Requirements
 
@@ -20,6 +20,8 @@ jdesk runs the CLIs you already use: Claude Code, Codex and Antigravity. It uses
 jdesk never starts a sign-in. When one has run out, the chat says so and names the command.
 
 ## Trying it without installing
+
+To install jdesk from a release, with no Rust and no repo, follow [the README](../README.md#installing). The steps here build it.
 
 This changes nothing outside the repo's folder and `~/.local/share/jdesk_dev`. From the repo root:
 
@@ -109,7 +111,7 @@ An `@file` line in `CLAUDE.md` pulls in another file. That is Claude Code's own 
 
 ## Installing it
 
-`make install` makes a daily copy that starts with Windows. It adds a user service, a Windows task and one WSL setting. [Operations](system/operations.md#installing) lists every change, and `make uninstall` reverses them and keeps the chats.
+[The README](../README.md#installing) has the steps for a release. From the repo, `make install` builds the same thing and installs it. Both make a daily copy that starts when you open it. They add a user service and turn on linger, which starts your services when WSL starts. [Operations](system/operations.md#changes-to-the-pc) lists every change, and `jdesk uninstall` reverses them and keeps the chats.
 
 Name a backup folder on another physical disk from the one that holds WSL:
 
@@ -117,20 +119,25 @@ Name a backup folder on another physical disk from the one that holds WSL:
 make install BACKUP='X:\jdesk backup'
 ```
 
-You can also name it later, under "Backups" on the Settings page.
+The Settings page has a switch that starts jdesk with Windows and keeps it running, and one for each kind of alert. Both are off at first.
+
+You can also name the folder later, under "Backups" on the Settings page.
 
 The daily copy has its own chats. Those of the copy you tried stay in `~/.local/share/jdesk_dev`.
 
 ## Problems
 
-| What you see                                                             | Cause and fix                                                                                                                                        |
-| ------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| "The '…' model is not supported when using Codex with a ChatGPT account" | Your plan can't use the model named in `~/.codex/config.toml`. Pick another in the model picker, or change the `model` line                          |
-| An agent is "Not installed"                                              | Its program is not on the `PATH` of your login shell inside WSL, or `pnpm install` has not fetched its adapter                                       |
-| A skill is missing from the `/` list                                     | It is not in a folder that this agent reads, or the session started before it was added                                                              |
-| Claude Code says "Unable to read managed policy settings"                | WSL has lost its connection to the C drive: `ls /mnt/c` fails. Run `wsl --shutdown` in PowerShell, which ends everything in WSL, then open WSL again |
-| "This start address has been used or is too old"                         | Print a new one with `open`                                                                                                                          |
-| The helper says that a port is in use                                    | Another copy runs already. `JDESK_INSTANCE=dev cargo run -p jdesk -- status` shows it                                                                |
+| What you see                                                             | Cause and fix                                                                                                                                                                                |
+| ------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| "The '…' model is not supported when using Codex with a ChatGPT account" | Your plan can't use the model named in `~/.codex/config.toml`. Pick another in the model picker, or change the `model` line                                                                  |
+| An agent is "Not installed"                                              | Its program is not on the `PATH` of your login shell inside WSL, nor in `~/.local/bin`. A program on a Windows drive does not count. Press "Check" on the Settings page after you install it |
+| An agent needs a newer version                                           | It is older than its adapter takes. The Settings page has the command that updates it                                                                                                        |
+| "Node not found"                                                         | `node` is not on the `PATH` of your login shell inside WSL                                                                                                                                   |
+| "Adapter not installed"                                                  | `pnpm install` has not fetched it, or `JDESK_ADAPTERS` is not set                                                                                                                            |
+| A skill is missing from the `/` list                                     | It is not in a folder that this agent reads, or the session started before it was added                                                                                                      |
+| Claude Code says "Unable to read managed policy settings"                | WSL has lost its connection to the C drive: `ls /mnt/c` fails. Run `wsl --shutdown` in PowerShell, which ends everything in WSL, then open WSL again                                         |
+| "This start address has been used or is too old"                         | Print a new one with `open`                                                                                                                                                                  |
+| The helper says that a port is in use                                    | Another copy runs already. `JDESK_INSTANCE=dev cargo run -p jdesk -- status` shows it                                                                                                        |
 
 ## For an agent
 
@@ -146,7 +153,7 @@ Read docs/getting-started.md and set up jdesk for me. Follow its section "For an
 - Never print, copy or move a token, a password or a sign-in file. That covers `~/.claude/.credentials.json`, `~/.codex/auth.json` and the values of environment variables in an MCP server's settings. Name a server, and leave its values out.
 - Never overwrite or delete a skill, an instructions file or a setting that exists. When two files differ, show the difference and ask.
 - Leave every sign-in to the user.
-- Run `make install` only when the user asks for the daily copy.
+- Install the daily copy only when the user asks for it.
 
 ### Steps
 

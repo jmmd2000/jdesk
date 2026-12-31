@@ -44,6 +44,7 @@ The Settings page has one list. It joins jdesk's own servers with those that the
 
 - `shared_server` has the name of each server that is on, and the agent whose config it is read from. Nothing else of the server is kept.
 - A server that is gone from that config is not handed on, and its row goes. The switch stays for when it is back. A config that can't be read counts as one with no servers.
+- Only an agent that [can start](agents.md#the-users-own-programs) has its config read. The servers of one that is too old are not handed on.
 - `servers.found` gives the rows and `servers.share` changes the switch. Neither has an address, a command, a header or a variable in it.
 
 `shared_server.rs` decides what is one server and which can be on:

@@ -21,12 +21,15 @@ pub enum Problem {
     OutOfReach { port: u16 },
 }
 
+/// Where the README says how to install jdesk.
+const INSTALLING: &str = "https://github.com/jmmd2000/jdesk#installing";
+
 /// What the page of a problem shows.
 #[derive(Debug)]
 pub struct Notice {
     pub title: String,
     pub advice: &'static str,
-    /// What to run.
+    /// What to run, or the address to read.
     pub command: &'static str,
     /// What the failed program said. Empty when it said nothing.
     pub details: String,
@@ -56,16 +59,16 @@ impl Problem {
                 ("Run this in PowerShell to see how WSL is.", "wsl --status")
             }
             Problem::NotInstalled { .. } => (
-                "Run this in a WSL terminal, in the jdesk folder. The window looks only in WSL's default distribution.",
-                "make install",
+                "Install the helper in WSL, in the default distribution. This page says how.",
+                INSTALLING,
             ),
             Problem::DidNotStart { .. } => (
                 "Run this in a WSL terminal to see why.",
                 "journalctl --user -u jdesk.service -n 50",
             ),
             Problem::WrongAddress => (
-                "The window and the helper may be of different versions. Run this in a WSL terminal, in the jdesk folder, to install both.",
-                "make install WINDOW=yes",
+                "The window and the helper may be of different versions. Install both from the same release. This page says how.",
+                INSTALLING,
             ),
             Problem::OutOfReach { .. } => (
                 "The helper runs in WSL, and its address doesn't answer in Windows. Run this in a WSL terminal to check the helper.",

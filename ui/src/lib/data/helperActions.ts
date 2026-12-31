@@ -1,5 +1,6 @@
 import { timeStart, type SearchFilters } from "$lib/search/filters";
 import type {
+  Background,
   AgentChoice,
   AgentSetup,
   ChatServers,
@@ -78,6 +79,15 @@ export class HelperActions {
   /** Has a backup made. The settings say when it runs and what went wrong. */
   async backUp(): Promise<void> {
     await this.client.request("backup.run", {});
+  }
+
+  async readBackground(): Promise<Background> {
+    return await this.client.request("background.get", {});
+  }
+
+  /** Returns how it is then, which can take half a minute. */
+  async turnBackground(isOn: boolean): Promise<Background> {
+    return await this.client.request("background.set", { is_on: isOn });
   }
 
   /** The other Windows accounts that can open the backup folder, or null when that can't be told. */

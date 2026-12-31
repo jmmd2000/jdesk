@@ -63,7 +63,7 @@ pub enum HelperError {
     )]
     ChatsWorking(usize),
 
-    #[error("make install has left no record on this PC, so there is nothing to undo")]
+    #[error("no install has left a record on this PC, so there is nothing to undo")]
     NotInstalled,
 
     #[error(
@@ -77,6 +77,11 @@ pub enum HelperError {
 
     #[error("could not watch the artefacts: {0}")]
     Watch(#[source] notify::Error),
+
+    #[error(
+        "systemd doesn't run for your user in WSL, so jdesk can't start. Run `wsl --shutdown` in PowerShell, which ends everything in WSL, then open WSL again"
+    )]
+    NoUserSystemd,
 
     #[error("the thread that writes to the database has stopped")]
     WriterStopped,

@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 use crate::StoreError;
 
-const DATABASE: &str = "jdesk.sqlite";
+pub(crate) const DATABASE: &str = "jdesk.sqlite";
 /// Has a folder for each session that belongs to no chat.
 const EMPTY: &str = "empty";
 

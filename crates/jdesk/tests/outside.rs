@@ -873,9 +873,11 @@ fn a_process_of_antigravity_in_the_folder_counts_as_having_the_session_open() {
     refresh(&mut desk);
     let id = open_chat_of(&mut desk, "Lake");
     let program = home.parent.path().join("agy");
-    std::os::unix::fs::symlink("/usr/bin/sleep", &program).unwrap();
+    // A shell runs under any name. The small programs of some Linuxes are one program that goes by its name.
+    std::os::unix::fs::symlink("/bin/sh", &program).unwrap();
     let mut terminal = std::process::Command::new(&program)
-        .arg("600")
+        .args(["-c", "read line"])
+        .stdin(std::process::Stdio::piped())
         .current_dir(home.folder())
         .spawn()
         .unwrap();

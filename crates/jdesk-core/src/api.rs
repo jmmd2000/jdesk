@@ -27,7 +27,7 @@ pub trait Method {
 }
 
 /// Every method that the helper answers. One that is not in the list is an unknown one.
-pub const METHODS: [&str; 60] = [
+pub const METHODS: [&str; 62] = [
     HelloParams::NAME,
     ChatsListParams::NAME,
     ChatHistoryParams::NAME,
@@ -85,6 +85,8 @@ pub const METHODS: [&str; 60] = [
     BackupSetFolderParams::NAME,
     BackupRunParams::NAME,
     BackupAccessParams::NAME,
+    BackgroundGetParams::NAME,
+    BackgroundSetParams::NAME,
     ScreenSetParams::NAME,
     AgentsCheckParams::NAME,
     SetupGetParams::NAME,
@@ -161,6 +163,8 @@ pub enum ErrorCode {
     UnknownRequest,
     /// The agent can't be started on this PC.
     AgentUnavailable,
+    /// The agent is installed and can't be started as it is. The message says what to do.
+    AgentNotReady,
     /// The agent did not do what it was asked beside the chats. The message has the reason.
     AgentFailed,
     /// The agent did not take the model, the effort level or the mode.
@@ -197,6 +201,8 @@ pub enum ErrorCode {
     SummariesOff,
     /// The folder can't take the backups. The message says why.
     BackupFolderRefused,
+    /// Windows did not add, take away or show the task that keeps jdesk running. The message says why.
+    BackgroundFailed,
     /// Nothing was said in the chat, so there is nothing to sum up.
     NothingSaid,
     /// The chat is archived or another program runs it, so it takes no prompt.
@@ -724,6 +730,36 @@ impl Method for BackupAccessParams {
     type Reply = BackupAccessReply;
 }
 
+/// Asks whether jdesk keeps running with no window open, as Windows has it. Only the installed copy answers it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct BackgroundGetParams {}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+pub struct BackgroundReply {
+    /// Whether the Windows task is there.
+    pub is_on: bool,
+    /// Why the task doesn't do its work.
+    pub problem: Option<String>,
+}
+
+impl Method for BackgroundGetParams {
+    const NAME: &'static str = "background.get";
+    type Reply = BackgroundReply;
+}
+
+/// Adds the Windows task or takes it away. It can take half a minute, until the task runs.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct BackgroundSetParams {
+    pub is_on: bool,
+}
+
+impl Method for BackgroundSetParams {
+    const NAME: &'static str = "background.set";
+    type Reply = BackgroundReply;
+}
+
 impl Method for SettingsGetParams {
     const NAME: &'static str = "settings.get";
     type Reply = SettingsGetReply;
@@ -896,17 +932,37 @@ pub struct AgentsListReply {
     pub agents: Vec<AgentChoice>,
 }
 
+/// Why an agent can't be started. The commands are to run in a terminal.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum AgentProblem {
+    NotInstalled {
+        install_command: String,
+    },
+    TooOld {
+        /// The oldest version that works.
+        needed_version: String,
+        update_command: String,
+    },
+    /// `node`, which runs the agent's adapter, is not on the `PATH`.
+    NoNode,
+    NoAdapter,
+}
+
 /// One agent. `options` and `commands` are those of its last session, and empty before the first one.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 pub struct AgentChoice {
     pub agent: Agent,
-    /// False when the agent can't be started on this PC.
+    /// False when the agent can't be started on this PC. `problem` then says why.
     pub is_available: bool,
+    pub problem: Option<AgentProblem>,
     /// The name of the plan that the agent's account is on, such as `Claude Pro`. Null until the agent has told of it,
     /// and for an agent that never does.
     pub plan: Option<String>,
     /// The version of the agent itself, not of its adapter. Null when it is not known.
     pub version: Option<String>,
+    /// The version that jdesk was tested with. Null unless the installed one is newer.
+    pub tested_version: Option<String>,
     /// Whether its stored sign-in worked when it was last used. Null when it has not been used yet.
     pub is_signed_in: Option<bool>,
     /// What signs it in, to run in a terminal. Null for an agent that is not available.

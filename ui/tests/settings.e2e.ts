@@ -185,3 +185,22 @@ test("the backup folder is changed once it passes the check, and a backup is mad
   await expect(backups.getByText("No backup is made until it is back")).toBeVisible();
   expect(problems).toEqual([]);
 });
+
+test("the background goes on, says why when Windows can't do it, and goes off", async ({ page }) => {
+  await openSettings(page);
+  const toggle = page.getByRole("switch", { name: "Keep jdesk running in the background" });
+  await expect(toggle).toHaveAttribute("aria-checked", "false");
+  await toggle.click();
+  await expect(page.getByText("Turning on")).toBeVisible();
+  await expect(page.getByText("Turning on")).toBeHidden();
+  await expect(toggle).toHaveAttribute("aria-checked", "true");
+  await expect(page.getByRole("alert")).toHaveCount(0);
+
+  await toggle.click();
+  await expect(page.getByText("Turning off")).toBeHidden();
+  await toggle.click();
+  await expect(page.getByRole("alert")).toContainText("WSL_E_DISTRO_NOT_FOUND");
+  await expectNoSidewaysScroll(page);
+  await page.reload();
+  await expect(page.getByRole("alert")).toContainText("WSL_E_DISTRO_NOT_FOUND");
+});

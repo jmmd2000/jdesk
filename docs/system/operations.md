@@ -13,7 +13,7 @@ You need Rust 1.97, Node 26 and pnpm 11.
 pnpm install
 ```
 
-`pnpm install` also installs the commit hooks, and fetches the [adapters](agents.md#adapters) for Claude and Codex, which take about 700 MB.
+`pnpm install` also installs the commit hooks, and fetches the [adapters](agents.md#adapters) for Claude and Codex, which take about 100 MB. The agents themselves are [yours to install](agents.md#the-users-own-programs).
 
 ## Running the helper
 
@@ -39,7 +39,7 @@ JDESK_INSTANCE=dev cargo run -p jdesk -- open
 
 It works once, within 5 minutes. The installed copy's command is `JDESK_INSTANCE=daily jdesk open`.
 
-`status` prints the address, the size of the database and its tables, the backups and the logs, the free space, the last backup and check, the programs found on the login shell's `PATH`, the adapters with their versions, the chats that are awake and whether each is working, and any warnings, such as why alerts can't be sent. It needs a running helper.
+`status` prints the address, the size of the database and its tables, the backups and the logs, the free space, the last backup and check, `node` and the agents with their paths and versions, the adapters with theirs and the version of the agent each was tested with, the chats that are awake and whether each is working, and any warnings, such as why alerts can't be sent. It needs a running helper.
 
 When the backup folder is on a Windows drive, `status` also reads the folder's permissions and warns if another account can open it.
 
@@ -47,19 +47,36 @@ For the installed copy, use `JDESK_INSTANCE=daily jdesk status`.
 
 ## Installing
 
-Run this in a WSL terminal, as a normal user:
+Two ways lead to the same installer, `jdesk install`:
+
+- **From a release:** the README has [the steps](../../README.md#installing). The archive holds the program, the interface, the list of the adapters and the script `install`. The script checks Node and systemd, and that WSL can start Windows programs. It then fetches the adapters from npm and starts the installer. pnpm checks each package against its checksum in the list. The packages are fetched into a folder in `~/.cache`, which is deleted at the end. When the installed adapters have the same list, the script uses those and fetches nothing.
+- **From the repo:** `make install` builds everything first. Run it in a WSL terminal, as a normal user:
 
 ```bash
 make install BACKUP='X:\jdesk backup'
 ```
 
-`BACKUP` is a full Windows path to a folder that is new, empty or holds only jdesk's own backups. Put it on another physical disk from the one that holds WSL, and put that disk's drive letter in place of `X`. Two drive letters can be on one disk. The install warns when it can tell that the folder and WSL share a disk, and carries on. It sets the folder on the [Settings](interface.md#settings) page, which can change it later. A later install without `BACKUP` keeps the folder already set. With none ever set, the backups stay inside the data folder.
+`BACKUP`, or `--backup` for a release, is a full Windows path to a folder that is new, empty or holds only jdesk's own backups. Put it on another physical disk from the one that holds WSL, and put that disk's drive letter in place of `X`. Two drive letters can be on one disk. The install warns when it can tell that the folder and WSL share a disk, and carries on. It sets the folder on the [Settings](interface.md#settings) page, which can change it later. A later install without one keeps the folder already set. With none ever set, the backups stay inside the data folder.
+
+The installer prints what it changes before it starts. When there is a database, it then copies it to `backups/before-change/` in the data folder. After a program that did not start it makes no new copy, so the one from before that program stays.
 
 The install refuses while a chat is working, because it restarts the helper and that ends every agent. `jdesk status` shows which chats work.
 
 To install the [window](#the-window) too, add `WINDOW=yes`. Its installer starts at the end.
 
-The WSL setting takes effect when WSL next starts: after `wsl --shutdown` in PowerShell, or after a restart of Windows.
+An install changes nothing in Windows, unless a backup folder on a Windows drive is named, or an older install set up the task.
+
+### Running in the background
+
+WSL stops a distro 15 seconds after its last session, whatever services run in it. The [window](window.md) and a terminal each hold a session. "Keep jdesk running in the background" on the Settings page has a Windows task hold one from sign-in on. It is off after a new install. From a terminal:
+
+```bash
+~/.local/bin/jdesk background on
+```
+
+- **The switch** shows whether Windows has the task. When the task opens no session, the page gives the last error in the task's log. Turning it on takes up to 30 seconds.
+- **`jdesk background off`** and the switch take the task away. The helper keeps running, and WSL stops with it once no window and no terminal is open.
+- **The name of the distro** may hold only letters, digits, `.`, `_` and `-`, because `wsl.exe` takes no quotes around it in the task's command. With another name there is no task.
 
 ### The backup folder
 
@@ -73,22 +90,28 @@ The Settings page turns the daily backup on and off, changes its folder and make
 
 ### Changes to the PC
 
-| Change                                                                                                                                       | How `make uninstall` reverses it                                                        |
-| -------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
-| The program at `~/.local/bin/jdesk`, with the one it replaced beside it as `jdesk.previous`                                                  | Deletes both                                                                            |
-| The interface in `~/.local/lib/jdesk/interface`, with the one it replaced beside it as `interface.previous`                                  | Deletes both                                                                            |
-| The adapters in `~/.local/lib/jdesk/adapters`, with the ones they replaced beside them as `adapters.previous`. Each copy takes about 800 MB  | Deletes both                                                                            |
-| The unit `~/.config/systemd/user/jdesk.service`                                                                                              | Stops the service and deletes the unit                                                  |
-| `JDESK_BACKUP` taken out of `~/.config/jdesk/service.env`, when `BACKUP` is given and an older install wrote it                              | Removes the line of an older install, and the file if nothing else is in it             |
-| Linger, which lets the user's services run with no terminal open                                                                             | Turns it off, if the install turned it on                                               |
-| The Windows task `jdesk helper`, with its script and log in `%LOCALAPPDATA%\jdesk`                                                           | Stops and removes the task and those files                                              |
-| The app `dev.jdesk.helper` under `HKCU\Software\Classes\AppUserModelId`, with its icon in `%LOCALAPPDATA%\jdesk`, for the name on the alerts | Deletes both                                                                            |
-| `vmIdleTimeout=-1` under `[wsl2]` in the Windows user's `.wslconfig`, which turns off WSL's idle shutdown                                    | Takes the edit back and keeps later edits. Does nothing if the key was already negative |
-| `.wslconfig.before-jdesk`, a copy from before the first edit                                                                                 | Deletes it, unless `.wslconfig` has other edits since                                   |
-| The backup folder, which only the owner's Windows account can open                                                                           | Leaves it, with the backups                                                             |
-| The installer's record and scripts in `~/.local/lib/jdesk`                                                                                   | Deletes them last                                                                       |
+| Change                                                                                                                                                         | How `jdesk uninstall` reverses it                                                        |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| The program at `~/.local/bin/jdesk`, with the one it replaced beside it as `jdesk.previous`                                                                    | Deletes both                                                                             |
+| The interface in `~/.local/lib/jdesk/interface`, with the one it replaced beside it as `interface.previous`                                                    | Deletes both                                                                             |
+| The adapters in `~/.local/lib/jdesk/adapters`, with the ones they replaced beside them as `adapters.previous`. Each copy takes about 100 MB                    | Deletes both                                                                             |
+| The unit `~/.config/systemd/user/jdesk.service`                                                                                                                | Stops the service and deletes the unit                                                   |
+| `JDESK_BACKUP` taken out of `~/.config/jdesk/service.env`, when `BACKUP` is given and an older install wrote it                                                | Removes the line of an older install, and the file if nothing else is in it              |
+| Linger, which starts the user's services when WSL starts. It does not keep WSL running                                                                         | Turns it off, if the install turned it on and nothing else would stop with it. See below |
+| With the background on: the Windows task `jdesk helper`, with its script and log in `%LOCALAPPDATA%\jdesk`                                                     | Stops and removes the task and those files                                               |
+| With an alert on: the app `dev.jdesk.helper` under `HKCU\Software\Classes\AppUserModelId`, with its icon in `%LOCALAPPDATA%\jdesk`, for the name on the alerts | Deletes both                                                                             |
+| The backup folder, which only the owner's Windows account can open                                                                                             | Leaves it, with the backups                                                              |
+| The installer's record and scripts in `~/.local/lib/jdesk`                                                                                                     | Deletes them last                                                                        |
+
+An older install set `vmIdleTimeout=-1` in the Windows user's `.wslconfig`. An update and an uninstall take that edit back and keep later edits. The copy from before it, `.wslconfig.before-jdesk`, goes too, unless the file has other edits since. Such an install always had the task, so the background stays on after an update.
 
 An older install wrote `JDESK_BACKUP` for the service, and the Settings page can't change the folder while it is there. `make install BACKUP=…` takes it out and sets the folder on the page. When the new helper doesn't start, the line is put back for the previous program.
+
+Without linger, WSL starts the user's systemd itself, once, when the distro starts. That can fail, and then no service of the user runs until WSL is started again. When linger can't be turned on, the install warns and goes on. When the user's systemd doesn't run at all, `jdesk open` and the install say so.
+
+In WSL a user is often not logged in as far as systemd knows, and only linger keeps their systemd up. Turning linger off then stops every service and scope of that user, not only jdesk's. So the uninstall leaves it on while others run, names them and prints the command that turns it off.
+
+`make uninstall` runs `jdesk uninstall` from the repo. For a release, run `~/.local/bin/jdesk uninstall`.
 
 The data in `~/.local/share/jdesk` stays after an uninstall. The window has an uninstaller of its own, in Windows.
 
@@ -96,7 +119,7 @@ An install or uninstall that stops half way can be run again.
 
 ### The window
 
-The [window](window.md) is a Windows program with an installer. To build it you need these in Windows:
+The [window](window.md) is a Windows program with an installer, `jdesk-window-x64-setup.exe` in a release. To build it you need these in Windows:
 
 - Rust 1.94 or newer, with the C++ tools of Visual Studio and the Windows SDK.
 - Tauri's command line: `cargo install tauri-cli --version 2.13.0 --locked`.
@@ -105,10 +128,10 @@ The [window](window.md) is a Windows program with an installer. To build it you 
 make install WINDOW=yes
 ```
 
-This builds the installer after the helper is in place, and starts it. `pnpm build:window` only builds it and prints where it is. The build copies `desktop/` to `%LOCALAPPDATA%\jdesk-window-build` and works there. On its first run, Tauri downloads the installer maker NSIS to `%LOCALAPPDATA%\tauri`.
+This builds the installer after the helper is in place, and starts it. `pnpm build:window` only builds it and prints where it is. The build copies `desktop/` and `package.json` to `%LOCALAPPDATA%\jdesk-window-build` and works there. On its first run, Tauri downloads the installer maker NSIS to `%LOCALAPPDATA%\tauri`.
 
 - The installer is for the current Windows user, and needs no administrator.
-- It is not signed. Windows SmartScreen can warn that the publisher is unknown. "More info" then "Run anyway" starts it.
+- It is not signed. Windows SmartScreen can warn that the publisher is unknown. "More info" then "Run anyway" starts it. Smart App Control, when it is on, blocks it with no way past.
 - It puts the program in `%LOCALAPPDATA%\jdesk` and an entry in the Start menu, and adds the program to the user's list of installed apps. It registers `jdesk:` links for the user, which a click on an [alert](alerts.md) uses. When Windows has no WebView2, it downloads it.
 - A newer installer replaces the program.
 
@@ -126,6 +149,8 @@ mv ~/.local/bin/jdesk.previous ~/.local/bin/jdesk \
   && mv ~/.local/lib/jdesk/adapters.previous ~/.local/lib/jdesk/adapters \
   && systemctl --user restart jdesk.service
 ```
+
+An older version kept its own copies of Claude Code and Codex with the adapters. An update from it deletes `adapters.previous` once the new helper runs, which frees about 700 MB. The previous program then has no adapters to go back to.
 
 The previous program is always one that has worked. A retry after a failed start keeps the same one, and a first install that fails has none. If the previous program says the database is from a newer version, put an older copy back.
 
@@ -166,13 +191,14 @@ Delete `replaced` once the helper works. An open page loads everything again by 
 | ------------------------------------------------------ | -------------------------------------------------------------- |
 | Restart the helper                                     | `systemctl --user restart jdesk.service`                       |
 | Read why the helper would not start                    | `journalctl --user -u jdesk.service -n 50`                     |
-| Start WSL and the helper from PowerShell               | `Start-ScheduledTask -TaskName 'jdesk helper'`                 |
+| Start the helper and get an address                    | `JDESK_INSTANCE=daily jdesk open`                              |
+| Start the task from PowerShell                         | `Start-ScheduledTask -TaskName 'jdesk helper'`                 |
 | Stop the task from starting WSL again                  | `Stop-ScheduledTask -TaskName 'jdesk helper'`                  |
 | Read when the task started WSL, and why a start failed | `Get-Content "$env:LOCALAPPDATA\jdesk\start-wsl.log" -Tail 20` |
 
 The log holds each start and stop, and what `wsl.exe` and `jdesk hold` printed. At 1 MB the task deletes it and starts a new one.
 
-The task starts WSL again 10 seconds after `wsl --shutdown`. Stop the task first when WSL must stay down.
+The last three are for when the background is on. The task starts WSL again 10 seconds after `wsl --shutdown`. Stop the task first when WSL must stay down.
 
 ### Agents
 
@@ -209,6 +235,40 @@ JDESK_INSTANCE=daily jdesk rebuild <chat>
 - A chat is refused when lines of its trace are gone, or when a part of it came from outside.
 - A turn that a crash of the helper cut short may get another end time, because the trace does not have it.
 
+## Making a release
+
+```mermaid
+flowchart LR
+  tag["A tag v1.2.3"] --> checks[The checks of CI]
+  tag --> notes[The tag, package.json and the changelog agree]
+  checks --> linux[The archive for Linux]
+  checks --> window[The installer of the window]
+  notes --> linux
+  notes --> window
+  linux --> draft[A draft release]
+  window --> draft
+  draft --> publish[Published by hand]
+```
+
+1. Set the version in `package.json`, and change `## [Unreleased]` in `CHANGELOG.md` to `## [1.2.3] - 2027-01-31`, with the day of the release. Commit both as `chore: release 1.2.3`. The version is nowhere else.
+2. Run `scripts/release-notes v1.2.3`. It prints the text of the release, or says what does not agree.
+3. Push the commit, then tag it `v1.2.3` and push the tag. `.github/workflows/release.yml` does the rest.
+4. Look at the draft on GitHub, try its files, and publish it. The addresses in the README lead to the latest published release.
+
+`pnpm build:release` makes the archive with its checksum in `build/release`. A program runs only where the libc is as new as the one it was built with. So the workflow builds it in a container of Ubuntu 22.04, with libc 2.35, and the script fails when the program needs a newer one.
+
+To make the archive on another Linux, run the steps of the job `linux` in that container.
+
+### Third-party notices
+
+The archive and the installer of the window each carry `THIRD-PARTY-NOTICES.txt`, with the licences of the libraries in them, and `RUST-LIBRARY-NOTICES.html`, which Rust ships for its standard library. The installer puts both beside the window's program. `scripts/writeNotices.mjs` makes them in each build, and they are not in git.
+
+- **Crates:** cargo-about 0.9.3 lists those of the target, without the ones that only a build or a test uses. `cargo install` puts it in `build/tools`. `packaging/notices/about.toml` has the licences that are accepted.
+- **Packages in the interface:** Vite lists those that are in the built files, the fonts among them.
+- **The rest:** `packaging/notices/helper` and `packaging/notices/window` have a text for each thing that no list has: the icons of the agents, SQLite and Microsoft's WebView2 loader. `packaging/notices/crates` has the texts that some crates leave out.
+
+The build stops when a library has no licence text, or a licence that is not accepted. Read that licence before you add it to the list. The release also stops when the archive or the installer lacks the notices.
+
 ## Updating an adapter
 
 ```bash
@@ -218,7 +278,7 @@ scripts/update-adapter claude 1.2.3
 This pins the Claude adapter at that version in the repo, installs it and runs [the tests against the real Claude](#the-real-claude) with it, which use the plan.
 
 - When a test fails, the old version is put back.
-- When all pass, commit `adapters/package.json` and `pnpm-lock.yaml`. `make install` then gives the new version to the daily copy, and keeps the one before it.
+- When all pass, commit `adapters/package.json` and `pnpm-lock.yaml`. The next install then gives the new version to the daily copy, and keeps the one before it.
 - `scripts/update-adapter back` puts back the version from before the last update.
 - pnpm takes no version that is less than a day old.
 - The Codex adapter can't be updated this way yet, because no test runs the real Codex.
@@ -271,6 +331,7 @@ Run these from the repo root. `make <name>` runs the same command. `make install
 | ----------------------- | -------------------------------------------------------------------------------- |
 | `pnpm build`            | `cargo build --release` for the workspace, then the interface's build            |
 | `pnpm build:adapters`   | Copies the pinned adapters into `build/adapters`, for the installer              |
+| `pnpm build:release`    | Builds the archive of a release, on Ubuntu 22.04                                 |
 | `pnpm build:window`     | Builds the installer of the window, with the Rust of Windows                     |
 | `pnpm dev`              | Vite's development server for the interface, on port 48601                       |
 | `pnpm fake-helper`      | The fake helper, on port 48610                                                   |
@@ -343,7 +404,7 @@ Every other test uses a temporary folder whose name ends in `_test`. No test can
 pnpm test:claude
 ```
 
-This runs chats with the real Claude Code, through the adapter in the repo's `adapters` folder. They use the plan that Claude is signed in to. One run sends 10 short prompts to the model `haiku`, one chat at a time.
+This runs chats with the Claude Code that is installed, through the adapter in the repo's `adapters` folder. They use the plan that Claude is signed in to. One run sends 10 short prompts to the model `haiku`, one chat at a time.
 
 - They cover a reply with the plan and its meters, an edit with a yes and one with a no, a question, a cancel, a sleep, a session that is gone, a subagent, and what a folder runs before it is trusted.
 - They run in one folder, which `JDESK_SCRATCH` names. The helper is a test instance with a temporary data folder. The chats stay in Claude's own store, under that folder.

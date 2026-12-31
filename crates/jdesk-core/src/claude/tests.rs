@@ -16,7 +16,10 @@ const LAUNCH: &str = "toolu_launch";
 // Lines
 
 fn agent() -> ClaudeAgent {
-    ClaudeAgent::new(command(Path::new("/opt/adapters")))
+    ClaudeAgent::new(command(
+        Path::new("/opt/adapters"),
+        Path::new("/opt/claude"),
+    ))
 }
 
 fn text(message_id: &str, text: &str) -> Value {
