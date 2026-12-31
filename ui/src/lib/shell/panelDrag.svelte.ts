@@ -39,6 +39,8 @@ function findPlace(panel: PanelID, x: number, y: number): DropPlace | null {
 function pictureOf(section: HTMLElement): HTMLElement {
   const picture = section.cloneNode(true) as HTMLElement;
   for (const frame of picture.querySelectorAll("iframe")) frame.remove();
+  // A panel that has just landed fades in, and its copy would start that again at each move.
+  picture.style.animation = "none";
   return picture;
 }
 

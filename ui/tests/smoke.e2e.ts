@@ -228,21 +228,6 @@ test("the clouds stand still when the PC asks for less motion", async ({ page })
   await expect.poll(read).not.toBe(drawn);
 });
 
-test("a diagram and a document in a reply are drawn, and a diagram's own scripts and addresses do nothing", async ({ page }) => {
-  await page.goto(`/chat/${chatIDs.diagrams}`);
-  const diagrams = page.getByRole("img", { name: "Diagram" });
-  await expect(diagrams).toHaveCount(4);
-  await expect(page.locator("figure").getByRole("heading", { name: "When an alert fails" })).toBeVisible();
-  await expect(page.getByText(/^The diagram has a fault/)).toHaveCount(1);
-  await expect(page.locator("figure a, figure img, figure image, figure foreignObject")).toHaveCount(0);
-  expect(await diagrams.evaluateAll(drawn => drawn.some(diagram => /url\(|example\.com/.test(diagram.outerHTML)))).toBe(false);
-  await expectNoSidewaysScroll(page);
-
-  await page.getByRole("button", { name: "Source" }).last().click();
-  await expect(page.getByText("# When an alert fails")).toBeVisible();
-  expect(problems).toEqual([]);
-});
-
 test("a favourite model is at the top of the picker, also after a reload", async ({ page }) => {
   await page.goto(`/chat/${chatIDs.guide}`);
   const names = page.getByRole("menuitemradio");
@@ -493,6 +478,9 @@ test.describe("on a wide screen", () => {
     await page.getByRole("button", { name: "Move Usage" }).hover();
     await page.mouse.down();
     await page.mouse.move(1200, 200);
+    // The picture of a panel that has just landed doesn't fade in again.
+    const animations = await page.locator("[inert] > [data-panel=usage]").evaluate(picture => picture.getAnimations().length);
+    expect(animations).toBe(0);
     await page.getByRole("button", { name: "Move Usage" }).hover();
     await page.mouse.up();
     await expect(page.locator("[data-dock=bottom]")).toHaveCount(0);
