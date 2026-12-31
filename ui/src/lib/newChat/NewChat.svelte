@@ -1,6 +1,7 @@
 <script lang="ts">
   import { goto } from "$app/navigation";
   import { resolve } from "$app/paths";
+  import AgentsNotice from "$lib/agents/AgentsNotice.svelte";
   import { newestChat } from "$lib/chats/folders";
   import { convertMode, modeOptions } from "$lib/chats/modes";
   import { agentNames } from "$lib/chats/labels";
@@ -36,6 +37,8 @@
   let removedProjectID = $state<string | null>(null);
 
   const agents = $derived(agentList.agents);
+  /** True while the list loads too. */
+  const canStart = $derived(agents.length === 0 || agents.some(candidate => candidate.is_available));
   const settings = $derived(helperSettings.saved?.settings.new_chat);
   const picks = $derived({ model: picked, effort: pickedEffort, mode: pickedMode });
   const { agent, model, effort, mode } = $derived(startingChoice(agents, newestChat(helper.rows.listChats())?.agent, settings, picks));
@@ -92,18 +95,21 @@
 </script>
 
 <div class="start">
-  <div class="where"><FolderPicker {folder} bind:isOpen={isFolderOpen} choose={pickFolder} /></div>
-  {#if summaryState && project}
-    {#key project.id}<ProjectSummaryCard {project} current={summaryState} remove={() => (removedProjectID = project.id)} />{/key}
+  <div class="agents"><AgentsNotice {agents} /></div>
+  {#if canStart}
+    <div class="where"><FolderPicker {folder} bind:isOpen={isFolderOpen} choose={pickFolder} /></div>
+    {#if summaryState && project}
+      {#key project.id}<ProjectSummaryCard {project} current={summaryState} remove={() => (removedProjectID = project.id)} />{/key}
+    {/if}
+    <TrustQuestion {trust} />
+    <Composer {draftKey} placeholder="What should {agentNames[agent]} do?" commands={choice?.commands ?? []} {agent} {folder} hasFocus send={start} bind:problem>
+      {#snippet pickers()}
+        <ModelPicker {agents} chosen={{ agent, model }} hasStarted={false} choose={pickModel} />
+        <OptionPicker label="Effort" options={choice?.options.efforts ?? []} chosen={effort} suffix="effort" choose={value => (pickedEffort = value)} />
+        <OptionPicker label="Mode" options={modeOptions(agent, choice?.options.modes ?? [])} chosen={mode} choose={value => (pickedMode = value)} />
+      {/snippet}
+    </Composer>
   {/if}
-  <TrustQuestion {trust} />
-  <Composer {draftKey} placeholder="What should {agentNames[agent]} do?" commands={choice?.commands ?? []} {agent} {folder} hasFocus send={start} bind:problem>
-    {#snippet pickers()}
-      <ModelPicker {agents} chosen={{ agent, model }} hasStarted={false} choose={pickModel} />
-      <OptionPicker label="Effort" options={choice?.options.efforts ?? []} chosen={effort} suffix="effort" choose={value => (pickedEffort = value)} />
-      <OptionPicker label="Mode" options={modeOptions(agent, choice?.options.modes ?? [])} chosen={mode} choose={value => (pickedMode = value)} />
-    {/snippet}
-  </Composer>
 </div>
 
 <style>
@@ -116,6 +122,10 @@
     @media (width < 720px) {
       padding: 16px 16px 140px;
     }
+  }
+
+  .agents:not(:empty) {
+    margin-bottom: 16px;
   }
 
   .where {

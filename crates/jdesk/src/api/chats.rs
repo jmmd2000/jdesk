@@ -1,11 +1,11 @@
 //! The methods that ask something of a chat.
 
 use jdesk_core::api::{
-    AgentsCheckParams, AgentsListParams, AgentsListReply, ApprovalAnswerParams, ChatArchiveParams,
-    ChatCancelParams, ChatDeleteParams, ChatHandoverParams, ChatPreviewHandoverParams,
-    ChatPromptParams, ChatReleaseQueueParams, ChatRemovePromptParams, ChatRenameParams,
-    ChatSeenParams, ChatSetOptionParams, ChatStartParams, ChatStartReply, Done, ErrorCode,
-    FolderFilesParams, FolderFilesReply, FolderInspectParams, FolderTrustParams, Method,
+    AgentProblem, AgentsCheckParams, AgentsListParams, AgentsListReply, ApprovalAnswerParams,
+    ChatArchiveParams, ChatCancelParams, ChatDeleteParams, ChatHandoverParams,
+    ChatPreviewHandoverParams, ChatPromptParams, ChatReleaseQueueParams, ChatRemovePromptParams,
+    ChatRenameParams, ChatSeenParams, ChatSetOptionParams, ChatStartParams, ChatStartReply, Done,
+    ErrorCode, FolderFilesParams, FolderFilesReply, FolderInspectParams, FolderTrustParams, Method,
     OutsideArchiveParams, OutsideForkParams, OutsideReadParams, OutsideReadReply,
     OutsideRefreshParams, OutsideRefreshReply, ProjectUpdateSummaryParams, QuestionAnswer,
     QuestionAnswerParams, RequestMessage, SetupGetParams, SetupGetReply, SummaryWriteParams,
@@ -184,7 +184,10 @@ fn refusal(api: &Api, error: &ChatError) -> ApiError {
     let code = match error {
         ChatError::UnknownChat => ErrorCode::UnknownChat,
         ChatError::UnknownRequest => ErrorCode::UnknownRequest,
-        ChatError::AgentUnavailable(_) => ErrorCode::AgentUnavailable,
+        ChatError::AgentUnavailable(_, AgentProblem::NotInstalled { .. }) => {
+            ErrorCode::AgentUnavailable
+        }
+        ChatError::AgentUnavailable(..) => ErrorCode::AgentNotReady,
         ChatError::FolderMissing(_) => ErrorCode::FolderMissing,
         ChatError::FolderNotTrusted => ErrorCode::FolderNotTrusted,
         ChatError::FolderChanged => ErrorCode::FolderChanged,

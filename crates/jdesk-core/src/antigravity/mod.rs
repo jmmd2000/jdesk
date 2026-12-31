@@ -7,6 +7,7 @@ mod subagents;
 mod tests;
 
 use std::collections::BTreeMap;
+use std::path::Path;
 use std::sync::{Mutex, PoisonError};
 
 use serde_json::{Value, json};
@@ -79,10 +80,12 @@ pub struct AntigravityAgent {
 
 /// The program, which speaks ACP without an adapter.
 pub const PROGRAM: &str = "agy";
+/// What installs it, to run in a terminal.
+pub const INSTALL_COMMAND: &str = "curl -fsSL https://antigravity.google/cli/install.sh | bash";
 
-pub fn command() -> AgentCommand {
+pub fn command(agent: &Path) -> AgentCommand {
     AgentCommand {
-        program: PROGRAM.to_string(),
+        program: agent.display().to_string(),
         arguments: vec!["acp".to_string()],
         environment: BTreeMap::new(),
     }

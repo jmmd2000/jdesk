@@ -26,7 +26,7 @@ pub async fn write(
     model: &ChosenModel,
     prompt: &str,
 ) -> Result<String, ChatError> {
-    let agent = services.agent(model.agent)?;
+    let agent = services.agent(model.agent).await?;
     let own_servers = services.servers.own_names(&agent).await?;
     let session = agent.text_session(&own_servers);
     let opening = Opening {
