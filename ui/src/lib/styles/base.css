@@ -69,6 +69,38 @@ a {
   outline-offset: 2px;
 }
 
+/* Drawn part by part, because the standard properties leave the arrows on Windows. A browser takes one way or the other. */
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+::-webkit-scrollbar-button {
+  display: none;
+}
+
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  border: 3px solid transparent;
+  border-radius: 5px;
+  background: var(--border-strong);
+  background-clip: content-box;
+
+  &:hover {
+    background-color: var(--text-tertiary);
+  }
+}
+
+@supports not selector(::-webkit-scrollbar) {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--border-strong) transparent;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
