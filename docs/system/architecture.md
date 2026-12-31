@@ -29,7 +29,7 @@ An arrow means "may use". Nothing points back up.
 | `jdesk-store` | library | The database, content files, traces and backups     | Plain blocking calls. Uses `jdesk-core` for the record types |
 | `jdesk`       | program | Start-up, the agents, the API and the command line  | The only crate with an async runtime                         |
 
-`jdesk-core` holds types only. The chat logic is not there yet.
+The helper does not use the chat logic, the traces or the content files yet.
 
 ## What the helper does at start
 
@@ -93,10 +93,16 @@ Reads run on blocking threads, at most four at a time. The rest of the helper ru
 | `hold`            | Passes a WSL session's variables to the service, starts it and keeps the session open           |
 | `install`         | `jdesk install` and `jdesk uninstall`, with the record of what was changed                      |
 
-| Module in `jdesk-core` | Job                                                    |
-| ---------------------- | ------------------------------------------------------ |
-| `record`               | The rows of the record, and the patch that changes one |
-| `api`                  | The messages of the API                                |
+| Module in `jdesk-core` | Job                                                                          |
+| ---------------------- | ---------------------------------------------------------------------------- |
+| `record`               | The rows of the record, and the patch that changes one                       |
+| `api`                  | The messages of the API                                                      |
+| `chat`                 | A chat's state and the rules that move it. See [Chat states](chat-states.md) |
+| `agent`                | What differs between agents, and a standard agent                            |
+| `translate`            | Reads the standard ACP messages                                              |
+| `line`                 | A line from an agent, its row IDs, and the requests that wait for a reply    |
+| `change`               | What a line or a step changes in the record                                  |
+| `recorder`             | Turns changes into writes to rows                                            |
 
 | Module in `jdesk-store` | Job                                                                  |
 | ----------------------- | -------------------------------------------------------------------- |
@@ -105,6 +111,10 @@ Reads run on blocking threads, at most four at a time. The rest of the helper ru
 | `backup`                | The copy before a migration, the daily copy and which copies to keep |
 | `tables`                | The columns of each record table                                     |
 | `write`                 | One write: patches in, changed rows out                              |
+| `content`               | Content files and their sweep                                        |
+| `growing`               | The text of a message still being written                            |
+| `record_writer`         | Carries out the recorder's writes and moves large content into files |
+| `trace`                 | The raw lines of each segment                                        |
 | `read`                  | The read-only connection: pages of rows, and table sizes             |
 | `sizes`                 | Folder sizes and free space                                          |
 

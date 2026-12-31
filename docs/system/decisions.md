@@ -59,6 +59,18 @@ A patch is a table, an ID and a map of fields. The writer refuses a field the ta
 
 Turned down: a patch type for each table with every field optional. It would list each column a third time, and a field that can be null would need two layers of "maybe".
 
+## Zstandard for the traces
+
+A trace repeats itself, so it compresses well. Zstandard files can be joined end to end, so a chat that wakes again adds to its trace without unpacking it. The `zstd` crate wraps the reference library. Both have a BSD licence.
+
+Turned down: gzip, which is slower for the same size.
+
+## An unknown tool status counts as an end
+
+ACP lists four statuses for a tool call, and an agent may send others. A status that is not known ends the call. The next update with a known status opens it again.
+
+Turned down: counting it as running. A turn with a tool call that never ends could not be marked as stalled.
+
 ## A Windows task starts the helper
 
 The task starts WSL at sign-in and keeps it running. `jdesk hold`, inside that session, starts the service.

@@ -51,6 +51,9 @@ Only its owner can read the folder.
 | Path                     | What it is                                                             |
 | ------------------------ | ---------------------------------------------------------------------- |
 | `jdesk.sqlite`           | The database                                                           |
+| `content/`               | Large content, in files named by their hash                            |
+| `spool/`                 | Long messages still being written, and content files half written      |
+| `trace/`                 | The raw lines of each chat                                             |
 | `backups/before-change/` | A copy of the database from before each migration. The last three stay |
 | `backups/daily/`         | The daily copies, when `JDESK_BACKUP` is not set                       |
 | `logs/helper.log`        | The helper's log, and `helper.log.1` before it. 5 MB each at most      |

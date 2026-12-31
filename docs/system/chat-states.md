@@ -1,0 +1,126 @@
+---
+title: Chat states
+tags: [ai_made, jdesk, docs]
+---
+
+# Chat states
+
+A chat is moved by one function, `step`, in `crates/jdesk-core/src/chat/`. It takes the chat's state, an event, the time and the limits. It gives a new state and a list of effects. It reads no clock and does no input or output, so a test can put a chat in any state and see what comes back.
+
+The program does not call it yet. It has no agents to run.
+
+An event that a caller sent can be refused. A refused event changes nothing, and the caller gets the reason.
+
+## Phases
+
+```mermaid
+stateDiagram-v2
+  [*] --> Asleep
+  Asleep --> Starting: start asked
+  Starting --> Idle: agent ready
+  Starting --> Asleep: failed, exited or took 60 s
+  Idle --> Running: prompt sent, or the agent starts by itself
+  Running --> Idle: turn ended
+  Running --> Stopping: cancel asked
+  Stopping --> Idle: turn ended
+  Stopping --> Asleep: agent exited, or ignored the cancel
+  Idle --> Asleep: sleep asked, agent exited, or background command cancelled
+  Running --> Asleep: agent exited
+```
+
+| Phase      | Meaning                                                     |
+| ---------- | ----------------------------------------------------------- |
+| `Asleep`   | The chat has no agent process                               |
+| `Starting` | The agent's process has been asked for and is not ready yet |
+| `Idle`     | The agent waits for a prompt                                |
+| `Running`  | A turn is open                                              |
+| `Stopping` | A turn is open and its cancel has been asked for            |
+
+A turn is open exactly in `Running` and `Stopping`.
+
+A chat is **working** when it is starting, has a turn or an open request, or has a busy scope. A working chat can't be put to sleep. Every step that changes the phase, or whether the chat is working, reports it.
+
+The scope is the group of processes that the chat's agent started. It is busy while it holds a process that is neither the agent nor one of its MCP servers, such as a command left running in the background.
+
+## Starting and stopping
+
+- A start is taken only while the chat is asleep. It raises the chat's process number. An event about an older process is dropped, and so is any event about a process while the chat is asleep.
+- When the agent is ready, the mode is set first, then the model, then the effort. Then the first waiting prompt goes out.
+- A start that fails, or takes 60 seconds, leaves its reason on the chat. The next start clears it.
+- Sleep is taken only while the chat is idle and not working.
+
+**Clean-up** follows every way to `Asleep`. Each row of the chat still marked as running is marked as cut short, and each open request as cancelled. The scope is ended. Waiting prompts are held.
+
+## Prompts and turns
+
+A turn is one of two kinds. A `prompt` turn starts when a prompt is sent. A `late` turn starts when the agent works by itself, as when a background command it waited for has finished.
+
+- A prompt goes to the end of the queue. The first one is sent when the chat is idle and the queue is not held. Its message is saved before it goes to the agent.
+- A turn that does not end well holds the queue, and so does an agent that stops. The prompts then wait until the user releases them. Prompts left in the queue by an earlier run of the helper wait too.
+- With no turn open, a message, a thought or a new tool call opens a late turn. Nothing else does. An update to a tool call belongs to a call from an earlier turn, and is written on that call's row.
+- A tool call still running when its turn ends is remembered, because a background command may end long after.
+
+| End of a turn                                                        | Status      | Holds the queue |
+| -------------------------------------------------------------------- | ----------- | --------------- |
+| The reply to the prompt says `end_turn`                              | `ended`     | No              |
+| The reply gives another reason, or an error                          | `failed`    | Yes             |
+| The agent marks the end of a late turn                               | `ended`     | No              |
+| A late turn is silent for 10 s, for an agent that sends no such mark | `ended`     | No              |
+| Any end after a cancel                                               | `cancelled` | Yes             |
+| The agent exits                                                      | `cut_short` | Yes             |
+
+A prompt turn ends only with the reply to its prompt, and a late turn only with the agent's mark. An agent may send its mark at the end of every turn, just before the reply.
+
+## Requests
+
+A request is an approval or a question.
+
+- A request while a turn runs waits for the user. With no turn open, it opens a late turn first.
+- A request while the chat is starting or stopping is answered as cancelled at once. While starting there is no turn, so it gets no row.
+- The first answer to a request wins. A second one is refused, and so is an answer of the wrong kind.
+- The end of a turn cancels its open requests.
+
+## Cancel
+
+```mermaid
+flowchart LR
+  asked[Cancel asked] --> sent["Open requests answered as cancelled, session/cancel sent"]
+  sent -- 10 s --> closed[Agent's input closed]
+  closed -- 5 s --> cleaned[Clean-up]
+```
+
+The turn's end or the agent's exit stops the steps early. The turn's row keeps the step that ended it.
+
+A cancel with no turn open is taken only when the scope is busy. It ends the scope, and with it the background command and the agent.
+
+## Time
+
+A tick comes once a second with two clocks. The steady clock never jumps, and it stands still while the PC sleeps. The wall clock jumps when the PC wakes. Timers use the steady clock.
+
+A tick does the first of these that applies:
+
+1. The wall clock has run over a minute further than the steady clock since the last tick: the PC slept. The turn is marked `slept` and goes on, and every timer starts again.
+2. A start, a cancel step or a silent late turn has reached its limit.
+3. A turn has had no news for the stall time, with no tool call running and no request open: it is marked `stalled`. The next update clears the mark.
+4. A tool call has run for the long-running time: it is marked `long_running`.
+
+The stall time and the long-running time are parameters.
+
+## From a line to a row
+
+```mermaid
+flowchart LR
+  line[Line from the agent] --> translate["agent: changes"]
+  translate --> step["chat: step"]
+  step --> recorder["recorder: writes by row"]
+  recorder --> writer["jdesk-store: RecordWriter"]
+```
+
+1. The agent's `translate` reads the raw JSON. It gives changes to the record, a request, or the end of a prompt. A kind or a field that it does not know never fails.
+2. `step` adds the turn the changes belong to, and changes of its own.
+3. The recorder finds the row of each change. Pieces of one message that follow each other go in one row. A new row gets the next position in the thread.
+4. `RecordWriter` moves large content into files and writes the rows.
+
+News that has no turn and no row is kept in the segment's `extra`, under `updates`. The newest of each kind stays.
+
+Each agent is an implementation of the `Agent` trait. `StandardAgent` uses nothing beyond standard ACP.
