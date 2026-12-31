@@ -1,7 +1,9 @@
 <script lang="ts">
   import { resolve } from "$app/paths";
+  import { pageTitle, waitingChats } from "$lib/chats/waiting";
   import Button from "$lib/components/Button.svelte";
   import Icon, { type IconName } from "$lib/components/Icon.svelte";
+  import { helper } from "$lib/helper.svelte";
   import ConnectionBanner from "./ConnectionBanner.svelte";
   import { docks, type DockSide } from "./docks.svelte";
 
@@ -15,7 +17,7 @@
   ];
 </script>
 
-<svelte:head><title>{title} · jdesk</title></svelte:head>
+<svelte:head><title>{pageTitle(title, waitingChats(helper.rows.listChats()).length)}</title></svelte:head>
 
 <header>
   {#if hasBack}<a class="back" href={resolve("/")} aria-label="Chats"><Icon name="left" /></a>{/if}

@@ -1,7 +1,6 @@
 <script lang="ts">
-  import EmptyMain from "$lib/shell/EmptyMain.svelte";
-  import TopBar from "$lib/shell/TopBar.svelte";
+  import Desk from "$lib/desk/Desk.svelte";
 </script>
 
-<TopBar title="Desk" />
-<EmptyMain />
+<!-- A phone shows the chat list here, and the Desk at its own address. -->
+<Desk />

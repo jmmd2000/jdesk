@@ -55,7 +55,7 @@
       <p>{place}</p>
       {#snippet footer()}
         {#each buttons as button (button.optionID)}
-          <Button variant={button.isPrimary ? "primary" : "plain"} disabled={answering.isSending} onclick={() => answer(button.optionID)}>
+          <Button variant={button.isPrimary ? "primary" : "plain"} data-key={button.key} disabled={answering.isSending} onclick={() => answer(button.optionID)}>
             <span>{button.label}</span>{#if hasKeys && button.key}<kbd>{button.key}</kbd>{/if}
           </Button>
         {/each}
@@ -73,6 +73,13 @@
 
     &.isOnDesk {
       display: grid;
+
+      /* A long option gets the first line, and the plain yes and no share the next. */
+      & :global(footer button:not([data-key])) {
+        flex: 1 1 100%;
+        justify-content: center;
+        order: -1;
+      }
     }
 
     & :global(footer button) {
@@ -83,6 +90,11 @@
       & :global(footer button) {
         flex: 1 1 auto;
         justify-content: center;
+      }
+
+      & :global(footer button:not([data-key])) {
+        flex-basis: 100%;
+        order: -1;
       }
     }
   }

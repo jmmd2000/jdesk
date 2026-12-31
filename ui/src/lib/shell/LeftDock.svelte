@@ -2,7 +2,7 @@
   import { goto } from "$app/navigation";
   import { resolve } from "$app/paths";
   import { page } from "$app/state";
-  import { isWaitingForAnswer } from "$lib/chats/groups";
+  import { waitingChats } from "$lib/chats/waiting";
   import Badge from "$lib/components/Badge.svelte";
   import Button from "$lib/components/Button.svelte";
   import Hills from "$lib/components/Hills.svelte";
@@ -13,7 +13,7 @@
   import ConnectionBanner from "./ConnectionBanner.svelte";
   import { docks } from "./docks.svelte";
 
-  const waitingCount = $derived(helper.rows.listChats().filter(chat => chat.archived_at === null && isWaitingForAnswer(chat)).length);
+  const waitingCount = $derived(waitingChats(helper.rows.listChats()).length);
 
   let findField: HTMLInputElement;
 
@@ -37,7 +37,7 @@
     <input type="search" placeholder="Find" aria-label="Find" bind:this={findField} bind:value={chatList.searchText} />
     <kbd>Ctrl K</kbd>
   </label>
-  <a href={resolve("/")} aria-current={page.route.id === "/" ? "page" : undefined}>
+  <a href={resolve("/desk")} aria-current={page.route.id === "/desk" || page.route.id === "/" ? "page" : undefined}>
     <Icon name="desk" />Desk
     {#if waitingCount > 0}<Badge needsAnswer>{waitingCount}</Badge>{/if}
   </a>

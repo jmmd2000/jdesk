@@ -7,6 +7,8 @@
   import { onMount } from "svelte";
   import { page } from "$app/state";
   import { helper } from "$lib/helper.svelte";
+  import { waitingChats } from "$lib/chats/waiting";
+  import { showAppBadge } from "$lib/shell/appBadge";
   import Dock from "$lib/shell/Dock.svelte";
   import { docks } from "$lib/shell/docks.svelte";
   import EmptyMain from "$lib/shell/EmptyMain.svelte";
@@ -20,6 +22,10 @@
   const isBlocked = $derived(isOutdated || (helper.status === "unreachable" && helper.rows.listChats().length === 0));
   /** A phone has room for the chat list or the main area, not both. */
   const isListOnPhone = $derived(page.route.id === "/" && !isBlocked);
+
+  const waitingCount = $derived(waitingChats(helper.rows.listChats()).length);
+
+  $effect(() => showAppBadge(waitingCount));
 
   onMount(() => {
     helper.start();

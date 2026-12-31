@@ -25,7 +25,29 @@
   let isFollowing = true;
   let drawnBefore: number | null | undefined;
 
+  let visibility = $state<DocumentVisibilityState>("visible");
+  /** The newest change the helper was told about. */
+  let toldChange = 0;
+
   $effect(() => helper.openChat(chat.id));
+
+  // A turn that runs changes several times a second, so the chat is marked as seen when the turn ends or waits.
+  $effect(() => {
+    const isBusy = chat.state === "working" || chat.state === "stopping";
+    if (visibility === "hidden" || isBusy || history?.status !== "ready") return;
+    const change = helper.rows.latestChange(chat.id);
+    if (change > Math.max(chat.seen_change, toldChange)) void markSeen(change);
+  });
+
+  async function markSeen(change: number): Promise<void> {
+    toldChange = change;
+    try {
+      await helper.actions.markSeen(chat.id, change);
+    } catch {
+      // The next change to a row tries again.
+      toldChange = 0;
+    }
+  }
 
   function checkFollowing(): void {
     isFollowing = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < followDistance;
@@ -68,6 +90,8 @@
     });
   });
 </script>
+
+<svelte:document bind:visibilityState={visibility} />
 
 <div class="scroller" bind:this={scroller} bind:clientHeight={scrollerHeight} onscroll={handleScroll}>
   <div class="column">

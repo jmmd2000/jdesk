@@ -3,7 +3,7 @@
   import Hills from "$lib/components/Hills.svelte";
   import { docks } from "./docks.svelte";
 
-  /** The main area when no chat fills it: something in the middle, with the hills behind. */
+  /** The main area when no chat fills it: its content, with the hills behind. */
   let { children }: { children?: Snippet } = $props();
 </script>
 
@@ -30,7 +30,10 @@
 
   .content {
     position: relative;
+    min-width: 0;
+    min-height: 0;
     display: flex;
     flex-direction: column;
+    overflow: hidden auto;
   }
 </style>
