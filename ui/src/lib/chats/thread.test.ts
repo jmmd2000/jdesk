@@ -134,7 +134,7 @@ describe("a turn", () => {
     const items = buildThread(rows({ segments, turns: [turn("one", "only")], messages }), true);
     expect(items).toEqual([
       { type: "thoughts", key: "t1", thoughts: ["t1", "t2"] },
-      { type: "reply", key: "a", text: "a" },
+      { type: "reply", key: "a", text: "a", isFinished: true },
       { type: "thoughts", key: "t3", thoughts: ["t3"] },
     ]);
   });

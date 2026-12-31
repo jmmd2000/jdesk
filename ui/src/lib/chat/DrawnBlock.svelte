@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
   import Button from "$lib/components/Button.svelte";
+  import CopyButton from "$lib/components/CopyButton.svelte";
 
   interface Props {
     source: string;
@@ -19,7 +20,7 @@
 
 <figure>
   <figcaption>
-    {#if problem}<span>{problem}</span>{:else}<Button variant="quiet" isSmall onclick={() => (isSource = !isSource)}>{isSource ? name : "Source"}</Button>{/if}
+    {#if problem}<span>{problem}</span>{:else}<CopyButton text={source} /><Button variant="quiet" isSmall onclick={() => (isSource = !isSource)}>{isSource ? name : "Source"}</Button>{/if}
   </figcaption>
   {#if isSource || problem}<pre class="source"><code>{source}</code></pre>{:else}<div>{@render children()}</div>{/if}
 </figure>

@@ -151,6 +151,8 @@ A prompt is a filled bubble on the right. What the agent says is plain text on t
 
 While an agent starts for a message, the message is drawn as sent, with "Starting" and the agent's name under it. A chat's agent is stopped after a time with nothing to do, so the first message after that waits a few seconds.
 
+A finished reply, a code block and a command each have a Copy button. It shows on hover and focus, and always on a touch screen. A reply is copied as its Markdown, and code without the line break at its end, because a terminal would run it at once. The button says for a moment "Copied", or "Not copied" when the browser refuses.
+
 A chat opens at its end and stays there while it grows. Scrolling near the top loads the page before, and what is on screen stays where it is.
 
 The chat list, the Desk, the search page and the archive show the marks of every agent in `chat.agents`, three at most. They share the place of one mark, so every title starts at the same line. The current one is at the lower right.
@@ -438,6 +440,8 @@ An open chat is marked as seen up to its latest change, when its turn has ended 
 Each has a button that shows its source. A block is drawn once its closing fence is there, so one that still arrives shows as code. A diagram with a fault shows the fault and its source.
 
 Mermaid is loaded with the first diagram. It draws SVG without a DOM, in `drawDiagram`, and DOMPurify then takes out links, pictures, styles, classes and IDs. The colours are CSS properties, so a diagram follows the theme.
+
+Every other code block stands in an element of its own, where `Markdown.svelte` puts the Copy button.
 
 The rest `renderMarkdown` draws with marked and cleans with DOMPurify, which allows a short list of tags and no attributes but a link's address and a list's first number.
 

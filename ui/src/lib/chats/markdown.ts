@@ -45,10 +45,20 @@ function checkLinks(fragment: DocumentFragment): void {
   }
 }
 
+/** The button that copies a code block stands in this element, because the block itself scrolls sideways. */
+function wrapCodeBlocks(fragment: DocumentFragment): void {
+  for (const block of fragment.querySelectorAll("pre")) {
+    const wrapper = document.createElement("div");
+    block.replaceWith(wrapper);
+    wrapper.append(block);
+  }
+}
+
 function drawTokens(tokens: Token[]): string {
   const template = document.createElement("template");
   template.innerHTML = DOMPurify.sanitize(markdown.parser(tokens), cleaning);
   checkLinks(template.content);
+  wrapCodeBlocks(template.content);
   return template.innerHTML;
 }
 
