@@ -76,6 +76,10 @@ impl DataFolder {
         self.tier
     }
 
+    pub fn database_file(&self) -> PathBuf {
+        self.root.join("jdesk.sqlite")
+    }
+
     pub fn backups(&self) -> PathBuf {
         self.root.join("backups")
     }

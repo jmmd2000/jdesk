@@ -14,6 +14,17 @@ pub enum StoreError {
     )]
     WipeRefused(PathBuf),
 
+    #[error(
+        "the database is at schema {found}, and this jdesk knows up to {known}. Install a newer jdesk"
+    )]
+    NewerDatabase { found: usize, known: usize },
+
+    #[error("the database failed its check: {0}")]
+    CheckFailed(String),
+
+    #[error("database: {0}")]
+    Database(#[from] rusqlite::Error),
+
     #[error("could not {action} {path}: {source}")]
     Io {
         action: &'static str,
