@@ -4,25 +4,14 @@ import { alertPath, reportPath } from "./fakeHelper/artefacts";
 import { chatIDs, hostileDescription, hostileTitle } from "./fakeHelper/chats";
 import { hostileLine } from "./fakeHelper/diffs";
 import { hostileFile } from "./fakeHelper/files";
+import { expectNoSidewaysScroll, watchProblems } from "./page";
 
-/** Page errors and console errors. The browser reports a break of the content policy as a console error. */
+/** What went wrong in the page. */
 let problems: string[];
 
 test.beforeEach(({ page }) => {
-  problems = [];
-  page.on("pageerror", error => problems.push(`crash: ${error.message}`));
-  page.on("console", message => {
-    if (message.type() === "error") problems.push(`console: ${message.text()}`);
-  });
+  problems = watchProblems(page);
 });
-
-/** The page itself never scrolls, so each part that scrolls down is checked for sideways scroll too. */
-async function expectNoSidewaysScroll(page: Page): Promise<void> {
-  const tooWide = await page.evaluate(() =>
-    [document.documentElement, ...document.querySelectorAll("nav, main, main > *")].filter(element => element.scrollWidth > element.clientWidth).map(element => element.outerHTML.slice(0, 80))
-  );
-  expect(tooWide).toEqual([]);
-}
 
 test("the chat list and every kind of chat open on a phone", async ({ page }) => {
   await page.goto("/");
