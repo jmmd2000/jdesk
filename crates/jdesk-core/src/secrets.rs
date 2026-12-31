@@ -64,6 +64,13 @@ impl KnownSecrets {
         KnownSecrets { forms }
     }
 
+    /// The same with one more.
+    pub fn with(self, secret: &str) -> KnownSecrets {
+        let mut forms = [self.forms, forms(secret)].concat();
+        forms.sort_by_key(|form| std::cmp::Reverse(form.len()));
+        KnownSecrets { forms }
+    }
+
     /// The text with each of the secrets replaced. A line of JSON stays a line of JSON.
     pub fn hide<'a>(&self, text: &'a str) -> Cow<'a, str> {
         let mut text = Cow::Borrowed(text);

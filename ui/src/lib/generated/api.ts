@@ -578,6 +578,8 @@ export type Settings = {
   idle_minutes: number | null;
   /** How many chats may be awake at once. */
   live_limit: number | null;
+  /** Whether a chat may start subagents in other agents. Null counts as yes. */
+  subagents_in_other_agents: boolean | null;
 };
 
 /** What a new chat starts with. A client puts it in `chat.start`. */
@@ -731,7 +733,7 @@ export type Chat = {
   folder: string;
   /** The agent's title for the chat. */
   title: string | null;
-  /** The title the user typed. It wins over `title`. */
+  /** The title the user typed, or that the chat which started this one gave it. It wins over `title`. */
   title_by_user: string | null;
   origin: Origin;
   /** Set for a chat that another chat started. */
@@ -787,7 +789,7 @@ export type ChildOrigin = {
   /** The turn that started the chat. */
   parent_turn_id: string;
   prompt: string;
-  /** `running` also while the agent starts. */
+  /** `running` also while the chat waits for a place and while its agent starts. */
   status: TurnStatus;
   started_at: number;
   ended_at: number | null;
@@ -815,7 +817,7 @@ export type WaitingPrompt = { id: string; text: string; attachments: Array<Attac
 export type ChatStatus = "idle" | "working" | "stopping" | "approval" | "question";
 
 /** Why the waiting prompts are held. */
-export type HoldReason = "turn_failed" | "cancelled" | "start_failed" | "agent_stopped";
+export type HoldReason = "turn_failed" | "cancelled" | "start_failed" | "agent_stopped" | "no_place";
 
 export type Origin = "jdesk" | "outside";
 

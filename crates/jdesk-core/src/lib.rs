@@ -8,6 +8,7 @@ pub mod artefact;
 pub mod attachment;
 pub mod change;
 pub mod chat;
+pub mod child_mode;
 pub mod claude;
 pub mod codex;
 pub mod handover;
@@ -25,6 +26,7 @@ pub mod replay;
 pub mod secrets;
 pub mod settings;
 pub mod standing_question;
+pub mod subagent_tools;
 mod subagents;
 #[cfg(test)]
 mod testing;

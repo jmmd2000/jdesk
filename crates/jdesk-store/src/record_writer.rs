@@ -425,7 +425,7 @@ fn asleep_patches(database: &Database) -> Result<Vec<Patch>, StoreError> {
              ) AS has_queue, CASE WHEN EXISTS (
                SELECT 1 FROM question WHERE chat_id = chat.id AND answered_at IS NULL AND request_id IS NULL
              ) THEN 'question' ELSE 'idle' END AS state_asleep
-             FROM chat WHERE state != state_asleep OR (has_queue AND NOT queue_held)",
+             FROM chat WHERE state != state_asleep OR (has_queue AND NOT queue_held) OR queue_held_reason = 'no_place'",
         )?
         .query_map([], |row| {
             Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
@@ -435,7 +435,9 @@ fn asleep_patches(database: &Database) -> Result<Vec<Patch>, StoreError> {
     for (id, reason, has_queue, state) in chats {
         let mut fields = Map::from_iter([("state".to_string(), json!(state))]);
         if has_queue {
-            let reason = reason.map_or(json!(HoldReason::AgentStopped), Value::from);
+            // Nothing gives a place any more to a prompt that waited for one.
+            let kept = reason.filter(|reason| reason != "no_place");
+            let reason = kept.map_or(json!(HoldReason::AgentStopped), Value::from);
             fields.insert("queue_held".to_string(), json!(true));
             fields.insert("queue_held_reason".to_string(), reason);
         }
@@ -874,7 +876,7 @@ mod tests {
                         in_folder: ".made-up/servers.json",
                     },
                 },
-                state: ChatState::asleep(Vec::new()),
+                state: ChatState::asleep(Vec::new(), HoldReason::AgentStopped),
                 recorder: Recorder::new("one".to_string(), "s".to_string(), resume.next),
                 sent: SentRequests::default(),
                 now: Clocks {

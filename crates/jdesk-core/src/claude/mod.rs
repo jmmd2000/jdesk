@@ -14,13 +14,43 @@ use crate::adapter::{Adapter, with_cursors};
 use crate::agent::{
     Account, Agent, AgentCommand, ModeSetting, SignIn, SignInCall, StandardAgent, Translated,
 };
+use crate::child_mode::AgentMode;
 use crate::line::{RawLine, SentRequests};
 use crate::options::OptionChoice;
 use crate::own_server::{OwnServer, ServerFiles};
 use crate::quota::MeterNews;
 use crate::record::Agent as AgentKind;
+use crate::settings::SharedMode;
 use crate::trust::RunKind;
 use subagents::Subagents;
+
+const SHARED_MODES: [AgentMode; 5] = [
+    AgentMode {
+        shared: SharedMode::Ask,
+        id: "default",
+        stays_in_folder: true,
+    },
+    AgentMode {
+        shared: SharedMode::Edits,
+        id: "acceptEdits",
+        stays_in_folder: true,
+    },
+    AgentMode {
+        shared: SharedMode::Auto,
+        id: "auto",
+        stays_in_folder: true,
+    },
+    AgentMode {
+        shared: SharedMode::Full,
+        id: "bypassPermissions",
+        stays_in_folder: false,
+    },
+    AgentMode {
+        shared: SharedMode::Plan,
+        id: "plan",
+        stays_in_folder: true,
+    },
+];
 
 /// The agent of one chat. It remembers the chat's subagents, so each chat needs its own.
 #[derive(Debug)]
@@ -122,6 +152,10 @@ impl Agent for ClaudeAgent {
 
     fn offers_mode(&self, mode: &str) -> bool {
         self.standard.offers_mode(mode)
+    }
+
+    fn shared_modes(&self) -> &'static [AgentMode] {
+        &SHARED_MODES
     }
 
     fn complete_modes(&self, modes: &mut Vec<OptionChoice>) {

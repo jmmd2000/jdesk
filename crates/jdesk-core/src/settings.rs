@@ -21,6 +21,8 @@ pub struct Settings {
     pub idle_minutes: Option<u32>,
     /// How many chats may be awake at once.
     pub live_limit: Option<u32>,
+    /// Whether a chat may start subagents in other agents. Null counts as yes.
+    pub subagents_in_other_agents: Option<bool>,
 }
 
 /// What a new chat starts with. A client puts it in `chat.start`.
@@ -62,6 +64,10 @@ pub enum SettingsError {
 }
 
 impl Settings {
+    pub fn allows_subagents_in_other_agents(&self) -> bool {
+        self.subagents_in_other_agents.unwrap_or(true)
+    }
+
     pub fn check(&self) -> Result<(), SettingsError> {
         let is_in =
             |value: Option<u32>, most: u32| value.is_none_or(|value| (1..=most).contains(&value));

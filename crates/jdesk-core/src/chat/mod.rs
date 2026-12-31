@@ -84,8 +84,8 @@ pub struct ChatState {
 }
 
 impl ChatState {
-    /// The state of a chat with no agent process. Prompts left in the queue by an earlier run wait for the user.
-    pub fn asleep(queue: Vec<String>) -> ChatState {
+    /// The state of a chat with no agent process. The prompts in its queue are held, for the reason that is given.
+    pub fn asleep(queue: Vec<String>, reason: HoldReason) -> ChatState {
         ChatState {
             phase: Phase::Asleep,
             process: 0,
@@ -95,7 +95,7 @@ impl ChatState {
             queue_held: queue
                 .iter()
                 .any(|id| !is_answer_prompt(id))
-                .then_some(HoldReason::AgentStopped),
+                .then_some(reason),
             queue,
             note: None,
             handover: None,
@@ -257,6 +257,8 @@ pub enum Event {
         turn_id: String,
     },
     QueueReleased,
+    /// Keeps the prompts that wait from going out, whatever they were held for before.
+    QueueHeld(HoldReason),
     PromptRemoved {
         prompt_id: String,
     },
@@ -306,6 +308,7 @@ impl Event {
             | Event::PromptSubmitted { .. }
             | Event::NoteAsked { .. }
             | Event::QueueReleased
+            | Event::QueueHeld(_)
             | Event::PromptRemoved { .. }
             | Event::CancelAsked(_)
             | Event::RequestAnswered { .. } => None,

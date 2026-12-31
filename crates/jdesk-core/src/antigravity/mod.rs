@@ -14,11 +14,13 @@ use serde_json::{Value, json};
 use crate::agent::{
     Account, Agent, AgentCommand, ModeSetting, SignIn, SignInCall, StandardAgent, Translated,
 };
+use crate::child_mode::AgentMode;
 use crate::line::{RawLine, SentRequests};
 use crate::options::OptionChoice;
 use crate::own_server::{OwnServer, ServerFiles};
 use crate::quota::MeterNews;
 use crate::record::Agent as AgentKind;
+use crate::settings::SharedMode;
 use crate::trust::RunKind;
 use questions::Questions;
 use quota_text::read_quota_text;
@@ -32,6 +34,29 @@ const MODES: [(&str, &str); 4] = [
     ("accept-edits", "Accept edits"),
     ("auto", "Auto"),
     ("plan", "Plan"),
+];
+
+const SHARED_MODES: [AgentMode; 4] = [
+    AgentMode {
+        shared: SharedMode::Ask,
+        id: "default",
+        stays_in_folder: true,
+    },
+    AgentMode {
+        shared: SharedMode::Edits,
+        id: "accept-edits",
+        stays_in_folder: false,
+    },
+    AgentMode {
+        shared: SharedMode::Auto,
+        id: "auto",
+        stays_in_folder: false,
+    },
+    AgentMode {
+        shared: SharedMode::Plan,
+        id: "plan",
+        stays_in_folder: true,
+    },
 ];
 
 /// The agent of one chat. It remembers the chat's subagents and questions, so each chat needs its own.
@@ -131,6 +156,10 @@ impl Agent for AntigravityAgent {
 
     fn offers_mode(&self, mode: &str) -> bool {
         MODES.iter().any(|(value, _)| *value == mode)
+    }
+
+    fn shared_modes(&self) -> &'static [AgentMode] {
+        &SHARED_MODES
     }
 
     /// A list that was stored by an older version of jdesk has only the first of them.

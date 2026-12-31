@@ -93,6 +93,12 @@ pub enum Step {
     },
     /// Repeats the MCP servers it was given: in a message, in the output of a tool call and in its error output.
     TellServers,
+    /// Calls a tool of jdesk's own MCP server and says what it gave. In the arguments, `$1` is the ID in the answer to the
+    /// first call that gave one, `$2` that of the second, and so on.
+    CallTool {
+        tool: String,
+        arguments: Value,
+    },
     /// Waits for some milliseconds.
     Wait(u64),
     WaitForCancel,

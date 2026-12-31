@@ -292,7 +292,14 @@ fn read_columns(table: Table) -> &'static [ReadColumn] {
                         ORDER BY position LIMIT 1),
                        (SELECT text FROM queued_prompt WHERE chat_id = chat.id ORDER BY position LIMIT 1),
                        ''),
-                     'status', COALESCE(first.status, iif(chat.last_error IS NULL, 'running', 'failed')),
+                     'status', CASE
+                       WHEN first.status IS NOT NULL THEN first.status
+                       WHEN chat.last_error IS NOT NULL THEN 'failed'
+                       WHEN chat.queue_held_reason = 'agent_stopped' THEN 'cut_short'
+                       WHEN chat.queue_held_reason = 'cancelled' THEN 'cancelled'
+                       WHEN NOT EXISTS (SELECT 1 FROM queued_prompt WHERE chat_id = chat.id) THEN 'cancelled'
+                       ELSE 'running'
+                     END,
                      'started_at', COALESCE(first.started_at, chat.created_at),
                      'ended_at', first.ended_at
                    )

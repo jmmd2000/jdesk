@@ -9,19 +9,22 @@ use futures_util::FutureExt;
 use jdesk_core::agent::{Agent, asks_for_sign_in};
 use jdesk_core::change::{Answer, Change, RecordWrite};
 use jdesk_core::chat::{
-    ChatState, Clocks, Effect, Event, Limits, Phase, Refused, Report, StartOptions, step,
+    CancelTarget, ChatState, Clocks, Effect, Event, Limits, Phase, Refused, Report, StartOptions,
+    step,
 };
 use jdesk_core::handover::{LONGEST_HANDOVER, Reason, handover_text};
 use jdesk_core::line::LinePlace;
 use jdesk_core::note::NOTE_PROMPT;
 use jdesk_core::options::OptionKind;
-use jdesk_core::record::{Chat, Patch, SegmentSource, Table};
+use jdesk_core::record::{Chat, HoldReason, Patch, SegmentSource, Table};
 use jdesk_core::recorder::Recorder;
 use jdesk_core::replay::OwnEvent;
+use jdesk_core::subagent_tools::SERVER_NAME;
 use jdesk_store::{ResumePoint, Trace, TraceFiles, mark_trace_lost};
 use serde_json::{Map, Value, json};
 use tokio::sync::{mpsc, oneshot};
 
+use super::callers::CallerPass;
 use super::error::ChatError;
 use super::handover::{self, NewAgent};
 use super::plan_check;
@@ -60,6 +63,20 @@ pub enum Request {
         reply: Reply,
     },
     ReleaseQueue {
+        reply: Reply,
+    },
+    /// Send the prompt that a subagent in another agent was started with. The chat has its place. Nothing happens when it
+    /// was cancelled or sent by the user meanwhile.
+    StartAsChild {
+        reply: Reply,
+    },
+    /// Say on the chat why its prompt did not go out.
+    ChildNotStarted {
+        reason: String,
+        reply: Reply,
+    },
+    /// Cancel the turn, or keep the prompt of a subagent that has not got to it from going out.
+    CancelAsChild {
         reply: Reply,
     },
     /// Write a note on the chat. Refused while the chat has work to do.
@@ -144,6 +161,8 @@ struct Awake {
     artefacts: PathBuf,
     /// The MCP servers that the agent lacks. They stay the same until the chat sleeps.
     servers: Vec<Value>,
+    /// Keeps the token good that the agent has for jdesk's own server.
+    _pass: Option<CallerPass>,
     /// Set once the session is open. Dropping it closes the agent's input.
     connection: Option<Connection>,
     /// Set once the start is carried out.
@@ -160,12 +179,14 @@ impl ChatTask {
         let (news, from_agent) = mpsc::channel(EVENT_ROOM);
         let (option_answers, answered_options) = mpsc::channel(EVENT_ROOM);
         let queue = resume.queue.iter().map(|prompt| prompt.id.clone());
+        let held = resume.chat.queue_held_reason;
+        let held = held.unwrap_or(HoldReason::AgentStopped);
         ChatTask {
             services,
             id: resume.chat.id.clone(),
             state: ChatState {
                 standing_questions: resume.standing_questions.iter().cloned().collect(),
-                ..ChatState::asleep(queue.collect())
+                ..ChatState::asleep(queue.collect(), held)
             },
             recorder: recorder(&resume),
             next_queue_position: resume.next_queue_position,
@@ -297,6 +318,15 @@ impl ChatTask {
             }
             Request::ReleaseQueue { reply } => {
                 let _ = reply.send(self.release_queue().await);
+            }
+            Request::StartAsChild { reply } => {
+                let _ = reply.send(self.start_as_child().await);
+            }
+            Request::ChildNotStarted { reason, reply } => {
+                let _ = reply.send(self.child_not_started(&reason).await);
+            }
+            Request::CancelAsChild { reply } => {
+                let _ = reply.send(self.cancel_as_child().await);
             }
             Request::WriteNote { reply } => {
                 let _ = reply.send(self.write_note().await);
@@ -469,6 +499,36 @@ impl ChatTask {
             self.wake().await?;
         }
         self.step(Event::QueueReleased).await
+    }
+
+    async fn start_as_child(&mut self) -> Result<(), ChatError> {
+        let done = match self.state.queue_held {
+            Some(HoldReason::NoPlace) => self.release_queue().await,
+            _ => Ok(()),
+        };
+        if self.state.phase == Phase::Asleep {
+            self.services.places.give_back(&self.id);
+        }
+        done
+    }
+
+    async fn child_not_started(&mut self, reason: &str) -> Result<(), ChatError> {
+        self.step(Event::QueueHeld(HoldReason::StartFailed)).await?;
+        let fields = json!({ "last_error": reason });
+        self.write_row(Table::Chat, &self.id, fields).await?;
+        self.services.chat_moved.notify_waiters();
+        Ok(())
+    }
+
+    /// A subagent that is done already stays as it is.
+    async fn cancel_as_child(&mut self) -> Result<(), ChatError> {
+        if self.state.phase == Phase::Running
+            && let Some(turn) = &self.state.turn
+        {
+            let target = CancelTarget::Turn(turn.id.clone());
+            return self.step(Event::CancelAsked(target)).await;
+        }
+        self.step(Event::QueueHeld(HoldReason::Cancelled)).await
     }
 
     /// Fails for a chat that takes no prompt, and when the folder would make the agent run something that has not been
@@ -722,8 +782,22 @@ impl ChatTask {
             .open_chat_artefacts(&self.id)
             .map_err(HelperError::Store)?;
         let folder = Path::new(&resume.chat.folder);
-        let HandedServers { servers, secrets } =
-            self.services.servers.hand_to(&agent, folder).await?;
+        let HandedServers {
+            mut servers,
+            mut secrets,
+        } = self.services.servers.hand_to(&agent, folder).await?;
+        let mut pass = None;
+        if resume.chat.parent_chat_id.is_none() && self.may_start_subagents().await? {
+            let (token, own_pass) = self.services.callers.admit(&self.id)?;
+            servers.push(json!({
+                "type": "http",
+                "name": SERVER_NAME,
+                "url": self.services.own_server,
+                "headers": [{ "name": "Authorization", "value": format!("Bearer {token}") }],
+            }));
+            secrets = secrets.with(&token);
+            pass = Some(own_pass);
+        }
         let options = start_options(&resume.chat, agent.as_ref());
         self.recorder = recorder(&resume);
         self.awake = Some(Awake {
@@ -734,12 +808,19 @@ impl ChatTask {
             start: resume,
             artefacts,
             servers,
+            _pass: pass,
             connection: None,
             running: None,
             scope: None,
             options_to_send: Vec::new(),
         });
         Ok(options)
+    }
+
+    /// Whether the user lets a chat start subagents in other agents.
+    async fn may_start_subagents(&self) -> Result<bool, HelperError> {
+        let settings = self.services.readers.read(|reader| reader.settings());
+        Ok(settings.await?.allows_subagents_in_other_agents())
     }
 
     /// Starts nothing when the helper stops. The chat is then told to finish.
@@ -883,6 +964,7 @@ impl ChatTask {
         let is_tick = event == Event::Tick;
         let step = step(&self.state, event, at, &limits)?;
         let is_news = !is_tick || changes_more_than_the_time(&self.state, &step.state);
+        let has_moved = turn_id(&self.state) != turn_id(&step.state);
         self.state = step.state;
         if let (Some(event), Some(awake)) = (own_event, &self.awake)
             && is_news
@@ -901,6 +983,9 @@ impl ChatTask {
         }
         if self.state.phase == Phase::Asleep && self.awake.is_some() {
             self.put_away().await;
+        }
+        if has_moved {
+            self.services.chat_moved.notify_waiters();
         }
         Ok(())
     }
@@ -1047,6 +1132,7 @@ impl ChatTask {
         let written = self.write_row(Table::Chat, &self.id, fields).await;
         // The place is counted right even when the row is not.
         self.services.places.report(&self.id, report);
+        self.services.chat_moved.notify_waiters();
         written
     }
 
@@ -1106,6 +1192,10 @@ fn start_options(chat: &Chat, agent: &dyn Agent) -> StartOptions {
         model: chat.model.clone(),
         effort: chat.effort.clone(),
     }
+}
+
+fn turn_id(state: &ChatState) -> Option<&str> {
+    state.turn.as_ref().map(|turn| turn.id.as_str())
 }
 
 fn names_tool_call(event: &Event) -> bool {

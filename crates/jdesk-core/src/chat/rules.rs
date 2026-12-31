@@ -88,6 +88,9 @@ impl Chat<'_> {
                 self.state.queue_held = None;
                 self.send_next_prompt();
             }
+            Event::QueueHeld(reason) => {
+                self.state.queue_held = self.has_typed_prompts().then_some(reason);
+            }
             Event::PromptRemoved { prompt_id } => self.prompt_removed(prompt_id)?,
             Event::CancelAsked(target) => self.cancel_asked(&target)?,
             Event::RequestAnswered { row_id, answer } => self.request_answered(row_id, answer)?,

@@ -1,6 +1,10 @@
 //! Which chats are awake, and which one sleeps when another needs its place.
+//!
+//! A chat that starts subagents in other agents shares its place with one of them at a time, because it does little but
+//! wait for them. So one of them can always run, however many chats wait for theirs, and the limit can't block them for
+//! good. At worst, twice as many agents run as there are places.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
@@ -33,6 +37,37 @@ struct Awake {
     is_working: bool,
     used_at: Instant,
     is_asked_to_sleep: bool,
+    sleeps_once_idle: bool,
+    /// The chat that started this one, for a subagent that works for it.
+    parent: Option<String>,
+}
+
+impl Awake {
+    fn new(parent: Option<&str>) -> Awake {
+        Awake {
+            is_working: true,
+            used_at: Instant::now(),
+            is_asked_to_sleep: false,
+            sleeps_once_idle: false,
+            parent: parent.map(str::to_string),
+        }
+    }
+}
+
+/// How many places are taken. A chat and one of its subagents that work take one together.
+fn count_taken(awake: &HashMap<String, Awake>) -> usize {
+    let working = awake.values().filter(|chat| chat.is_working);
+    let sharing: HashSet<&String> = working
+        .filter_map(|chat| chat.parent.as_ref())
+        .filter(|parent| awake.contains_key(*parent))
+        .collect();
+    awake.len() - sharing.len()
+}
+
+/// Whether a new subagent of `parent` can share the place of that chat.
+fn can_share(awake: &HashMap<String, Awake>, parent: &str) -> bool {
+    let has_other = |chat: &Awake| chat.is_working && chat.parent.as_deref() == Some(parent);
+    awake.contains_key(parent) && !awake.values().any(has_other)
 }
 
 enum Outcome {
@@ -92,10 +127,22 @@ impl Places {
         loop {
             // Made before the look, so that a change just after it is not missed.
             let changed = self.changed.notified();
-            match self.try_take(chat_id) {
+            match self.try_take(chat_id, None) {
                 Outcome::Taken => return Ok(()),
                 Outcome::Refused(error) => return Err(error),
                 Outcome::Wait => changed.await,
+            }
+        }
+    }
+
+    /// Takes a place for a subagent of another chat. With none free it waits for one, however long that takes.
+    pub async fn take_for_child(&self, chat_id: &str, parent: &str) -> Result<(), ChatError> {
+        loop {
+            let changed = self.changed.notified();
+            match self.try_take(chat_id, Some(parent)) {
+                Outcome::Taken => return Ok(()),
+                Outcome::Wait | Outcome::Refused(ChatError::LiveLimit { .. }) => changed.await,
+                Outcome::Refused(error) => return Err(error),
             }
         }
     }
@@ -111,10 +158,9 @@ impl Places {
             return None;
         }
         let place = Awake {
-            is_working: true,
-            used_at: Instant::now(),
             // It ends by itself soon, as a chat does that is on its way to sleep.
             is_asked_to_sleep: true,
+            ..Awake::new(None)
         };
         awake.insert(name.to_string(), place);
         Some(SidePlace {
@@ -124,7 +170,7 @@ impl Places {
     }
 
     fn has_room(&self, awake: &HashMap<String, Awake>) -> bool {
-        awake.len() < self.limit() && self.has_memory()
+        count_taken(awake) < self.limit() && self.has_memory()
     }
 
     /// Whether another agent can start as far as memory goes. Without a figure the limit alone decides.
@@ -132,7 +178,7 @@ impl Places {
         (self.free_memory)().is_none_or(|free| free >= CHAT_BYTES + RESERVE_BYTES)
     }
 
-    fn try_take(&self, chat_id: &str) -> Outcome {
+    fn try_take(&self, chat_id: &str, parent: Option<&str>) -> Outcome {
         if self.is_closed() {
             return Outcome::Refused(ChatError::Stopping);
         }
@@ -140,14 +186,10 @@ impl Places {
         if awake.contains_key(chat_id) {
             return Outcome::Taken;
         }
-        let has_place = awake.len() < self.limit();
+        let has_place = count_taken(&awake) < self.limit()
+            || parent.is_some_and(|parent| can_share(&awake, parent));
         if has_place && self.has_memory() {
-            let place = Awake {
-                is_working: true,
-                used_at: Instant::now(),
-                is_asked_to_sleep: false,
-            };
-            awake.insert(chat_id.to_string(), place);
+            awake.insert(chat_id.to_string(), Awake::new(parent));
             return Outcome::Taken;
         }
 
@@ -156,7 +198,8 @@ impl Places {
         }
         let longest_idle = awake
             .iter_mut()
-            .filter(|(_, chat)| !chat.is_working)
+            // A subagent shares the place of its parent sooner or later, so it leaves that one awake.
+            .filter(|(id, chat)| !chat.is_working && Some(id.as_str()) != parent)
             .min_by_key(|(_, chat)| chat.used_at);
         if let Some((id, chat)) = longest_idle
             && (self.ask_to_sleep)(id)
@@ -191,6 +234,25 @@ impl Places {
             return;
         }
         self.stays_awake(chat_id, report.is_working);
+        self.ask_if_wanted(chat_id);
+    }
+
+    /// Puts the chat to sleep as soon as it has nothing to do.
+    pub fn sleep_once_idle(&self, chat_id: &str) {
+        if let Some(chat) = self.lock().get_mut(chat_id) {
+            chat.sleeps_once_idle = true;
+        }
+        self.ask_if_wanted(chat_id);
+    }
+
+    fn ask_if_wanted(&self, chat_id: &str) {
+        if let Some(chat) = self.lock().get_mut(chat_id)
+            && chat.sleeps_once_idle
+            && !chat.is_working
+            && !chat.is_asked_to_sleep
+        {
+            chat.is_asked_to_sleep = (self.ask_to_sleep)(chat_id);
+        }
     }
 
     /// The chat was asked to sleep and has something to do after all.
@@ -351,6 +413,57 @@ mod tests {
         let (taken, ()) = tokio::join!(third, stop);
         assert!(matches!(taken, Err(ChatError::Stopping)));
         assert!(matches!(places.take("two").await, Err(ChatError::Stopping)));
+    }
+
+    /// Whether the future is done after it had its chance.
+    async fn is_done<Done>(future: &mut (impl Future<Output = Done> + Unpin)) -> bool {
+        tokio::time::timeout(Duration::from_millis(20), future)
+            .await
+            .is_ok()
+    }
+
+    #[tokio::test]
+    async fn chats_that_all_wait_for_subagents_never_block_them() {
+        let (places, _) = places(PLENTY);
+        places.take("one").await.unwrap();
+        places.take("two").await.unwrap();
+        // Every place is taken by a chat that waits, and each still gets its first subagent.
+        places.take_for_child("one-a", "one").await.unwrap();
+        places.take_for_child("two-a", "two").await.unwrap();
+
+        let mut second = Box::pin(places.take_for_child("one-b", "one"));
+        assert!(!is_done(&mut second).await);
+        assert!(matches!(
+            places.take("three").await,
+            Err(ChatError::LiveLimit { limit: 2 })
+        ));
+        // That of another chat leaves nothing to share.
+        places.report("two-a", report(true, false));
+        assert!(!is_done(&mut second).await);
+        places.report("one-a", report(true, false));
+        assert!(is_done(&mut second).await);
+    }
+
+    #[tokio::test]
+    async fn a_subagent_that_waits_gets_a_place_that_a_chat_gives_back() {
+        let (places, _) = places(PLENTY);
+        places.take("one").await.unwrap();
+        places.take("two").await.unwrap();
+        places.take_for_child("one-a", "one").await.unwrap();
+        let mut second = Box::pin(places.take_for_child("one-b", "one"));
+        assert!(!is_done(&mut second).await);
+        places.report("two", report(true, false));
+        assert!(is_done(&mut second).await);
+    }
+
+    #[tokio::test]
+    async fn a_chat_that_is_done_sleeps_once_its_work_ends() {
+        let (places, asked) = places(PLENTY);
+        places.take("one").await.unwrap();
+        places.sleep_once_idle("one");
+        assert!(asked.lock().unwrap().is_empty());
+        places.report("one", report(false, false));
+        assert_eq!(*asked.lock().unwrap(), ["one"]);
     }
 
     #[tokio::test]
