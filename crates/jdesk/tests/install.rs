@@ -13,6 +13,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
+use std::sync::OnceLock;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -70,6 +71,21 @@ case "$*" in
     ;;
 esac
 "#;
+
+/// The program without its debug information, which is most of its size. An install copies the program, and each save to
+/// disk by a helper then waits until those copies are written.
+fn program() -> &'static Path {
+    static SMALL: OnceLock<PathBuf> = OnceLock::new();
+    SMALL.get_or_init(|| {
+        let small = Path::new(env!("CARGO_TARGET_TMPDIR")).join("jdesk-to-install");
+        let strip = Command::new("strip")
+            .arg("-o")
+            .args([small.as_path(), Path::new(env!("CARGO_BIN_EXE_jdesk"))])
+            .status();
+        assert!(strip.unwrap().success());
+        small
+    })
+}
 
 struct Computer {
     root: tempfile::TempDir,
@@ -132,7 +148,7 @@ impl Computer {
     }
 
     fn jdesk(&self, arguments: &[&str]) -> Output {
-        Command::new(env!("CARGO_BIN_EXE_jdesk"))
+        Command::new(program())
             .args(arguments)
             .env_clear()
             .env("ROOT", self.root.path())
