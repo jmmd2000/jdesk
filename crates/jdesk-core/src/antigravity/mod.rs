@@ -23,7 +23,7 @@ use crate::own_server::{OwnServer, ServerFiles};
 use crate::quota::MeterNews;
 use crate::record::Agent as AgentKind;
 use crate::settings::SharedMode;
-use crate::setup::{GuardFiles, SetupFiles, guard_in_policies};
+use crate::setup::SetupFiles;
 use crate::trust::RunKind;
 use questions::Questions;
 use quota_text::read_quota_text;
@@ -261,11 +261,6 @@ impl Agent for AntigravityAgent {
         Some(SetupFiles {
             instructions: &[".gemini/GEMINI.md", ".gemini/AGENTS.md"],
             skills: SKILL_FOLDERS,
-            guard: GuardFiles {
-                path: ".gemini/policies",
-                ending: ".toml",
-                read: guard_in_policies,
-            },
         })
     }
 

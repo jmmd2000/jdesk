@@ -26,7 +26,7 @@ use crate::own_server::{OwnServer, ServerFiles, own_servers_in_toml};
 use crate::quota::MeterNews;
 use crate::record::Agent as AgentKind;
 use crate::settings::SharedMode;
-use crate::setup::{GuardFiles, SetupFiles, guard_in_codex_rules};
+use crate::setup::SetupFiles;
 use crate::trust::{RunKind, runs_in_toml};
 use calls::Calls;
 use plan_mode::PlanMode;
@@ -264,11 +264,6 @@ impl Agent for CodexAgent {
         Some(SetupFiles {
             instructions: &[".codex/AGENTS.md"],
             skills: SKILL_FOLDERS,
-            guard: GuardFiles {
-                path: ".codex/rules",
-                ending: ".rules",
-                read: guard_in_codex_rules,
-            },
         })
     }
 

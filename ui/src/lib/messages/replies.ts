@@ -310,14 +310,12 @@ export const contentReply = z.object({ hash: z.string() });
  * - `instructions`: the agent's own file. `differs` means its text is not the same as the first agent's.
  * - `servers`: `from` is `agent` for a server in the agent's own config, and `jdesk` for one that jdesk hands over when a chat starts.
  *   `has_token` is true when a token goes with it.
- * - `has_push_guard`: false also when the guard is not the one that was put there.
  */
 const agentSetup = z.object({
   agent,
   instructions: z.object({ path: z.string(), state: z.enum(["ok", "differs", "missing"]) }),
   skills: z.array(z.string()),
   servers: z.array(z.object({ name: z.string(), from: z.enum(["agent", "jdesk"]), has_token: z.boolean() })),
-  has_push_guard: z.boolean(),
 });
 export type AgentSetup = z.infer<typeof agentSetup>;
 

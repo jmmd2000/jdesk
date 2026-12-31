@@ -227,9 +227,9 @@ A message leads to `/chat/[id]?message=<id>&position=<number>`. The chat loads o
 
 ## Set-up check
 
-`/set-up` shows what each agent works with: its instructions file, its push guard, its skills and its MCP servers. It asks for `setup.get` when it opens and changes nothing.
+`/set-up` shows what each agent works with: its instructions file, its skills and its MCP servers. It asks for `setup.get` when it opens and changes nothing.
 
-- `findDifferences` lists what not every agent has. A push guard that no agent has is listed too.
+- `findDifferences` lists what not every agent has.
 - An MCP server comes from the agent's own config, or from jdesk when a chat starts. Either way the agent has it, so that is not a difference.
 - The screen has what every chat starts with. What a chat's folder adds is not in it.
 - When jdesk hands over a server with a token, the screen says that the agent may keep that token in its own files.
@@ -676,7 +676,7 @@ A new chat in `~/orchard` with Claude Code asks for trust first. One in `~/grana
 | "Sail pattern"                       | Its agent has a newer copy                                                                                                                                |
 | "Paint for the door", "Ladder rungs" | Archived                                                                                                                                                  |
 
-The made-up set-up has a skill, a server, a push guard and an instructions file that differ between the agents.
+The made-up set-up has a skill, a server and an instructions file that differ between the agents.
 
 ```bash
 pnpm fake-helper

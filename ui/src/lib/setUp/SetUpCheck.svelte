@@ -20,7 +20,7 @@
   const handsOverToken = $derived(setups?.some(setup => setup.servers.some(server => server.from === "jdesk" && server.has_token)) ?? false);
 
   const names = new Intl.ListFormat("en-IE");
-  const kinds: Record<Difference["kind"], string | null> = { instructions: null, guard: null, skill: "Skill", server: "MCP server" };
+  const kinds: Record<Difference["kind"], string | null> = { instructions: null, skill: "Skill", server: "MCP server" };
   const problems: Record<Difference["problem"], string> = { missing: "Missing in", differs: "Different in" };
 
   $effect(() => {
@@ -80,14 +80,7 @@
           <p>None</p>
         {/if}
       </section>
-      <SetUpTable
-        label="General"
-        {agents}
-        rows={[
-          { name: "Instructions", cells: setups.map(instructionsCell) },
-          { name: "Push guard", cells: setups.map(setup => ({ isMissing: !setup.has_push_guard })) },
-        ]}
-      />
+      <SetUpTable label="General" {agents} rows={[{ name: "Instructions", cells: setups.map(instructionsCell) }]} />
       <SetUpTable label="Skills" {agents} rows={skillNames(setups).map(name => ({ name, cells: (setups ?? []).map(setup => ({ isMissing: !setup.skills.includes(name) })) }))} />
       <div>
         <SetUpTable label="MCP servers" {agents} rows={serverNames(setups).map(name => ({ name, cells: (setups ?? []).map(setup => serverCell(setup, name)) }))} />

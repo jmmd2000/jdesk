@@ -12,9 +12,7 @@ use jdesk_core::agent::Agent;
 use jdesk_core::api::{AgentSetup, Instructions, InstructionsState, ServerSource, SetupServer};
 use jdesk_core::mcp_server::{StoredServer, lacking};
 use jdesk_core::own_server::OwnServer;
-use jdesk_core::setup::{
-    GuardFiles, PushGuard, SetupFiles, imported_file, is_same_text, looks_for_push,
-};
+use jdesk_core::setup::{SetupFiles, imported_file, is_same_text};
 
 use crate::log::Log;
 
@@ -43,7 +41,6 @@ pub fn read(
             instructions: instructions(&files, home, &mut first),
             skills: skills(&files, home),
             servers: servers(agent.as_ref(), listed, home, log),
-            has_push_guard: has_push_guard(&files.guard, home),
         });
     }
     setups
@@ -164,44 +161,6 @@ fn own_servers(agent: &dyn Agent, home: &Path, log: &Log) -> Vec<OwnServer> {
         log.warn(&format!("could not read the MCP servers in ~/{path}"));
         Vec::new()
     })
-}
-
-// The push guard
-
-fn has_push_guard(files: &GuardFiles, home: &Path) -> bool {
-    let path = home.join(files.path);
-    let candidates = match fs::read_dir(&path) {
-        Ok(entries) => entries
-            .flatten()
-            .map(|entry| entry.path())
-            .filter(|file| file.to_string_lossy().ends_with(files.ending))
-            .collect(),
-        // It is a file, or there is nothing.
-        Err(_) => vec![path],
-    };
-    let texts = candidates.iter().filter_map(|file| read_text(file));
-    texts.into_iter().any(|text| match (files.read)(&text) {
-        PushGuard::There => true,
-        PushGuard::Missing => false,
-        PushGuard::InScript(commands) => commands
-            .iter()
-            .any(|command| looks_for_push(&command_text(command, home))),
-    })
-}
-
-/// What a command does: its own words, with the text of each script in the place of its path. A script that is not there
-/// does nothing.
-fn command_text(command: &str, home: &Path) -> String {
-    let words = command.split_whitespace().map(|word| {
-        let word = word.trim_matches(['"', '\'']);
-        let is_full = word.starts_with('/');
-        let script = in_home(word, home).or_else(|| is_full.then(|| PathBuf::from(word)));
-        match script {
-            Some(script) => read_text(&script).unwrap_or_default(),
-            None => word.to_string(),
-        }
-    });
-    words.collect::<Vec<String>>().join("\n")
 }
 
 /// `None` for a file that is not there or can't be read as text.

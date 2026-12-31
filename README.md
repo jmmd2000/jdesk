@@ -13,7 +13,7 @@ The build is under way. The parts under In progress are not ready to use yet.
 - **Handover:** a chat continues in another agent, after a look at the exact text that goes out, with secrets hidden.
 - **Summaries:** a small model sums up a chat from its record, and the next chat starts with one summary of the whole project.
 - **Search:** chats by title, messages by text and artefacts by name, with each message opened at its place.
-- **Set-up check:** the instructions, skills, MCP servers and push guard of each agent, side by side.
+- **Set-up check:** the instructions, skills and MCP servers of each agent, side by side.
 - **Chats from outside:** what was started in a terminal is in the list and in the search, can be read as it grows, and goes on in the same session or in a copy.
 - **Usage:** how much of each plan's limits is gone, and when they reset.
 - **Desk:** every chat in one table, with the ones that wait for an answer first.

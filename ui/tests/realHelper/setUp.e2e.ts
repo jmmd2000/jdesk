@@ -16,16 +16,10 @@ test("the set-up check names what each agent has and lacks", async ({ page, help
   write(".claude/skills/fold-boat/SKILL.md", "Made up.");
   write(".agents/skills/fold-boat/SKILL.md", "Made up.");
   write(".claude.json", JSON.stringify({ mcpServers: { tides: { command: "tides", env: { TIDE_TOKEN: "made-up-secret" } } } }));
-  write(".codex/rules/own.rules", `prefix_rule(pattern=["git", "push"], decision="prompt")`);
 
   await page.getByRole("link", { name: "Set-up" }).click();
   const differences = page.getByRole("region", { name: "Differences" });
-  await expect(differences.getByRole("listitem")).toHaveText([
-    /Instructions\s+Missing in Antigravity/,
-    /Instructions\s+Different in Codex/,
-    /Push guard\s+Missing in Claude Code and Antigravity/,
-    /tides\s+MCP server\s+Missing in Codex and Antigravity/,
-  ]);
+  await expect(differences.getByRole("listitem")).toHaveText([/Instructions\s+Missing in Antigravity/, /Instructions\s+Different in Codex/, /tides\s+MCP server\s+Missing in Codex and Antigravity/]);
   await expect(page.getByRole("table", { name: "MCP servers" }).getByRole("row", { name: /tides/ })).toContainText("Own config");
   await expect(
     page

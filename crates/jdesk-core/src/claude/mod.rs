@@ -24,7 +24,7 @@ use crate::own_server::{OwnServer, ServerFiles};
 use crate::quota::MeterNews;
 use crate::record::Agent as AgentKind;
 use crate::settings::SharedMode;
-use crate::setup::{GuardFiles, SetupFiles, guard_in_claude_settings};
+use crate::setup::SetupFiles;
 use crate::trust::RunKind;
 use subagents::Subagents;
 
@@ -248,11 +248,6 @@ impl Agent for ClaudeAgent {
         Some(SetupFiles {
             instructions: &[".claude/CLAUDE.md"],
             skills: &[".claude/skills"],
-            guard: GuardFiles {
-                path: ".claude/settings.json",
-                ending: "",
-                read: guard_in_claude_settings,
-            },
         })
     }
 

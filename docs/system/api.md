@@ -220,12 +220,11 @@ A chat takes a prompt as any other does, and it goes into the session itself. `c
 
 `setup.get` tells what the user has set up in each agent that is installed. It reads the agents' own files at each call and changes nothing. [Agents](agents.md#the-users-set-up) names the files.
 
-| Field            | Holds                                                                                                                                                           |
-| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `instructions`   | The `path` of the user's own instructions, and a `state`: `ok`, `missing`, or `differs` when the text is not that of the first agent that has one               |
-| `skills`         | The names of the user's own skills                                                                                                                              |
-| `servers`        | The `name` of each MCP server, and where it is `from`: `agent` for the agent's own config, `jdesk` for one that jdesk hands over. `has_token` is for the latter |
-| `has_push_guard` | Whether a rule or a hook of the agent asks before a push or refuses it                                                                                          |
+| Field          | Holds                                                                                                                                                           |
+| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `instructions` | The `path` of the user's own instructions, and a `state`: `ok`, `missing`, or `differs` when the text is not that of the first agent that has one               |
+| `skills`       | The names of the user's own skills                                                                                                                              |
+| `servers`      | The `name` of each MCP server, and where it is `from`: `agent` for the agent's own config, `jdesk` for one that jdesk hands over. `has_token` is for the latter |
 
 No text of a file is in the reply, and neither is an address, a header or a variable of a server.
 

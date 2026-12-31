@@ -68,22 +68,8 @@ fn each_agent_tells_what_it_has_and_no_secret_leaves_its_files() {
 
     let settings = json!({
         "env": { "TIDE_TOKEN": SECRET },
-        "hooks": { "PreToolUse": [{
-            "matcher": "Bash",
-            "hooks": [{ "type": "command", "command": "sh \"$HOME/.claude/hooks/look.sh\"" }],
-        }] },
     });
     write(home, ".claude/settings.json", &settings.to_string());
-    write(
-        home,
-        ".claude/hooks/look.sh",
-        "case $(cat) in *push*) exit 2 ;; esac",
-    );
-    write(
-        home,
-        ".codex/rules/own.rules",
-        "prefix_rule(pattern=[\"git\", \"push\"], decision=\"prompt\")",
-    );
 
     let claude = json!({
         "mcpServers": {
@@ -110,21 +96,18 @@ fn each_agent_tells_what_it_has_and_no_secret_leaves_its_files() {
                 "instructions": { "path": "~/.claude/CLAUDE.md", "state": "ok" },
                 "skills": ["fold"],
                 "servers": [server("bells"), server("tides")],
-                "has_push_guard": true,
             },
             {
                 "agent": "codex",
                 "instructions": { "path": "~/.codex/AGENTS.md", "state": "ok" },
                 "skills": ["fold"],
                 "servers": [server("tides")],
-                "has_push_guard": true,
             },
             {
                 "agent": "antigravity",
                 "instructions": { "path": "~/.gemini/AGENTS.md", "state": "differs" },
                 "skills": ["fold", "light"],
                 "servers": [],
-                "has_push_guard": false,
             },
         ])
     );
@@ -156,11 +139,6 @@ fn each_agent_tells_what_it_has_and_no_secret_leaves_its_files() {
 #[test]
 fn an_agent_with_nothing_set_up_lacks_everything() {
     let home = tempfile::tempdir().unwrap();
-    // The script that this hook names is gone, so the hook stops nothing.
-    let hooks = json!([{ "hooks": [{ "command": "~/hooks/push-guard.sh" }] }]);
-    let settings = json!({ "hooks": { "PreToolUse": hooks } });
-    write(home.path(), ".claude/settings.json", &settings.to_string());
-
     let mut desk = open(home.path());
     let reply = desk.client.result("setup.get", json!({}));
     let empty = |agent: &str, path: &str| {
@@ -169,7 +147,6 @@ fn an_agent_with_nothing_set_up_lacks_everything() {
             "instructions": { "path": path, "state": "missing" },
             "skills": [],
             "servers": [],
-            "has_push_guard": false,
         })
     };
     assert_eq!(

@@ -12,7 +12,6 @@ export const agentSetups: AgentSetup[] = [
       { name: "tide-tables", from: "agent", has_token: false },
       { name: "weather", from: "agent", has_token: false },
     ],
-    has_push_guard: true,
   },
   {
     agent: "codex",
@@ -23,7 +22,6 @@ export const agentSetups: AgentSetup[] = [
       { name: "tide-tables", from: "agent", has_token: false },
       { name: "weather", from: "jdesk", has_token: false },
     ],
-    has_push_guard: true,
   },
   {
     agent: "antigravity",
@@ -33,6 +31,5 @@ export const agentSetups: AgentSetup[] = [
       { name: "harbour", from: "jdesk", has_token: true },
       { name: "tide-tables", from: "jdesk", has_token: false },
     ],
-    has_push_guard: false,
   },
 ];

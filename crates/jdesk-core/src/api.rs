@@ -17,7 +17,7 @@ use crate::settings::Settings;
 use crate::trust::FolderRun;
 
 /// Goes up when a message or a row changes in a way that breaks an older interface.
-pub const API_VERSION: u32 = 7;
+pub const API_VERSION: u32 = 8;
 
 /// The parameters of one method, which name the method and the reply it gets.
 pub trait Method {
@@ -1403,8 +1403,6 @@ pub struct AgentSetup {
     /// The names of the user's own skills, in order.
     pub skills: Vec<String>,
     pub servers: Vec<SetupServer>,
-    /// Whether a rule or a hook of the agent asks before a push or refuses it.
-    pub has_push_guard: bool,
 }
 
 /// The file with the user's own instructions.

@@ -1,7 +1,7 @@
 // Generated from the Rust types by `pnpm types`. Do not edit.
 /* eslint-disable max-lines -- it has every type of the API */
 
-export const API_VERSION = 7;
+export const API_VERSION = 8;
 
 /** Each method's parameters and the `result` of its reply. */
 export interface Methods {
@@ -856,8 +856,6 @@ export type AgentSetup = {
   /** The names of the user's own skills, in order. */
   skills: Array<string>;
   servers: Array<SetupServer>;
-  /** Whether a rule or a hook of the agent asks before a push or refuses it. */
-  has_push_guard: boolean;
 };
 
 /** The file with the user's own instructions. */
