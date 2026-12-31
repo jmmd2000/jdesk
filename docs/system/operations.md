@@ -78,22 +78,24 @@ The Settings page turns the daily backup on and off, changes its folder and make
 
 ### Changes to the PC
 
-| Change                                                                                                                                       | How `jdesk uninstall` reverses it                                                       |
-| -------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
-| The program at `~/.local/bin/jdesk`, with the one it replaced beside it as `jdesk.previous`                                                  | Deletes both                                                                            |
-| The interface in `~/.local/lib/jdesk/interface`, with the one it replaced beside it as `interface.previous`                                  | Deletes both                                                                            |
-| The adapters in `~/.local/lib/jdesk/adapters`, with the ones they replaced beside them as `adapters.previous`. Each copy takes about 800 MB  | Deletes both                                                                            |
-| The unit `~/.config/systemd/user/jdesk.service`                                                                                              | Stops the service and deletes the unit                                                  |
-| `JDESK_BACKUP` taken out of `~/.config/jdesk/service.env`, when `BACKUP` is given and an older install wrote it                              | Removes the line of an older install, and the file if nothing else is in it             |
-| Linger, which lets the user's services run with no terminal open                                                                             | Turns it off, if the install turned it on                                               |
-| The Windows task `jdesk helper`, with its script and log in `%LOCALAPPDATA%\jdesk`                                                           | Stops and removes the task and those files                                              |
-| The app `dev.jdesk.helper` under `HKCU\Software\Classes\AppUserModelId`, with its icon in `%LOCALAPPDATA%\jdesk`, for the name on the alerts | Deletes both                                                                            |
-| `vmIdleTimeout=-1` under `[wsl2]` in the Windows user's `.wslconfig`, which turns off WSL's idle shutdown                                    | Takes the edit back and keeps later edits. Does nothing if the key was already negative |
-| `.wslconfig.before-jdesk`, a copy from before the first edit                                                                                 | Deletes it, unless `.wslconfig` has other edits since                                   |
-| The backup folder, which only the owner's Windows account can open                                                                           | Leaves it, with the backups                                                             |
-| The installer's record and scripts in `~/.local/lib/jdesk`                                                                                   | Deletes them last                                                                       |
+| Change                                                                                                                                       | How `jdesk uninstall` reverses it                                                        |
+| -------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| The program at `~/.local/bin/jdesk`, with the one it replaced beside it as `jdesk.previous`                                                  | Deletes both                                                                             |
+| The interface in `~/.local/lib/jdesk/interface`, with the one it replaced beside it as `interface.previous`                                  | Deletes both                                                                             |
+| The adapters in `~/.local/lib/jdesk/adapters`, with the ones they replaced beside them as `adapters.previous`. Each copy takes about 800 MB  | Deletes both                                                                             |
+| The unit `~/.config/systemd/user/jdesk.service`                                                                                              | Stops the service and deletes the unit                                                   |
+| `JDESK_BACKUP` taken out of `~/.config/jdesk/service.env`, when `BACKUP` is given and an older install wrote it                              | Removes the line of an older install, and the file if nothing else is in it              |
+| Linger, which lets the user's services run with no terminal open                                                                             | Turns it off, if the install turned it on and nothing else would stop with it. See below |
+| The Windows task `jdesk helper`, with its script and log in `%LOCALAPPDATA%\jdesk`                                                           | Stops and removes the task and those files                                               |
+| The app `dev.jdesk.helper` under `HKCU\Software\Classes\AppUserModelId`, with its icon in `%LOCALAPPDATA%\jdesk`, for the name on the alerts | Deletes both                                                                             |
+| `vmIdleTimeout=-1` under `[wsl2]` in the Windows user's `.wslconfig`, which turns off WSL's idle shutdown                                    | Takes the edit back and keeps later edits. Does nothing if the key was already negative  |
+| `.wslconfig.before-jdesk`, a copy from before the first edit                                                                                 | Deletes it, unless `.wslconfig` has other edits since                                    |
+| The backup folder, which only the owner's Windows account can open                                                                           | Leaves it, with the backups                                                              |
+| The installer's record and scripts in `~/.local/lib/jdesk`                                                                                   | Deletes them last                                                                        |
 
 An older install wrote `JDESK_BACKUP` for the service, and the Settings page can't change the folder while it is there. `make install BACKUP=…` takes it out and sets the folder on the page. When the new helper doesn't start, the line is put back for the previous program.
+
+In WSL a user is often not logged in as far as systemd knows, and only linger keeps their systemd up. Turning linger off then stops every service and scope of that user, not only jdesk's. So the uninstall leaves it on while others run, names them and prints the command that turns it off.
 
 `make uninstall` runs `jdesk uninstall` from the repo. For a release, run `~/.local/bin/jdesk uninstall`.
 

@@ -19,7 +19,7 @@ command -v node > /dev/null || fail "Install Node in WSL first, 22.13 or newer."
 node -e 'const [major, minor] = process.versions.node.split(".").map(Number); process.exit(major > 22 || (major === 22 && minor >= 13) ? 0 : 1)' \
   || fail "Node $(node --version) is too old. Install 22.13 or newer in WSL."
 systemctl --user show-environment > /dev/null 2>&1 \
-  || fail "WSL has no systemd for your user. Turn systemd on first: https://learn.microsoft.com/windows/wsl/systemd"
+  || fail "systemd does not answer for your user. Turn it on in WSL, or open a new WSL terminal if it is on: https://learn.microsoft.com/windows/wsl/systemd"
 
 mkdir -p "$HOME/.cache"
 work=$(mktemp -d "$HOME/.cache/jdesk-install.XXXXXX")

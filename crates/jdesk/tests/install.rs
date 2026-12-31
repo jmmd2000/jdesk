@@ -31,6 +31,11 @@ stop_helper() {
   fi
 }
 case "$2" in
+  list-units)
+    echo 'init.scope   loaded active running System and Service Manager'
+    echo 'dbus.service loaded active running D-Bus User Message Bus'
+    if [ -f "$ROOT/units" ]; then /usr/bin/cat "$ROOT/units"; fi
+    ;;
   stop) stop_helper ;;
   restart)
     stop_helper
@@ -42,7 +47,11 @@ case "$2" in
 esac
 "#;
 
+/// Knows a user only while they are logged in or linger is on, as the real one does. The file `sessions` has the sessions.
 const LOGINCTL: &str = r#"
+case "$*" in
+  show-user*Sessions*) if [ -f "$ROOT/sessions" ]; then /usr/bin/cat "$ROOT/sessions"; fi; exit ;;
+esac
 case "$1" in
   show-user) if [ -f "$ROOT/linger" ]; then echo yes; else echo 'User ID 1000 is not logged in or lingering' >&2; exit 1; fi ;;
   enable-linger) : > "$ROOT/linger" ;;
@@ -352,6 +361,25 @@ fn uninstall_leaves_linger_and_the_wsl_setting_when_they_were_already_on() {
     assert!(!computer.text("calls").contains("able-linger"));
     assert!(computer.path("linger").exists());
     assert_eq!(computer.text(WSL_CONFIG), "[wsl2]\nvmIdleTimeout=-1\n");
+}
+
+#[test]
+fn uninstall_leaves_linger_on_while_it_would_stop_something_else() {
+    let computer = Computer::new();
+    let unit = "music.service loaded active running A player\n";
+    fs::write(computer.path("units"), unit).unwrap();
+    computer.install();
+    let output = computer.jdesk(&["uninstall"]);
+    assert!(output.status.success(), "{}", error_text(&output));
+    assert!(computer.path("linger").exists());
+    assert!(String::from_utf8_lossy(&output.stdout).contains("would stop: music.service\n"));
+
+    // A session keeps the user's systemd up.
+    fs::remove_file(computer.path("linger")).unwrap();
+    fs::write(computer.path("sessions"), "c1\n").unwrap();
+    computer.install();
+    assert!(computer.jdesk(&["uninstall"]).status.success());
+    assert!(!computer.path("linger").exists());
 }
 
 #[test]
