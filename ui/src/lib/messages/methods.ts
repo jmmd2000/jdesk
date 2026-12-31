@@ -92,6 +92,7 @@ export const replySchemas = {
   "background.get": backgroundReply,
   "background.set": backgroundReply,
   "screen.set": doneReply,
+  "page.log": doneReply,
   "agents.check": doneReply,
   "outside.refresh": outsideRefreshReply,
   "outside.read": outsideReadReply,

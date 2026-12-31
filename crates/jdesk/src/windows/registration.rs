@@ -40,7 +40,7 @@ impl Windows {
         };
         if let Some(problem) = &problem {
             self.log
-                .warn(&format!("Windows was not told about the alerts: {problem}"));
+                .trouble("Windows was not told about the alerts", &problem);
         }
         *self.problem.lock().unwrap_or_else(PoisonError::into_inner) = problem;
     }

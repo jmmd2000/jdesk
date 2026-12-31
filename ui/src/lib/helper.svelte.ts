@@ -1,9 +1,13 @@
 import { createSubscriber } from "svelte/reactivity";
+import { version as build } from "$app/environment";
 import type { Feature } from "$lib/data/features";
 import { HelperActions } from "$lib/data/helperActions";
 import { HelperClient } from "$lib/data/helperClient";
+import { ConnectionLostError } from "$lib/data/rpcSocket";
 import { RowStore } from "$lib/data/rowStore";
 import { isSignedOut, readPageSecret } from "$lib/data/signIn";
+import { describeError, pageKind, readBrowser } from "$lib/pageLog/pageLines";
+import { PageLog } from "$lib/pageLog/pageLog";
 
 const store = new RowStore();
 const client = new HelperClient({
@@ -11,7 +15,31 @@ const client = new HelperClient({
   createSocket: () => new WebSocket(new URL("/api", location.href)),
   readSecret: readPageSecret,
   isSignedOut,
-  report: (problem, detail) => console.error(problem, detail),
+  report: (from, problem, detail) => {
+    console.error(problem, detail);
+    pageLog.note(describeError(from, detail));
+  },
+  note: event => pageLog.note(event),
+});
+
+/** Which page this is, for the helper's log. */
+export const pageSource = { build, browser: readBrowser(navigator.userAgent) };
+
+/** What went wrong in this page, on its way to the helper's log. */
+export const pageLog = new PageLog({
+  readPage: () => pageKind(location.pathname),
+  send: async lines => {
+    // The first message of a connection has to be `hello`.
+    if (client.readyConnection === 0 || !client.offers("pageLog")) throw new ConnectionLostError("page.log");
+    await client.request("page.log", { source: pageSource, lines });
+  },
+});
+
+let flushedConnection = 0;
+client.subscribe(() => {
+  if (client.readyConnection === flushedConnection) return;
+  flushedConnection = client.readyConnection;
+  if (flushedConnection > 0) void pageLog.flush();
 });
 
 const watchRows = createSubscriber(update => store.subscribe(update));

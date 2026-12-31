@@ -12,6 +12,29 @@
     <!-- A browser asks for a manifest without cookies unless it is told to send them. -->
     <link rel="manifest" href="%sveltekit.assets%/manifest.webmanifest" crossorigin="use-credentials" />
     <script>
+      // Keeps what goes wrong before the app is there. `watchPage.ts` takes over, on this page or on the next one that starts.
+      window.startWatch = new AbortController();
+      {
+        const mostKept = 20;
+        const { signal } = window.startWatch;
+        const keep = problem => {
+          const kept = JSON.parse(localStorage.getItem("start_problems") ?? "[]");
+          if (kept.length >= mostKept) return;
+          kept.push({ at: Date.now(), path: location.pathname, ...problem });
+          localStorage.setItem("start_problems", JSON.stringify(kept));
+        };
+        window.addEventListener(
+          "error",
+          ({ target, error, filename, lineno, colno }) => {
+            if (target instanceof HTMLElement) keep({ element: target.localName, file: target.src ?? target.href });
+            else keep({ name: error?.name, file: filename, line: lineno, column: colno });
+          },
+          { capture: true, signal }
+        );
+        window.addEventListener("unhandledrejection", ({ reason }) => keep({ name: reason?.name }), { signal });
+      }
+    </script>
+    <script>
       // Before the first paint, so that a page never flashes in the other colours or another size.
       const theme = localStorage.getItem("theme");
       if (theme === "light" || theme === "dark") document.documentElement.dataset.theme = theme;

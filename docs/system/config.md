@@ -71,7 +71,7 @@ Only its owner can read the folder.
 | `trace/`                 | The raw lines of each chat                                                                           |
 | `backups/before-change/` | A copy of the database from before each update, migration and rebuild. The last three stay           |
 | `backups/daily/`         | The daily copies, when no other folder is set                                                        |
-| `logs/helper.log`        | The helper's log, and `helper.log.1` before it. 5 MB each at most                                    |
+| `logs/helper.log`        | The [helper's log](logs.md), and `helper.log.1` before it. 5 MB each at most                         |
 | `crashes/`               | One small JSON file for each crash                                                                   |
 | `environment.json`       | The login shell's last good environment. It can hold secrets                                         |
 | `servers.json`           | The user's MCP servers, with their tokens. No backup has it. See [MCP servers](mcp-servers.md)       |

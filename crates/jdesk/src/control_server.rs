@@ -42,7 +42,7 @@ impl ControlServer {
             tokio::spawn(async move {
                 if let Err(error) = server.answer(stream).await {
                     let log = &server.api.log;
-                    log.warn(&format!("a request on the local socket failed: {error}"));
+                    log.trouble("a request on the local socket failed", &error);
                 }
             });
         }

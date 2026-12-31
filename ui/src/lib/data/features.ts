@@ -9,6 +9,7 @@ export const featureMethods = {
   handover: "chat.previewHandover",
   summaries: "summary.write",
   outside: "outside.refresh",
+  pageLog: "page.log",
   rename: "chat.rename",
   search: "search.find",
   serverImages: "servers.setImage",

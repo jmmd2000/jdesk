@@ -670,7 +670,7 @@ impl Chats {
             // The helper tries again at its next start.
             if let Err(error) = self.services.data.delete_chat_files(id) {
                 let log = &self.services.log;
-                log.warn(&format!("could not delete the files of a chat: {error}"));
+                log.trouble("could not delete the files of a chat", &error);
             }
         }
         self.services.chat_moved.notify_waiters();
@@ -939,9 +939,7 @@ impl Chats {
             && let Err(error) = self.cancel_children(chat_id, turn_id).await
         {
             let log = &self.services.log;
-            log.error(&format!(
-                "could not cancel the subagents of a turn: {error}"
-            ));
+            log.failure("could not cancel the subagents of a turn", &error);
         }
         Ok(())
     }
@@ -1082,7 +1080,7 @@ impl Chats {
         let ended = match self.services.scopes.end_all().await {
             Ok(ended) => ended,
             Err(error) => {
-                log.warn(&format!("could not look for agents left running: {error}"));
+                log.trouble("could not look for agents left running", &error);
                 return false;
             }
         };
@@ -1090,7 +1088,7 @@ impl Chats {
             log.info(&format!("ended the agents of {} chats", ended.count));
         }
         for error in &ended.errors {
-            log.warn(&format!("could not end an agent: {error}"));
+            log.trouble("could not end an agent", &error);
         }
         ended.errors.is_empty()
     }
@@ -1158,15 +1156,13 @@ async fn watch(services: Arc<Services>, tasks: Tasks, chat_id: String, running: 
     match services.scopes.end_chat(&chat_id).await {
         Ok(ended) => {
             for error in &ended.errors {
-                log.error(&format!("could not end a chat's scope: {error}"));
+                log.failure("could not end a chat's scope", &error);
             }
         }
-        Err(error) => log.error(&format!("could not look for a chat's scope: {error}")),
+        Err(error) => log.failure("could not look for a chat's scope", &error),
     }
     if let Err(error) = save_panic(&services, &chat_id).await {
-        log.error(&format!(
-            "could not save the end of chat {chat_id}: {error}"
-        ));
+        log.failure(&format!("could not save the end of chat {chat_id}"), &error);
     }
     lock(&tasks).remove(&chat_id);
     services.places.give_back(&chat_id);

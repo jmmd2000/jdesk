@@ -55,6 +55,7 @@ The interface talks only to the helper. The helper uses the two libraries, and t
 - [Alerts and staying awake](alerts.md): which news becomes a Windows alert, where a click leads, and what keeps the PC awake.
 - [The window](window.md): how the Windows window finds the helper, signs in and treats links.
 - [Config](config.md): every environment variable, the instances and what the data folder holds.
+- [Logs](logs.md): what each log holds, how to read it, and what is left out of it.
 - [Operations](operations.md): local set-up, running the helper, installing and uninstalling, making a release, rebuilding a chat, updating an adapter, commands, the commit hooks and the tests.
 - [Decisions](decisions.md): why things are the way they are, and the alternatives turned down.
 

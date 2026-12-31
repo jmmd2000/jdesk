@@ -60,6 +60,7 @@ type PartMethod =
   | "background.get"
   | "background.set"
   | "screen.set"
+  | "page.log"
   | "agents.check";
 
 const done = {};
@@ -351,6 +352,7 @@ function partMethods(record: FakeRecord, turns: FakeTurns, news: News): Handlers
       return done;
     },
     "screen.set": () => done,
+    "page.log": () => done,
     "agents.check": ({ agent }) => {
       const choice = agentChoices.find(candidate => candidate.agent === agent);
       if (choice) choice.is_signed_in = true;

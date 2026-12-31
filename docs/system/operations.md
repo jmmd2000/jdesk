@@ -45,6 +45,8 @@ When the backup folder is on a Windows drive, `status` also reads the folder's p
 
 For the installed copy, use `JDESK_INSTANCE=daily jdesk status`.
 
+[Logs](logs.md) says what the helper writes down and how to read it.
+
 ## Installing
 
 Two ways lead to the same installer, `jdesk install`:

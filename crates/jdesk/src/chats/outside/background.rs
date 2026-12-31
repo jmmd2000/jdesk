@@ -33,7 +33,7 @@ pub fn start(services: &Arc<Services>) {
     tokio::spawn(async move {
         if let Err(error) = read_all(&services).await {
             let log = &services.log;
-            log.warn(&format!("stopped reading the older chats: {error}"));
+            log.trouble("stopped reading the older chats", &error);
         }
         let outside = &services.outside;
         outside.is_reading.store(false, Ordering::Relaxed);
@@ -91,10 +91,10 @@ async fn read_all(services: &Services) -> Result<(), HelperError> {
             Err(ChatError::LowMemory) => continue,
             Err(error) => {
                 let log = &services.log;
-                log.warn(&format!(
-                    "{} can't read the older chats now: {error}",
-                    agent.title()
-                ));
+                log.trouble(
+                    &format!("{} can't read the older chats now", agent.title()),
+                    &error,
+                );
                 unusable.push(agent);
                 continue;
             }
@@ -118,10 +118,13 @@ async fn note_failure(
     error: &ChatError,
 ) -> Result<(), HelperError> {
     let log = &services.log;
-    log.warn(&format!(
-        "could not read the messages of a session of {}: {error}",
-        session.agent.title()
-    ));
+    log.trouble(
+        &format!(
+            "could not read the messages of a session of {}",
+            session.agent.title()
+        ),
+        &error,
+    );
     let failed = json!({ "updated_when_failed": session.updated_at });
     let row = patch(Table::OutsideSession, &session.id, failed);
     services.writer.write(vec![row]).await?;

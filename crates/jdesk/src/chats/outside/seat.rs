@@ -123,7 +123,7 @@ impl Seat {
             tokio::spawn(async move {
                 if let Err(error) = leave(&mut seated).await {
                     let log = &services.log;
-                    log.warn(&format!("could not end an agent: {error}"));
+                    log.trouble("could not end an agent", &error);
                 }
             });
         }

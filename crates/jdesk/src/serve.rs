@@ -103,7 +103,7 @@ pub async fn serve(config: Config) -> Result<(), HelperError> {
     let mut record = RecordWriter::new(contents.clone());
     record.cut_short_all(&mut database, now)?;
     if let Err(error) = database.delete_files_left(&folder) {
-        log.warn(&format!("files of a deleted chat are left: {error}"));
+        log.trouble("files of a deleted chat are left", &error);
     }
     let (writer, mut writer_thread) =
         Writer::start(database, record, contents.clone(), log.clone());
@@ -180,7 +180,7 @@ pub async fn serve(config: Config) -> Result<(), HelperError> {
     chats.read_older_chats(chosen.reads_older_chats());
     chats.end_agents_left_running().await;
     if let Err(error) = chats.refresh_stored_offers().await {
-        log.warn(&format!("could not go over the stored commands: {error}"));
+        log.trouble("could not go over the stored commands", &error);
     }
     let artefacts = ArtefactWatch::start(&folder, &readers, writer.clone(), log.clone()).await?;
     let api = Arc::new(Api {
@@ -252,7 +252,7 @@ pub async fn serve(config: Config) -> Result<(), HelperError> {
         }
     };
     if let Err(error) = &ended {
-        log.error(&format!("stopping after a failure: {error}"));
+        log.failure("stopping after a failure", &error);
     }
 
     api_task.abort();

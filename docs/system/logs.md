@@ -1,0 +1,65 @@
+---
+title: Logs
+tags: [ai_made, jdesk, docs]
+---
+
+# Logs
+
+jdesk writes down what goes wrong and what is slow. A log is a file on this PC, and jdesk sends none of it anywhere.
+
+| Log                   | Holds                                                                    | Limit             |
+| --------------------- | ------------------------------------------------------------------------ | ----------------- |
+| `logs/helper.log`     | The helper's starts, failures and slow requests, and what its pages tell | 5 MB, two files   |
+| `crashes/<time>.json` | A fault in the helper: its place in the code and its message             | One file for each |
+
+Both are in the [data folder](config.md). A file that is full becomes `helper.log.1`, in place of the one before.
+
+## The helper's lines
+
+```
+2026-12-31T23:59:59Z warn slow request chats.list: 812 ms, of which 300 ms waiting for a reader, 0 ms waiting for the writer and 512 ms at work. load 17.20 on 20 cores
+```
+
+A line has the time in UTC, `info`, `warn` or `error`, and the text. The first line of each file and of each run names the version of jdesk.
+
+- **A slow request** took over half a second. `slow.rs` measures it. The time that it waited for one of the four [readers](data-model.md) or for the thread that writes is apart from the rest. A request that starts an agent or asks Windows takes long by itself.
+- **The load** is that of the last minute. One that is higher than the number of cores means that other programs kept the PC busy.
+
+## The lines of a page
+
+```
+2026-12-31T23:59:59Z warn page /chat: an error that nothing caught, TypeError "is not a function" at /_app/immutable/chunks/a.js:1:200, 3 times (2026-12-31T23:59:58Z, Edge 143, build 1798756319858)
+```
+
+The page is named without its chat. In brackets are the time in the page, the browser and the build of the interface. The window of jdesk shows as Edge.
+
+| Line                                          | Reason                                                                                      |
+| --------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| An error, with its type and place             | An error or a promise that nothing caught, or a failure that the page went on after         |
+| A script, style, font or picture did not load | The file is named when it is one of jdesk's own                                             |
+| The connection closed                         | Code 1006 is a helper that went away. Code 4000 is a page that heard nothing for 15 seconds |
+| Connected again                               | The time since the connection was lost                                                      |
+| A slow request                                | The reply took over 1 second, with the way there and back                                   |
+| A slow opening                                | Over 2 seconds from the start of the load to the first list of chats                        |
+
+```mermaid
+flowchart LR
+  script["Script in app.html"] -- "localStorage" --> watch["watchPage.ts"]
+  watch --> log["PageLog, in the page"]
+  client["HelperClient"] -- "slow, closed, back" --> log
+  log -- "page.log" --> helper["Helper: checks and writes"]
+  helper --> file["helper.log"]
+```
+
+- The script in `app.html` listens before anything else is loaded. It keeps up to 20 failures in `localStorage`. The next page that starts takes them over, so a page that could not start is in the log too.
+- `PageLog` waits a second and sends what came together. While the helper can't be reached, 20 lines wait at most. A page with nothing to tell sends nothing.
+- A line that comes again within a minute goes out once more after it, with a count. A page gets 60 lines in the log in a minute.
+
+## What is left out
+
+A log can be shown to someone who looks into a problem. So no log names a chat, a file or a folder of the user's.
+
+- **Errors of the helper** go through `log_words.rs`. A file in the data folder is named by its folder there, and any other is "a file outside the data folder". The words of an agent, the output of a program and the values that an error quotes are left out. The trace of the chat has the words of the agent.
+- **The home folder** is `~` in every line, and the user's name is left out.
+- **The lines of a page** are made of listed words. `page_log.rs` in `jdesk-core` has them, with the types of errors and what browsers say themselves. A page has no field for a text of its own. The helper refuses a line that names anything but one of jdesk's own files.
+- **The page of an artefact** has another address and no sign-in, so it can't use `page.log`.

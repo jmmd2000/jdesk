@@ -70,7 +70,7 @@ impl Upkeep {
             Ok(_) => self.running = Some(running),
             Err(error) => {
                 let log = &self.jobs.log;
-                log.error(&format!("could not start the upkeep: {error}"));
+                log.failure("could not start the upkeep", &error);
             }
         }
     }
@@ -96,8 +96,7 @@ impl Jobs {
         let mut database = match Database::open_for_upkeep(&self.folder, &self.stop) {
             Ok(database) => database,
             Err(error) => {
-                self.log
-                    .error(&format!("could not open the database: {error}"));
+                self.log.failure("could not open the database", &error);
                 self.backups.finish(Some(error.to_string()));
                 return;
             }
@@ -111,13 +110,13 @@ impl Jobs {
             Err(_) if self.stop.is_given() => return,
             Err(error) => self
                 .log
-                .error(&format!("the sweep of the content files failed: {error}")),
+                .failure("the sweep of the content files failed", &error),
         }
         if let Err(error) = self.back_up_if_due(database, is_asked) {
             if self.stop.is_given() {
                 return;
             }
-            self.log.error(&format!("the backup failed: {error}"));
+            self.log.failure("the backup failed", &error);
             self.record_failure(database, MetaKey::LastBackupFailedAt);
             self.backups.finish(Some(error.to_string()));
         }
@@ -125,7 +124,7 @@ impl Jobs {
             if self.stop.is_given() {
                 return;
             }
-            self.log.error(&format!("the weekly check failed: {error}"));
+            self.log.failure("the weekly check failed", &error);
             self.record_failure(database, MetaKey::LastCheckFailedAt);
         }
     }
@@ -168,8 +167,9 @@ impl Jobs {
                 backup.missing.len()
             ));
         }
-        self.log
-            .info(&format!("backed up to {}", backup.copy.display()));
+        // The user named the folder.
+        let copy = backup.copy.file_name().unwrap_or_default().display();
+        self.log.info(&format!("backed up to {copy}"));
         Ok(())
     }
 
@@ -188,8 +188,7 @@ impl Jobs {
     /// Stores the time of a failure for `jdesk status` to show.
     fn record_failure(&self, database: &Database, key: MetaKey) {
         if let Err(error) = database.set_meta_time(key, clock::now_milliseconds()) {
-            self.log
-                .error(&format!("could not record the failure: {error}"));
+            self.log.failure("could not record the failure", &error);
         }
     }
 }

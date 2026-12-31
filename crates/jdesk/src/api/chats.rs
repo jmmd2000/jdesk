@@ -200,9 +200,10 @@ fn note_told_options(api: &Api, chat_id: String) {
     let (chats, log) = (Arc::clone(&api.chats), api.log.clone());
     tokio::spawn(async move {
         if let Err(error) = chats.note_told_options(&chat_id).await {
-            log.warn(&format!(
-                "chat {chat_id} has no model from its session: {error}"
-            ));
+            log.trouble(
+                &format!("chat {chat_id} has no model from its session"),
+                &error,
+            );
         }
     });
 }
@@ -250,7 +251,7 @@ fn refusal(api: &Api, error: &ChatError) -> ApiError {
         ChatError::SessionGone => ErrorCode::SessionGone,
         ChatError::Agent(error) => {
             api.log
-                .warn(&format!("an agent did not do what it was asked: {error}"));
+                .trouble("an agent did not do what it was asked", &error);
             ErrorCode::AgentUnavailable
         }
         // The client loses its connection next.

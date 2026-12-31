@@ -93,6 +93,7 @@ The first message must be `hello`. After an error to it, the helper closes the s
 | `background.get`        | None                                                                                                        | `is_on`, `problem`                                                |
 | `background.set`        | `is_on`                                                                                                     | `is_on`, `problem`                                                |
 | `screen.set`            | `chat_id` or null                                                                                           | Nothing                                                           |
+| `page.log`              | `source` with the build and the browser, and `lines`                                                        | Nothing                                                           |
 | `agents.check`          | `agent`                                                                                                     | Nothing                                                           |
 | `setup.get`             | Nothing                                                                                                     | `agents`                                                          |
 | `outside.archive`       | `id`                                                                                                        | Nothing                                                           |
@@ -190,6 +191,7 @@ What the user has chosen for every window.
 - **`settings.subagents_in_other_agents`** is null until the user has set it, which counts as on.
 - **`settings.set`** replaces them all and counts at once, also for the chats that are awake. A limit out of range gets `bad_params`. `settings.new_chat` is for the client: it puts it in `chat.start`, and the helper adds nothing to a chat by itself. `settings.alerts` has a switch for each kind of [alert](alerts.md), and `settings.keep_awake` is for staying awake. All are on until they are turned off.
 - **`screen.set`** names the chat that the user looks at: on screen, in a window with the focus. No alert comes for it. Null means none. It counts until the connection closes.
+- **`page.log`** puts what went wrong in a page in the [helper's log](logs.md#the-lines-of-a-page). It takes 1 to 20 lines at once, and 60 in a minute from one connection. More are left out.
 - **`backup.setFolder`** has the backups go to another folder, once it has passed the checks. `folder` is a Linux path or a Windows one, and null is the one inside the data folder. A folder that can't be used gets `backup_folder_refused`, with the reason in words.
 - **`backup.run`** makes a backup, also with the daily one off. The reply comes at once. `is_running` in `settings.get` says how it goes, and `settings_changed` that it has started or ended.
 - **`backup.access`** gives the other Windows accounts that can open the folder. It is null when that can't be told.

@@ -90,13 +90,13 @@ impl Windows {
                 Ok(None) => continue,
                 Err(error) => {
                     self.log
-                        .error(&format!("could not read what an alert is about: {error}"));
+                        .failure("could not read what an alert is about", &error);
                     continue;
                 }
             };
             let problem = self.show(&text).await.err();
             if let Some(problem) = &problem {
-                self.log.warn(&format!("an alert was not shown: {problem}"));
+                self.log.trouble("an alert was not shown", &problem);
             }
             *self.problem.lock().unwrap_or_else(PoisonError::into_inner) = problem;
         }

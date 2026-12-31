@@ -65,6 +65,7 @@ export interface Methods {
   "background.get": { params: BackgroundGetParams; result: BackgroundReply };
   "background.set": { params: BackgroundSetParams; result: BackgroundReply };
   "screen.set": { params: ScreenSetParams; result: Done };
+  "page.log": { params: PageLogParams; result: Done };
   "agents.check": { params: AgentsCheckParams; result: Done };
   "setup.get": { params: SetupGetParams; result: SetupGetReply };
 }
@@ -922,6 +923,124 @@ export type ScreenSetParams = {
   /** Null when no chat is on screen, and when the window does not have the focus. */
   chat_id: string | null;
 };
+
+/** Puts what went wrong in a page in the helper's log. Lines over the limit of a minute are left out. */
+export type PageLogParams = { source: PageSource; lines: Array<PageLine> };
+
+/** The page that a line is from. */
+export type PageSource = {
+  /** The build of the interface, in digits and the letters a to f. */
+  build: string;
+  browser: Browser;
+};
+
+export type Browser = {
+  name: BrowserName;
+  /** The first number of its version. */
+  version: number;
+};
+
+/** The window of jdesk is Edge too. */
+export type BrowserName = "Chrome" | "Edge" | "Firefox" | "Safari" | "another browser";
+
+export type PageLine = {
+  /** When it happened first, in UTC milliseconds. */
+  at: number;
+  page: PageKind;
+  event: PageEvent;
+  /** How often it happened since it was last told. */
+  count: number;
+};
+
+/** The address of a page, without the chat that is in it. */
+export type PageKind = "/" | "/desk" | "/new" | "/chat" | "/chat/changes" | "/chat/answers" | "/outside" | "/artefacts" | "/archive" | "/search" | "/settings" | "another page";
+
+export type PageEvent =
+  | {
+      kind: "error";
+      from: ErrorSource;
+      name: ErrorName;
+      /** Null for a text that is not the browser's own. */
+      words: BrowserWords | null;
+      /** Where the code was, the innermost place first. */
+      places: Array<CodePlace>;
+    }
+  | {
+      kind: "not_loaded";
+      what: LoadedKind;
+      /** Null for a file that is not one of jdesk's own. */
+      file: string | null;
+    }
+  | { kind: "socket_closed"; code: number }
+  | { kind: "socket_back"; after_milliseconds: number }
+  | { kind: "slow_request"; method: string; milliseconds: number }
+  | { kind: "slow_opening"; milliseconds: number };
+
+/** How an error came to light. The last ones are of the parts of the page that go on after a failure. */
+export type ErrorSource =
+  | "an error that nothing caught"
+  | "a promise that nothing caught"
+  | "the page could not start"
+  | "a page could not be opened"
+  | "a request of an agent could not be drawn"
+  | "the chats could not be loaded"
+  | "a chat could not be loaded"
+  | "an older page of a chat could not be loaded"
+  | "a part of a chat could not be loaded"
+  | "the artefacts could not be loaded"
+  | "the layout could not be loaded"
+  | "the missed changes could not be loaded"
+  | "a message of the helper is not valid"
+  | "a row of the helper is not valid";
+
+/** The types of errors that a line can name. */
+export type ErrorName =
+  | "TypeError"
+  | "ReferenceError"
+  | "RangeError"
+  | "SyntaxError"
+  | "URIError"
+  | "EvalError"
+  | "AggregateError"
+  | "ChunkLoadError"
+  | "AbortError"
+  | "TimeoutError"
+  | "NetworkError"
+  | "NotAllowedError"
+  | "NotFoundError"
+  | "InvalidStateError"
+  | "QuotaExceededError"
+  | "SecurityError"
+  | "ZodError"
+  | "RequestError"
+  | "ConnectionLostError"
+  | "Error"
+  | "another error";
+
+/** What browsers say themselves, without the value or the name that follows. */
+export type BrowserWords =
+  | "Cannot read properties of undefined"
+  | "Cannot read properties of null"
+  | "Cannot set properties of undefined"
+  | "Cannot set properties of null"
+  | "is not a function"
+  | "is not a constructor"
+  | "is not defined"
+  | "is not iterable"
+  | "Cannot access a variable before initialization"
+  | "Assignment to constant variable"
+  | "Illegal invocation"
+  | "Converting circular structure to JSON"
+  | "Failed to fetch dynamically imported module"
+  | "Failed to fetch"
+  | "Maximum call stack size exceeded"
+  | "Invalid array length"
+  | "Invalid time value";
+
+export type LoadedKind = "script" | "style" | "font" | "picture";
+
+/** A place in one of jdesk's own scripts. */
+export type CodePlace = { file: string; line: number; column: number };
 
 /** Has an agent open a session with no prompt, to see whether its sign-in works. `agents.list` then has the answer. */
 export type AgentsCheckParams = { agent: Agent };

@@ -25,7 +25,7 @@ pub use self::folders::{
     BackupFolder, has_windows_drives, holds_only_backups, is_folder_on_a_drive, is_on_a_drive,
     linux_path, windows_path,
 };
-pub use self::power_shell::PowerShell;
+pub use self::power_shell::{PowerShell, PowerShellError};
 pub use self::screens::OnScreen;
 pub use self::scripts::{Scripts, TASK_NAME, is_plain_name, start_error};
 

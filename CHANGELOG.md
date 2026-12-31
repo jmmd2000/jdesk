@@ -4,6 +4,7 @@
 
 ### Added
 
+- What goes wrong in a page and what is slow is in the helper's log, also when a page could not start.
 - A message that you send while an agent works goes into its turn. It can wait for the turn to end instead.
 - An MCP server that you have in one agent can be used in every agent, with one switch.
 - "Use it here" closes an idle Claude that still has a chat from outside open, so that the chat can go on in jdesk.
@@ -13,6 +14,7 @@
 
 ### Changed
 
+- The logs name no folder and no file of yours, and leave out the words of an agent.
 - The scripts of an HTML artefact run unless you turn them off. It still has no network.
 - The set-up check is on the Settings page, and no longer looks for a push guard.
 - jdesk's MCP servers and those of the agents are in one list.

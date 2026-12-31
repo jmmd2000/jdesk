@@ -10,6 +10,7 @@ use crate::attachment::Attachment;
 use crate::mcp_server::McpServer;
 use crate::mcp_use::ChatServer;
 use crate::options::{OptionKind, SessionOptions, SlashCommand};
+use crate::page_log::{PageLine, PageSource};
 use crate::project_summary::ProjectSummary;
 use crate::quota::QuotaMeter;
 use crate::record::{Agent, Layout, PanelLayout, Role, Row};
@@ -27,7 +28,7 @@ pub trait Method {
 }
 
 /// Every method that the helper answers. One that is not in the list is an unknown one.
-pub const METHODS: [&str; 62] = [
+pub const METHODS: [&str; 63] = [
     HelloParams::NAME,
     ChatsListParams::NAME,
     ChatHistoryParams::NAME,
@@ -88,6 +89,7 @@ pub const METHODS: [&str; 62] = [
     BackgroundGetParams::NAME,
     BackgroundSetParams::NAME,
     ScreenSetParams::NAME,
+    PageLogParams::NAME,
     AgentsCheckParams::NAME,
     SetupGetParams::NAME,
 ];
@@ -1573,4 +1575,17 @@ pub enum ServerSource {
 impl Method for SetupGetParams {
     const NAME: &'static str = "setup.get";
     type Reply = SetupGetReply;
+}
+
+/// Puts what went wrong in a page in the helper's log. Lines over the limit of a minute are left out.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct PageLogParams {
+    pub source: PageSource,
+    pub lines: Vec<PageLine>,
+}
+
+impl Method for PageLogParams {
+    const NAME: &'static str = "page.log";
+    type Reply = Done;
 }

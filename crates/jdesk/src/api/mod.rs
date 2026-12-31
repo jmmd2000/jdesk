@@ -211,7 +211,7 @@ struct ServerError;
 
 impl ServerError {
     fn log(api: &Api, error: &HelperError) -> ServerError {
-        api.log.error(&format!("a request failed: {error}"));
+        api.log.failure("a request failed", &error);
         ServerError
     }
 }
