@@ -149,6 +149,15 @@ impl Recorder {
             Change::Options(options) => {
                 writes.push(self.segment_row(json!({ "options": options })));
             }
+            Change::Chosen(chosen) => {
+                let fields: Map<String, Value> = into_fields(json!(chosen))
+                    .into_iter()
+                    .filter(|(_, value)| !value.is_null())
+                    .collect();
+                if !fields.is_empty() {
+                    writes.push(self.chat_row(Value::Object(fields)));
+                }
+            }
             Change::Title(title) => writes.push(self.chat_row(json!({ "title": title }))),
             Change::Usage(usage) => self.usage(context, usage, writes),
             Change::TurnExtra(extra) => writes.push(self.turn_or_segment_extra(context, extra)),

@@ -8,11 +8,13 @@ export interface Methods {
   "chats.list": { params: ChatsListParams; result: ChatsListReply };
   "chat.history": { params: ChatHistoryParams; result: ChatHistoryReply };
   "changes.since": { params: ChangesSinceParams; result: ChangesSinceReply };
+  "agents.list": { params: AgentsListParams; result: AgentsListReply };
   "chat.start": { params: ChatStartParams; result: ChatStartReply };
   "chat.prompt": { params: ChatPromptParams; result: Done };
   "chat.removePrompt": { params: ChatRemovePromptParams; result: Done };
   "chat.releaseQueue": { params: ChatReleaseQueueParams; result: Done };
   "chat.cancel": { params: ChatCancelParams; result: Done };
+  "chat.setOption": { params: ChatSetOptionParams; result: Done };
   "chat.seen": { params: ChatSeenParams; result: Done };
   "approval.answer": { params: ApprovalAnswerParams; result: Done };
   "question.answer": { params: QuestionAnswerParams; result: Done };
@@ -97,6 +99,25 @@ export type ChangesSinceReply = {
 /** The reply of a method that has nothing to tell. */
 export type Done = Record<symbol, never>;
 
+/** Asks which agents there are and what each one offers. */
+export type AgentsListParams = Record<symbol, never>;
+
+export type AgentsListReply = { agents: Array<AgentChoice> };
+
+/** One agent. `options` and `commands` are those of its last session, and empty before the first one. */
+export type AgentChoice = {
+  agent: Agent;
+  /** False when the agent can't be started on this PC. */
+  is_available: boolean;
+  options: SessionOptions;
+  commands: Array<SlashCommand>;
+  /** The model of its last session, to offer for a new chat. Null before the first one, like `effort`. */
+  model: string | null;
+  effort: string | null;
+  /** The mode in which the agent asks before it acts. Null for an agent that is not available. */
+  mode: string | null;
+};
+
 /** Makes a chat and sends its first prompt. */
 export type ChatStartParams = {
   /** The working folder: a full path, or one that starts with `~`. */
@@ -127,6 +148,14 @@ export type ChatCancelParams = {
   chat_id: string;
   /** The turn to cancel. Null cancels what a turn left running in the background. */
   turn_id: string | null;
+};
+
+/** Sets a chat's model, effort level or mode. A chat that sleeps gets it at its next start. */
+export type ChatSetOptionParams = {
+  chat_id: string;
+  option: OptionKind;
+  /** The `value` of one of the choices that the chat's segment lists. */
+  value: string;
 };
 
 /** Records that the user has seen the chat up to a change number. A lower number than before changes nothing. */
@@ -186,6 +215,7 @@ export type ErrorCode =
   | "unknown_chat"
   | "unknown_request"
   | "agent_unavailable"
+  | "option_refused"
   | "folder_missing"
   | "live_limit"
   | "low_memory"
@@ -314,10 +344,10 @@ export type Segment = {
   session_id: string | null;
   adapter_version: string | null;
   engine_version: string | null;
-  /** The models, effort levels and modes the session offers. */
-  options: JsonValue | null;
-  /** The slash commands the session offers. */
-  commands: JsonValue | null;
+  /** What the session lets the user choose. Null until it is open. */
+  options: SessionOptions | null;
+  /** The slash commands the session offers. Null until the agent has sent them. */
+  commands: Array<SlashCommand> | null;
   /** The number the next line from the agent gets. Row IDs are built from it. */
   next_line: number;
   /** True until the handover text has gone out. */
@@ -332,6 +362,27 @@ export type Segment = {
   change: number;
   extra: { [key in string]: JsonValue };
 };
+
+export type OptionKind = "model" | "effort" | "mode";
+
+export type SessionOptions = {
+  models: Array<OptionChoice>;
+  efforts: Array<OptionChoice>;
+  /** The permission modes. */
+  modes: Array<OptionChoice>;
+};
+
+export type OptionChoice = { value: string; name: string };
+
+/** A command that is typed with a `/` in front. */
+export type SlashCommand = {
+  name: string;
+  description: string;
+  /** Null for a command that takes no text after its name. */
+  input: CommandInput | null;
+};
+
+export type CommandInput = { hint: string };
 
 export type Agent = "claude" | "codex" | "antigravity";
 

@@ -272,6 +272,10 @@ impl Chat<'_> {
         }
 
         let mut changes = changes;
+        if matches!(self.state.phase, Phase::Starting { .. }) {
+            // A session opens with the agent's own choices. The chat's are set after that.
+            changes.retain(|change| !matches!(change, Change::Chosen(_)));
+        }
         for change in &changes {
             match change {
                 Change::ToolCall(tool_call) => self.follow_tool_call(tool_call),

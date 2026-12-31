@@ -1,6 +1,7 @@
 //! Prints the TypeScript types of the API. `pnpm types` writes them into the interface.
 
 use jdesk_core::api::*;
+use jdesk_core::options::*;
 use jdesk_core::record::*;
 use ts_rs::{Config, TS};
 
@@ -17,11 +18,13 @@ fn main() {
     print_method::<ChatsListParams>(&config);
     print_method::<ChatHistoryParams>(&config);
     print_method::<ChangesSinceParams>(&config);
+    print_method::<AgentsListParams>(&config);
     print_method::<ChatStartParams>(&config);
     print_method::<ChatPromptParams>(&config);
     print_method::<ChatRemovePromptParams>(&config);
     print_method::<ChatReleaseQueueParams>(&config);
     print_method::<ChatCancelParams>(&config);
+    print_method::<ChatSetOptionParams>(&config);
     print_method::<ChatSeenParams>(&config);
     print_method::<ApprovalAnswerParams>(&config);
     print_method::<QuestionAnswerParams>(&config);
@@ -36,12 +39,16 @@ fn main() {
     print_type::<ChangesSinceParams>(&config);
     print_type::<ChangesSinceReply>(&config);
     print_type::<Done>(&config);
+    print_type::<AgentsListParams>(&config);
+    print_type::<AgentsListReply>(&config);
+    print_type::<AgentChoice>(&config);
     print_type::<ChatStartParams>(&config);
     print_type::<ChatStartReply>(&config);
     print_type::<ChatPromptParams>(&config);
     print_type::<ChatRemovePromptParams>(&config);
     print_type::<ChatReleaseQueueParams>(&config);
     print_type::<ChatCancelParams>(&config);
+    print_type::<ChatSetOptionParams>(&config);
     print_type::<ChatSeenParams>(&config);
     print_type::<ApprovalAnswerParams>(&config);
     print_type::<QuestionAnswerParams>(&config);
@@ -68,6 +75,11 @@ fn main() {
     print_type::<HoldReason>(&config);
     print_type::<Origin>(&config);
     print_type::<Segment>(&config);
+    print_type::<OptionKind>(&config);
+    print_type::<SessionOptions>(&config);
+    print_type::<OptionChoice>(&config);
+    print_type::<SlashCommand>(&config);
+    print_type::<CommandInput>(&config);
     print_type::<Agent>(&config);
     print_type::<SegmentSource>(&config);
     print_type::<Turn>(&config);

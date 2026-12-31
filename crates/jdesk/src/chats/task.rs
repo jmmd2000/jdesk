@@ -7,10 +7,11 @@ use std::time::Duration;
 
 use jdesk_core::agent::Agent;
 use jdesk_core::chat::{ChatState, Effect, Event, Limits, Phase, Report, StartOptions, step};
+use jdesk_core::options::OptionKind;
 use jdesk_core::record::{Chat, Patch, Table};
 use jdesk_core::recorder::Recorder;
 use jdesk_store::{Direction, ResumePoint, Trace, TraceFiles, mark_trace_lost};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use tokio::sync::{mpsc, oneshot};
 
 use super::Services;
@@ -23,6 +24,8 @@ use crate::scope::{self, ScopeWatch};
 
 /// How long a tool call may run before it is marked as long-running.
 const LONG_RUNNING: Duration = Duration::from_secs(15 * 60);
+/// How long an agent may take to answer a new model, effort level or mode.
+const OPTION_LIMIT: Duration = Duration::from_secs(10);
 /// How many of an agent's events may wait. More hold the agent up until the chat has caught up.
 const EVENT_ROOM: usize = 256;
 
@@ -41,6 +44,11 @@ pub enum Request {
     ReleaseQueue {
         reply: Reply,
     },
+    SetOption {
+        option: OptionKind,
+        value: String,
+        reply: Reply,
+    },
     /// Answered once everything before it is done.
     Finish {
         reply: Reply,
@@ -50,6 +58,19 @@ pub enum Request {
         event: Box<Event>,
         reply: Reply,
     },
+}
+
+/// A model, an effort level or a mode that the user chose.
+struct NewOption {
+    option: OptionKind,
+    value: String,
+    reply: Reply,
+}
+
+/// What the agent said to a new option.
+struct OptionAnswer {
+    new: NewOption,
+    answer: Result<Value, String>,
 }
 
 pub struct ChatTask {
@@ -64,6 +85,8 @@ pub struct ChatTask {
     awake: Option<Awake>,
     news: mpsc::Sender<FromAgent>,
     from_agent: mpsc::Receiver<FromAgent>,
+    option_answers: mpsc::Sender<OptionAnswer>,
+    answered_options: mpsc::Receiver<OptionAnswer>,
 }
 
 /// What a chat has only while its agent runs.
@@ -75,11 +98,14 @@ struct Awake {
     connection: Option<Connection>,
     scope: Option<ScopeWatch>,
     is_trace_whole: bool,
+    /// Options chosen before the session was open.
+    options_to_send: Vec<NewOption>,
 }
 
 impl ChatTask {
     pub fn new(services: Arc<Services>, resume: ResumePoint) -> ChatTask {
         let (news, from_agent) = mpsc::channel(EVENT_ROOM);
+        let (option_answers, answered_options) = mpsc::channel(EVENT_ROOM);
         let queue = resume.queue.iter().map(|prompt| prompt.id.clone());
         ChatTask {
             services,
@@ -95,6 +121,8 @@ impl ChatTask {
             awake: None,
             news,
             from_agent,
+            option_answers,
+            answered_options,
         }
     }
 
@@ -103,6 +131,7 @@ impl ChatTask {
         loop {
             tokio::select! {
                 Some(news) = self.from_agent.recv() => self.hear(news).await,
+                Some(answered) = self.answered_options.recv() => self.option_answered(answered).await,
                 request = requests.recv() => match request {
                     Some(request) => self.answer(request).await,
                     None => return,
@@ -127,6 +156,9 @@ impl ChatTask {
                 if let Some(awake) = self.awake.as_mut().filter(|_| is_newest) {
                     awake.scope = connection.process_id().and_then(ScopeWatch::of_process);
                     awake.connection = Some(connection);
+                    for new in std::mem::take(&mut awake.options_to_send) {
+                        self.set_option(new).await;
+                    }
                 }
             }
         }
@@ -142,6 +174,18 @@ impl ChatTask {
             }
             Request::ReleaseQueue { reply } => {
                 let _ = reply.send(self.release_queue().await);
+            }
+            Request::SetOption {
+                option,
+                value,
+                reply,
+            } => {
+                let new = NewOption {
+                    option,
+                    value,
+                    reply,
+                };
+                self.set_option(new).await;
             }
             Request::Finish { reply } => {
                 let _ = reply.send(Ok(()));
@@ -176,6 +220,103 @@ impl ChatTask {
             self.wake().await?;
         }
         self.step(Event::QueueReleased).await
+    }
+
+    // Options
+
+    /// Sends the option to the agent, whose answer comes to `option_answered`. With no agent it is only saved.
+    async fn set_option(&mut self, new: NewOption) {
+        let Some(awake) = &mut self.awake else {
+            let saved = self.save_offered_option(new.option, &new.value).await;
+            let _ = new.reply.send(saved);
+            return;
+        };
+        let Some(connection) = &awake.connection else {
+            awake.options_to_send.push(new);
+            return;
+        };
+        let answer = match connection.send_option(new.option, &new.value) {
+            Ok(Some(answer)) => answer,
+            Ok(None) => {
+                let NewOption {
+                    option,
+                    value,
+                    reply,
+                } = new;
+                let _ = reply.send(Err(ChatError::NotOffered { option, value }));
+                return;
+            }
+            Err(error) => {
+                let refused = ChatError::OptionRefused {
+                    option: new.option,
+                    reason: error.message,
+                };
+                let _ = new.reply.send(Err(refused));
+                return;
+            }
+        };
+        let answers = self.option_answers.clone();
+        tokio::spawn(async move {
+            let answer = match tokio::time::timeout(OPTION_LIMIT, answer).await {
+                Ok(answer) => answer.map_err(|error| error.message),
+                Err(_) => Err("it did not answer".to_string()),
+            };
+            // The chat is gone only when the helper stops.
+            let _ = answers.send(OptionAnswer { new, answer }).await;
+        });
+    }
+
+    async fn option_answered(&mut self, OptionAnswer { new, answer }: OptionAnswer) {
+        let done = match answer {
+            Ok(answer) => {
+                if let Some(connection) = self
+                    .awake
+                    .as_mut()
+                    .and_then(|awake| awake.connection.as_mut())
+                {
+                    connection.note_options(&answer);
+                }
+                self.save_option(new.option, &new.value).await
+            }
+            Err(reason) => Err(ChatError::OptionRefused {
+                option: new.option,
+                reason,
+            }),
+        };
+        let _ = new.reply.send(done);
+    }
+
+    /// Saves an option for the next start, if the chat's last session offered it.
+    /// Nothing is known of a chat whose agent has never started.
+    async fn save_offered_option(&self, option: OptionKind, value: &str) -> Result<(), ChatError> {
+        let offered = self.resume_point().await?.segment.options;
+        let is_offered = offered.is_none_or(|offered| {
+            offered
+                .choices(option)
+                .iter()
+                .any(|choice| choice.value == value)
+        });
+        if !is_offered {
+            let value = value.to_string();
+            return Err(ChatError::NotOffered { option, value });
+        }
+        self.save_option(option, value).await
+    }
+
+    async fn save_option(&self, option: OptionKind, value: &str) -> Result<(), ChatError> {
+        let fields = Map::from_iter([(option.name().to_string(), json!(value))]);
+        self.write_row(Table::Chat, &self.id, Value::Object(fields))
+            .await?;
+        Ok(())
+    }
+
+    async fn resume_point(&self) -> Result<ResumePoint, ChatError> {
+        let id = self.id.clone();
+        self.services
+            .readers
+            .read(move |reader| reader.resume_point(&id))
+            .await?
+            .ok_or(ChatError::UnknownChat)
     }
 
     // Waking and sleeping
@@ -213,13 +354,7 @@ impl ChatTask {
 
     /// Gets what the agent's lines need ready, and gives what to start the agent with.
     async fn open_segment(&mut self) -> Result<StartOptions, ChatError> {
-        let id = self.id.clone();
-        let resume = self
-            .services
-            .readers
-            .read(move |reader| reader.resume_point(&id))
-            .await?
-            .ok_or(ChatError::UnknownChat)?;
+        let resume = self.resume_point().await?;
         let agent = self
             .services
             .agents
@@ -246,6 +381,7 @@ impl ChatTask {
             start: resume,
             connection: None,
             scope: None,
+            options_to_send: Vec::new(),
         });
         Ok(options)
     }
@@ -273,8 +409,14 @@ impl ChatTask {
     /// Keeps the number of the segment's next line, and compresses the trace.
     async fn put_away(&mut self) {
         self.note_gap_in_trace().await;
-        let Some((segment_id, next_line)) = self.awake.take().and_then(|awake| awake.lines.close())
-        else {
+        let Some(awake) = self.awake.take() else {
+            return;
+        };
+        for new in awake.options_to_send {
+            let saved = self.save_offered_option(new.option, &new.value).await;
+            let _ = new.reply.send(saved);
+        }
+        let Some((segment_id, next_line)) = awake.lines.close() else {
             return;
         };
         let fields = json!({ "next_line": next_line });

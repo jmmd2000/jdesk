@@ -1,9 +1,10 @@
 //! The methods that ask something of a chat.
 
 use jdesk_core::api::{
-    ApprovalAnswerParams, ChatCancelParams, ChatPromptParams, ChatReleaseQueueParams,
-    ChatRemovePromptParams, ChatSeenParams, ChatStartParams, ChatStartReply, Done, ErrorCode,
-    Method, QuestionAnswer, QuestionAnswerParams, RequestMessage,
+    AgentsListParams, AgentsListReply, ApprovalAnswerParams, ChatCancelParams, ChatPromptParams,
+    ChatReleaseQueueParams, ChatRemovePromptParams, ChatSeenParams, ChatSetOptionParams,
+    ChatStartParams, ChatStartReply, Done, ErrorCode, Method, QuestionAnswer, QuestionAnswerParams,
+    RequestMessage,
 };
 use jdesk_core::change::Answer;
 use jdesk_core::chat::Refused;
@@ -17,6 +18,11 @@ use crate::chats::ChatError;
 pub async fn call(api: &Api, request: &RequestMessage) -> Result<Value, ApiError> {
     let chats = &api.chats;
     let done = match request.method.as_str() {
+        AgentsListParams::NAME => {
+            let AgentsListParams {} = params(request)?;
+            let agents = chats.agents().await.map_err(|error| failed(api, &error))?;
+            return result::<AgentsListParams>(api, &AgentsListReply { agents });
+        }
         ChatStartParams::NAME => {
             let started = chats.start(params(request)?).await;
             let chat_id = started.map_err(|error| refusal(api, &error))?;
@@ -37,6 +43,14 @@ pub async fn call(api: &Api, request: &RequestMessage) -> Result<Value, ApiError
         ChatCancelParams::NAME => {
             let params: ChatCancelParams = params(request)?;
             chats.cancel(&params.chat_id, params.turn_id).await
+        }
+        ChatSetOptionParams::NAME => {
+            let ChatSetOptionParams {
+                chat_id,
+                option,
+                value,
+            } = params(request)?;
+            chats.set_option(&chat_id, option, value).await
         }
         ChatSeenParams::NAME => {
             let params: ChatSeenParams = params(request)?;
@@ -76,7 +90,10 @@ fn refusal(api: &Api, error: &ChatError) -> ApiError {
         ChatError::FolderMissing(_) => ErrorCode::FolderMissing,
         ChatError::LiveLimit { .. } => ErrorCode::LiveLimit,
         ChatError::LowMemory => ErrorCode::LowMemory,
-        ChatError::EmptyPrompt | ChatError::UnknownOption(_) => ErrorCode::BadParams,
+        ChatError::OptionRefused { .. } => ErrorCode::OptionRefused,
+        ChatError::EmptyPrompt | ChatError::NotOffered { .. } | ChatError::UnknownOption(_) => {
+            ErrorCode::BadParams
+        }
         ChatError::Refused(Refused::NothingToCancel) => ErrorCode::NotRunning,
         ChatError::Refused(Refused::RequestNotOpen) => ErrorCode::AlreadyAnswered,
         ChatError::Refused(Refused::PromptNotQueued) => ErrorCode::NotQueued,

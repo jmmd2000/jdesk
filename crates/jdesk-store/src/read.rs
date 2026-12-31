@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 use std::time::Duration;
 
 use jdesk_core::api::{ChangesSinceReply, ChatHistoryReply, ChatsListReply};
-use jdesk_core::record::{Chat, QueuedPrompt, Row, Segment, Table};
+use jdesk_core::record::{Agent, Chat, QueuedPrompt, Row, Segment, Table};
 use jdesk_core::recorder::NextPositions;
 use rusqlite::{Connection, OpenFlags, OptionalExtension};
 use serde_json::Value;
@@ -266,6 +266,26 @@ impl Reader {
             chat,
             segment,
         }))
+    }
+
+    /// The newest segment in which an agent opened a session, with its chat. `None` before the first one.
+    pub fn last_session(&mut self, agent: Agent) -> Result<Option<(Segment, Chat)>, StoreError> {
+        let snapshot = self.connection.transaction()?;
+        let segment = read_rows(
+            &snapshot,
+            Table::Segment,
+            "WHERE agent = ?1 AND options IS NOT NULL ORDER BY started_at DESC, id LIMIT 1",
+            [agent.name()],
+        )?
+        .pop();
+        let Some(Row::Segment(segment)) = segment else {
+            return Ok(None);
+        };
+        let chat = read_rows(&snapshot, Table::Chat, "WHERE id = ?1", [&segment.chat_id])?.pop();
+        Ok(match chat {
+            Some(Row::Chat(chat)) => Some((segment, chat)),
+            _ => None,
+        })
     }
 
     /// The approval or the question with this ID.

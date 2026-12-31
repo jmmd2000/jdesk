@@ -324,6 +324,7 @@ fn number(code: ErrorCode) -> i32 {
         | ErrorCode::UnknownChat
         | ErrorCode::UnknownRequest
         | ErrorCode::AgentUnavailable
+        | ErrorCode::OptionRefused
         | ErrorCode::FolderMissing
         | ErrorCode::LiveLimit
         | ErrorCode::LowMemory

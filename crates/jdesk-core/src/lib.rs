@@ -5,6 +5,7 @@ pub mod api;
 pub mod change;
 pub mod chat;
 pub mod line;
+pub mod options;
 pub mod record;
 pub mod recorder;
 pub mod translate;

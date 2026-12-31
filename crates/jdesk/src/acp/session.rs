@@ -15,6 +15,7 @@ use futures_channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use futures_util::{SinkExt, StreamExt};
 use jdesk_core::agent::{Agent, SignIn};
 use jdesk_core::chat::{Event, StartOptions};
+use jdesk_core::options::{ChosenOptions, OptionKind, chosen_options, option_id, session_options};
 use jdesk_core::record::{Patch, Segment, Table};
 use jdesk_core::translate::error_text;
 use jdesk_store::{DataFolder, Direction, Trace, TraceFiles};
@@ -25,7 +26,7 @@ use tokio::task::JoinHandle;
 use tokio::time::timeout;
 
 use super::answers::Answers;
-use super::connection::{Connection, ask};
+use super::connection::{Connection, ask, option_ids};
 use super::line_log::LineLog;
 use super::process::{self, LineReader};
 use crate::clock;
@@ -249,8 +250,8 @@ async fn connect(
     let session = start.clone();
     let result = client
         .connect_with(transport, async move |client: ConnectionTo<AgentRole>| {
-            let session_id = match session.open_session(&client).await {
-                Ok(session_id) => session_id,
+            let (session_id, config) = match session.open_session(&client).await {
+                Ok(opened) => opened,
                 Err(StartError::Closed) => return Ok(()),
                 Err(error) => {
                     session.tell_failure(&error).await;
@@ -262,6 +263,7 @@ async fn connect(
                 client,
                 session_id,
                 answers,
+                option_ids: option_ids(&config),
                 process_id,
                 _keep_open: keep_open,
             };
@@ -297,8 +299,11 @@ impl Start {
         .await;
     }
 
-    /// Opens the session with the chat's settings and gives its ID.
-    async fn open_session(&self, client: &ConnectionTo<AgentRole>) -> Result<String, StartError> {
+    /// Opens the session with the chat's settings. Gives its ID and its config options.
+    async fn open_session(
+        &self,
+        client: &ConnectionTo<AgentRole>,
+    ) -> Result<(String, Value), StartError> {
         let version = self.initialize(client).await?;
         let status = ask(client, "auth/status", json!({})).await.ok();
         if self.agent.sign_in(status.as_ref()) == SignIn::Needed {
@@ -333,8 +338,14 @@ impl Start {
         };
         let fields = json!({ "session_id": session_id, "adapter_version": version });
         self.write_segment(&segment_id, fields).await?;
-        self.apply_options(client, &session_id, &session).await?;
-        Ok(session_id)
+        let config = self.apply_options(client, &session_id, &session).await?;
+        let chosen = ChosenOptions {
+            mode: Some(self.options.mode.clone()),
+            ..chosen_options(&config)
+        };
+        self.write_row(Table::Chat, &self.segment.chat_id, json!(chosen))
+            .await?;
+        Ok((session_id, config))
     }
 
     /// Says hello and gives the version of the agent's adapter.
@@ -408,46 +419,60 @@ impl Start {
         Ok(id)
     }
 
-    /// Sets what the chat asks for. An agent that refuses one of them has failed to start, so that no prompt goes out
-    /// in another mode or to another model.
+    /// Sets what the chat asks for, and gives the session's config options after that.
+    /// An agent that refuses the mode or the model has failed to start, so that no prompt goes out under another.
     async fn apply_options(
         &self,
         client: &ConnectionTo<AgentRole>,
         session_id: &str,
         session: &Value,
-    ) -> Result<(), StartError> {
+    ) -> Result<Value, StartError> {
         let mode = &self.options.mode;
         let params = json!({ "sessionId": session_id, "modeId": mode });
         ask(client, "session/set_mode", params)
             .await
             .map_err(StartError::refused(format!("the mode {mode}")))?;
 
-        for (name, category, value) in [
-            ("model", "model", &self.options.model),
-            ("effort", "thought_level", &self.options.effort),
+        let mut config = session["configOptions"].clone();
+        for (option, value) in [
+            (OptionKind::Model, &self.options.model),
+            (OptionKind::Effort, &self.options.effort),
         ] {
             let Some(value) = value else {
                 continue;
             };
-            let option = session["configOptions"]
-                .as_array()
-                .and_then(|options| options.iter().find(|option| option["category"] == category))
-                .ok_or(StartError::NoSuchSetting(name))?;
-            let params =
-                json!({ "sessionId": session_id, "configId": option["id"], "value": value });
-            ask(client, "session/set_config_option", params)
+            let offered = session_options(&config);
+            let is_offered = offered
+                .choices(option)
+                .iter()
+                .any(|choice| choice.value == *value);
+            if option == OptionKind::Effort && !is_offered {
+                // The level was chosen for another model. This one keeps its own.
+                continue;
+            }
+            let name = option.name();
+            let id = option_id(&config, option).ok_or(StartError::NoSuchSetting(name))?;
+            let params = json!({ "sessionId": session_id, "configId": id, "value": value });
+            let reply = ask(client, "session/set_config_option", params)
                 .await
                 .map_err(StartError::refused(format!("the {name} {value}")))?;
+            if reply["configOptions"].is_array() {
+                config = reply["configOptions"].clone();
+            }
         }
-        Ok(())
+        Ok(config)
     }
 
     async fn write_segment(&self, id: &str, fields: Value) -> Result<(), StartError> {
+        self.write_row(Table::Segment, id, fields).await
+    }
+
+    async fn write_row(&self, table: Table, id: &str, fields: Value) -> Result<(), StartError> {
         let Value::Object(fields) = fields else {
             return Ok(());
         };
         let patch = Patch {
-            table: Table::Segment,
+            table,
             id: id.to_string(),
             fields,
         };

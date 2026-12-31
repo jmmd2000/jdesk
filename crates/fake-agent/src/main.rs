@@ -62,6 +62,8 @@ struct Heard {
     /// The answers to the agent's own requests, by ID.
     answers: HashMap<String, Value>,
     last_request: u64,
+    /// What the client chose, by the option's ID.
+    chosen: HashMap<String, Value>,
 }
 
 impl Agent {
@@ -96,18 +98,88 @@ impl Agent {
                 refuse(id, RESOURCE_NOT_FOUND, "Session not found");
             }
             "session/new" => {
-                let mut session = options();
+                let mut session = self.options();
                 session["sessionId"] = json!(format!("session-{}", std::process::id()));
                 reply(id, &session);
+                self.send_commands(&session["sessionId"]);
             }
             "session/set_mode" if self.script.refuses_mode => {
                 refuse(id, -32602, "There is no such mode");
             }
-            "session/resume" | "session/set_config_option" => reply(id, &options()),
-            "session/set_mode" | "session/close" => reply(id, &json!({})),
+            "session/resume" => {
+                reply(id, &self.options());
+                self.send_commands(&params["sessionId"]);
+            }
+            "session/set_config_option" => {
+                let option = params["configId"].as_str().unwrap_or_default();
+                let value = &params["value"];
+                if !self.offers(option, value) {
+                    refuse(id, -32602, "There is no such choice");
+                    return;
+                }
+                self.choose(option, value);
+                reply(id, &self.options());
+            }
+            "session/set_mode" => {
+                self.choose("mode", &params["modeId"]);
+                reply(id, &json!({}));
+            }
+            "session/close" => reply(id, &json!({})),
             "session/cancel" => self.heard(|heard| heard.is_cancelled = true),
             "session/prompt" => self.start_prompt(id.clone(), params),
             _ => refuse(id, METHOD_NOT_FOUND, "Method not found"),
+        }
+    }
+
+    fn choose(&self, option: &str, value: &Value) {
+        self.heard(|heard| {
+            heard.chosen.insert(option.to_string(), value.clone());
+        });
+    }
+
+    /// The session's options with what is chosen now. The model `tiny` has no effort levels.
+    fn options(&self) -> Value {
+        let mut chosen = HashMap::new();
+        self.heard(|heard| chosen.clone_from(&heard.chosen));
+        let option = |id: &str, category: &str, values: &[&str]| {
+            let choices: Vec<Value> = values
+                .iter()
+                .map(|value| json!({ "value": value, "name": value.to_uppercase() }))
+                .collect();
+            json!({
+                "id": id,
+                "name": id,
+                "category": category,
+                "type": "select",
+                "currentValue": chosen.get(id).cloned().unwrap_or_else(|| json!(values[0])),
+                "options": choices,
+            })
+        };
+        let mut options = vec![option("model", "model", &["small", "large", "tiny"])];
+        if options[0]["currentValue"] != "tiny" {
+            options.push(option(
+                "reasoning_effort",
+                "thought_level",
+                &["low", "high"],
+            ));
+        }
+        options.push(option("mode", "mode", &["free", "default", "plan"]));
+        json!({ "configOptions": options })
+    }
+
+    fn offers(&self, id: &str, value: &Value) -> bool {
+        let options = self.options();
+        let options = options["configOptions"].as_array().into_iter().flatten();
+        options
+            .filter(|option| option["id"] == id)
+            .flat_map(|option| option["options"].as_array().into_iter().flatten())
+            .any(|choice| choice["value"] == *value)
+    }
+
+    fn send_commands(&self, session_id: &Value) {
+        if let Some(commands) = &self.script.commands {
+            let update = json!({ "sessionUpdate": "available_commands_update", "availableCommands": commands });
+            send_update(session_id, &update);
         }
     }
 
@@ -192,23 +264,6 @@ fn leave_running(seconds: u64) {
     if let Ok(mut child) = started {
         thread::spawn(move || child.wait());
     }
-}
-
-fn options() -> Value {
-    let option = |id: &str, category: &str, values: [&str; 2]| {
-        json!({
-            "id": id,
-            "name": id,
-            "category": category,
-            "type": "select",
-            "currentValue": values[0],
-            "options": values.map(|value| json!({ "value": value, "name": value })),
-        })
-    };
-    json!({ "configOptions": [
-        option("model", "model", ["small", "large"]),
-        option("effort", "thought_level", ["low", "high"]),
-    ]})
 }
 
 fn send_update(session_id: &Value, update: &Value) {

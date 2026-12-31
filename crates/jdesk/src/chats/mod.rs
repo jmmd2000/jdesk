@@ -11,10 +11,11 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use jdesk_core::api::ChatStartParams;
+use jdesk_core::api::{AgentChoice, ChatStartParams};
 use jdesk_core::change::Answer;
 use jdesk_core::chat::{CancelTarget, Event, Refused};
-use jdesk_core::record::{Patch, Table};
+use jdesk_core::options::{OptionKind, SessionOptions};
+use jdesk_core::record::{Agent, Patch, Table};
 use jdesk_store::DataFolder;
 use serde_json::{Value, json};
 use tokio::sync::{mpsc, oneshot};
@@ -191,6 +192,51 @@ impl Chats {
     pub async fn release_queue(&self, chat_id: &str) -> Result<(), ChatError> {
         self.ask(chat_id, |reply| Request::ReleaseQueue { reply })
             .await
+    }
+
+    /// Sets the chat's model, effort level or mode. A chat that sleeps gets it at its next start.
+    pub async fn set_option(
+        &self,
+        chat_id: &str,
+        option: OptionKind,
+        value: String,
+    ) -> Result<(), ChatError> {
+        self.ask(chat_id, |reply| Request::SetOption {
+            option,
+            value,
+            reply,
+        })
+        .await
+    }
+
+    /// Every agent, with what its last session offered.
+    pub async fn agents(&self) -> Result<Vec<AgentChoice>, HelperError> {
+        let mut choices = Vec::new();
+        for kind in Agent::ALL {
+            let last = self
+                .services
+                .readers
+                .read(move |reader| reader.last_session(kind))
+                .await?;
+            let agent = self.services.agents.find(kind);
+            let mut choice = AgentChoice {
+                agent: kind,
+                is_available: agent.is_some(),
+                options: SessionOptions::default(),
+                commands: Vec::new(),
+                model: None,
+                effort: None,
+                mode: agent.map(|agent| agent.ask_first_mode().to_string()),
+            };
+            if let Some((segment, chat)) = last {
+                choice.options = segment.options.unwrap_or_default();
+                choice.commands = segment.commands.unwrap_or_default();
+                choice.model = chat.model;
+                choice.effort = chat.effort;
+            }
+            choices.push(choice);
+        }
+        Ok(choices)
     }
 
     pub async fn remove_prompt(&self, chat_id: &str, prompt_id: String) -> Result<(), ChatError> {

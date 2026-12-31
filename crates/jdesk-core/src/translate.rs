@@ -11,6 +11,7 @@ use crate::change::{
     ToolCallChange, UsageChange, WholeDiff,
 };
 use crate::line::{RawLine, SentRequests};
+use crate::options::{ChosenOptions, chosen_options, session_options, slash_commands};
 use crate::record::Role;
 
 type Fields = Map<String, Value>;
@@ -47,7 +48,7 @@ fn read_reply(method: Option<&str>, mut message: Fields) -> Translated {
             | "session/fork"
             | "session/set_config_option",
         ) => match take_object(&mut message, "result").remove("configOptions") {
-            Some(options) => Translated::Update(vec![Change::Options(options)]),
+            Some(config) => Translated::Update(read_options(&config)),
             None => Translated::Nothing,
         },
         _ => Translated::Nothing,
@@ -111,25 +112,51 @@ fn read_update(mut params: Fields) -> Vec<Change> {
             fields,
         ),
         "available_commands_update" => with_rest(
-            fields.remove("availableCommands").map(Change::Commands),
+            fields
+                .remove("availableCommands")
+                .map(|commands| Change::Commands(slash_commands(&commands))),
             Change::SegmentExtra,
             fields,
         ),
         "config_option_update" => with_rest(
-            fields.remove("configOptions").map(Change::Options),
+            fields
+                .remove("configOptions")
+                .into_iter()
+                .flat_map(|config| read_options(&config)),
             Change::SegmentExtra,
             fields,
         ),
         "session_info_update" => with_rest(read_title(&mut fields), Change::SegmentExtra, fields),
-        "current_mode_update" => vec![Change::SegmentExtra(fields)],
+        "current_mode_update" => with_rest(
+            take_text(&mut fields, "currentModeId").map(|mode| {
+                Change::Chosen(ChosenOptions {
+                    mode: Some(mode),
+                    ..ChosenOptions::default()
+                })
+            }),
+            Change::SegmentExtra,
+            fields,
+        ),
         _ => vec![Change::Unknown { kind, fields }],
     }
 }
 
-/// The change a known field makes, and the change that keeps the fields left over.
-fn with_rest(change: Option<Change>, keep: fn(Fields) -> Change, rest: Fields) -> Vec<Change> {
+/// The changes a known field makes, and the change that keeps the fields left over.
+fn with_rest(
+    changes: impl IntoIterator<Item = Change>,
+    keep: fn(Fields) -> Change,
+    rest: Fields,
+) -> Vec<Change> {
     let rest = (!rest.is_empty()).then(|| keep(rest));
-    change.into_iter().chain(rest).collect()
+    changes.into_iter().chain(rest).collect()
+}
+
+/// What a session offers, and what is chosen in it.
+fn read_options(config: &Value) -> Vec<Change> {
+    vec![
+        Change::Options(session_options(config)),
+        Change::Chosen(chosen_options(config)),
+    ]
 }
 
 /// A title that is there and `null` clears the one before.
@@ -595,18 +622,19 @@ mod tests {
             update(
                 json!({ "sessionUpdate": "available_commands_update", "availableCommands": commands })
             ),
-            [Change::Commands(commands)]
+            [Change::Commands(slash_commands(&commands))]
         );
         let options = json!([{ "id": "model", "currentValue": "small" }]);
         assert_eq!(
             update(json!({ "sessionUpdate": "config_option_update", "configOptions": options })),
-            [Change::Options(options)]
+            read_options(&options)
         );
         assert_eq!(
             update(json!({ "sessionUpdate": "current_mode_update", "currentModeId": "plan" })),
-            [Change::SegmentExtra(fields(
-                json!({ "currentModeId": "plan" })
-            ))]
+            [Change::Chosen(ChosenOptions {
+                mode: Some("plan".to_string()),
+                ..ChosenOptions::default()
+            })]
         );
         assert_eq!(
             update(
@@ -850,7 +878,7 @@ mod tests {
         for method in ["session/new", "session/resume", "session/set_config_option"] {
             assert_eq!(
                 reply(method, json!({ "result": { "configOptions": options } })),
-                Translated::Update(vec![Change::Options(options.clone())])
+                Translated::Update(read_options(&options))
             );
         }
         assert_eq!(

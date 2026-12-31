@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 
 use jdesk_core::chat::Refused;
+use jdesk_core::options::OptionKind;
 use jdesk_core::record::Agent;
 
 use crate::error::HelperError;
@@ -22,6 +23,10 @@ pub enum ChatError {
     LowMemory,
     #[error("the prompt has no text")]
     EmptyPrompt,
+    #[error("the agent offers no {option} {value:?}", option = .option.name())]
+    NotOffered { option: OptionKind, value: String },
+    #[error("the agent did not take the {option}: {reason}", option = .option.name())]
+    OptionRefused { option: OptionKind, reason: String },
     #[error("the approval has no option {0:?}")]
     UnknownOption(String),
     #[error(transparent)]

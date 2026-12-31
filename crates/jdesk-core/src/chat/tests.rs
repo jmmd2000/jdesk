@@ -5,6 +5,7 @@ use super::*;
 use crate::change::{
     MessagePiece, SubagentChange, ToolCallChange, ToolKey, TurnClose, UsageChange,
 };
+use crate::options::{ChosenOptions, SessionOptions};
 use crate::record::{ChatStatus, HoldReason, Role, Table};
 
 const LIMITS: Limits = Limits {
@@ -608,8 +609,8 @@ fn update_with_no_turn() {
     for (state, change) in [
         (idle(), usage),
         (idle(), ended_tool),
-        (idle(), Change::Commands(json!([]))),
-        (starting(), Change::Options(json!([]))),
+        (idle(), Change::Commands(Vec::new())),
+        (starting(), Change::Options(SessionOptions::default())),
         (starting(), message()),
     ] {
         let step = take(&state, update(change.clone()), 1);
@@ -622,6 +623,19 @@ fn update_with_no_turn() {
         };
         assert_eq!(step.effects, [Effect::Write(write)]);
     }
+}
+
+#[test]
+fn what_a_session_opens_with_is_not_the_users_choice() {
+    let chosen = Change::Chosen(ChosenOptions {
+        mode: Some("free".to_string()),
+        ..ChosenOptions::default()
+    });
+    let step = take(&starting(), update(chosen.clone()), 1);
+    assert_eq!(step.effects, []);
+    // The agent may leave a mode by itself later.
+    let step = take(&idle(), update(chosen.clone()), 1);
+    assert_eq!(changes(&step), [chosen]);
 }
 
 #[test]

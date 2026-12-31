@@ -7,6 +7,7 @@ use serde::Serialize;
 use serde_json::{Map, Value, json};
 
 use crate::line::LinePlace;
+use crate::options::{ChosenOptions, SessionOptions, SlashCommand};
 use crate::record::{CancelStep, Patch, Role, Table, TurnKind, TurnStatus};
 
 /// The changes that one step makes to the record, with what they have in common.
@@ -29,9 +30,11 @@ pub enum Change {
     /// The agent's plan entries, which replace the ones before.
     Plan(Value),
     /// The session's slash commands, which replace the ones before.
-    Commands(Value),
+    Commands(Vec<SlashCommand>),
     /// The session's models, effort levels and modes, which replace the ones before.
-    Options(Value),
+    Options(SessionOptions),
+    /// What is chosen in the session now. An option that is `None` keeps its value.
+    Chosen(ChosenOptions),
     /// The agent's title for the chat.
     Title(Option<String>),
     Usage(UsageChange),

@@ -18,6 +18,8 @@ pub struct Script {
     pub forgets_sessions: bool,
     #[serde(default)]
     pub refuses_mode: bool,
+    /// The slash commands, which are sent once a session is open.
+    pub commands: Option<Value>,
     /// Goes on after its input is closed.
     #[serde(default)]
     pub ignores_closed_input: bool,

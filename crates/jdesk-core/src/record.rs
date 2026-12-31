@@ -7,6 +7,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use ts_rs::TS;
 
+use crate::options::{SessionOptions, SlashCommand};
+
 /// One row of any table, with the table's name beside it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(tag = "table", content = "row", rename_all = "snake_case")]
@@ -216,10 +218,10 @@ pub struct Segment {
     pub session_id: Option<String>,
     pub adapter_version: Option<String>,
     pub engine_version: Option<String>,
-    /// The models, effort levels and modes the session offers.
-    pub options: Option<Value>,
-    /// The slash commands the session offers.
-    pub commands: Option<Value>,
+    /// What the session lets the user choose. Null until it is open.
+    pub options: Option<SessionOptions>,
+    /// The slash commands the session offers. Null until the agent has sent them.
+    pub commands: Option<Vec<SlashCommand>>,
     /// The number the next line from the agent gets. Row IDs are built from it.
     pub next_line: i64,
     /// True until the handover text has gone out.
@@ -241,6 +243,19 @@ pub enum Agent {
     Claude,
     Codex,
     Antigravity,
+}
+
+impl Agent {
+    pub const ALL: [Agent; 3] = [Agent::Claude, Agent::Codex, Agent::Antigravity];
+
+    /// The name in the database and in the API.
+    pub fn name(self) -> &'static str {
+        match self {
+            Agent::Claude => "claude",
+            Agent::Codex => "codex",
+            Agent::Antigravity => "antigravity",
+        }
+    }
 }
 
 /// How a segment's rows arrived: from a session jdesk ran, or from one it read or loaded.

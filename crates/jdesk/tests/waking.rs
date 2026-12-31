@@ -230,3 +230,102 @@ fn a_chat_that_can_not_start_is_not_saved() {
     assert_eq!(list["rows"], json!([]));
     desk.close();
 }
+
+#[test]
+fn the_agents_list_has_what_each_agent_offered_last() {
+    let mut desk = Desk::open();
+    let before = desk.client.result("agents.list", json!({}));
+    let kinds: Vec<&Value> = before["agents"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|agent| &agent["agent"])
+        .collect();
+    assert_eq!(kinds, ["claude", "codex", "antigravity"]);
+    let nothing_yet = json!({
+        "agent": "claude", "is_available": true, "commands": [], "model": null, "effort": null, "mode": "default",
+        "options": { "models": [], "efforts": [], "modes": [] },
+    });
+    assert_eq!(before["agents"][0], nothing_yet);
+
+    let commands =
+        json!([{ "name": "review", "description": "Reviews", "input": { "hint": "[number]" } }]);
+    let script = json!({ "commands": commands, "prompts": two_prompts() });
+    let id = desk.start_chat(&script, "First");
+    let chat = desk.wait_for_state(&id, "idle");
+    // The agent's own choices, and the mode in which it asks.
+    assert_eq!(
+        [&chat["model"], &chat["effort"], &chat["mode"]],
+        ["small", "low", "default"]
+    );
+
+    let after = desk.client.result("agents.list", json!({}));
+    let claude = &after["agents"][0];
+    let choice = |value: &str| json!({ "value": value, "name": value.to_uppercase() });
+    assert_eq!(
+        claude["options"]["models"],
+        json!([choice("small"), choice("large"), choice("tiny")])
+    );
+    assert_eq!(
+        claude["options"]["efforts"],
+        json!([choice("low"), choice("high")])
+    );
+    assert_eq!(
+        claude["options"]["modes"],
+        json!([choice("free"), choice("default"), choice("plan")])
+    );
+    assert_eq!(claude["commands"], commands);
+    assert_eq!(
+        [&claude["model"], &claude["effort"], &claude["mode"]],
+        ["small", "low", "default"]
+    );
+    assert_eq!(after["agents"][1]["options"]["models"], json!([]));
+    desk.close();
+}
+
+#[test]
+fn an_option_goes_to_a_chat_that_is_awake_and_waits_for_one_that_sleeps() {
+    let mut desk = sleepy_desk();
+    let id = desk.start_chat(&json!({ "prompts": two_prompts() }), "First");
+    let set = |desk: &mut Desk, option: &str, value: &str| {
+        let params = json!({ "chat_id": id, "option": option, "value": value });
+        desk.client.ask("chat.setOption", params)
+    };
+    // The chat may still be starting.
+    assert_eq!(set(&mut desk, "effort", "high")["result"], json!({}));
+    assert_eq!(set(&mut desk, "mode", "plan")["result"], json!({}));
+    let refused = set(&mut desk, "model", "huge");
+    assert_eq!(refused["error"]["data"]["code"], "option_refused");
+    let chat = desk.wait_for_state(&id, "idle");
+    assert_eq!(
+        [&chat["model"], &chat["effort"], &chat["mode"]],
+        ["small", "high", "plan"]
+    );
+    assert!(desk.trace_has(&id, "to_agent", "\"configId\":\"reasoning_effort\""));
+
+    wait_for_sleep(&mut desk);
+    let refused = set(&mut desk, "model", "huge");
+    assert_eq!(refused["error"]["data"]["code"], "bad_params");
+    // This model has no effort levels, so the one that was set is left out.
+    assert_eq!(set(&mut desk, "model", "tiny")["result"], json!({}));
+    assert_eq!(desk.chat(&id)["model"], "tiny");
+    assert!(!desk.trace_has(&id, "to_agent", "tiny"));
+    let params = json!({ "chat_id": id, "text": "Second" });
+    desk.client.result("chat.prompt", params);
+    desk.wait_for_state(&id, "idle");
+    assert_eq!(desk.messages(&id)[3], "agent: Two.");
+    assert!(desk.trace_has(&id, "to_agent", "\"value\":\"tiny\""));
+    assert_eq!(desk.chat(&id)["mode"], "plan");
+    assert_eq!(desk.listed("segment")[0]["options"]["efforts"], json!([]));
+    desk.close();
+}
+
+#[test]
+fn a_chat_that_can_not_start_does_not_take_over_the_mode_its_agent_opens_with() {
+    let mut desk = Desk::open();
+    let script = json!({ "refuses_mode": true, "prompts": { "Hello": [ends()] } });
+    let id = desk.start_chat(&script, "Hello");
+    desk.wait_for_chat(&id, |chat| chat["queue_held"] == true);
+    assert_eq!(desk.chat(&id)["mode"], Value::Null);
+    desk.close();
+}

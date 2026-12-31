@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use ts_rs::TS;
 
+use crate::options::{OptionKind, SessionOptions, SlashCommand};
 use crate::record::{Agent, Row};
 
 /// Goes up when a message or a row changes in a way that breaks an older interface.
@@ -88,6 +89,8 @@ pub enum ErrorCode {
     UnknownRequest,
     /// The agent can't be started on this PC.
     AgentUnavailable,
+    /// The agent did not take the model, the effort level or the mode.
+    OptionRefused,
     FolderMissing,
     /// As many chats as may be awake are working.
     LiveLimit,
@@ -273,6 +276,36 @@ impl Method for ChangesSinceParams {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 pub struct Done {}
 
+/// Asks which agents there are and what each one offers.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct AgentsListParams {}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+pub struct AgentsListReply {
+    pub agents: Vec<AgentChoice>,
+}
+
+/// One agent. `options` and `commands` are those of its last session, and empty before the first one.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+pub struct AgentChoice {
+    pub agent: Agent,
+    /// False when the agent can't be started on this PC.
+    pub is_available: bool,
+    pub options: SessionOptions,
+    pub commands: Vec<SlashCommand>,
+    /// The model of its last session, to offer for a new chat. Null before the first one, like `effort`.
+    pub model: Option<String>,
+    pub effort: Option<String>,
+    /// The mode in which the agent asks before it acts. Null for an agent that is not available.
+    pub mode: Option<String>,
+}
+
+impl Method for AgentsListParams {
+    const NAME: &'static str = "agents.list";
+    type Reply = AgentsListReply;
+}
+
 /// Makes a chat and sends its first prompt.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(deny_unknown_fields)]
@@ -351,6 +384,21 @@ pub struct ChatCancelParams {
 
 impl Method for ChatCancelParams {
     const NAME: &'static str = "chat.cancel";
+    type Reply = Done;
+}
+
+/// Sets a chat's model, effort level or mode. A chat that sleeps gets it at its next start.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct ChatSetOptionParams {
+    pub chat_id: String,
+    pub option: OptionKind,
+    /// The `value` of one of the choices that the chat's segment lists.
+    pub value: String,
+}
+
+impl Method for ChatSetOptionParams {
+    const NAME: &'static str = "chat.setOption";
     type Reply = Done;
 }
 
