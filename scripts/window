@@ -28,7 +28,9 @@ folder="$(windows_folder LocalApplicationData)/jdesk-window-build"
 
 copy_sources() {
   mkdir -p "$folder"
-  rsync --recursive --times --delete --exclude /target --exclude /gen "$repo/desktop/" "$folder/"
+  # Compares the contents, because a changed file can have the same size and time. It then gets the time of the copy,
+  # so that cargo builds it again.
+  rsync --recursive --checksum --delete --exclude /target --exclude /gen "$repo/desktop/" "$folder/"
   cd "$folder"
 }
 

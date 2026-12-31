@@ -97,10 +97,8 @@ fn asks_for_health(port: u16) -> io::Result<[u8; 9]> {
     let address = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
     let mut stream = TcpStream::connect_timeout(&address, PORT_LIMIT)?;
     stream.set_read_timeout(Some(PORT_LIMIT))?;
-    write!(
-        stream,
-        "GET /health HTTP/1.1\r\nHost: {address}\r\nConnection: close\r\n\r\n"
-    )?;
+    let request = format!("GET /health HTTP/1.1\r\nHost: {address}\r\nConnection: close\r\n\r\n");
+    stream.write_all(request.as_bytes())?;
     let mut start = [0; 9];
     stream.read_exact(&mut start)?;
     Ok(start)
