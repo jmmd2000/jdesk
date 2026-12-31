@@ -55,6 +55,8 @@ The scope is the group of processes that the chat's agent started. It is busy wh
 
 When a write fails, the task ends the agent and gives the chat's place back all the same. The rows it could not write are put right when the helper next starts.
 
+When the task itself panics, the supervisor does the clean-up. It ends the chat's scope, marks what ran as cut short, gives the place back and leaves the reason in `chat.last_error`. The next request gives the chat a new task.
+
 ## Prompts and turns
 
 A turn is one of two kinds. A `prompt` turn starts when a prompt is sent. A `late` turn starts when the agent works by itself, as when a background command it waited for has finished.

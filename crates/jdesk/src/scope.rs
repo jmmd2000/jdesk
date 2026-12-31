@@ -48,32 +48,42 @@ impl Scopes {
 
     /// Ends every scope of this helper, all at the same time. One that does not end leaves the others alone.
     pub async fn end_all(&self) -> Result<Ended, HelperError> {
-        let pattern = format!("{}-*.scope", self.prefix);
-        let list = [
-            "list-units",
-            "--all",
-            "--plain",
-            "--no-legend",
-            "--full",
-            &pattern,
-        ];
-        let text = systemctl(&list).await?.unwrap_or_default();
-        let names = text
-            .lines()
-            .filter_map(|line| line.split(' ').next())
-            .filter(|name| name.starts_with(&self.prefix));
-        let mut ended = Ended::default();
-        for result in join_all(names.map(end)).await {
-            match result {
-                Ok(_) => ended.count += 1,
-                Err(error) => ended.errors.push(error),
-            }
-        }
-        Ok(ended)
+        end_named(&format!("{}-", self.prefix)).await
+    }
+
+    /// Ends the scope of each process of one chat.
+    pub async fn end_chat(&self, chat_id: &str) -> Result<Ended, HelperError> {
+        end_named(&format!("{}-{chat_id}-", self.prefix)).await
     }
 }
 
-/// What became of the scopes that `end_all` found.
+/// Ends every scope whose name starts with `start`.
+async fn end_named(start: &str) -> Result<Ended, HelperError> {
+    let pattern = format!("{start}*.scope");
+    let list = [
+        "list-units",
+        "--all",
+        "--plain",
+        "--no-legend",
+        "--full",
+        &pattern,
+    ];
+    let text = systemctl(&list).await?.unwrap_or_default();
+    let names = text
+        .lines()
+        .filter_map(|line| line.split(' ').next())
+        .filter(|name| name.starts_with(start));
+    let mut ended = Ended::default();
+    for result in join_all(names.map(end)).await {
+        match result {
+            Ok(_) => ended.count += 1,
+            Err(error) => ended.errors.push(error),
+        }
+    }
+    Ok(ended)
+}
+
+/// What became of the scopes that were found.
 #[derive(Debug, Default)]
 pub struct Ended {
     pub count: usize,

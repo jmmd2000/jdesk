@@ -15,13 +15,14 @@ use std::time::Duration;
 use futures_util::future::join_all;
 use jdesk_core::agent::Agent as AgentRules;
 use jdesk_core::api::{AgentChoice, ChatStartParams, FolderInspectReply};
-use jdesk_core::change::Answer;
+use jdesk_core::change::{Answer, RecordWrite};
 use jdesk_core::chat::{CancelTarget, Event, Refused};
 use jdesk_core::options::{OptionKind, SessionOptions};
-use jdesk_core::record::{Agent, Patch, Table};
+use jdesk_core::record::{Agent, ChatStatus, HoldReason, Patch, Table};
 use jdesk_store::{ContentStore, DataFolder};
 use serde_json::{Value, json};
 use tokio::sync::{mpsc, oneshot};
+use tokio::task::JoinHandle;
 use tokio::time::MissedTickBehavior;
 
 use self::places::Places;
@@ -50,6 +51,9 @@ const EXIT_LIMIT: Duration = Duration::from_secs(1);
 /// How often the helper tries to end the agents of an earlier run.
 const SWEEPS_AT_START: usize = 3;
 const PAUSE_BETWEEN_SWEEPS: Duration = Duration::from_secs(1);
+/// What the user reads on a chat whose task has panicked.
+const PANIC_REASON: &str =
+    "jdesk had a fault in this chat, so it stopped the agent. The next prompt starts it again.";
 /// How many requests may wait for a chat that is in the middle of something.
 const REQUEST_ROOM: usize = 32;
 
@@ -460,11 +464,70 @@ impl Chats {
         let task = tasks.entry(chat_id.to_string()).or_insert_with(|| {
             let (task, requests) = mpsc::channel(REQUEST_ROOM);
             let chat = ChatTask::new(Arc::clone(&self.services), resume);
-            tokio::spawn(chat.run(requests));
+            let running = tokio::spawn(chat.run(requests));
+            tokio::spawn(watch(
+                Arc::clone(&self.services),
+                Arc::clone(&self.tasks),
+                chat_id.to_string(),
+                running,
+            ));
             task
         });
         Ok(task.clone())
     }
+}
+
+/// Waits for the end of a chat's task. When that is a panic, the chat goes to sleep with the reason on it, and the next
+/// request gives it a new task.
+async fn watch(services: Arc<Services>, tasks: Tasks, chat_id: String, running: JoinHandle<()>) {
+    let has_panicked = running.await.is_err_and(|error| error.is_panic());
+    if !has_panicked {
+        return;
+    }
+    let log = &services.log;
+    log.error(&format!(
+        "the task of chat {chat_id} has panicked. The newest file in the crashes folder says where"
+    ));
+    // A new task counts its processes from one again, so the names have to be free first.
+    match services.scopes.end_chat(&chat_id).await {
+        Ok(ended) => {
+            for error in &ended.errors {
+                log.error(&format!("could not end a chat's scope: {error}"));
+            }
+        }
+        Err(error) => log.error(&format!("could not look for a chat's scope: {error}")),
+    }
+    if let Err(error) = save_panic(&services, &chat_id).await {
+        log.error(&format!(
+            "could not save the end of chat {chat_id}: {error}"
+        ));
+    }
+    lock(&tasks).remove(&chat_id);
+    services.places.give_back(&chat_id);
+}
+
+/// Marks what the chat was doing as cut short, and says why on the chat.
+async fn save_panic(services: &Services, chat_id: &str) -> Result<(), HelperError> {
+    let cut_short = RecordWrite::CutShort {
+        chat_id: chat_id.to_string(),
+    };
+    let now = clock::now_milliseconds();
+    services.writer.record(vec![cut_short], now).await?;
+    let id = chat_id.to_string();
+    let resume = services
+        .readers
+        .read(move |reader| reader.resume_point(&id))
+        .await?;
+    let has_queue = resume.is_some_and(|resume| !resume.queue.is_empty());
+    let fields = json!({
+        "state": ChatStatus::Idle,
+        "last_error": PANIC_REASON,
+        "queue_held": has_queue,
+        "queue_held_reason": has_queue.then_some(HoldReason::AgentStopped),
+    });
+    let row = patch(Table::Chat, chat_id, fields);
+    services.writer.write(vec![row]).await?;
+    Ok(())
 }
 
 fn lock(tasks: &Tasks) -> MutexGuard<'_, HashMap<String, mpsc::Sender<Request>>> {
@@ -480,5 +543,104 @@ fn patch(table: Table, id: &str, fields: Value) -> Patch {
         table,
         id: id.to_string(),
         fields,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use jdesk_store::{Database, RecordWriter};
+    use tokio::process::Command;
+
+    use super::*;
+    use crate::config::Instance;
+    use crate::environment;
+
+    /// A supervisor with one saved chat that has a turn open and a prompt waiting.
+    async fn chats(parent: &Path) -> Chats {
+        let data = DataFolder::open(&parent.join("jdesk_test")).unwrap();
+        let log = Arc::new(Log::open(&data.logs(), 1024 * 1024).unwrap());
+        let mut database = Database::open(&data).unwrap();
+        let rows = [
+            patch(
+                Table::Chat,
+                "chat",
+                json!({ "folder": "/work", "origin": "jdesk", "created_at": 1, "last_activity_at": 1, "state": "working" }),
+            ),
+            patch(
+                Table::Segment,
+                "segment",
+                json!({ "chat_id": "chat", "position": 1, "agent": "claude", "source": "live", "started_at": 1 }),
+            ),
+            patch(
+                Table::Turn,
+                "turn",
+                json!({ "segment_id": "segment", "position": 1, "kind": "prompt", "status": "running", "started_at": 1 }),
+            ),
+            patch(
+                Table::QueuedPrompt,
+                "next",
+                json!({ "chat_id": "chat", "position": 1, "text": "Go on", "created_at": 1 }),
+            ),
+        ];
+        database.write(&rows).unwrap();
+        let contents = Arc::new(ContentStore::new(&data));
+        let record = RecordWriter::new(contents.clone());
+        let (writer, _) = Writer::start(database, record, contents.clone(), log.clone());
+        let no_shell = Path::new("/usr/bin/false");
+        let limit = Duration::from_secs(5);
+        let (environment, _) = environment::read(no_shell, limit, &parent.join("none")).await;
+        Chats::new(Settings {
+            readers: Arc::new(Readers::new(data.clone())),
+            writer,
+            log,
+            contents,
+            environment,
+            session_file: parent.join("none"),
+            agents: Agents { fake: None },
+            scopes: Scopes::new(Instance::Test, data.root()),
+            data,
+            live_limit: 1,
+            idle: Duration::from_secs(60),
+            stall: Duration::from_secs(60),
+        })
+    }
+
+    #[tokio::test]
+    async fn a_chat_whose_task_panics_sleeps_and_can_be_asked_again() {
+        let parent = tempfile::tempdir().unwrap();
+        let chats = chats(parent.path()).await;
+        chats.services.places.take("chat").await.unwrap();
+        let (task, _requests) = mpsc::channel(1);
+        lock(&chats.tasks).insert("chat".to_string(), task);
+        let scope = chats.services.scopes.name("chat", 1);
+        let mut agent = Command::new("systemd-run")
+            .args(["--user", "--scope", "--collect", "--quiet", "--unit"])
+            .args([scope.as_str(), "/usr/bin/sleep", "600"])
+            .kill_on_drop(true)
+            .spawn()
+            .unwrap();
+        while !crate::scope::holds_process(agent.id().unwrap() as i32) {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+
+        let running = tokio::spawn(async { panic!("a made-up fault") });
+        let services = Arc::clone(&chats.services);
+        let tasks = Arc::clone(&chats.tasks);
+        watch(services, tasks, "chat".to_string(), running).await;
+
+        let ended = tokio::time::timeout(Duration::from_secs(5), agent.wait()).await;
+        assert!(ended.is_ok(), "the agent still runs");
+        assert_eq!(chats.awake(), []);
+        let readers = &chats.services.readers;
+        let resume = readers.read(|reader| reader.resume_point("chat")).await;
+        let resume = resume.unwrap();
+        let chat = resume.unwrap().chat;
+        assert_eq!(chat.state, ChatStatus::Idle);
+        assert_eq!(chat.last_error.as_deref(), Some(PANIC_REASON));
+        assert_eq!(chat.queue_held_reason, Some(HoldReason::AgentStopped));
+        assert_eq!(chat.turn_started_at, None);
+        // A new task answers.
+        let prompt = "next".to_string();
+        chats.remove_prompt("chat", prompt).await.unwrap();
     }
 }
