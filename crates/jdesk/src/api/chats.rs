@@ -13,7 +13,7 @@ use jdesk_core::record::Table;
 use serde_json::Value;
 
 use super::Api;
-use super::client::{ApiError, failed, params, result};
+use super::client::{ApiError, failed, params, result, unknown_method};
 use crate::chats::{ChatError, NewPrompt};
 use crate::folder_files::{self, FolderFiles};
 
@@ -101,12 +101,7 @@ pub async fn call(api: &Api, request: &RequestMessage) -> Result<Value, ApiError
             };
             chats.answer(Table::Question, params.id, answer).await
         }
-        other => {
-            return Err(ApiError::new(
-                ErrorCode::UnknownMethod,
-                format!("there is no method {other:?}"),
-            ));
-        }
+        other => return Err(unknown_method(other)),
     };
     done.map_err(|error| refusal(api, &error))?;
     // Every method that comes to here replies with `Done`.

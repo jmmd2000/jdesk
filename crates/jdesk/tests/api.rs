@@ -258,6 +258,24 @@ fn the_run_id_changes_only_when_the_helper_restarts() {
 }
 
 #[test]
+fn hello_names_the_methods_that_the_helper_answers() {
+    let helper = Helper::start();
+    let sign_in = helper.sign_in();
+    let headers = [
+        ("cookie", sign_in.cookie.as_str()),
+        ("origin", &helper.origin()),
+    ];
+    let mut client = helper.try_connect(&headers).unwrap();
+    let hello = client.result("hello", sign_in.hello());
+    let methods = hello["methods"].as_array().unwrap().clone();
+    assert!(methods.contains(&json!("chat.start")));
+    for method in methods {
+        let reply = client.ask(method.as_str().unwrap(), json!({ "no": "such parameter" }));
+        assert_eq!(reply["error"]["data"]["code"], "bad_params", "{method}");
+    }
+}
+
+#[test]
 fn a_bad_request_gets_an_error_and_the_socket_stays_open() {
     let helper = Helper::start();
     let mut client = helper.connect();

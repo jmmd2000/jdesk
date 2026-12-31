@@ -32,37 +32,38 @@ The first message must be `hello`. After an error to it, the helper closes the s
 
 ### Methods
 
-| Method                | Parameters                                                                                    | Result                                       |
-| --------------------- | --------------------------------------------------------------------------------------------- | -------------------------------------------- |
-| `hello`               | `api_version`, `page_secret`                                                                  | `api_version`, `version`, `run_id`, `change` |
-| `chats.list`          | `after`, `limit`, both optional                                                               | `change`, `rows`, `next`                     |
-| `chat.history`        | `chat_id`, and optional `before`, `limit`                                                     | `change`, `rows`, `before`                   |
-| `chat.changes`        | `chat_id`                                                                                     | `change`, `rows`                             |
-| `chat.artefacts`      | `chat_id`                                                                                     | `change`, `rows`                             |
-| `artefacts.list`      | `after`, `limit`, both optional                                                               | `change`, `rows`, `next`                     |
-| `artefact.open`       | `artefact_id`, `position`                                                                     | `address`                                    |
-| `artefact.setScripts` | `artefact_id`, `allowed`                                                                      | Nothing                                      |
-| `changes.since`       | `change`, and optional `limit`                                                                | `change`, `rows`, `more`                     |
-| `usage.get`           | `chat_id` or null                                                                             | `quota`, `chat`                              |
-| `layout.get`          | None                                                                                          | `layout`                                     |
-| `layout.set`          | `layout`                                                                                      | Nothing                                      |
-| `agents.list`         | None                                                                                          | `agents`                                     |
-| `folder.inspect`      | `folder`, `agent`                                                                             | `folder`, `runs`, `listed`                   |
-| `folder.trust`        | `folder`, `agent`, `listed`                                                                   | Nothing                                      |
-| `folder.files`        | `folder`                                                                                      | `files`, `more`                              |
-| `chat.start`          | `folder`, `agent`, `text`, and optional `model`, `effort`, `mode`, `attachments`, `prompt_id` | `chat_id`                                    |
-| `chat.prompt`         | `chat_id`, `text`, and optional `attachments`, `prompt_id`                                    | Nothing                                      |
-| `chat.removePrompt`   | `chat_id`, `prompt_id`                                                                        | Nothing                                      |
-| `chat.releaseQueue`   | `chat_id`                                                                                     | Nothing                                      |
-| `chat.cancel`         | `chat_id`, `turn_id` or null                                                                  | Nothing                                      |
-| `chat.setOption`      | `chat_id`, `option`, `value`                                                                  | Nothing                                      |
-| `chat.seen`           | `chat_id`, `change`                                                                           | Nothing                                      |
-| `approval.answer`     | `id`, `option_id`                                                                             | Nothing                                      |
-| `question.answer`     | `id`, `answer`                                                                                | Nothing                                      |
+| Method                | Parameters                                                                                    | Result                                                  |
+| --------------------- | --------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| `hello`               | `api_version`, `page_secret`                                                                  | `api_version`, `version`, `run_id`, `change`, `methods` |
+| `chats.list`          | `after`, `limit`, both optional                                                               | `change`, `rows`, `next`                                |
+| `chat.history`        | `chat_id`, and optional `before`, `limit`                                                     | `change`, `rows`, `before`                              |
+| `chat.changes`        | `chat_id`                                                                                     | `change`, `rows`                                        |
+| `chat.artefacts`      | `chat_id`                                                                                     | `change`, `rows`                                        |
+| `artefacts.list`      | `after`, `limit`, both optional                                                               | `change`, `rows`, `next`                                |
+| `artefact.open`       | `artefact_id`, `position`                                                                     | `address`                                               |
+| `artefact.setScripts` | `artefact_id`, `allowed`                                                                      | Nothing                                                 |
+| `changes.since`       | `change`, and optional `limit`                                                                | `change`, `rows`, `more`                                |
+| `usage.get`           | `chat_id` or null                                                                             | `quota`, `chat`                                         |
+| `layout.get`          | None                                                                                          | `layout`                                                |
+| `layout.set`          | `layout`                                                                                      | Nothing                                                 |
+| `agents.list`         | None                                                                                          | `agents`                                                |
+| `folder.inspect`      | `folder`, `agent`                                                                             | `folder`, `runs`, `listed`                              |
+| `folder.trust`        | `folder`, `agent`, `listed`                                                                   | Nothing                                                 |
+| `folder.files`        | `folder`                                                                                      | `files`, `more`                                         |
+| `chat.start`          | `folder`, `agent`, `text`, and optional `model`, `effort`, `mode`, `attachments`, `prompt_id` | `chat_id`                                               |
+| `chat.prompt`         | `chat_id`, `text`, and optional `attachments`, `prompt_id`                                    | Nothing                                                 |
+| `chat.removePrompt`   | `chat_id`, `prompt_id`                                                                        | Nothing                                                 |
+| `chat.releaseQueue`   | `chat_id`                                                                                     | Nothing                                                 |
+| `chat.cancel`         | `chat_id`, `turn_id` or null                                                                  | Nothing                                                 |
+| `chat.setOption`      | `chat_id`, `option`, `value`                                                                  | Nothing                                                 |
+| `chat.seen`           | `chat_id`, `change`                                                                           | Nothing                                                 |
+| `approval.answer`     | `id`, `option_id`                                                                             | Nothing                                                 |
+| `question.answer`     | `id`, `answer`                                                                                | Nothing                                                 |
 
 - **Rows** come as `{ "table": "message", "row": { ... } }`. [Data model](data-model.md) lists the tables.
 - **`change`** in `chats.list` and `chat.history` is the change number of the snapshot the page was read from. A client keeps the copy of a row with the higher change number.
 - **`run_id`** is new each time the helper starts. A client that sees a different one drops every row it holds and loads again. An older database may have been restored while the helper was stopped, and its change numbers then stand for other rows.
+- **`methods`** names every method that the helper answers. A client hides what needs any other one, and doesn't have to try it first.
 - **`limit`** is from 1 to 200. It is 50 when left out, and 200 for `changes.since`.
 - **`next`** goes back as `after` for the next page, and `before` goes back as `before`. Each is null on the last page.
 - **Order.** The `changed` of what a request wrote comes before the reply to it. The requests of one client run side by side, 32 at most, so a later one can be answered first. A client that needs one request to come after another waits for the reply to the first.

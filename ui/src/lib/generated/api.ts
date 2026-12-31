@@ -50,6 +50,8 @@ export type HelloReply = {
   run_id: string;
   /** The change number now. Every later write reaches this client as a `changed` message. */
   change: number;
+  /** The methods that this helper answers. A client hides what needs any other one. */
+  methods: Array<string>;
 };
 
 /** Asks for a page of the chats that are not archived, the latest activity first. */

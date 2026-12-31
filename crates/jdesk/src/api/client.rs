@@ -9,8 +9,8 @@ use jdesk_core::api::{
     ChangesSinceParams, ChatArtefactsParams, ChatChangesParams, ChatHistoryParams,
     ChatHistoryReply, ChatsListParams, Done, ErrorBody, ErrorCode, ErrorData, ErrorMessage,
     HelloParams, HelloReply, HelperEvent, HelperMessage, LayoutGetParams, LayoutGetReply,
-    LayoutSetParams, Method, Protocol, ReplyMessage, RequestID, RequestMessage, UsageGetParams,
-    UsageGetReply,
+    LayoutSetParams, METHODS, Method, Protocol, ReplyMessage, RequestID, RequestMessage,
+    UsageGetParams, UsageGetReply,
 };
 use jdesk_core::record::{Layout, Patch, Table};
 use jdesk_store::ListPlace;
@@ -177,6 +177,9 @@ async fn call(
     sessions: &[Session],
     request: &RequestMessage,
 ) -> Result<Value, ApiError> {
+    if !METHODS.contains(&request.method.as_str()) {
+        return Err(unknown_method(&request.method));
+    }
     match request.method.as_str() {
         HelloParams::NAME => {
             let reply = hello(api, sessions, params(request)?).await?;
@@ -276,6 +279,7 @@ async fn hello(
         version: env!("CARGO_PKG_VERSION").to_string(),
         run_id: api.run_id.clone(),
         change,
+        methods: METHODS.map(str::to_string).to_vec(),
     })
 }
 
@@ -304,6 +308,13 @@ async fn usage(api: &Api, params: UsageGetParams) -> Result<UsageGetReply, ApiEr
         quota,
         chat: Some(chat),
     })
+}
+
+pub(super) fn unknown_method(method: &str) -> ApiError {
+    ApiError::new(
+        ErrorCode::UnknownMethod,
+        format!("there is no method {method:?}"),
+    )
 }
 
 pub(super) fn unknown_chat() -> ApiError {

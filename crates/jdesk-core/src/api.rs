@@ -21,6 +21,35 @@ pub trait Method {
     type Reply;
 }
 
+/// Every method that the helper answers. One that is not in the list is an unknown one.
+pub const METHODS: [&str; 25] = [
+    HelloParams::NAME,
+    ChatsListParams::NAME,
+    ChatHistoryParams::NAME,
+    ChatChangesParams::NAME,
+    ChatArtefactsParams::NAME,
+    ArtefactsListParams::NAME,
+    ArtefactOpenParams::NAME,
+    ArtefactSetScriptsParams::NAME,
+    ChangesSinceParams::NAME,
+    UsageGetParams::NAME,
+    LayoutGetParams::NAME,
+    LayoutSetParams::NAME,
+    AgentsListParams::NAME,
+    FolderInspectParams::NAME,
+    FolderTrustParams::NAME,
+    FolderFilesParams::NAME,
+    ChatStartParams::NAME,
+    ChatPromptParams::NAME,
+    ChatRemovePromptParams::NAME,
+    ChatReleaseQueueParams::NAME,
+    ChatCancelParams::NAME,
+    ChatSetOptionParams::NAME,
+    ChatSeenParams::NAME,
+    ApprovalAnswerParams::NAME,
+    QuestionAnswerParams::NAME,
+];
+
 /// The protocol's own version, `"2.0"` in every message.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 pub enum Protocol {
@@ -194,6 +223,8 @@ pub struct HelloReply {
     pub run_id: String,
     /// The change number now. Every later write reaches this client as a `changed` message.
     pub change: i64,
+    /// The methods that this helper answers. A client hides what needs any other one.
+    pub methods: Vec<String>,
 }
 
 impl Method for HelloParams {
