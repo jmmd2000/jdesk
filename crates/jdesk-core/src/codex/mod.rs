@@ -129,6 +129,10 @@ impl Agent for CodexAgent {
         self.standard.session_is_gone(error)
     }
 
+    fn skill_folders(&self) -> &[&'static str] {
+        &[".agents/skills", ".codex/skills"]
+    }
+
     fn trust_files(&self) -> &[&'static str] {
         self.standard.trust_files()
     }

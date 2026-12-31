@@ -579,6 +579,7 @@ impl ChatTask {
             environment,
             folder: awake.start.chat.folder.clone().into(),
             artefacts: awake.artefacts.clone(),
+            home: services.environment.home(),
             scope: services.scopes.name(&self.id, process),
             options,
             segment: awake.start.segment.clone(),

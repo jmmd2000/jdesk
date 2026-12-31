@@ -32,6 +32,7 @@ use super::process::{self, AgentProcess, ExitWatch, LineReader};
 use crate::clock;
 use crate::error::HelperError;
 use crate::random;
+use crate::skills;
 use crate::writer::Writer;
 
 /// How long an agent that has closed its output may take to exit.
@@ -48,6 +49,8 @@ pub struct Start {
     pub folder: PathBuf,
     /// Where the agent may put files for the user to look at.
     pub artefacts: PathBuf,
+    /// The user's home folder.
+    pub home: Option<PathBuf>,
     pub scope: String,
     pub options: StartOptions,
     /// The chat's newest segment.
@@ -200,8 +203,9 @@ async fn read_output(
     while let Some(text) = reader.next().await {
         let agent = start.agent.as_ref();
         let at = clock::now();
-        let events = start.lines.heard(&text, at, agent, start.process);
-        for event in &events {
+        let mut events = start.lines.heard(&text, at, agent, start.process);
+        for event in &mut events {
+            skills::mark_in_event(event, agent, start.home.as_deref());
             if let Event::RequestReceived { request, .. } = event {
                 answers.expect(&request.request_id);
             }

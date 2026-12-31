@@ -44,6 +44,7 @@ use crate::projects;
 use crate::random;
 use crate::readers::Readers;
 use crate::scope::Scopes;
+use crate::skills;
 use crate::trust::{Inspection, Trust};
 use crate::writer::Writer;
 
@@ -438,6 +439,10 @@ impl Chats {
                 choice.effort = offer.chosen.effort;
             } else if choice.is_available {
                 unknown.push(kind);
+            }
+            if let Ok(agent) = self.services.agent(kind) {
+                let home = self.services.environment.home();
+                skills::mark(&mut choice.commands, agent.as_ref(), home.as_deref());
             }
             choices.push(choice);
         }

@@ -265,7 +265,7 @@ impl Database {
         transaction.execute(
             "UPDATE main.segment AS old SET change = ?2,
                options = COALESCE(new.options, old.options),
-               commands = COALESCE(new.commands, old.commands),
+               commands = COALESCE(old.commands, new.commands),
                extra = new.extra
              FROM rebuilt.segment AS new WHERE new.id = old.id AND old.chat_id = ?1",
             (chat_id, change),

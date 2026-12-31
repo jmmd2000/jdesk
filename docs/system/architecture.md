@@ -146,6 +146,7 @@ An agent that works beside the chats, such as one that is asked for its models o
 | `control`         | The local socket's messages, and how a command sends one                                                                                                                               |
 | `control_server`  | The helper's answers on the local socket                                                                                                                                               |
 | `scope`           | Names, ends and watches the scopes, and tells whether a process runs inside one                                                                                                        |
+| `skills`          | Marks the slash commands that are the user's own skills                                                                                                                                |
 | `private_file`    | Writes a file only its owner can read                                                                                                                                                  |
 | `random`          | Makes the random tokens and IDs                                                                                                                                                        |
 | `status`          | What `jdesk status` reports, and its warnings                                                                                                                                          |

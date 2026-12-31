@@ -27,6 +27,7 @@ mod random;
 mod readers;
 mod scope;
 mod serve;
+mod skills;
 mod status;
 mod trust;
 mod upkeep;
