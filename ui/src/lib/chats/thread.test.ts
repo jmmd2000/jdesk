@@ -55,7 +55,7 @@ const options = [
 function approval(id: string, position: number, columns: Partial<ApprovalRow> = {}): ApprovalRow {
   return {
     ...{ id, change: 1, turn_id: "one", chat_id: "chat", position, tool_call_id: null, subagent_title: null, asked_at: 0, answered_at: null },
-    ...{ kind: "execute", title: id, command: null, locations: [], options, answer: null },
+    ...{ kind: "execute", title: id, command: null, locations: [], options, answer: null, extra: {} },
     ...columns,
   };
 }
@@ -219,5 +219,10 @@ describe("a turn", () => {
     const over = rows({ segments, turns: [turn("one", "only")], toolCalls, approvals });
     expect(outline(live, true)).toEqual(["approval allowed", "approval denied", "working one-end"]);
     expect(outline(over, true)).toEqual(["approval denied"]);
+  });
+
+  test("an approval that the helper allowed by itself is never there", () => {
+    const approvals = [approval("own", 1, { answered_at: 1, answer: "yes", extra: { allowed_by: "jdesk" } })];
+    expect(outline(rows({ segments, turns: [turn("one", "only", { status: "running" })], approvals }), true)).toEqual(["working one-end"]);
   });
 });

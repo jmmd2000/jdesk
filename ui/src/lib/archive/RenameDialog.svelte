@@ -58,18 +58,18 @@
     border-radius: var(--radius-medium);
     background: var(--background);
     font: inherit;
-    font-size: 14px;
+    font-size: calc(14px * var(--text-scale));
     color: var(--text);
 
     @media (width < 720px) {
       height: 44px;
-      font-size: 16px;
+      font-size: calc(16px * var(--text-scale));
     }
   }
 
   p {
     margin-top: 8px;
-    font-size: 13px;
+    font-size: calc(13px * var(--text-scale));
     font-weight: 500;
   }
 </style>

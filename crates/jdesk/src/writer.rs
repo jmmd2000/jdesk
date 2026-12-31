@@ -12,6 +12,7 @@ use jdesk_core::project_summary::ProjectSummary;
 use jdesk_core::quota::MeterNews;
 use jdesk_core::record::{Agent, Patch};
 use jdesk_core::settings::Settings;
+use jdesk_core::shared_server::SharedServer;
 use jdesk_store::{
     Applied, ContentStore, Database, FoundFile, HistoryCopy, NewIDs, RebuiltChat, RecordWriter,
     Repo, StoreError, Written,
@@ -71,6 +72,14 @@ enum Command {
     SetServerImage {
         server: String,
         hash: Option<String>,
+        reply: oneshot::Sender<Result<(), StoreError>>,
+    },
+    ShareServer {
+        shared: SharedServer,
+        reply: oneshot::Sender<Result<(), StoreError>>,
+    },
+    StopSharingServer {
+        server: String,
         reply: oneshot::Sender<Result<(), StoreError>>,
     },
     SetBackupFolder {
@@ -246,6 +255,24 @@ impl Writer {
             hash,
             reply,
         })?;
+        saved.await.map_err(|_| HelperError::WriterStopped)??;
+        self.tell(HelperEvent::SettingsChanged);
+        Ok(())
+    }
+
+    /// Switches a server of an agent on for every agent, and tells every client.
+    pub async fn share_server(&self, shared: SharedServer) -> Result<(), HelperError> {
+        let (reply, saved) = oneshot::channel();
+        self.send(Command::ShareServer { shared, reply })?;
+        saved.await.map_err(|_| HelperError::WriterStopped)??;
+        self.tell(HelperEvent::SettingsChanged);
+        Ok(())
+    }
+
+    /// Switches it off again.
+    pub async fn stop_sharing_server(&self, server: String) -> Result<(), HelperError> {
+        let (reply, saved) = oneshot::channel();
+        self.send(Command::StopSharingServer { server, reply })?;
         saved.await.map_err(|_| HelperError::WriterStopped)??;
         self.tell(HelperEvent::SettingsChanged);
         Ok(())
@@ -456,6 +483,12 @@ impl Work {
                 reply,
             } => {
                 let _ = reply.send(self.database.set_server_image(&server, hash.as_deref()));
+            }
+            Command::ShareServer { shared, reply } => {
+                let _ = reply.send(self.database.share_server(&shared));
+            }
+            Command::StopSharingServer { server, reply } => {
+                let _ = reply.send(self.database.stop_sharing_server(&server));
             }
             Command::SetBackupFolder { folder, reply } => {
                 let _ = reply.send(self.database.set_backup_folder(folder.as_deref()));

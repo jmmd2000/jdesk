@@ -245,12 +245,14 @@ pub struct Project {
     pub extra: Map<String, Value>,
 }
 
-/// A prompt in a chat's queue. Its ID becomes the ID of the turn it starts.
+/// A prompt in a chat's queue. Its ID becomes the ID of the turn that it starts, if it starts one.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 pub struct WaitingPrompt {
     pub id: String,
     pub text: String,
     pub attachments: Vec<Attachment>,
+    /// The agent has it, and takes it into the turn that runs at its next step.
+    pub goes_in: bool,
 }
 
 /// What the chat does now. `approval` and `question` are a turn that waits for the user.
@@ -402,6 +404,14 @@ pub struct OutsideSession {
     #[serde(default, skip_serializing)]
     #[ts(skip)]
     pub updated_when_failed: Option<i64>,
+    /// The model of the session's last reply, as its agent last told it. The helper's own.
+    #[serde(default, skip_serializing)]
+    #[ts(skip)]
+    pub model: Option<String>,
+    /// The effort level of the same reply. The helper's own.
+    #[serde(default, skip_serializing)]
+    #[ts(skip)]
+    pub effort: Option<String>,
     /// The chat that the session became.
     pub chat_id: Option<String>,
     /// True once its chat is deleted, or the agent no longer lists the session.
@@ -693,6 +703,9 @@ pub struct PanelLayout {
     /// The projects that the user gave a place in the chat list, in order.
     #[serde(default)]
     pub projects: Vec<String>,
+    /// How wide an open artefact is, in CSS pixels. Null for the width it starts with.
+    #[serde(default)]
+    pub artefact_width: Option<u32>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -724,6 +737,8 @@ pub struct QueuedPrompt {
     pub text: String,
     /// The images and files to send with the prompt.
     pub attachments: Vec<Attachment>,
+    /// The agent has it, and takes it into the turn that runs at its next step.
+    pub goes_in: bool,
     pub created_at: i64,
     pub change: i64,
     pub extra: Map<String, Value>,

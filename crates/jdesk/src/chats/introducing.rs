@@ -20,12 +20,18 @@ enum State {
     Needed,
     /// It went out with a prompt that the agent has not taken yet.
     Sent,
+    /// It went with a message for the turn that runs. The agent says things of that turn before it takes the message.
+    SentIntoTurn,
     Done,
 }
 
 /// What `segment.introduction` holds for a session that has this text.
 pub fn hash_of(introduction: &str) -> String {
     hexadecimal(&Sha256::digest(introduction))
+}
+
+pub fn is_command(prompt: &str) -> bool {
+    prompt.trim_start().starts_with('/')
 }
 
 impl Introducing {
@@ -50,11 +56,33 @@ impl Introducing {
     /// The block that goes in front of this prompt. `None` when the session needs none.
     pub fn block_for(&mut self, prompt: &str) -> Option<String> {
         // Agents look for a command of their own only at the start of the first block.
-        if self.state == State::Done || prompt.trim_start().starts_with('/') {
+        if self.state == State::Done || is_command(prompt) {
             return None;
         }
         self.state = State::Sent;
         Some(late_introduction(&self.text))
+    }
+
+    /// The block that goes in front of a message for the turn that runs. A block that went with the turn's own prompt is
+    /// enough.
+    pub fn block_for_turn(&mut self) -> Option<String> {
+        if self.state != State::Needed {
+            return None;
+        }
+        self.state = State::SentIntoTurn;
+        Some(late_introduction(&self.text))
+    }
+
+    /// Takes note of what became of a message for the turn. Gives true when the agent has the text now.
+    pub fn note_message(&mut self, was_taken: bool) -> bool {
+        if self.state != State::SentIntoTurn {
+            return false;
+        }
+        self.state = match was_taken {
+            true => State::Done,
+            false => State::Needed,
+        };
+        was_taken
     }
 
     /// Gives true once, when the event shows that the agent has taken the prompt with the text.

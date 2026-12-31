@@ -11,7 +11,7 @@ import { handOver, holdText, previewHandover } from "./handover.ts";
 import { FakeOutside } from "./outside.ts";
 import type { FakeRecord } from "./record.ts";
 import { findText } from "./search.ts";
-import { listServerImages, listServers, readChatServers, removeServer, saveServer, setServerImage } from "./servers.ts";
+import { findServers, listServerImages, listServers, readChatServers, removeServer, saveServer, setServerImage, shareServer } from "./servers.ts";
 import { backUp, backupAccess, readBackground, readSettings, saveSettings, setBackupFolder, turnBackground } from "./settings.ts";
 import { agentSetups } from "./setup.ts";
 import type { FakeTurns } from "./turns.ts";
@@ -28,6 +28,8 @@ type PartMethod =
   | "outside.read"
   | "outside.follow"
   | "outside.fork"
+  | "outside.holder"
+  | "outside.close"
   | "outside.archive"
   | "chat.prompt"
   | "chat.rename"
@@ -46,6 +48,8 @@ type PartMethod =
   | "servers.list"
   | "servers.save"
   | "servers.remove"
+  | "servers.found"
+  | "servers.share"
   | "servers.images"
   | "servers.setImage"
   | "settings.get"
@@ -279,9 +283,9 @@ function partMethods(record: FakeRecord, turns: FakeTurns, news: News): Handlers
       summaries.updateProject(projectID);
       return done;
     },
-    "chat.prompt": ({ chat_id: chatID, prompt_id: promptID, text, attachments }) => {
-      outside.goOn(chatID);
-      turns.submit(chatID, { promptID, text, attachments: checkAttachments(attachments) });
+    "chat.prompt": ({ chat_id: chatID, prompt_id: promptID, text, attachments, into_turn: intoTurn }) => {
+      outside.goOn(chatID, text);
+      turns.submit(chatID, { promptID, text, attachments: checkAttachments(attachments), intoTurn });
       return done;
     },
     "outside.refresh": () => outside.refresh(),
@@ -292,6 +296,11 @@ function partMethods(record: FakeRecord, turns: FakeTurns, news: News): Handlers
     },
     "outside.archive": ({ id }) => {
       outside.archive(id);
+      return done;
+    },
+    "outside.holder": ({ chat_id: chatID }) => ({ closable: outside.findHolder(chatID) }),
+    "outside.close": async ({ chat_id: chatID }) => {
+      await outside.closeHolder(chatID);
       return done;
     },
     "outside.fork": async ({ chat_id: chatID }) => {
@@ -308,6 +317,12 @@ function partMethods(record: FakeRecord, turns: FakeTurns, news: News): Handlers
     },
     "servers.remove": ({ server_id: serverID }) => {
       removeServer(serverID);
+      news.settingsChanged();
+      return done;
+    },
+    "servers.found": () => ({ servers: findServers() }),
+    "servers.share": ({ server, agent, is_on: isOn }) => {
+      shareServer(server, agent, isOn);
       news.settingsChanged();
       return done;
     },

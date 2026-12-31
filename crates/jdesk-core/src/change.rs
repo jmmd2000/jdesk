@@ -8,6 +8,7 @@ use serde_json::{Map, Value, json};
 
 use crate::agent::Account;
 use crate::line::LinePlace;
+use crate::mcp_use::ServerCall;
 use crate::options::{ChosenOptions, SessionOptions, SlashCommand};
 use crate::quota::MeterNews;
 use crate::record::{CancelStep, Patch, Role, Table, TurnKind, TurnStatus};
@@ -73,6 +74,15 @@ pub enum Change {
         answer: Answer,
     },
     PromptRemoved {
+        prompt_id: String,
+    },
+    /// Whether the agent has a waiting prompt for the turn that runs.
+    PromptGoesIn {
+        prompt_id: String,
+        goes_in: bool,
+    },
+    /// The agent has taken the prompt into the turn, so it leaves the queue and stands in the thread.
+    PromptWentIn {
         prompt_id: String,
     },
     LastError(Option<String>),
@@ -212,6 +222,9 @@ impl RequestKind {
     }
 }
 
+/// The field in an approval's `extra` that says who allowed it, when that was not the user.
+pub const ALLOWED_BY: &str = "allowed_by";
+
 /// Something the agent asks and waits for.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct NewRequest {
@@ -223,11 +236,23 @@ pub struct NewRequest {
     pub agent_tool_id: Option<String>,
     /// What the request says about that tool call. The agent may not have sent the call before.
     pub tool_call: Option<ToolCallChange>,
+    /// The tool of an MCP server that the call is to, when the request itself says so.
+    pub server_call: Option<ServerCall>,
     /// The text of a question. An approval has none.
     pub message: Option<String>,
     /// The choices of an approval, or the form of a question.
     pub options: Value,
     pub extra: Map<String, Value>,
+}
+
+impl NewRequest {
+    /// The option that allows this one call and no later one.
+    pub fn allow_once(&self) -> Option<Answer> {
+        let options = self.options.as_array()?;
+        let option = options.iter().find(|one| one["kind"] == "allow_once")?;
+        let option_id = option["optionId"].as_str()?.to_string();
+        Some(Answer::Chosen { option_id })
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

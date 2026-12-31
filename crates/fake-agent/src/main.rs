@@ -22,7 +22,7 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
-use crate::script::{Script, Session, Step};
+use crate::script::{Messages, Script, Session, Step};
 
 const SCRIPT_FILE: &str = "fake-agent.json";
 const INVALID_REQUEST: i64 = -32600;
@@ -81,6 +81,9 @@ struct Agent {
 #[derive(Default)]
 struct Heard {
     is_cancelled: bool,
+    is_prompted: bool,
+    /// How many messages the turn has been given that no step has waited for.
+    messages: usize,
     /// The answers to the agent's own requests, by ID.
     answers: HashMap<String, Value>,
     last_request: u64,
@@ -131,7 +134,10 @@ impl Agent {
                     "protocolVersion": 1,
                     "agentInfo": { "name": "fake-agent", "version": env!("CARGO_PKG_VERSION") },
                     "agentCapabilities": {},
-                    "_meta": { "sessionRead": { "supported": self.reads_sessions() } },
+                    "_meta": {
+                        "sessionRead": { "supported": self.reads_sessions() },
+                        "steering": { "supported": self.script.messages.is_some() },
+                    },
                 }),
             ),
             "auth/status" => match &self.script.sign_in {
@@ -183,6 +189,7 @@ impl Agent {
             "session/list" if self.script.sessions.is_some() => self.list_sessions(id, params),
             "_session/read" if self.reads_sessions() => self.read_session(id, params),
             "session/load" if self.script.sessions.is_some() => self.load_session(id, params),
+            "session/options" if self.script.sessions.is_some() => self.tell_options(id, params),
             "session/fork" if self.script.sessions.is_some() => self.fork_session(id, params),
             "session/close" => reply(id, &json!({})),
             "quota/status" => match &self.script.quota {
@@ -190,8 +197,27 @@ impl Agent {
                 None => refuse(id, METHOD_NOT_FOUND, "Method not found"),
             },
             "session/cancel" => self.heard(|heard| heard.is_cancelled = true),
+            "_session/steering" => self.take_message(id, params),
             "session/prompt" => self.start_prompt(id.clone(), params),
             _ => refuse(id, METHOD_NOT_FOUND, "Method not found"),
+        }
+    }
+
+    fn take_message(&self, id: &Value, params: &Value) {
+        note_prompts(params);
+        let mut is_prompted = false;
+        self.heard(|heard| is_prompted = heard.is_prompted);
+        if self.script.messages != Some(Messages::Taken) {
+            reply(id, &json!({ "outcome": "failed" }));
+        } else if !is_prompted {
+            reply(
+                id,
+                &json!({ "outcome": "promptRequired", "reason": "noRunningTurn" }),
+            );
+        } else {
+            self.note_asked(params);
+            reply(id, &json!({ "outcome": "injected" }));
+            self.heard(|heard| heard.messages += 1);
         }
     }
 
@@ -331,6 +357,25 @@ impl Agent {
         reply(id, &json!({ "cursorId": cursor }));
     }
 
+    /// Tells what the last reply of a session ran on, without opening the session.
+    fn tell_options(&self, id: &Value, params: &Value) {
+        let Some(session) = self.find_session(id, params) else {
+            return;
+        };
+        let mut told = self.options();
+        for option in told["configOptions"].as_array_mut().into_iter().flatten() {
+            let value = match option["id"].as_str() {
+                Some("model") => &session.model,
+                Some("reasoning_effort") => &session.effort,
+                _ => continue,
+            };
+            if let Some(value) = value {
+                option["currentValue"] = json!(value);
+            }
+        }
+        reply(id, &told);
+    }
+
     fn load_session(&self, id: &Value, params: &Value) {
         if let Some(session) = self.find_session(id, params) {
             for update in &session.updates {
@@ -441,7 +486,10 @@ impl Agent {
             refuse(&id, -32602, "The script has no such prompt");
             return;
         };
-        self.heard(|heard| heard.is_cancelled = false);
+        self.heard(|heard| {
+            heard.is_cancelled = false;
+            heard.is_prompted = true;
+        });
         let steps = self.with_message_ids(steps);
         let agent = Arc::clone(self);
         let (session_id, prompt) = (params["sessionId"].clone(), params["prompt"].clone());
@@ -482,8 +530,15 @@ impl Agent {
             Step::WriteArtefact { path, text } => write_artefact(path, text),
             Step::Wait(milliseconds) => thread::sleep(Duration::from_millis(*milliseconds)),
             Step::WaitForCancel => self.wait_for(|heard| heard.is_cancelled.then_some(())),
+            Step::WaitForMessage => self.wait_for(|heard| {
+                heard.messages = heard.messages.checked_sub(1)?;
+                Some(())
+            }),
             Step::LeaveRunning(seconds) => leave_running(*seconds),
-            Step::End(result) => reply(prompt_id, result),
+            Step::End(result) => {
+                self.heard(|heard| heard.is_prompted = false);
+                reply(prompt_id, result);
+            }
             Step::Fail(error) => {
                 send(&json!({ "jsonrpc": "2.0", "id": prompt_id, "error": error }));
             }

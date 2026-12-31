@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::record::Table;
 
@@ -38,10 +38,21 @@ impl RawLine {
     }
 }
 
-/// The method of each request sent to the agent that has no reply yet. A reply names only the request's ID.
+/// The requests sent to the agent that have no reply yet, by ID. A reply names only the request's ID.
 #[derive(Debug, Default)]
 pub struct SentRequests {
-    methods: HashMap<String, String>,
+    requests: HashMap<String, SentRequest>,
+}
+
+#[derive(Debug)]
+struct SentRequest {
+    method: String,
+    prompt_id: Option<String>,
+}
+
+/// Names the prompt that a request carries, so that its reply can be told from others, also in a trace.
+pub fn name_prompt(params: &mut Value, prompt_id: &str) {
+    params["_meta"]["jdesk"] = json!({ "promptId": prompt_id });
 }
 
 impl SentRequests {
@@ -49,7 +60,12 @@ impl SentRequests {
     pub fn note_sent(&mut self, text: &str) {
         let message: Value = serde_json::from_str(text).unwrap_or(Value::Null);
         if let (Some(id), Some(method)) = (message.get("id"), message["method"].as_str()) {
-            self.methods.insert(id.to_string(), method.to_string());
+            let prompt_id = message["params"]["_meta"]["jdesk"]["promptId"].as_str();
+            let request = SentRequest {
+                method: method.to_string(),
+                prompt_id: prompt_id.map(str::to_string),
+            };
+            self.requests.insert(id.to_string(), request);
         }
     }
 
@@ -58,11 +74,17 @@ impl SentRequests {
         if line.message.get("method").is_none()
             && let Some(id) = line.message.get("id")
         {
-            self.methods.remove(&id.to_string());
+            self.requests.remove(&id.to_string());
         }
     }
 
     pub fn method(&self, id: &Value) -> Option<&str> {
-        self.methods.get(&id.to_string()).map(String::as_str)
+        let request = self.requests.get(&id.to_string())?;
+        Some(&request.method)
+    }
+
+    /// The prompt that `name_prompt` named in the request.
+    pub fn prompt_id(&self, id: &Value) -> Option<&str> {
+        self.requests.get(&id.to_string())?.prompt_id.as_deref()
     }
 }

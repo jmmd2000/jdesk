@@ -1,7 +1,7 @@
 <script lang="ts">
-  import { MediaQuery } from "svelte/reactivity";
   import TurnStatus from "$lib/chat/TurnStatus.svelte";
   import type { Agent } from "$lib/messages/rows";
+  import { stillness } from "$lib/preferences.svelte";
   import { themeChoice } from "$lib/theme.svelte";
   import { agentEffect } from "./agentEffect";
   import { loadingChoice, type LoadingStyle } from "./loadingChoice.svelte";
@@ -37,7 +37,6 @@
   // svelte-ignore state_referenced_locally
   const run = startRun(id, performance.now(), () => loadingChoice.next());
   const style = effects[run.style];
-  const isStill = new MediaQuery("prefers-reduced-motion: reduce");
 
   let stage: HTMLElement;
   let canvas: HTMLCanvasElement;
@@ -112,7 +111,7 @@
   function drawFrame(scene: Scene, now: number): boolean {
     const waited = now - run.startedAt;
     if (isReady && arrivedAt === null) {
-      if (waited < quietTime || isStill.current) return true;
+      if (waited < quietTime || stillness.isStill) return true;
       arrivedAt = now;
       words = content ? readWords(stage, content) : [];
       scene.words = words;
@@ -121,7 +120,7 @@
     const arrived = arrivedAt === null ? null : now - arrivedAt;
     if (arrived !== null && arrived > style.length) return true;
     scene.picture.clear();
-    const reveal = style.draw(scene, { shown: isStill.current ? stillMoment : waited - quietTime, arrived });
+    const reveal = style.draw(scene, { shown: stillness.isStill ? stillMoment : waited - quietTime, arrived });
     scene.picture.show();
     showContent(reveal);
     return false;

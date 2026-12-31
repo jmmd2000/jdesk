@@ -6,8 +6,9 @@ use std::time::Duration;
 
 use agent_client_protocol::v1::ConnectionTo;
 use agent_client_protocol::{Agent, Error, UntypedMessage};
-use jdesk_core::agent::ModeSetting;
+use jdesk_core::agent::{Agent as AgentRules, ModeSetting};
 use jdesk_core::change::{Answer, RequestKind};
+use jdesk_core::line::name_prompt;
 use jdesk_core::options::{OptionKind, option_id};
 use serde_json::{Value, json};
 use tokio::sync::oneshot;
@@ -24,6 +25,8 @@ pub struct Connection {
     pub(super) answers: Arc<Answers>,
     /// The agent's own ID of the session's model and effort options.
     pub(super) option_ids: HashMap<OptionKind, String>,
+    /// Whether the agent takes a message into a turn that runs.
+    pub(super) takes_messages: bool,
     /// The agent's own process.
     pub(super) process_id: Option<u32>,
     /// The connection stays open until this is dropped.
@@ -46,6 +49,26 @@ impl Connection {
             "prompt": content,
         });
         let request = UntypedMessage::new("session/prompt", params)?;
+        self.client.send_request(request).detach();
+        Ok(())
+    }
+
+    pub fn takes_messages(&self) -> bool {
+        self.takes_messages
+    }
+
+    /// Hands a prompt to the turn that runs. The answer comes as an event.
+    pub fn send_into_turn(
+        &self,
+        agent: &dyn AgentRules,
+        prompt_id: &str,
+        content: Vec<Value>,
+    ) -> Result<(), Error> {
+        let (method, mut params) = agent
+            .turn_message(&self.session_id, content)
+            .ok_or_else(Error::method_not_found)?;
+        name_prompt(&mut params, prompt_id);
+        let request = UntypedMessage::new(method, params)?;
         self.client.send_request(request).detach();
         Ok(())
     }

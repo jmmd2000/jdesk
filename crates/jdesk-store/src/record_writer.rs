@@ -405,6 +405,15 @@ fn asleep_patches(database: &Database) -> Result<Vec<Patch>, StoreError> {
         }
         patches.push(patch(Table::Chat, id, fields));
     }
+    let handed_over = database
+        .connection
+        .prepare("SELECT id FROM queued_prompt WHERE goes_in")?
+        .query_map([], |row| row.get(0))?
+        .collect::<Result<Vec<String>, rusqlite::Error>>()?;
+    for id in handed_over {
+        let fields = Map::from_iter([("goes_in".to_string(), json!(false))]);
+        patches.push(patch(Table::QueuedPrompt, id, fields));
+    }
     Ok(patches)
 }
 
@@ -855,6 +864,9 @@ mod tests {
                 stall: Duration::from_secs(300),
                 long_running: Duration::from_secs(900),
                 agent_marks_late_turn_end: false,
+                allows_own_wait: false,
+                takes_messages: false,
+                keeps_messages_for_requests: false,
             };
             let Ok(step) = step(&self.state, event, self.now, &limits) else {
                 return;
@@ -914,6 +926,7 @@ mod tests {
             self.store.database.write(&[prompt]).unwrap();
             self.take(Event::PromptSubmitted {
                 prompt_id: prompt_id.to_string(),
+                into_turn: false,
             });
         }
     }

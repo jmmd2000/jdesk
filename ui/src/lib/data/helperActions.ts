@@ -6,6 +6,7 @@ import type {
   ChatServers,
   FolderFiles,
   FolderInspection,
+  FoundServer,
   FoundText,
   HandoverPreview,
   McpServer,
@@ -114,6 +115,17 @@ export class HelperActions {
     await this.client.request("servers.remove", { server_id: serverID });
   }
 
+  /** The servers in the agents' own configs. */
+  async findServers(): Promise<FoundServer[]> {
+    const reply = await this.client.request("servers.found", {});
+    return reply.servers;
+  }
+
+  /** Switches a server that `agent` has on or off for every agent. */
+  async shareServer(server: string, agent: Agent, isOn: boolean): Promise<void> {
+    await this.client.request("servers.share", { server, agent, is_on: isOn });
+  }
+
   async listServerImages(): Promise<ServerImage[]> {
     const reply = await this.client.request("servers.images", {});
     return reply.images;
@@ -130,7 +142,8 @@ export class HelperActions {
     return reply.chat_id;
   }
 
-  async sendPrompt(chatID: string, message: SentMessage): Promise<void> {
+  /** With `into_turn` it goes into the turn that runs, if the agent takes it. */
+  async sendPrompt(chatID: string, message: SentMessage & { into_turn: boolean }): Promise<void> {
     await this.client.request("chat.prompt", { chat_id: chatID, ...message });
   }
 
@@ -224,6 +237,17 @@ export class HelperActions {
   /** Continues a chat from outside in a copy that jdesk runs. */
   async forkOutside(chatID: string): Promise<void> {
     await this.client.request("outside.fork", { chat_id: chatID });
+  }
+
+  /** Names the program that has the chat's session open, when it can be closed from here. */
+  async findHolder(chatID: string): Promise<string | null> {
+    const reply = await this.client.request("outside.holder", { chat_id: chatID });
+    return reply.closable;
+  }
+
+  /** Closes the program that `findHolder` named, so that the chat can go on here. */
+  async closeHolder(chatID: string, holder: string): Promise<void> {
+    await this.client.request("outside.close", { chat_id: chatID, holder });
   }
 
   /** Archives a session from outside that is not a chat yet. It becomes one. */

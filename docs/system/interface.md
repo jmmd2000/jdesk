@@ -11,36 +11,36 @@ It works with the helper, and shows only what that helper has. See [Parts the he
 
 ## Folders
 
-| Folder in `ui/src` | Holds                                                                                                                                                                                                                                                                                        | Rule                       |
-| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- |
-| `lib/generated`    | The API's types, written by `pnpm types`                                                                                                                                                                                                                                                     | Never edited by hand       |
-| `lib/messages`     | A Zod schema for each message and row the helper sends                                                                                                                                                                                                                                       | The only place they are    |
-| `lib/data`         | The connection, the row store and what keeps them in step                                                                                                                                                                                                                                    | No Svelte                  |
-| `lib/chats`        | The entries of the chat list, groups, the thread, where a message is in it, the lanes, the sections of a summary, the queue, models, suggestions, attachments, approvals, question forms, times, and the Markdown cleaner                                                                    | Plain functions, no Svelte |
-| `lib/components`   | Buttons, badges, icons, menus, notices and the chip of an attached file                                                                                                                                                                                                                      | Know nothing about chats   |
-| `lib/shell`        | The docks, the rules of the layout, the top bar, the chat list panel and the not-connected screen                                                                                                                                                                                            |                            |
-| `lib/usage`        | The Usage panel and what it reads from a plan's figures                                                                                                                                                                                                                                      |                            |
-| `lib/mcp`          | The MCP panel                                                                                                                                                                                                                                                                                |
-| `lib/changes`      | The Changes panel, the full view and the reader of diffs                                                                                                                                                                                                                                     |                            |
-| `lib/artefacts`    | The Artefacts panel, the pane that shows one, its versions, the frame for HTML and the gallery                                                                                                                                                                                               |                            |
-| `lib/agents`       | The row of an agent with what it lacks, and the notice of a new chat                                                                                                                                                                                                                         |
-| `lib/chat`         | The chat view and what it draws                                                                                                                                                                                                                                                              |                            |
-| `lib/composer`     | The message box, its pickers and lists, and the messages that wait                                                                                                                                                                                                                           |                            |
-| `lib/requests`     | The cards for an approval and a question                                                                                                                                                                                                                                                     |                            |
-| `lib/subagents`    | The Subagents panel, the lanes in the thread and the view of answers side by side                                                                                                                                                                                                            |                            |
-| `lib/summaries`    | The Summary panel and the summary of a new chat                                                                                                                                                                                                                                              |                            |
-| `lib/handover`     | The preview of a handover                                                                                                                                                                                                                                                                    |                            |
-| `lib/loading`      | What shows while a chat loads                                                                                                                                                                                                                                                                |                            |
-| `lib/newChat`      | The new chat screen and its folder picker                                                                                                                                                                                                                                                    |                            |
-| `lib/trust`        | The question about a folder that would run something                                                                                                                                                                                                                                         |                            |
-| `lib/desk`         | The Desk                                                                                                                                                                                                                                                                                     |                            |
-| `lib/outside`      | What a chat from outside jdesk shows beside its thread, and the screen that opens one                                                                                                                                                                                                        |                            |
-| `lib/archive`      | The archive, a chat's menu and the question before a chat is deleted                                                                                                                                                                                                                         |                            |
-| `lib/search`       | The search page                                                                                                                                                                                                                                                                              |                            |
-| `lib/setUp`        | The set-up check                                                                                                                                                                                                                                                                             |                            |
-| `lib/styles`       | Colours, sizes and base styles                                                                                                                                                                                                                                                               |                            |
-| `lib/settings`     | The Settings page, and the draft of an MCP server                                                                                                                                                                                                                                            |
-| `routes`           | `/` and `/desk` for the Desk, `/new` for a new chat, `/artefacts` for the gallery, `/archive`, `/set-up`, `/settings`, `/outside/[id]` for a session that is not a chat yet, `/chat/[id]` for a chat, `/chat/[id]/changes` for its changes and `/chat/[id]/answers` for answers side by side |                            |
+| Folder in `ui/src` | Holds                                                                                                                                                                                                                                                                             | Rule                       |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- |
+| `lib/generated`    | The API's types, written by `pnpm types`                                                                                                                                                                                                                                          | Never edited by hand       |
+| `lib/messages`     | A Zod schema for each message and row the helper sends                                                                                                                                                                                                                            | The only place they are    |
+| `lib/data`         | The connection, the row store and what keeps them in step                                                                                                                                                                                                                         | No Svelte                  |
+| `lib/chats`        | The entries of the chat list, groups, the thread, where a message is in it, the lanes, the sections of a summary, the queue, models, suggestions, attachments, approvals, question forms, times, and the Markdown cleaner                                                         | Plain functions, no Svelte |
+| `lib/components`   | Buttons, badges, icons, menus, notices and the chip of an attached file                                                                                                                                                                                                           | Know nothing about chats   |
+| `lib/shell`        | The docks, the rules of the layout, the top bar, the chat list panel and the not-connected screen                                                                                                                                                                                 |                            |
+| `lib/usage`        | The Usage panel and what it reads from a plan's figures                                                                                                                                                                                                                           |                            |
+| `lib/agents`       | The row of an agent with what it lacks, and the notice of a new chat                                                                                                                                                                                                              |
+| `lib/mcp`          | The MCP panel                                                                                                                                                                                                                                                                     |
+| `lib/changes`      | The Changes panel, the full view and the reader of diffs                                                                                                                                                                                                                          |                            |
+| `lib/artefacts`    | The Artefacts panel, the card in the thread, the pane that shows one, the frame for HTML, the small pictures and the gallery                                                                                                                                                      |                            |
+| `lib/chat`         | The chat view and what it draws                                                                                                                                                                                                                                                   |                            |
+| `lib/composer`     | The message box, its pickers and lists, and the messages that wait                                                                                                                                                                                                                |                            |
+| `lib/requests`     | The cards for an approval and a question                                                                                                                                                                                                                                          |                            |
+| `lib/subagents`    | The Subagents panel, the lanes in the thread and the view of answers side by side                                                                                                                                                                                                 |                            |
+| `lib/summaries`    | The Summary panel and the summary of a new chat                                                                                                                                                                                                                                   |                            |
+| `lib/handover`     | The preview of a handover                                                                                                                                                                                                                                                         |                            |
+| `lib/loading`      | What shows while a chat loads                                                                                                                                                                                                                                                     |                            |
+| `lib/newChat`      | The new chat screen and its folder picker                                                                                                                                                                                                                                         |                            |
+| `lib/trust`        | The question about a folder that would run something                                                                                                                                                                                                                              |                            |
+| `lib/desk`         | The Desk                                                                                                                                                                                                                                                                          |                            |
+| `lib/outside`      | What a chat from outside jdesk shows beside its thread, and the screen that opens one                                                                                                                                                                                             |                            |
+| `lib/archive`      | The archive, a chat's menu and the question before a chat is deleted                                                                                                                                                                                                              |                            |
+| `lib/search`       | The search page                                                                                                                                                                                                                                                                   |                            |
+| `lib/setUp`        | The set-up check                                                                                                                                                                                                                                                                  |                            |
+| `lib/styles`       | Colours, sizes and base styles                                                                                                                                                                                                                                                    |                            |
+| `lib/settings`     | The Settings page, and the draft of an MCP server                                                                                                                                                                                                                                 |
+| `routes`           | `/` and `/desk` for the Desk, `/new` for a new chat, `/artefacts` for the gallery, `/archive`, `/settings`, `/outside/[id]` for a session that is not a chat yet, `/chat/[id]` for a chat, `/chat/[id]/changes` for its changes and `/chat/[id]/answers` for answers side by side |                            |
 
 ```mermaid
 flowchart LR
@@ -68,19 +68,21 @@ flowchart LR
 
 The reply to `hello` names every method that the helper answers. `lib/data/features.ts` ties each part of the interface to one method. `helper.offers` tells whether the helper has it.
 
-| Part      | Method                 | Without it                                                       |
-| --------- | ---------------------- | ---------------------------------------------------------------- |
-| Archive   | `chat.archive`         | No link, and no menu in a chat                                   |
-| Handover  | `chat.previewHandover` | The model picker of a chat lists only its own agent              |
-| MCP       | `chat.servers`         | No MCP panel                                                     |
-| Summaries | `summary.write`        | No Summary panel                                                 |
-| Images    | `servers.setImage`     | A server has its mark, and Settings has no "Choose image"        |
-| Outside   | `outside.refresh`      | No refresh button                                                |
-| Search    | `search.find`          | The search page finds chats and artefacts, and no messages       |
-| Set-up    | `setup.get`            | No link                                                          |
-| Subagents | `chat.subagents`       | No Subagents panel. The lanes in the thread come with the thread |
+| Part                  | Method                 | Without it                                                       |
+| --------------------- | ---------------------- | ---------------------------------------------------------------- |
+| Archive               | `chat.archive`         | No link, and no menu in a chat                                   |
+| Handover              | `chat.previewHandover` | The model picker of a chat lists only its own agent              |
+| MCP                   | `chat.servers`         | No MCP panel                                                     |
+| Summaries             | `summary.write`        | No Summary panel                                                 |
+| Images                | `servers.setImage`     | A server has its mark, and Settings has no "Choose image"        |
+| Servers of the agents | `servers.share`        | Settings has jdesk's own servers only                            |
+| Outside               | `outside.refresh`      | No refresh button                                                |
+| Search                | `search.find`          | The search page finds chats and artefacts, and no messages       |
+| Set-up                | `setup.get`            | No section                                                       |
+| Background            | `background.get`       | Settings has no switch for it                                    |
+| Subagents             | `chat.subagents`       | No Subagents panel. The lanes in the thread come with the thread |
 
-The helper that comes with this interface has them all. With another one, the addresses `/archive`, `/set-up` and `/outside/[id]` say "Not available yet". A panel that is left out keeps its place in the layout.
+The helper that comes with this interface has them all. With another one, the addresses `/archive` and `/outside/[id]` say "Not available yet". A panel that is left out keeps its place in the layout.
 
 ## Connection
 
@@ -144,7 +146,7 @@ Each message is checked with its schema. A message or a row that fails is report
 - A turn that is running with no call in progress ends with "Working" and its time. One that failed, was cancelled or was cut short says so.
 - What a subagent wrote and did is in its [lane](#subagents), where the call that started it was.
 - A turn of the kind `summary`, from an older version, shows what the agent wrote and not what it was asked.
-- An artefact that the turn made or changed has a line at the end of the turn, at the last version of that turn.
+- An artefact that the turn made or changed has a card at the end of the turn, at the last version of that turn.
 - An approval or a question that waits is a card at the end of its turn. The call it is for is not drawn beside it.
 - Once answered, it is one line. The message that an answer was sent as is not drawn beside it. When the turn ends, the line of an approval that was allowed goes, because its call is with the others. A denied one stays.
 
@@ -185,7 +187,7 @@ stateDiagram-v2
 
 - `chat.is_shared` is true in the state Shared, and `chat.source` is the source of the chat's newest segment.
 - While a shared chat is on screen, `outside.follow` names it, and the helper sends what another program adds. Null stops it. After a lost connection it is sent again.
-- A message that is refused with `open_elsewhere` stays in the box. A notice over it says "Open in another program", with "Try again" and "Continue in a copy". The same notice shows for waiting messages that are held as `open_elsewhere`.
+- A message that is refused with `open_elsewhere` stays in the box. A notice over it says "Open in another program", with "Try again" and "Continue in a copy". When the other program does nothing and can be closed, the main button is "Use it here". It closes that program and sends the message. The notice asks for that when it appears, after each try and every five seconds. The same notice shows for waiting messages that are held as `open_elsewhere`.
 - An agent whose sessions can only be loaded, and not followed, has `updated_after_load` on its session. When `updated_at` is later, a line under the top bar offers "Bring it in". The new copy is a new segment, and the old one is hidden.
 - Its history has no times, so its tool calls show none.
 - When `read_short` is true on a segment, the chat says that its history starts part-way.
@@ -228,24 +230,27 @@ A message leads to `/chat/[id]?message=<id>&position=<number>`. The chat loads o
 
 ## Set-up check
 
-`/set-up` shows what each agent works with: its instructions file, its push guard, its skills and its MCP servers. It asks for `setup.get` when it opens and changes nothing.
+The section "Set-up" of the settings shows what each agent works with: its instructions file, its skills and its MCP servers. It asks for `setup.get` when the settings open and changes nothing. `/set-up` leads to it.
 
-- `findDifferences` lists what not every agent has. A push guard that no agent has is listed too.
+- `findDifferences` lists what not every agent has.
 - An MCP server comes from the agent's own config, or from jdesk when a chat starts. Either way the agent has it, so that is not a difference.
 - The screen has what every chat starts with. What a chat's folder adds is not in it.
 - When jdesk hands over a server with a token, the screen says that the agent may keep that token in its own files.
 
 ## Messages
 
-Enter sends and Shift+Enter starts a new line. On a touch screen Enter starts a new line. Escape leaves the box. In an empty box the up arrow brings back the last message that is loaded, to change and send as a new one. The down arrow empties the box again while that text is unchanged. The text and the files of a message box are kept while another screen is open, and lost with the page.
+Enter sends and Shift+Enter starts a new line. With "Send with" set to Ctrl Enter, Enter starts a new line too. On a touch screen Enter starts a new line. Escape leaves the box. In an empty box the up arrow brings back the last message that is loaded, to change and send as a new one. The down arrow empties the box again while that text is unchanged. The text and the files of a message box are kept while another screen is open, and lost with the page.
 
 Each message has an ID, a UUID made in the interface. It goes as `prompt_id` with `chat.prompt` and `chat.start`, and is the same when the message is sent again. A message that was changed, or that is sent after one that arrived, gets a new one. For a new chat only what was typed and picked counts, because the defaults can change between two tries. The helper leaves out a repeat: `chat.prompt` answers as it did before, and `chat.start` answers with the chat that the first try started. When the connection is lost before the answer, the box keeps the message and says that it may not have been sent.
 
-The helper holds the queue. A message sent while a turn runs waits there and shows over the box.
+The helper holds the queue. A message sent while a turn runs shows over the box until it is in the thread. By the setting "While an agent works" it goes into the turn or waits for its end, and Alt+Enter does the other. The browser keeps the setting, in `lib/preferences.svelte.ts`. An agent that takes no message in a turn gets each one after it. [Chat states](chat-states.md#a-message-for-the-turn-that-runs) has the rules.
 
 ```mermaid
 stateDiagram-v2
-  [*] --> Waiting: sent while a turn runs
+  [*] --> GoesIn: sent into the turn
+  [*] --> Waiting: sent for after the turn
+  GoesIn --> Sent: the agent starts its next step
+  GoesIn --> Waiting: the agent didn't take it
   Waiting --> Sent: the turn ends well
   Waiting --> Held: the turn fails, is stopped or is cut short
   Held --> Sent: Send
@@ -397,14 +402,28 @@ sequenceDiagram
 
 ## Settings
 
-`/settings` has a section for each part, in this order: new chats, MCP servers, appearance, agents, alerts, chats, summaries, backups, shortcuts and the version. The helper keeps all of it for every window, except the theme and the loading state. A change is saved at once, and `settings_changed` has the other windows read it again.
+`/settings` has a section for each part, in this order: new chats, MCP servers, appearance, agents, alerts, chats, summaries, backups, set-up, shortcuts and the version. The helper keeps all of it for every window, except how the interface looks and what a key does. Those belong to the browser. A change is saved at once, and `settings_changed` has the other windows read it again.
 
 - **New chats:** a model with its effort level, and a mode by its shared name. An effort level belongs to a model, so it can be set only with one.
-- **MCP servers:** see [MCP servers](mcp-servers.md). A secret that is set shows as "Set", and an empty field keeps it. A command is written as one line, and a part with a space goes in quotes. `commandLine.ts` splits it. A server's form has its image, which is saved at once. "Agents' own servers" has those of the agents' own configs, from `setup.get`, for their images only. `serverImage.ts` makes the picture square.
+- **MCP servers:** see [MCP servers](mcp-servers.md). A secret that is set shows as "Set", and an empty field keeps it. A command is written as one line, and a part with a space goes in quotes. `commandLine.ts` splits it. A server's form has its image, which is saved at once. The servers in the agents' own configs are in the same list, each with the marks of its agents and an "Image" button. `serverRows.ts` joins them. "Use in every agent" hands one to [the agents that lack it](mcp-servers.md#servers-of-the-agents). `serverImage.ts` makes the picture square.
 - **Agents:** the version, and the name of the plan when it is known. An agent that is missing, too old or not signed in shows the command for it, and "Check" has the helper look again. One that is newer than the version jdesk was tested with names that version. One switch lets chats start [subagents in other agents](flows/cross-agent-subagents.md).
 - **Chats:** a limit that an environment variable sets can't be changed here, and names the variable. "Keep the PC awake" is a switch. "Keep jdesk running in the background" shows what Windows says, from `background.get`, and only in the installed copy. See [Operations](operations.md#running-in-the-background).
 - **Alerts:** a switch for each kind. See [Alerts](alerts.md).
-- **Appearance:** `theme.svelte.ts` keeps the theme in `localStorage` and sets `data-theme` on the root. A script in `app.html` does the same before the first paint. `loadingChoice.svelte.ts` keeps the [loading state](#the-loading-state) beside it.
+- **Appearance:** `theme.svelte.ts` keeps the theme in `localStorage` and sets `data-theme` on the root. A script in `app.html` does the same before the first paint. `loadingChoice.svelte.ts` keeps the [loading state](#the-loading-state) beside it. The other choices are each a `Preference` in `preferences.svelte.ts`, under a key of their own in `localStorage`:
+
+  | Key            | Choices                       | What reads it                                                                                |
+  | -------------- | ----------------------------- | -------------------------------------------------------------------------------------------- |
+  | `textSize`     | Small, Normal, Large, Largest | `--text-scale`, which every font size is multiplied with. The rows of the lists grow with it |
+  | `density`      | Comfortable, Compact          | `--row-tightening` for the rows of lists, and `--gap-turn`, `--gap-prompt` and `--gap-step`  |
+  | `codeLines`    | Scroll, Wrap                  | `--code-space` and `--code-break`, in code blocks and changes                                |
+  | `motion`       | System, Off                   | `base.css`, and `stillness` for what is drawn on a canvas. Off is the same as reduced motion |
+  | `clouds`       | On, off                       | `EmptyMain`                                                                                  |
+  | `thinking`     | Folded, Open                  | A thought, when it is drawn                                                                  |
+  | `sendKey`      | Enter, Ctrl Enter             | The message box                                                                              |
+  | `whileWorking` | Send now, Wait for the turn   | The message box                                                                              |
+
+  The first four are on the root as `data-text-size` and so on. The script in `app.html` puts them there too, before the first paint. The last three are in the section Chats. On a phone "Send with" is left out, because Enter starts a new line there.
+
 - **Summaries:** off hides the Summary panel and the card over a new chat. The helper then writes none and leaves them out of a handover. What was written stays. "Summary model" has every model of every agent, and the text of a chat goes to its vendor. "Automatic" has a chat summed up when it goes to sleep.
 - **Backups:** the daily backup can be turned off, and "Back up now" makes one all the same. The last one shows why it failed. "Change" opens a field for the folder. The helper checks it, and its reason shows when it refuses. The folder says when `JDESK_BACKUP` sets it, when it is on the same disk as the chats, and which other Windows accounts can open it. After a change the page says once where the old backups are.
 
@@ -480,16 +499,25 @@ A panel is one component that draws itself inside `Panel`. There are seven: Chat
 - A finger drags by the handle only, so the rest of a header still scrolls. Escape puts a dragged panel back.
 - A click on a panel's header folds and unfolds it, as its arrow does.
 - While a panel is dragged, every dock is open to take it.
-- The inner edge of a side dock changes its width: drag it, use the left and right keys on it, or double-click it to put the first width back. The helper keeps the width with the layout. An open artefact sets the width of its dock by itself.
+- The inner edge of a side dock or of an open artefact changes its width. See [Widths](#widths).
 - Space and a strong heading part the panels that are above each other. Those beside each other have a line between them.
 - The right and bottom docks close when they have no panel to show, and have no button in the top bar then. The left dock stays, because it holds the way to the Desk.
 - Subagents, Changes, Artefacts, Summary and MCP belong to the open chat. One with nothing to show is left out and keeps its place, and a page without a chat has none of them. `filledPanels` says which have something. A part that didn't load counts, because its panel has "Retry".
 - "Panels" lists what can be shown on the page. The summary is also in it while one can be written, and stays open until another chat is opened.
 - Under 1100 pixels the right dock lies under the main area.
 
+### Widths
+
+Drag the edge of a column beside the chat, use the left and right keys on it, or double-click it to put the first width back. The helper keeps the widths with the layout.
+
+- A column can be made as wide as the chat can give. The chat keeps at least 380 pixels.
+- `fitColumns` cuts the widths to a smaller window, and the layout keeps the ones it has. The column on the right gives way first, down to its least width, and then the left dock.
+- An open artefact starts with 54 % of the room beside the left dock.
+- A window with no room for the chat and the artefact shows the artefact over the chat.
+
 ### Order of the projects
 
-The chat list is grouped by project, by agent or by state, and the browser keeps the choice. A chat that was handed over stands with the agent it runs in now.
+The chat list is grouped by project, by agent or by state, and the browser keeps the choice. "Recent" is one list in the order of the last activity, with the project on the second line of each chat. A chat that was handed over stands with the agent it runs in now.
 
 With "Group by: Project", a section of the chat list is dragged into another place by its header. The header's menu has "Move up" and "Move down", for the keyboard and by touch. The order is `projects` in the layout.
 
@@ -563,12 +591,12 @@ sequenceDiagram
 
 An artefact is a file an agent makes to be looked at. The panel lists the open chat's, with the newest first. The gallery at `/artefacts` has those of every chat, by project.
 
-An open artefact is in the address of its chat, as `?artefact=<id>&version=<number>`. Without a version it shows the newest, also when a newer one is made. A line in the thread always names its version.
+An open artefact is in the address of its chat, as `?artefact=<id>&version=<number>`. Without a version it shows the newest, also when a newer one is made. A card in the thread always names its version.
 
-- The panel shows the open artefact in place of its list, and its dock gets wider. The other panels in that dock are folded to make room, except the chat list. This is not saved in the layout.
-- The small picture in the gallery or the panel grows into the open artefact, and the artefact shrinks back when it closes. `artefactMotion` gives both one name, and the browser's view transition does the rest. It waits for the page and not for the content. There is none with reduced motion.
+- `ArtefactColumn` shows it beside the chat at full height. The right dock makes room and comes back when the artefact closes. This is not saved in the layout. "Right dock", and a panel there that is shown from "Panels", close the artefact.
+- Its bar has the name, a menu of the versions, "Preview" and "Code" for a page and for Markdown, and a menu with "Scripts", "Open in tab" and "Copy code".
+- The small picture in the gallery, the panel or the thread grows into the open artefact, and the artefact shrinks back when it closes. `artefactMotion` gives the picture that was clicked and the open artefact one name, and the browser's view transition does the rest. It waits for the page and not for the content. There is none with reduced motion.
 - On a phone the artefact has a screen of its own.
-- An older version has a line over it that says so and leads to the newest.
 - The content is fetched when the artefact is opened.
 
 `chooseDisplay` decides how a version is shown:
@@ -594,13 +622,13 @@ sequenceDiagram
   API-->>Interface: an address that works once
   Interface->>Pages: the frame asks for the address
   Pages-->>Interface: the page, with its sandbox headers
-  Note over Interface: Allow scripts
+  Note over Interface: Scripts turned off or on
   Interface->>API: artefact.setScripts
   API-->>Interface: changed, with the artefact
   Interface->>API: artefact.open, for a new address
 ```
 
-Scripts are off until they are allowed for that artefact. The choice covers all its versions, and the pane says which it is.
+Scripts run until they are turned off for that artefact. The choice covers all its versions.
 
 | Layer                                                | Stops                                                                                                              |
 | ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
@@ -615,20 +643,28 @@ Scripts are off until they are allowed for that artefact. The choice covers all 
 
 `allow-same-origin` is never used, because a page that has it could read what the browser keeps for the second port.
 
-"Open in tab" asks for an address of its own, so loading that tab again shows nothing. In a browser without `Connection-Allowlist`, a page in its own tab can still reach an outside address by a link or by moving itself. The pane says so beside the button.
+"Open in tab" asks for an address of its own, so loading that tab again shows nothing. In a browser without `Connection-Allowlist`, a page in its own tab can still reach an outside address by a link or by moving itself.
 
-[Artefacts](artefacts.md#html-pages) has the full headers. `ui/tests/sandbox.e2e.ts` opens a hostile page with scripts off, with scripts on and in its own tab, and checks that nothing gets out.
+### Small pictures of pages
+
+`PagePicture` draws the page itself, 640 pixels wide and scaled down, in a frame of the same kind. The `sandbox` of that frame is empty, so no script runs in it, also when the scripts of the artefact are on. It takes no pointer and no keys.
+
+- Only a picture in view has a page, and no more than 6 at once. `livePictures` gives the next one its turn when one leaves.
+- A page over 1 MB has none, and a plain sheet stands in its place.
+
+[Artefacts](artefacts.md#html-pages) has the full headers. `ui/tests/sandbox.e2e.ts` opens a hostile page with scripts off, with scripts on, as a small picture and in its own tab, and checks that nothing gets out.
 
 ## Look
 
 - Colours are custom properties in `tokens.css`, each with a light and a dark value in `light-dark()`. The theme follows the system until another is picked in the [settings](#settings).
+- A font size, and a line height in pixels, is `calc(13px * var(--text-scale))`, so that the text size of the settings reaches it.
 - A colour stands for an agent. Each has one, such as `--agent-claude`. What belongs to one agent sets `--agent-colour` once, and its parts read that: the thread, the message box, the card and the badge of the agent that asks, and the bars of a plan. What belongs to no agent, such as the focus ring, has `--accent`, which has no hue.
 - The other colours say what something is: the blocks of a turn's work, added and removed lines, the marks of MCP servers, a warning, and `--nearly-full` for a bar.
 - Scrollbars are thin and in the colours of the theme, from `base.css`. The page inside an HTML artefact keeps its own.
 - Inter and Geist Mono come from Fontsource packages and are built into the app. Both have the SIL Open Font License, which allows bundling.
 - Icons are drawn in `Icon.svelte`. An agent is shown by the logo of its models: Claude, GPT or Gemini. The files are in `lib/assets/agents`, and the last two come from LobeHub Icons, under the MIT licence. The logos are trademarks of their owners.
 - The app's icons are drawn from `static/icon.svg` with `pnpm --filter jdesk-ui draw:icons`. It also draws the numbers for the window's taskbar icon, in `desktop/icons`.
-- `lib/dither` draws the clouds behind an empty main area, as dots of 3 pixels on a canvas at 24 frames a second. They drift. With reduced motion set on the PC they stand still. Their colour is the theme's `--dots`.
+- `lib/dither` draws the clouds behind an empty main area, as dots of 3 pixels on a canvas at 24 frames a second. They drift. With reduced motion set on the PC, or Motion off, they stand still. "Background clouds" turns them off. Their colour is the theme's `--dots`.
 - `lib/loading` draws a chat that loads, in the same dots. See [The loading state](#the-loading-state).
 
 ## Content policy
@@ -679,7 +715,7 @@ A new chat in `~/orchard` with Claude Code asks for trust first. One in `~/grana
 | "Sail pattern"                       | Its agent has a newer copy                                                                                                                                |
 | "Paint for the door", "Ladder rungs" | Archived                                                                                                                                                  |
 
-The made-up set-up has a skill, a server, a push guard and an instructions file that differ between the agents.
+The made-up set-up has a skill, a server and an instructions file that differ between the agents.
 
 ```bash
 pnpm fake-helper
@@ -702,13 +738,14 @@ It takes the token `fake` any number of times. [Operations](operations.md#develo
 - An effect is a function of the time, in `agentEffect.ts`, `tideEffect.ts` and `sandEffect.ts`. It draws one frame and gives how much of the messages shows.
 - `messageShapes` makes the made-up messages from the chat's ID, so a chat has the same ones every time.
 - `loadingRun.ts` keeps the wait while a session from outside becomes a chat, because the screen changes then. The animation goes on where it was.
-- With reduced motion set on the PC, one still frame shows and the messages appear at once.
+- With reduced motion set on the PC, or Motion off, one still frame shows and the messages appear at once.
 
 ## The work of an agent
 
 The tool calls between two texts are one line: a strip, the words for them, and the time from the first start to the last end. A click opens the list. `workStrip.ts` makes the strip.
 
-- Each call is a block. Its colour says what it did: read, edit, run, search or something else. The rows of the list have an icon in the same colour.
+- Each call is a block. Its colour says what it did: read, edit, run, search, write an artefact or something else. The rows of the list have an icon in the same colour.
+- An edit of a file in the chat's artefacts folder counts as "made an artefact" or "changed an artefact", and not as an edited file. `findArtefactWrites` finds them.
 - A slow call is wider, by the square root of its time, up to a limit. A call that runs is striped.
 - More than 24 calls join with their neighbours of the same kind.
 - A chat from outside has no times, so its blocks are all as wide.

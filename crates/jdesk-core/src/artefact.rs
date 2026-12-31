@@ -14,7 +14,7 @@ pub struct Artefact {
     /// The path from the chat's artefacts folder.
     pub path: String,
     pub kind: ArtefactKind,
-    /// Whether the user lets the scripts of an HTML artefact run, in every version of it.
+    /// Whether the scripts of an HTML artefact run, in every version of it. They do until the user turns them off.
     pub scripts_allowed: bool,
     pub created_at: i64,
     pub change: i64,

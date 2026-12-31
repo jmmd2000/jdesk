@@ -1,6 +1,6 @@
 import path from "node:path";
 import { expect, type Page } from "@playwright/test";
-import { watchProblems } from "../page";
+import { watchProblems, openFrame, setScripts } from "../page";
 import { expectIdle, startChat, test } from "./page";
 import { edits, ends, says, update, wait, writesArtefact, type Step } from "./script";
 
@@ -40,9 +40,9 @@ test("an artefact opens with its versions", async ({ page, helper }) => {
     .click();
   const artefact = page.getByRole("article", { name: "report.md" });
   await expect(artefact.getByRole("heading", { name: "Results" })).toBeVisible();
-  await artefact.getByRole("list", { name: "Versions" }).getByRole("link", { name: /^1 · / }).click();
+  await artefact.getByRole("button", { name: "Version 2" }).click();
+  await page.getByRole("menuitemradio", { name: "Version 1" }).click();
   await expect(artefact.getByText("A first draft.")).toBeVisible();
-  await expect(artefact.getByText("Older version: 1 of 2")).toBeVisible();
 
   await page.getByRole("link", { name: "Artefacts" }).click();
   await expect(page.locator("main").getByText("report.md")).toBeVisible();
@@ -53,25 +53,19 @@ const countingPage = `<!doctype html>
 <p id="count">0</p>
 <script>document.getElementById("count").textContent = "1";</script>`;
 
-test("a page runs its scripts only once they are allowed", async ({ page, helper, problems }) => {
+test("a page runs its scripts until they are turned off", async ({ page, helper }) => {
   const folder = helper.makeFolder("studio", { prompts: { "Draw the counter.": [writesArtefact("counter.html", countingPage), wait(1_500), ends()] } });
   await startChat(page, folder, "Draw the counter.");
   await page
     .getByRole("region", { name: "Artefacts" })
     .getByRole("link", { name: /counter\.html/ })
     .click();
-  const frame = page.frameLocator("iframe");
-  await expect(frame.getByRole("heading", { name: "Tide counter" })).toBeVisible();
-  await expect(frame.locator("#count")).toHaveText("0");
-  // The browser reports the script that it didn't run.
-  expect(problems.filter(problem => !problem.includes("counter") && !/Blocked script execution/.test(problem))).toEqual([]);
-  problems.length = 0;
-
-  await page.getByRole("button", { name: "Allow scripts" }).click();
-  await expect(frame.locator("#count")).toHaveText("1");
-  await page.getByRole("button", { name: "Turn off" }).click();
-  await expect(frame.locator("#count")).toHaveText("0");
-  problems.length = 0;
+  const count = openFrame(page).locator("#count");
+  await expect(count).toHaveText("1");
+  await setScripts(page, false);
+  await expect(count).toHaveText("0");
+  await setScripts(page, true);
+  await expect(count).toHaveText("1");
   await expectIdle(page);
 });
 

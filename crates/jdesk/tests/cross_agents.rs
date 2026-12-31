@@ -421,3 +421,92 @@ fn a_subagent_knows_its_artefacts_folder_and_its_files_show() {
     });
     desk.close();
 }
+
+/// A request to call a tool of an MCP server, in the shape that the agent gives it.
+fn asks_for(agent: &str, server: &str, tool: &str) -> Value {
+    let call = match agent {
+        "claude" => json!({
+            "title": format!("{server}: {tool}"), "name": format!("mcp__{server}__{tool}"),
+        }),
+        _ => json!({
+            "title": format!("MCP Tool {tool}"), "name": "call_mcp_tool",
+            "args": { "Arguments": {}, "ServerName": server, "ToolName": tool },
+        }),
+    };
+    let mut tool_call =
+        json!({ "toolCallId": format!("{server} {tool}"), "kind": "other", "status": "pending" });
+    let fields = tool_call.as_object_mut().unwrap();
+    fields.extend(call.as_object().unwrap().clone());
+    let options = json!([
+        { "optionId": "always", "name": "Always", "kind": "allow_always" },
+        { "optionId": "once", "name": "Yes", "kind": "allow_once" },
+    ]);
+    json!({ "ask": { "method": "session/request_permission", "params": { "toolCall": tool_call, "options": options } } })
+}
+
+fn answer_open_approval(desk: &mut Desk, id: &str) {
+    desk.wait_for_state(id, "approval");
+    let open = desk.listed("approval");
+    let open = open.iter().find(|one| one["chat_id"] == id).unwrap();
+    let params = json!({ "id": open["id"], "option_id": "once" });
+    desk.client.result("approval.answer", params);
+}
+
+#[test]
+fn the_wait_for_subagents_asks_nothing_of_the_user_and_every_other_tool_still_asks() {
+    let home = tempfile::tempdir().unwrap();
+    let mut desk = Desk::open_with(vec![("HOME", home.path().display().to_string())]);
+    for agent in ["claude", "antigravity"] {
+        let script = json!({ "prompts": {
+            "Wait": [asks_for(agent, "jdesk", "wait_for_subagents"), ends()],
+            "Start": [asks_for(agent, "jdesk", "start_subagent"), ends()],
+            "Similar": [asks_for(agent, "tides", "wait_for_subagents"), ends()],
+        }});
+        let id = desk.start_chat_with(agent, &script, "Wait");
+        desk.wait_until(|desk| desk.statuses(&id) == ["ended"]);
+        let said = last_answer(&mut desk, &id);
+        assert!(said.contains(r#""optionId":"once""#), "{said}");
+        for prompt in ["Start", "Similar"] {
+            desk.client
+                .result("chat.prompt", json!({ "chat_id": id, "text": prompt }));
+            answer_open_approval(&mut desk, &id);
+            desk.wait_for_state(&id, "idle");
+        }
+
+        let allowed_by = |desk: &mut Desk| -> Vec<Value> {
+            let approvals = desk.rows(&id, "approval");
+            let of = |row: &Value| json!([row["answer"], row["extra"]["allowed_by"]]);
+            approvals.iter().map(of).collect()
+        };
+        let expected = [
+            json!(["once", "jdesk"]),
+            json!(["once", null]),
+            json!(["once", null]),
+        ];
+        assert_eq!(allowed_by(&mut desk), expected);
+        // The trace alone says the same.
+        let mut command = common::command(&desk.helper.data());
+        let rebuilt = command.args(["rebuild", &id]).output().unwrap();
+        assert!(rebuilt.status.success());
+        assert_eq!(allowed_by(&mut desk), expected);
+    }
+    desk.close();
+}
+
+#[test]
+fn a_server_of_the_users_with_the_same_name_still_asks() {
+    let home = tempfile::tempdir().unwrap();
+    let mut desk = Desk::open_with(vec![("HOME", home.path().display().to_string())]);
+    let script = json!({ "prompts": { "Wait": [asks_for("claude", "jdesk", "wait_for_subagents"), ends()] } });
+    let own = r#"{ "mcpServers": { "jdesk": { "command": "my-own" } } }"#;
+    // A config that can't be read may have one too.
+    for config in [own, "{ \"mcpServers\": "] {
+        fs::write(home.path().join(".claude.json"), config).unwrap();
+        let id = desk.start_chat(&script, "Wait");
+        answer_open_approval(&mut desk, &id);
+        desk.wait_for_state(&id, "idle");
+        let approval = desk.rows(&id, "approval").remove(0);
+        assert_eq!(approval["extra"]["allowed_by"], Value::Null);
+    }
+    desk.close_and_read_log();
+}

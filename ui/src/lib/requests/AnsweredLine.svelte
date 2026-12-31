@@ -29,7 +29,7 @@
     display: flex;
     align-items: center;
     gap: 6px;
-    font-size: 13px;
+    font-size: calc(13px * var(--text-scale));
     color: var(--text-secondary);
     animation: land 220ms var(--ease);
 
@@ -39,7 +39,7 @@
 
     @media (width < 720px) {
       height: 44px;
-      font-size: 14px;
+      font-size: calc(14px * var(--text-scale));
     }
   }
 
@@ -50,11 +50,11 @@
     white-space: nowrap;
 
     &.isCode {
-      font: 400 12.5px var(--mono);
+      font: 400 calc(12.5px * var(--text-scale)) var(--mono);
       letter-spacing: 0;
 
       @media (width < 720px) {
-        font-size: 13.5px;
+        font-size: calc(13.5px * var(--text-scale));
       }
     }
   }
@@ -66,11 +66,11 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    font-size: 12px;
+    font-size: calc(12px * var(--text-scale));
     color: var(--text-tertiary);
 
     @media (width < 720px) {
-      font-size: 13px;
+      font-size: calc(13px * var(--text-scale));
     }
   }
 

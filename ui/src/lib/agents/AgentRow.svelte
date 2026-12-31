@@ -45,11 +45,11 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 0 8px;
-    font-size: 13.5px;
+    font-size: calc(13.5px * var(--text-scale));
 
     @media (width < 720px) {
       padding: 12px 0;
-      font-size: 15px;
+      font-size: calc(15px * var(--text-scale));
     }
   }
 
@@ -59,7 +59,7 @@
   }
 
   small {
-    font-size: 12px;
+    font-size: calc(12px * var(--text-scale));
     font-variant-numeric: tabular-nums;
     color: var(--text-tertiary);
   }
@@ -85,7 +85,7 @@
 
   code {
     min-width: 0;
-    font: 400 12px/1.6 var(--mono);
+    font: 400 calc(12px * var(--text-scale))/1.6 var(--mono);
     letter-spacing: 0;
     overflow-wrap: anywhere;
     user-select: all;

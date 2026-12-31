@@ -598,7 +598,8 @@ impl Reader {
         })
     }
 
-    /// The chat that has the prompt with this ID, in its queue or as the turn that the prompt became.
+    /// The chat that has the prompt with this ID: in its queue, as the turn that the prompt became, or as a message that went
+    /// into a turn.
     pub fn chat_of_prompt(&mut self, prompt_id: &str) -> Result<Option<String>, StoreError> {
         let chat_id = self
             .connection
@@ -606,7 +607,9 @@ impl Reader {
                 "SELECT chat_id FROM queued_prompt WHERE id = ?1
                  UNION ALL
                  SELECT segment.chat_id FROM turn JOIN segment ON segment.id = turn.segment_id
-                 WHERE turn.id = ?1",
+                 WHERE turn.id = ?1
+                 UNION ALL
+                 SELECT chat_id FROM message WHERE id = ?1 || '-message'",
                 [prompt_id],
                 |row| row.get(0),
             )

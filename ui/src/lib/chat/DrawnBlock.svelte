@@ -43,7 +43,7 @@
   span {
     margin-right: auto;
     padding: 8px 12px 4px;
-    font-size: 13px;
+    font-size: calc(13px * var(--text-scale));
     white-space: pre-wrap;
     color: var(--text-secondary);
   }

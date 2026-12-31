@@ -43,7 +43,7 @@
     display: flex;
     justify-content: space-between;
     gap: 12px;
-    font-size: 13px;
+    font-size: calc(13px * var(--text-scale));
     font-weight: 600;
   }
 
@@ -57,7 +57,7 @@
   }
 
   .text {
-    font-size: 14px;
+    font-size: calc(14px * var(--text-scale));
   }
 
   .isCut {

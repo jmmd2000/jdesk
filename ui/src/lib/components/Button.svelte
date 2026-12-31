@@ -27,7 +27,7 @@
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    font-size: 13px;
+    font-size: calc(13px * var(--text-scale));
     font-weight: 500;
     white-space: nowrap;
     transition:
@@ -89,14 +89,14 @@
     &.small {
       height: 24px;
       padding: 0 8px;
-      font-size: 12px;
+      font-size: calc(12px * var(--text-scale));
     }
 
     @media (width < 720px) {
       height: 44px;
       padding: 0 14px;
       border-radius: var(--radius-medium);
-      font-size: 14px;
+      font-size: calc(14px * var(--text-scale));
 
       &.square {
         width: 44px;
@@ -105,7 +105,7 @@
       &.small {
         height: 36px;
         padding: 0 12px;
-        font-size: 13px;
+        font-size: calc(13px * var(--text-scale));
       }
     }
   }

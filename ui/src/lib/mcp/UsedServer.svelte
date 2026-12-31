@@ -52,7 +52,7 @@
     display: flex;
     align-items: center;
     gap: 10px;
-    font-size: 13px;
+    font-size: calc(13px * var(--text-scale));
   }
 
   b {
@@ -63,7 +63,7 @@
 
   .state {
     flex: none;
-    font-size: 12px;
+    font-size: calc(12px * var(--text-scale));
     font-weight: 500;
     color: var(--warning);
   }
@@ -71,7 +71,7 @@
   .calls {
     flex: none;
     margin-left: auto;
-    font-size: 12px;
+    font-size: calc(12px * var(--text-scale));
     font-variant-numeric: tabular-nums;
     color: var(--text-tertiary);
   }
@@ -116,8 +116,8 @@
 
   dl {
     margin: 0;
-    font-size: 12px;
-    line-height: 20px;
+    font-size: calc(12px * var(--text-scale));
+    line-height: calc(20px * var(--text-scale));
     color: var(--text-secondary);
 
     & > div {

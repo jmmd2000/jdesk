@@ -116,7 +116,6 @@ export const liveReply = `The export now writes one file per station. I'm checki
 The first two pass. The third needs a station that has never reported, so I'm adding one to the test data and running the export again.`;
 
 const projects = ["lighthouse", "orchard", "paper-boats"];
-
 const readFiles = (folder: string, names: string[]): Step[] => names.map(name => ({ kind: "read", title: `Read ${name}`, file: `${folder}/${name}`, seconds: 1 }));
 
 const chats: FakeChat[] = [
@@ -146,6 +145,7 @@ const chats: FakeChat[] = [
               { kind: "edit", title: "Edit queue.ts", file: "src/alerts/queue.ts", seconds: 1, diff: diffs.queueRetry },
               { subagent: tester },
               { kind: "execute", title: "npm test -- alerts --run", seconds: 16 },
+              { kind: "edit", title: "Write alert-flow.html", file: "/home/keeper/jdesk/artefacts/tide-alerts/alert-flow.html", seconds: 6 },
               { subagent: explorer },
               { reply: "Alerts are in and their 42 tests pass. An alert that fails is sent again three times, 2, 8 and 30 seconds apart, then marked `failed` with the last error kept." },
             ],
@@ -515,7 +515,7 @@ function saveSteps(record: FakeRecord, place: TurnPlace, steps: Step[]): number 
         table: "approval",
         row: {
           ...{ id: `${turnID}-${position}`, turn_id: turnID, chat_id: chatID, position: position++, tool_call_id: `${turnID}-${position - 2}`, subagent_title: subagent?.title ?? null },
-          ...{ ...step.approval, options: approvalOptions[agent], asked_at: startedAt, answered_at: null, answer: null },
+          ...{ ...step.approval, options: approvalOptions[agent], asked_at: startedAt, answered_at: null, answer: null, extra: {} },
         },
       });
     else if ("question" in step)
@@ -577,7 +577,7 @@ export function saveChat(record: FakeRecord, chat: FakeChat, now: number): void 
   });
   const { agent, source = "live" } = chat.segments.at(-1) ?? { agent: null };
   const isIdle = chat.state === undefined;
-  const queue = (chat.queue ?? []).map((text, index) => ({ id: `${chat.id}-waiting-${index}`, text, attachments: [] }));
+  const queue = (chat.queue ?? []).map((text, index) => ({ id: `${chat.id}-waiting-${index}`, text, attachments: [], goes_in: false }));
   record.save({
     table: "chat",
     row: {

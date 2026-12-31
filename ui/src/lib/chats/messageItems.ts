@@ -2,7 +2,8 @@ import type { Attachment, MessageRow } from "$lib/messages/rows";
 
 /** A message as it is drawn. `key` stays the same while the message grows. */
 export type MessageItem =
-  | { type: "prompt"; key: string; text: string; attachments: Attachment[] }
+  /** `isInTurn` is set when it went into a turn that ran already. */
+  | { type: "prompt"; key: string; text: string; attachments: Attachment[]; isInTurn?: true }
   /** Text that was sent in front of the first message of a segment. */
   | { type: "handover"; key: string; text: string }
   | { type: "reply"; key: string; text: string; isFinished: boolean }

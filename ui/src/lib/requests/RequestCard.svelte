@@ -69,18 +69,18 @@
   time {
     flex: none;
     margin-left: auto;
-    font-size: 12px;
+    font-size: calc(12px * var(--text-scale));
     font-variant-numeric: tabular-nums;
     color: var(--text-tertiary);
 
     @media (width < 720px) {
-      font-size: 13px;
+      font-size: calc(13px * var(--text-scale));
     }
   }
 
   .sentence {
     margin-bottom: 8px;
-    font-size: 13px;
+    font-size: calc(13px * var(--text-scale));
     color: var(--text-secondary);
     white-space: pre-wrap;
     overflow-wrap: anywhere;
@@ -88,7 +88,7 @@
 
   [role="alert"] {
     margin-top: 8px;
-    font-size: 13px;
+    font-size: calc(13px * var(--text-scale));
     font-weight: 500;
   }
 </style>

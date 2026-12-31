@@ -220,6 +220,8 @@ pub(crate) fn columns(table: Table) -> &'static [Column] {
             ("updated_after_load", Integer),
             ("updated_when_read", Integer),
             ("updated_when_failed", Integer),
+            ("model", Text),
+            ("effort", Text),
             ("chat_id", Text),
             ("hidden", Boolean),
         ],
@@ -255,6 +257,7 @@ pub(crate) fn columns(table: Table) -> &'static [Column] {
             ("position", Integer),
             ("text", Text),
             ("attachments", Json),
+            ("goes_in", Boolean),
             ("created_at", Integer),
             ("extra", Json),
         ],
@@ -336,7 +339,8 @@ fn read_columns(table: Table) -> &'static [ReadColumn] {
                 "queue",
                 Json,
                 "(SELECT json_group_array(
-                    json_object('id', id, 'text', text, 'attachments', json(attachments)) ORDER BY position
+                    json_object('id', id, 'text', text, 'attachments', json(attachments),
+                      'goes_in', json(iif(goes_in, 'true', 'false'))) ORDER BY position
                   ) FROM queued_prompt WHERE chat_id = chat.id AND id NOT LIKE '%-answer')",
             ),
             (

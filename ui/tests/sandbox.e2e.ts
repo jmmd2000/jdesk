@@ -3,7 +3,7 @@ import { createServer, type Server } from "node:http";
 import { expect, type FrameLocator, type Page } from "@playwright/test";
 import { hostilePath, outsideAddress } from "./fakeHelper/artefacts";
 import { chatIDs, hostileTitle } from "./fakeHelper/chats";
-import { test } from "./page";
+import { openFrame, setScripts, test } from "./page";
 
 // A page that an agent made can't reach the interface, the API or the network, with its scripts off or on.
 
@@ -46,13 +46,8 @@ function readStorage(page: Page): Promise<Record<string, string>> {
 
 async function openHostilePage(page: Page): Promise<FrameLocator> {
   await page.getByRole("region", { name: "Artefacts" }).getByRole("link", { name: hostilePath }).click();
-  await expect(page.locator("iframe")).toHaveCount(1);
-  return page.frameLocator("iframe");
-}
-
-async function setScripts(page: Page, button: "Allow scripts" | "Turn off"): Promise<void> {
-  await page.getByRole("button", { name: button }).click();
-  await expect(page.getByRole("button", { name: button })).toHaveCount(0);
+  await expect(page.locator("article iframe")).toHaveCount(1);
+  return openFrame(page);
 }
 
 /** The interface is as it was: its address, its title, its storage and the chat, with no other tab opened. */
@@ -72,8 +67,9 @@ const everyAttempt = [
 ];
 
 test("with scripts off, a hostile page runs nothing and its links and forms lead nowhere", async ({ page }) => {
-  const frame = await openHostilePage(page);
-  await expect(page.getByText("Scripts off")).toBeVisible();
+  await openHostilePage(page);
+  await setScripts(page, false);
+  const frame = openFrame(page);
   await expect(frame.getByText("Scripts did not run")).toBeVisible();
   for (const link of ["Top link", "Tab link"]) await frame.getByRole("link", { name: link }).click();
   await frame.getByRole("button", { name: "Send form" }).click();
@@ -85,13 +81,21 @@ test("with scripts off, a hostile page runs nothing and its links and forms lead
   await frame.getByRole("link", { name: "Frame link" }).click();
   await expect(frame.getByText("Scripts did not run")).toBeHidden();
   await expectInterfaceUntouched(page);
+  await setScripts(page, true);
+});
+
+test("the small picture of a hostile page runs nothing, also when its scripts are on", async ({ page }) => {
+  const picture = page.locator("main .artefact").frameLocator("iframe");
+  await expect(picture.getByText("Scripts did not run")).toBeAttached();
+  // Longer than the page waits before it moves itself.
+  await page.waitForTimeout(1_500);
+  await expect(picture.getByText("Scripts did not run")).toBeAttached();
+  expect(outsideRequests).toEqual([]);
+  expect(await readStorage(page)).toEqual(stored);
 });
 
 test("with scripts on, a hostile page can't read the interface, reach the API or change the page around it", async ({ page }) => {
-  await openHostilePage(page);
-  await setScripts(page, "Allow scripts");
-  const frame = page.frameLocator("iframe");
-  await expect(page.getByText("Scripts on")).toBeVisible();
+  const frame = await openHostilePage(page);
   await expect(frame.getByText("Finished as null")).toBeVisible();
   await expect(frame.getByRole("listitem")).toHaveText(everyAttempt.map(name => `${name}: blocked`));
   await expectInterfaceUntouched(page);
@@ -99,14 +103,13 @@ test("with scripts on, a hostile page can't read the interface, reach the API or
   await frame.getByRole("link", { name: "Frame link" }).click();
   await expect(frame.getByText("Finished as null")).toBeHidden();
   await expectInterfaceUntouched(page);
-  await setScripts(page, "Turn off");
 });
 
 test("in its own tab a hostile page is still kept apart, and its address works once", async ({ page, context }) => {
   await openHostilePage(page);
-  await setScripts(page, "Allow scripts");
   const opening = context.waitForEvent("page");
-  await page.getByRole("button", { name: "Open in tab" }).click();
+  await page.getByRole("article").getByRole("button", { name: "More", exact: true }).click();
+  await page.getByRole("menuitem", { name: "Open in tab" }).click();
   const tab = await opening;
   await expect(tab.getByText("Finished as null")).toBeVisible();
   // A tab has no page around it, so its parent is itself and it has no window to move but its own.
@@ -117,5 +120,4 @@ test("in its own tab a hostile page is still kept apart, and its address works o
   await expect(tab.getByText("Finished as null")).toBeHidden();
   expect(outsideRequests).toEqual([]);
   expect(await readStorage(page)).toEqual(stored);
-  await setScripts(page, "Turn off");
 });

@@ -143,7 +143,7 @@ An agent that works beside the chats, such as one that is asked for its models o
 | `writer`          | The writer thread, and the messages it sends to every client                                                                                                                                                     |
 | `chats`           | The supervisor: the task of each chat, the places for chats that are awake, and the tick                                                                                                                         |
 | `acp`             | One connection to one agent: starts the process, opens the session, traces each line and gives its events. An agent that works beside the chats has a process there too, with no trace                           |
-| `servers`         | The user's list of MCP servers, and what each agent gets of it. See [MCP servers](mcp-servers.md)                                                                                                                |
+| `servers`         | The user's MCP servers, and what each agent gets of them. See [MCP servers](mcp-servers.md)                                                                                                                      |
 | `setup`           | Reads what the user has set up in each agent, for the set-up check                                                                                                                                               |
 | `windows`         | One part for each job: `alerts`, `awake`, `power_shell` and `screens` for the [alerts and staying awake](alerts.md), `scripts` for what the installer runs, and `folders` for a backup folder on a Windows drive |
 | `trust`           | Lists what a folder would make an agent run, and compares it with what the user allowed                                                                                                                          |
@@ -187,6 +187,8 @@ An agent that works beside the chats, such as one that is asked for its models o
 | `project`              | The one form of a repo's remote address                                                       |
 | `mcp_server`           | One of the user's MCP servers: its check, and what a client, an agent and the trace get of it |
 | `own_server`           | Reads the MCP servers in an agent's own config                                                |
+| `user_server`          | Reads the user's servers in an agent's own config in full, with their secrets                 |
+| `shared_server`        | Which of those are one server, and which can be used in every agent                           |
 | `mcp_use`              | The MCP servers of a chat, with what its agent tells of them and its calls                    |
 | `trust`                | Reads the hooks and servers in a settings file                                                |
 | `summary`              | The text of a chat as a summary model gets it, and what the model is asked                    |
@@ -214,6 +216,7 @@ An agent that works beside the chats, such as one that is asked for its models o
 | `projects`              | Finds or makes the project of a repo                                 |
 | `settings`              | What the user has chosen for every window                            |
 | `server_images`         | The image of each MCP server that has one, by its name               |
+| `shared_servers`        | The servers of the agents that are switched on for every agent       |
 | `folder_trust`          | What the user allowed each folder to run                             |
 | `artefacts`             | The artefacts and their versions                                     |
 | `usage`                 | The plans' figures, and what a chat has used                         |

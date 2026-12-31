@@ -8,12 +8,12 @@
   span {
     flex: none;
     min-width: 28px;
-    font: 500 12px var(--mono);
+    font: 500 calc(12px * var(--text-scale)) var(--mono);
     letter-spacing: 0;
     text-align: right;
 
     @media (width < 720px) {
-      font-size: 13px;
+      font-size: calc(13px * var(--text-scale));
     }
   }
 

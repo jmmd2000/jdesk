@@ -69,13 +69,13 @@
       }
 
       &.isDocument h1 {
-        font-size: 20px;
+        font-size: calc(20px * var(--text-scale));
         letter-spacing: -0.016em;
       }
 
       &.isDocument h2 {
         margin-top: 28px;
-        font-size: 16px;
+        font-size: calc(16px * var(--text-scale));
       }
 
       & > :first-child {
@@ -118,11 +118,11 @@
         padding: 2px 5px;
         border-radius: var(--radius-tiny);
         background: var(--fill);
-        font: 500 12.5px var(--mono);
+        font: 500 calc(12.5px * var(--text-scale)) var(--mono);
         letter-spacing: 0;
 
         @media (width < 720px) {
-          font-size: 13.5px;
+          font-size: calc(13.5px * var(--text-scale));
         }
       }
 
@@ -131,12 +131,13 @@
         border-radius: var(--radius-medium);
         background: var(--background-subtle);
         overflow: auto hidden;
-        overflow-wrap: normal;
+        white-space: var(--code-space);
+        overflow-wrap: var(--code-break);
 
         & code {
           padding: 0;
           background: none;
-          font: 400 13px/22px var(--mono);
+          font: 400 calc(13px * var(--text-scale)) / calc(22px * var(--text-scale)) var(--mono);
         }
       }
 
@@ -190,7 +191,7 @@
         border-collapse: collapse;
         overflow: auto hidden;
         overflow-wrap: normal;
-        font-size: 13px;
+        font-size: calc(13px * var(--text-scale));
       }
 
       th,

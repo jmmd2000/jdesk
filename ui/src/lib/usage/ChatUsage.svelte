@@ -51,15 +51,15 @@
   }
 
   h3 {
-    font-size: 13px;
+    font-size: calc(13px * var(--text-scale));
     font-weight: 600;
-    line-height: 24px;
+    line-height: calc(24px * var(--text-scale));
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
 
     @media (width < 720px) {
-      font-size: 14px;
+      font-size: calc(14px * var(--text-scale));
     }
   }
 
@@ -76,21 +76,21 @@
   }
 
   dt {
-    font-size: 12px;
-    line-height: 18px;
+    font-size: calc(12px * var(--text-scale));
+    line-height: calc(18px * var(--text-scale));
     color: var(--text-tertiary);
   }
 
   dd {
     margin: 0;
-    font-size: 15px;
+    font-size: calc(15px * var(--text-scale));
     font-weight: 600;
-    line-height: 22px;
+    line-height: calc(22px * var(--text-scale));
     font-variant-numeric: tabular-nums;
   }
 
   p {
-    font-size: 13px;
+    font-size: calc(13px * var(--text-scale));
     color: var(--text-tertiary);
   }
 </style>

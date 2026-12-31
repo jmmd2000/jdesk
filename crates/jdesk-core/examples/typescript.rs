@@ -10,6 +10,7 @@ use jdesk_core::project_summary::*;
 use jdesk_core::quota::*;
 use jdesk_core::record::*;
 use jdesk_core::settings::*;
+use jdesk_core::shared_server::*;
 use jdesk_core::trust::*;
 use ts_rs::{Config, TS};
 
@@ -64,11 +65,15 @@ fn main() {
     print_method::<OutsideReadParams>(&config);
     print_method::<OutsideFollowParams>(&config);
     print_method::<OutsideForkParams>(&config);
+    print_method::<OutsideHolderParams>(&config);
+    print_method::<OutsideCloseParams>(&config);
     print_method::<OutsideArchiveParams>(&config);
     print_method::<ChatServersParams>(&config);
     print_method::<ServersListParams>(&config);
     print_method::<ServersSaveParams>(&config);
     print_method::<ServersRemoveParams>(&config);
+    print_method::<ServersFoundParams>(&config);
+    print_method::<ServersShareParams>(&config);
     print_method::<ServersImagesParams>(&config);
     print_method::<ServersSetImageParams>(&config);
     print_method::<SettingsGetParams>(&config);
@@ -161,6 +166,9 @@ fn main() {
     print_type::<OutsideReadReply>(&config);
     print_type::<OutsideFollowParams>(&config);
     print_type::<OutsideForkParams>(&config);
+    print_type::<OutsideHolderParams>(&config);
+    print_type::<OutsideHolderReply>(&config);
+    print_type::<OutsideCloseParams>(&config);
     print_type::<OutsideArchiveParams>(&config);
     print_type::<ChatServersParams>(&config);
     print_type::<ChatServersReply>(&config);
@@ -173,6 +181,11 @@ fn main() {
     print_type::<ServersListReply>(&config);
     print_type::<ServersSaveParams>(&config);
     print_type::<ServersRemoveParams>(&config);
+    print_type::<ServersFoundParams>(&config);
+    print_type::<ServersFoundReply>(&config);
+    print_type::<FoundServer>(&config);
+    print_type::<Sharing>(&config);
+    print_type::<ServersShareParams>(&config);
     print_type::<ServersImagesParams>(&config);
     print_type::<ServersImagesReply>(&config);
     print_type::<ServerImage>(&config);

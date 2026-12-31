@@ -116,6 +116,9 @@ impl Replay {
                 stall: Duration::MAX,
                 long_running: Duration::MAX,
                 agent_marks_late_turn_end: true,
+                allows_own_wait: false,
+                takes_messages: false,
+                keeps_messages_for_requests: false,
             },
             waiting: VecDeque::new(),
             last_at: 0,
@@ -243,6 +246,9 @@ mod tests {
         stall: Duration::from_secs(300),
         long_running: Duration::from_secs(900),
         agent_marks_late_turn_end: true,
+        allows_own_wait: false,
+        takes_messages: false,
+        keeps_messages_for_requests: false,
     };
 
     /// A trace whose chat has sent the prompt `p`, with the number of its next line.
@@ -280,7 +286,13 @@ mod tests {
         fn prompted() -> Traced {
             let mut traced = Traced::idle();
             let prompt_id = "p".to_string();
-            traced.own(Event::PromptSubmitted { prompt_id }, None);
+            traced.own(
+                Event::PromptSubmitted {
+                    prompt_id,
+                    into_turn: false,
+                },
+                None,
+            );
             traced.line(TracedLine::ToAgent(r#"{"id":1,"method":"session/prompt"}"#));
             traced
         }

@@ -98,7 +98,7 @@ const artefacts = (interfaceOrigin: string): FakeArtefact[] => [
 export function fillArtefacts(record: FakeRecord, now: number, interfaceOrigin: string): void {
   artefacts(interfaceOrigin).forEach(({ chatID, path, kind, versions }, index) => {
     const id = `artefact-${index}`;
-    record.save({ table: "artefact", row: { id, chat_id: chatID, path, kind, scripts_allowed: false, created_at: now - versions[0].age } });
+    record.save({ table: "artefact", row: { id, chat_id: chatID, path, kind, scripts_allowed: true, created_at: now - versions[0].age } });
     versions.forEach(({ content, age, turn }, versionIndex) => {
       const bytes = Buffer.from(content);
       record.save({

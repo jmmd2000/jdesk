@@ -254,7 +254,7 @@
     max-width: var(--chat-width);
     margin: auto auto 0;
     padding-bottom: 32px;
-    font-size: 15px;
+    font-size: calc(15px * var(--text-scale));
   }
 
   .newest {

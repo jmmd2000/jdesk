@@ -6,26 +6,27 @@ mod subagents;
 #[cfg(test)]
 mod tests;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 use std::sync::{Mutex, PoisonError};
 
 use serde_json::{Value, json};
 
 use crate::agent::{
-    Account, Agent, AgentCommand, ModeSetting, OpenCheck, SignIn, SignInCall, StandardAgent,
-    TextSession, Translated,
+    Account, Agent, AgentCommand, Holder, ModeSetting, OpenCheck, SignIn, SignInCall,
+    StandardAgent, TextSession, Translated,
 };
 use crate::child_mode::AgentMode;
 use crate::line::{RawLine, SentRequests};
 use crate::mcp_use::{ServerCall, StoredCall};
-use crate::options::OptionChoice;
+use crate::options::{OptionChoice, OptionKind};
 use crate::own_server::{OwnServer, ServerFiles};
 use crate::quota::MeterNews;
 use crate::record::Agent as AgentKind;
 use crate::settings::SharedMode;
-use crate::setup::{GuardFiles, SetupFiles, guard_in_policies};
+use crate::setup::SetupFiles;
 use crate::trust::RunKind;
+use crate::user_server::UserServer;
 use questions::Questions;
 use quota_text::read_quota_text;
 use subagents::Subagents;
@@ -213,6 +214,18 @@ impl Agent for AntigravityAgent {
             .place(translated, line, sent)
     }
 
+    fn takes_messages(&self, initialized: &Value) -> bool {
+        self.standard.takes_messages(initialized)
+    }
+
+    fn turn_message(&self, session_id: &str, content: Vec<Value>) -> Option<(&'static str, Value)> {
+        self.standard.turn_message(session_id, content)
+    }
+
+    fn keeps_messages_for_requests(&self) -> bool {
+        self.standard.keeps_messages_for_requests()
+    }
+
     /// Antigravity starts no turn by itself. A prompt's turn stays open until its background commands have ended.
     fn ends_late_turn(&self, _line: &RawLine) -> bool {
         false
@@ -240,8 +253,17 @@ impl Agent for AntigravityAgent {
         }
     }
 
-    fn holders(&self, text: &str, session_id: &str) -> Option<Vec<i32>> {
+    fn holders(&self, text: &str, session_id: &str) -> Option<Vec<Holder>> {
         self.standard.holders(text, session_id)
+    }
+
+    fn is_own_program(&self, path: &str) -> bool {
+        self.standard.is_own_program(path)
+    }
+
+    /// After a load it says its own default, whatever the session ran on.
+    fn told_options(&self) -> &'static [OptionKind] {
+        self.standard.told_options()
     }
 
     fn session_is_open_elsewhere(&self, error: &Value) -> bool {
@@ -264,11 +286,6 @@ impl Agent for AntigravityAgent {
         Some(SetupFiles {
             instructions: &[".gemini/GEMINI.md", ".gemini/AGENTS.md"],
             skills: SKILL_FOLDERS,
-            guard: GuardFiles {
-                path: ".gemini/policies",
-                ending: ".toml",
-                read: guard_in_policies,
-            },
         })
     }
 
@@ -286,6 +303,14 @@ impl Agent for AntigravityAgent {
 
     fn own_servers(&self, text: &str, folders: &[String]) -> Option<Vec<OwnServer>> {
         self.standard.own_servers(text, folders)
+    }
+
+    fn user_servers(
+        &self,
+        text: &str,
+        environment: &HashMap<String, String>,
+    ) -> Option<Vec<UserServer>> {
+        self.standard.user_servers(text, environment)
     }
 
     /// A server is called through one tool, whose arguments name it.

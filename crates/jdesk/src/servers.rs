@@ -1,6 +1,7 @@
-//! The user's list of MCP servers: the file that keeps it, and what each agent gets of it.
+//! The user's MCP servers: the file that keeps jdesk's own list, and what each agent gets of it and of the servers in the
+//! other agents.
 //!
-//! The file holds tokens. They leave it only for an agent, in the request that opens a session.
+//! That file and the agents' configs hold tokens. They leave them only for an agent, in the request that opens a session.
 
 use std::fs;
 use std::io::{ErrorKind, Read};
@@ -12,14 +13,20 @@ use jdesk_core::api::HelperEvent;
 use jdesk_core::mcp_server::{McpServer, ServerError, StoredServer, lacking};
 use jdesk_core::mcp_use::{ServerOrigin, StartedServer};
 use jdesk_core::own_server::OwnServer;
+use jdesk_core::record::Agent as AgentKind;
 use jdesk_core::secrets::KnownSecrets;
+use jdesk_core::shared_server::{
+    AgentServers, FoundServer, SharedServer, found_servers, shared_servers, source_of,
+};
 use jdesk_store::DataFolder;
 use serde_json::Value;
 use tokio::sync::Mutex;
 
+use crate::environment::Environment;
 use crate::error::HelperError;
 use crate::log::Log;
 use crate::private_file;
+use crate::readers::Readers;
 use crate::trust::places;
 use crate::writer::Writer;
 
@@ -30,10 +37,11 @@ const LARGEST_CONFIG: u64 = 64 * 1024 * 1024;
 
 pub struct Servers {
     file: PathBuf,
-    /// The user's home folder.
-    home: Option<PathBuf>,
+    /// It has the user's home folder, and the variables that an agent's config can name.
+    environment: Arc<Environment>,
     /// Held while the file is read and written again.
     changing: Mutex<()>,
+    readers: Arc<Readers>,
     writer: Writer,
     log: Arc<Log>,
 }
@@ -45,8 +53,17 @@ pub struct HandedServers {
     pub servers: Vec<Value>,
     /// Every server that the agent starts with, its own ones first.
     pub started: Vec<StartedServer>,
-    /// The secrets of the whole list. An agent can come upon one that it was not given.
+    /// The secrets of every server that some agent gets. An agent can come upon one that it was not given.
     pub secrets: KnownSecrets,
+    /// False when a config of the agent can't be understood, so that `started` may lack a server.
+    pub is_every_config_read: bool,
+}
+
+/// The servers that jdesk hands to each agent that lacks them.
+pub struct Handed {
+    /// Those of jdesk's own list, also the ones that are switched off, and then those of the agents.
+    pub servers: Vec<StoredServer>,
+    secrets: KnownSecrets,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -58,11 +75,18 @@ pub enum SaveError {
 }
 
 impl Servers {
-    pub fn new(data: &DataFolder, home: Option<PathBuf>, writer: Writer, log: Arc<Log>) -> Servers {
+    pub fn new(
+        data: &DataFolder,
+        environment: Arc<Environment>,
+        readers: Arc<Readers>,
+        writer: Writer,
+        log: Arc<Log>,
+    ) -> Servers {
         Servers {
             file: data.root().join(FILE_NAME),
-            home,
+            environment,
             changing: Mutex::new(()),
+            readers,
             writer,
             log,
         }
@@ -117,35 +141,109 @@ impl Servers {
         places: Vec<PathBuf>,
     ) -> Result<OwnServers, HelperError> {
         let agent = Arc::clone(agent);
-        let home = self.home.clone();
+        let home = self.environment.home();
         let read = move || read_own_servers(agent.as_ref(), &places, home.as_deref());
         tokio::task::spawn_blocking(read)
             .await
             .map_err(HelperError::Task)
     }
 
-    /// What an agent gets in this folder. A list that can't be read is the same as an empty one, so that the chat still
-    /// starts.
-    pub async fn hand_to(
+    /// The servers that the user has set up in these agents.
+    pub async fn found(
         &self,
-        agent: &Arc<dyn Agent>,
-        folder: &Path,
-    ) -> Result<HandedServers, HelperError> {
-        let list = match self.list().await {
+        agents: Vec<Arc<dyn Agent>>,
+    ) -> Result<Vec<FoundServer>, HelperError> {
+        let list = self.list().await?;
+        let shared = self.shared().await?;
+        let found = self.user_servers(agents).await?;
+        Ok(found_servers(&found, &list, &shared))
+    }
+
+    /// Switches a server that `agent` has on or off for every agent. False when it can't be switched on.
+    pub async fn share(
+        &self,
+        agents: Vec<Arc<dyn Agent>>,
+        server: String,
+        agent: AgentKind,
+        is_on: bool,
+    ) -> Result<bool, HelperError> {
+        if !is_on {
+            self.writer.stop_sharing_server(server).await?;
+            return Ok(true);
+        }
+        let list = self.list().await?;
+        let shared = self.shared().await?;
+        let found = self.user_servers(agents).await?;
+        let Some(agent) = source_of(&server, agent, &found, &list, &shared) else {
+            return Ok(false);
+        };
+        self.writer
+            .share_server(SharedServer { server, agent })
+            .await?;
+        Ok(true)
+    }
+
+    async fn shared(&self) -> Result<Vec<SharedServer>, HelperError> {
+        self.readers.read(|reader| reader.shared_servers()).await
+    }
+
+    /// Reads the agents' own configs in full. One that can't be read or understood counts as one with no servers.
+    async fn user_servers(
+        &self,
+        agents: Vec<Arc<dyn Agent>>,
+    ) -> Result<Vec<AgentServers>, HelperError> {
+        let environment = Arc::clone(&self.environment);
+        let log = Arc::clone(&self.log);
+        let read = move || {
+            let agents = agents.iter();
+            agents
+                .map(|agent| read_user_servers(agent.as_ref(), &environment, &log))
+                .collect()
+        };
+        tokio::task::spawn_blocking(read)
+            .await
+            .map_err(HelperError::Task)
+    }
+
+    /// What jdesk hands to the agents that lack it. `agents` are those that are installed. A list that can't be read is
+    /// the same as an empty one, so that a chat still starts.
+    pub async fn handed(&self, agents: Vec<Arc<dyn Agent>>) -> Result<Handed, HelperError> {
+        let mut servers = match self.list().await {
             Ok(list) => list,
             Err(error) => {
-                self.log
-                    .error(&format!("a chat starts with no MCP servers: {error}"));
+                self.log.error(&format!(
+                    "no agent gets the MCP servers of jdesk's own list: {error}"
+                ));
                 Vec::new()
             }
         };
+        let chosen = self.shared().await?;
+        let is_needed =
+            |agent: &Arc<dyn Agent>| chosen.iter().any(|shared| shared.agent == agent.kind());
+        let agents = agents.into_iter().filter(is_needed).collect();
+        let shared = shared_servers(self.user_servers(agents).await?, &servers, &chosen);
+
+        let listed_secrets = servers.iter().flat_map(StoredServer::secrets);
+        let shared_secrets = shared.iter().flat_map(|read| &read.secrets);
+        let secrets = KnownSecrets::new(listed_secrets.chain(shared_secrets.map(String::as_str)));
+        servers.extend(shared.into_iter().map(|read| read.server));
+        Ok(Handed { servers, secrets })
+    }
+
+    /// What an agent gets in this folder.
+    pub async fn hand_to(
+        &self,
+        agent: &Arc<dyn Agent>,
+        installed: Vec<Arc<dyn Agent>>,
+        folder: &Path,
+    ) -> Result<HandedServers, HelperError> {
+        let handed = self.handed(installed).await?;
         let own = self.own_servers(agent, folders_of(folder)).await?;
+        let is_every_config_read = own.unreadable.is_empty();
         for file in own.unreadable {
-            let file = file.display();
-            self.log
-                .warn(&format!("could not read the MCP servers in {file}"));
+            warn_unreadable(&self.log, &file);
         }
-        let lacking = lacking(&list, &own.servers);
+        let lacking = lacking(&handed.servers, &own.servers);
         let named = |name: &str, origin| StartedServer {
             name: name.to_string(),
             origin,
@@ -163,9 +261,10 @@ impl Servers {
                 .map(|server| named(server.name(), ServerOrigin::Jdesk)),
         );
         Ok(HandedServers {
+            is_every_config_read,
             started,
             servers: lacking.into_iter().map(StoredServer::to_acp).collect(),
-            secrets: KnownSecrets::new(list.iter().flat_map(StoredServer::secrets)),
+            secrets: handed.secrets,
         })
     }
 }
@@ -222,6 +321,35 @@ fn read_own_servers(agent: &dyn Agent, places: &[PathBuf], home: Option<&Path>) 
         }
     }
     own
+}
+
+/// Reads the user's servers in the agent's own config in full.
+fn read_user_servers(agent: &dyn Agent, environment: &Environment, log: &Log) -> AgentServers {
+    let mut found = AgentServers {
+        agent: agent.kind(),
+        servers: Vec::new(),
+    };
+    let Some(home) = environment.home() else {
+        return found;
+    };
+    let file = home.join(agent.server_files().in_home);
+    let servers = match read_config(&file) {
+        Ok(text) => agent.user_servers(&text, environment.variables()),
+        Err(error) if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {
+            return found;
+        }
+        Err(_) => None,
+    };
+    match servers {
+        Some(servers) => found.servers = servers,
+        None => warn_unreadable(log, &file),
+    }
+    found
+}
+
+fn warn_unreadable(log: &Log, file: &Path) {
+    let file = file.display();
+    log.warn(&format!("could not read the MCP servers in {file}"));
 }
 
 fn read_config(file: &Path) -> std::io::Result<String> {

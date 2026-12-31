@@ -3,7 +3,7 @@ import { alertPath, reportPath } from "./fakeHelper/artefacts";
 import { chatIDs, hostileDescription, hostileTitle } from "./fakeHelper/chats";
 import { hostileLine } from "./fakeHelper/diffs";
 import { hostileFile } from "./fakeHelper/files";
-import { clickAnswer, expectNoSidewaysScroll, watchProblems, test } from "./page";
+import { clickAnswer, expectNoSidewaysScroll, watchProblems, test, openFrame, setScripts } from "./page";
 
 /** What went wrong in the page. */
 let problems: string[];
@@ -168,7 +168,7 @@ test("messages held after a failed turn are removed or sent, and a turn is stopp
   await page.getByRole("button", { name: "Send" }).click();
   await expect(page.getByText("watch-tide --station 4")).toBeVisible();
   await page.getByLabel("Message").fill("Then ring the bell.");
-  await page.getByRole("button", { name: "Send" }).click();
+  await page.keyboard.press("Alt+Enter");
   await expect(page.getByRole("region", { name: "Waiting to send" })).toBeVisible();
   await page.getByRole("button", { name: "Stop" }).click();
   await expect(page.locator("main").getByText("Stopping")).toBeVisible();
@@ -453,37 +453,36 @@ test("an artefact opens from the thread on a phone and its version is changed", 
   await page.getByRole("link", { name: reportPath }).last().click();
   const artefact = page.getByRole("article", { name: reportPath });
   await expect(artefact.getByRole("heading", { name: "Results" })).toBeVisible();
-  await expect(artefact.getByText("Older version")).toBeHidden();
   await expectNoSidewaysScroll(page);
 
-  await artefact.getByRole("list", { name: "Versions" }).getByRole("link", { name: /^1 · / }).click();
-  await expect(artefact.getByText("Older version: 1 of 2")).toBeVisible();
+  await artefact.getByRole("button", { name: "Version 2" }).click();
+  await page.getByRole("menuitemradio", { name: "Version 1" }).click();
   await expect(artefact.getByText("This is a first draft.")).toBeVisible();
   await expectNoSidewaysScroll(page);
-  await artefact.getByRole("link", { name: "Show newest" }).click();
-  await expect(artefact.getByRole("heading", { name: "Results" })).toBeVisible();
-  await page.getByRole("link", { name: "Chat", exact: true }).click();
+  await artefact.getByRole("button", { name: "Code" }).click();
+  await expect(artefact.getByText("# Alert report")).toBeVisible();
+  await artefact.getByRole("button", { name: "Version 1" }).click();
+  await page.getByRole("menuitemradio", { name: "Version 2" }).click();
+  await expect(artefact.getByText("## Results")).toBeVisible();
+  await artefact.getByRole("button", { name: "Close" }).click();
   await expect(page.locator(".prompt").last()).toBeVisible();
   expect(problems).toEqual([]);
 });
 
-test("scripts in a page are off until they are allowed, and the choice is kept", async ({ page }) => {
+test("scripts in a page run until they are turned off, and the choice is kept", async ({ page }) => {
   await page.goto(`/chat/${chatIDs.tideAlerts}`);
   await page.getByRole("link", { name: alertPath }).click();
-  const frame = page.frameLocator("iframe");
-  await expect(frame.getByRole("heading", { name: "Alert flow" })).toBeVisible();
-  await frame.getByRole("button", { name: "Add an alert" }).click();
-  await expect(frame.locator("#queued")).toHaveText("3");
-
-  await page.getByRole("button", { name: "Allow scripts" }).click();
-  await expect(page.getByText("Scripts on")).toBeVisible();
+  const frame = openFrame(page);
   await expect(async () => {
     await frame.getByRole("button", { name: "Add an alert" }).click({ timeout: 1_000 });
     await expect(frame.locator("#queued")).not.toHaveText("3", { timeout: 200 });
   }).toPass();
   await expectNoSidewaysScroll(page);
+
+  await setScripts(page, false);
+  await expect(frame.locator("#queued")).toHaveText("3");
+  await frame.getByRole("button", { name: "Add an alert" }).click();
+  await expect(frame.locator("#queued")).toHaveText("3");
   await page.reload();
-  await expect(page.getByText("Scripts on")).toBeVisible();
-  await page.getByRole("button", { name: "Turn off" }).click();
-  await expect(page.getByText("Scripts off")).toBeVisible();
+  await setScripts(page, true);
 });

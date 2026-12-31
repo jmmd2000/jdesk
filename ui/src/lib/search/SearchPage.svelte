@@ -163,13 +163,14 @@
 
   label {
     height: 44px;
-    padding: 0 12px;
+    /* With the border it is as much as in the rows under it. */
+    padding: 0 11px;
     border: 1px solid var(--border-strong);
     border-radius: var(--radius-medium);
     display: flex;
     align-items: center;
     gap: 10px;
-    font-size: 16px;
+    font-size: calc(16px * var(--text-scale));
     color: var(--text-tertiary);
 
     &:focus-within {
@@ -192,7 +193,7 @@
     align-self: stretch;
     margin-right: -6px;
     padding: 0 6px;
-    font-size: 13px;
+    font-size: calc(13px * var(--text-scale));
     color: var(--text-secondary);
 
     &:hover {

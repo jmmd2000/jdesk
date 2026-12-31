@@ -11,7 +11,7 @@
   const isEmpty = $derived(shownPanels(panelLayout.current, side).length === 0);
 </script>
 
-<aside class={[side, { isTarget: panelDrag.lifted, isWide: panelLayout.wideDock === side }]} aria-label={names[side]} data-dock={side}>
+<aside class={[side, { isTarget: panelDrag.lifted }]} aria-label={names[side]} data-dock={side}>
   <DockPanels {side} />
   {#if isEmpty}<p>{names[side]}</p>{/if}
 </aside>
@@ -30,7 +30,7 @@
   }
 
   .right {
-    width: var(--right-dock-width);
+    width: var(--side-width);
     flex-direction: column;
     border-left: 1px solid var(--border);
     overflow: hidden auto;
@@ -95,57 +95,12 @@
     }
   }
 
-  /* An open artefact takes the whole width of a dock under the main area, and the other panels go above or below it. */
-  .bottom.isWide {
-    height: 60dvh;
-    max-height: none;
-    flex-direction: column;
-    overflow: hidden auto;
-
-    & > :global(section) {
-      flex: none;
-      border-left: 0;
-    }
-
-    & > :global(section ~ section) {
-      border-left: 0;
-    }
-
-    & > :global(section.isWide) {
-      flex: 1 0 0;
-      min-height: 320px;
-    }
-  }
-
-  @media (width < 1100px) {
-    .right.isWide {
-      height: 60dvh;
-      max-height: none;
-      flex-direction: column;
-      overflow: hidden auto;
-
-      & > :global(section) {
-        flex: none;
-        border-left: 0;
-      }
-
-      & > :global(section ~ section) {
-        border-left: 0;
-      }
-
-      & > :global(section.isWide) {
-        flex: 1 0 0;
-        min-height: 320px;
-      }
-    }
-  }
-
   p {
     min-height: 48px;
     margin: auto;
     display: flex;
     align-items: center;
-    font-size: 12px;
+    font-size: calc(12px * var(--text-scale));
     color: var(--text-tertiary);
   }
 

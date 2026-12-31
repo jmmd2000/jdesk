@@ -53,7 +53,7 @@ The first message must be `hello`. After an error to it, the helper closes the s
 | `folder.trust`          | `folder`, `agent`, `listed`                                                                                 | Nothing                                                           |
 | `folder.files`          | `folder`                                                                                                    | `files`, `more`                                                   |
 | `chat.start`            | `folder`, `agent`, `text`, and optional `model`, `effort`, `mode`, `attachments`, `summary_id`, `prompt_id` | `chat_id`                                                         |
-| `chat.prompt`           | `chat_id`, `text`, and optional `attachments`, `prompt_id`                                                  | Nothing                                                           |
+| `chat.prompt`           | `chat_id`, `text`, and optional `attachments`, `prompt_id`, `into_turn`                                     | Nothing                                                           |
 | `chat.removePrompt`     | `chat_id`, `prompt_id`                                                                                      | Nothing                                                           |
 | `chat.releaseQueue`     | `chat_id`                                                                                                   | Nothing                                                           |
 | `chat.cancel`           | `chat_id`, `turn_id` or null                                                                                | Nothing                                                           |
@@ -76,9 +76,13 @@ The first message must be `hello`. After an error to it, the helper closes the s
 | `outside.read`          | `id`                                                                                                        | `chat_id`                                                         |
 | `outside.follow`        | `chat_id` or null                                                                                           | Nothing                                                           |
 | `outside.fork`          | `chat_id`                                                                                                   | Nothing                                                           |
+| `outside.holder`        | `chat_id`                                                                                                   | `closable`                                                        |
+| `outside.close`         | `chat_id`, `holder`                                                                                         | Nothing                                                           |
 | `servers.list`          | None                                                                                                        | `servers`                                                         |
 | `servers.save`          | `server`                                                                                                    | Nothing                                                           |
 | `servers.remove`        | `server_id`                                                                                                 | Nothing                                                           |
+| `servers.found`         | None                                                                                                        | `servers`                                                         |
+| `servers.share`         | `server`, `agent`, `is_on`                                                                                  | Nothing                                                           |
 | `servers.images`        | None                                                                                                        | `images`                                                          |
 | `servers.setImage`      | `server`, `hash`                                                                                            | Nothing                                                           |
 | `settings.get`          | None                                                                                                        | `settings`, `idle_minutes`, `live_limit`, `older_chats`, `backup` |
@@ -118,7 +122,7 @@ The first message must be `hello`. After an error to it, the helper closes the s
 A method with nothing to tell replies with `{}`. What it did comes in `changed`. A method that fails has saved nothing.
 
 - **`chat.start`** takes a folder as a full path, or one that starts with `~`. With no `mode`, the chat gets the mode in which the agent asks before it acts. The reply does not wait for the agent. A start that fails later leaves its reason in `chat.last_error`. `summary_id` names a summary that goes to the agent in front of the first prompt.
-- **`chat.prompt`** puts the prompt in the queue. It goes out at once when the chat is free, and it wakes a chat that sleeps. In a chat whose queue is held it only waits.
+- **`chat.prompt`** puts the prompt in the queue. It goes out at once when the chat is free, and it wakes a chat that sleeps. In a chat whose queue is held it only waits. With `into_turn` it goes [into the turn that runs](chat-states.md#a-message-for-the-turn-that-runs), if the agent takes it.
 - **`prompt_id`** makes both safe to send again when the connection is lost before the reply. It is a UUID in lower case that the client makes, and it becomes the prompt's ID. A second `chat.prompt` with it changes nothing and gets `{}`. A second `chat.start` with it gives the first one's chat. An ID that a prompt of another chat has gets `bad_params`. A prompt that failed was not saved, so its ID can be used again.
 - **`chat.releaseQueue`** sends the prompts that are held, and wakes the chat for them.
 - **`chat.cancel`** names the turn, so a cancel that comes late can't hit the next one. A null `turn_id` cancels what a turn left running in the background, and stops the agent with it. It also closes a [question that stands](chat-states.md#requests). Work that has ended gets `not_running`.
@@ -142,7 +146,7 @@ A method with nothing to tell replies with `{}`. What it did comes in `changed`.
 
 ### The waiting prompts
 
-`chat.queue` in the chat's row is the only list of the prompts that wait. Each change to the queue sends the chat's row again. When a prompt is sent, the turn that opens has the prompt's ID.
+`chat.queue` in the chat's row is the only list of the prompts that wait. Each change to the queue sends the chat's row again. When a prompt is sent, the turn that opens has the prompt's ID. A prompt with `goes_in` is with the agent, which takes it into the turn that runs.
 
 ### Agents and their options
 
@@ -193,11 +197,13 @@ What the user has chosen for every window.
 
 ### MCP servers
 
-The user's own list. See [MCP servers](mcp-servers.md) for what an agent gets of it.
+jdesk's own list, and the servers in the agents' own configs. See [MCP servers](mcp-servers.md) for what an agent gets of it.
 
 - **`servers.list`** gives the servers in the order they were added. The `value` of a secret is null.
 - **`servers.save`** adds a server, or replaces the one with the same `id`. The client makes the ID of a new one. A `value` of null keeps the text that the server has under that name. A server that can't be used gets `bad_params` with the reason in words.
 - **`servers.remove`** takes one off the list. One that is not there changes nothing.
+- **`servers.found`** reads the user's own config of each installed agent and gives its servers in the order of their names. `agents` has a server, `listed_id` is the same one on jdesk's list, and `has_token` tells of a secret. `sharing` is `on` or `off`, or why it has no switch: `not_needed`, `name_taken`, `needs_sign_in`, `missing_variable` or `unsupported`. No address, command, header or variable is in it.
+- **`servers.share`** hands a server that `agent` has to the agents that lack it, or stops that. One that can't be handed on gets `bad_params`.
 - **`servers.images`** gives the images that servers have, each as `server`, a name, and `hash`, its content file.
 - **`servers.setImage`** gives the servers of a name an uploaded image. A `hash` of null takes it away. The name doesn't have to be on the list. A file that is not a PNG, JPEG, WebP or GIF, or is over 1 MB, gets `bad_params`, and a hash with no file gets `content_missing`. See [marks and images](mcp-servers.md#marks-and-images).
 
@@ -216,6 +222,8 @@ A session that jdesk did not start is an `outside_session` row. Its `chat_id` is
 - **`outside.follow`** keeps one chat in step with its session, for as long as the connection is open. Each connection follows one chat, and null ends that.
 - **`outside.archive`** archives a session that is not a chat yet. It becomes one.
 - **`outside.fork`** goes on with a chat in a copy of its session. `chat.is_shared` is false from then on. It fails with `bad_params` for a chat that is not in such a session.
+- **`outside.holder`** names the program that has the chat's session open, when it can be closed. `closable` is null for any other. See [Closing the other program](flows/outside-chats.md#a-prompt).
+- **`outside.close`** closes the program that `outside.holder` named. It fails with `open_elsewhere` when that one can't be closed any more, and with `not_closed` when it stays.
 
 A chat takes a prompt as any other does, and it goes into the session itself. `chat.is_shared` is true as long as the chat is in the session that another program started. `chat.prompt`, `chat.releaseQueue` and the answer to a question that stands fail with `open_elsewhere` while another program has it open. `outside.read` and `outside.fork` fail with `folder_not_trusted` as `chat.start` does, but a session that can be read without opening it needs no trust.
 
@@ -223,12 +231,11 @@ A chat takes a prompt as any other does, and it goes into the session itself. `c
 
 `setup.get` tells what the user has set up in each agent that is installed. It reads the agents' own files at each call and changes nothing. [Agents](agents.md#the-users-set-up) names the files.
 
-| Field            | Holds                                                                                                                                                           |
-| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `instructions`   | The `path` of the user's own instructions, and a `state`: `ok`, `missing`, or `differs` when the text is not that of the first agent that has one               |
-| `skills`         | The names of the user's own skills                                                                                                                              |
-| `servers`        | The `name` of each MCP server, and where it is `from`: `agent` for the agent's own config, `jdesk` for one that jdesk hands over. `has_token` is for the latter |
-| `has_push_guard` | Whether a rule or a hook of the agent asks before a push or refuses it                                                                                          |
+| Field          | Holds                                                                                                                                                           |
+| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `instructions` | The `path` of the user's own instructions, and a `state`: `ok`, `missing`, or `differs` when the text is not that of the first agent that has one               |
+| `skills`       | The names of the user's own skills                                                                                                                              |
+| `servers`      | The `name` of each MCP server, and where it is `from`: `agent` for the agent's own config, `jdesk` for one that jdesk hands over. `has_token` is for the latter |
 
 No text of a file is in the reply, and neither is an address, a header or a variable of a server.
 
@@ -244,17 +251,17 @@ No text of a file is in the reply, and neither is an address, a header or a vari
 
 ### Messages from the helper
 
-| Method                 | Parameters                        | Meaning                                                                                                           |
-| ---------------------- | --------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| `changed`              | `change`, `rows`                  | One write. Each row is whole, as it is after the write                                                            |
-| `stream`               | `id`, `offset`, `text`            | New text of a message that is still being written. See [Text as it is written](#text-as-it-is-written)            |
-| `gone`                 | `chat_id`, `generation`, `change` | The chat was rebuilt or deleted. See [A new generation](#a-new-generation). The `changed` of the write comes next |
-| `behind`               | None                              | The client missed messages. It asks for `changes.since` the last number it had before this                        |
-| `agents_changed`       | None                              | `agents.list` has something new to give                                                                           |
-| `quota_changed`        | None                              | The figures of a plan in `usage.get` are new                                                                      |
-| `settings_changed`     | None                              | `servers.list`, `servers.images` or `settings.get` has something new to give, also while older chats are read     |
-| `summary_work_changed` | None                              | `summary.work` has something new to give                                                                          |
-| `heartbeat`            | None                              | Sent every 5 seconds                                                                                              |
+| Method                 | Parameters                        | Meaning                                                                                                                        |
+| ---------------------- | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `changed`              | `change`, `rows`                  | One write. Each row is whole, as it is after the write                                                                         |
+| `stream`               | `id`, `offset`, `text`            | New text of a message that is still being written. See [Text as it is written](#text-as-it-is-written)                         |
+| `gone`                 | `chat_id`, `generation`, `change` | The chat was rebuilt or deleted. See [A new generation](#a-new-generation). The `changed` of the write comes next              |
+| `behind`               | None                              | The client missed messages. It asks for `changes.since` the last number it had before this                                     |
+| `agents_changed`       | None                              | `agents.list` has something new to give                                                                                        |
+| `quota_changed`        | None                              | The figures of a plan in `usage.get` are new                                                                                   |
+| `settings_changed`     | None                              | `servers.list`, `servers.found`, `servers.images` or `settings.get` has something new to give, also while older chats are read |
+| `summary_work_changed` | None                              | `summary.work` has something new to give                                                                                       |
+| `heartbeat`            | None                              | Sent every 5 seconds                                                                                                           |
 
 A client may be 256 messages behind before it gets `behind`.
 
@@ -305,6 +312,7 @@ An error has a JSON-RPC number, a message in words and a stable `data.code`.
 | `low_memory`            | -32000 | Too little memory is free to start an agent                                       |
 | `not_running`           | -32000 | The work to cancel has ended                                                      |
 | `already_answered`      | -32000 | The request has an answer, or its turn has ended                                  |
+| `not_closed`            | -32000 | The program that has the chat's session open did not close                        |
 | `not_queued`            | -32000 | The prompt has left the queue                                                     |
 | `preview_changed`       | -32000 | The text of the handover is not the one that was shown                            |
 | `turn_running`          | -32000 | The chat works or waits for an answer                                             |

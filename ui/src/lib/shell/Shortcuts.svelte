@@ -94,7 +94,7 @@
   }
 
   h2 {
-    font-size: 15px;
+    font-size: calc(15px * var(--text-scale));
     font-weight: 600;
   }
 </style>

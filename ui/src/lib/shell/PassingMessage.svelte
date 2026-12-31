@@ -62,7 +62,7 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    font-size: 13.5px;
+    font-size: calc(13.5px * var(--text-scale));
     color: var(--on-primary);
     white-space: nowrap;
     pointer-events: auto;

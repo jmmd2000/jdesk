@@ -113,7 +113,7 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    font-size: 12px;
+    font-size: calc(12px * var(--text-scale));
     color: var(--text-tertiary);
 
     & > :global(svg) {
@@ -123,7 +123,7 @@
     @media (width < 720px) {
       flex-wrap: wrap;
       margin-bottom: 0;
-      font-size: 13px;
+      font-size: calc(13px * var(--text-scale));
     }
   }
 
@@ -179,20 +179,20 @@
   .text {
     max-height: 40dvh;
     overflow: hidden auto;
-    font-size: 13px;
+    font-size: calc(13px * var(--text-scale));
 
     & :global(div) {
       line-height: 1.45;
     }
 
     @media (width < 720px) {
-      font-size: 14px;
+      font-size: calc(14px * var(--text-scale));
     }
   }
 
   h3 {
     margin-top: 12px;
-    font-size: 12px;
+    font-size: calc(12px * var(--text-scale));
     font-weight: 400;
     color: var(--text-tertiary);
 
@@ -201,7 +201,7 @@
     }
 
     @media (width < 720px) {
-      font-size: 13px;
+      font-size: calc(13px * var(--text-scale));
     }
   }
 
@@ -228,7 +228,7 @@
     align-items: center;
     flex-wrap: wrap;
     gap: 8px;
-    font-size: 13px;
+    font-size: calc(13px * var(--text-scale));
     color: var(--text-secondary);
   }
 
@@ -240,7 +240,7 @@
 
   p[role="alert"] {
     margin-top: 8px;
-    font-size: 13px;
+    font-size: calc(13px * var(--text-scale));
     color: var(--text-secondary);
   }
 </style>

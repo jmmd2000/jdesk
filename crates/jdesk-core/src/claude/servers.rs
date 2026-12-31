@@ -32,9 +32,12 @@ pub fn add_states(line: &RawLine, translated: Translated) -> Translated {
     }
 }
 
-/// The tool of a server has a name such as `mcp__tides__list`.
+/// The tool of a server has a name such as `mcp__tides__list`. An approval has it in `name`.
 pub fn call(call: &StoredCall) -> Option<ServerCall> {
-    let name = call.extra.get("_meta")?["claudeCode"]["toolName"].as_str()?;
+    let meta = call.extra.get("_meta");
+    let name = meta
+        .and_then(|meta| meta["claudeCode"]["toolName"].as_str())
+        .or_else(|| call.extra.get("name")?.as_str())?;
     let (server, tool) = name.strip_prefix("mcp__")?.split_once("__")?;
     Some(ServerCall {
         server: server.to_string(),

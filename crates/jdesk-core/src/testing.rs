@@ -58,6 +58,7 @@ impl Thread {
         let mut thread = Thread::idle(agent);
         thread.take(Event::PromptSubmitted {
             prompt_id: "prompt".to_string(),
+            into_turn: false,
         });
         thread
             .sent
@@ -70,6 +71,9 @@ impl Thread {
             stall: Duration::from_secs(300),
             long_running: Duration::from_secs(900),
             agent_marks_late_turn_end: self.agent.marks_late_turn_end(),
+            allows_own_wait: false,
+            takes_messages: false,
+            keeps_messages_for_requests: false,
         };
         let now = Clocks {
             steady: SteadyTime(self.line * 100),

@@ -185,6 +185,7 @@ impl RebuildSource {
                 let names: &[&str] = match patch.table {
                     Table::Chat => &["title", "activity"],
                     Table::Segment => &["options", "commands", "extra"],
+                    Table::QueuedPrompt => return Ok(None),
                     _ => return Ok(Some(RecordWrite::Row(patch))),
                 };
                 let mut patch = patch;

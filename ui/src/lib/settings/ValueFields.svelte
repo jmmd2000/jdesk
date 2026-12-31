@@ -60,7 +60,7 @@
     display: flex;
     align-items: center;
     gap: 6px;
-    font-size: 13px;
+    font-size: calc(13px * var(--text-scale));
 
     & input {
       width: 16px;

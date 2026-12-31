@@ -2,7 +2,7 @@ import type { Agent, ChatRow, ProjectRow } from "$lib/messages/rows";
 import { agentNames } from "./labels";
 import type { ListEntry } from "./listEntries";
 
-export const groupings = ["project", "agent", "state"] as const;
+export const groupings = ["project", "agent", "state", "recent"] as const;
 export type Grouping = (typeof groupings)[number];
 
 export interface ChatGroup {
@@ -64,6 +64,7 @@ export function groupChats(entries: ListEntry[], grouping: Grouping, findProject
     project: () => groupByProject(entries, findProject, placed),
     agent: () => groupByAgent(entries),
     state: () => groupByState(entries),
+    recent: () => [{ key: "recent", label: "Recent", needsAnswer: false, isCounted: false, entries }],
   }[grouping]();
   return groups.filter(group => group.entries.length > 0);
 }

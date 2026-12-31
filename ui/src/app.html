@@ -12,9 +12,13 @@
     <!-- A browser asks for a manifest without cookies unless it is told to send them. -->
     <link rel="manifest" href="%sveltekit.assets%/manifest.webmanifest" crossorigin="use-credentials" />
     <script>
-      // Before the first paint, so that a page never flashes in the other colours.
+      // Before the first paint, so that a page never flashes in the other colours or another size.
       const theme = localStorage.getItem("theme");
       if (theme === "light" || theme === "dark") document.documentElement.dataset.theme = theme;
+      for (const name of ["textSize", "density", "motion", "codeLines"]) {
+        const picked = localStorage.getItem(name);
+        if (picked !== null) document.documentElement.dataset[name] = picked;
+      }
     </script>
     %sveltekit.head%
   </head>

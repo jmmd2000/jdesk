@@ -6,7 +6,7 @@ mod servers;
 #[cfg(test)]
 mod tests;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
@@ -15,19 +15,21 @@ use serde_json::{Map, Value, json};
 
 use crate::adapter::{Adapter, with_cursors};
 use crate::agent::{
-    Account, Agent, AgentCommand, ModeSetting, OpenCheck, SignIn, SignInCall, StandardAgent,
-    TextSession, Translated,
+    Account, Agent, AgentCommand, Holder, ModeSetting, OpenCheck, SignIn, SignInCall,
+    StandardAgent, TextSession, Translated,
 };
 use crate::child_mode::AgentMode;
 use crate::line::{RawLine, SentRequests};
 use crate::mcp_use::{ServerCall, StoredCall};
-use crate::options::OptionChoice;
+use crate::options::{OptionChoice, OptionKind};
 use crate::own_server::{OwnServer, ServerFiles, own_servers_in_toml};
 use crate::quota::MeterNews;
 use crate::record::Agent as AgentKind;
 use crate::settings::SharedMode;
-use crate::setup::{GuardFiles, SetupFiles, guard_in_codex_rules};
+use crate::setup::SetupFiles;
+use crate::steering;
 use crate::trust::{RunKind, runs_in_toml};
+use crate::user_server::{UserServer, user_servers_in_toml};
 use calls::Calls;
 use plan_mode::PlanMode;
 
@@ -218,6 +220,9 @@ impl Agent for CodexAgent {
     }
 
     fn translate(&self, line: &RawLine, sent: &SentRequests) -> Translated {
+        if let Some(answer) = steering::answer(line, sent) {
+            return answer;
+        }
         let translated = self
             .calls
             .lock()
@@ -228,6 +233,18 @@ impl Agent for CodexAgent {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .place(line, translated)
+    }
+
+    fn takes_messages(&self, initialized: &Value) -> bool {
+        steering::is_offered(initialized)
+    }
+
+    fn turn_message(&self, session_id: &str, content: Vec<Value>) -> Option<(&'static str, Value)> {
+        Some(steering::request(session_id, content))
+    }
+
+    fn keeps_messages_for_requests(&self) -> bool {
+        self.standard.keeps_messages_for_requests()
     }
 
     /// Codex starts no turn by itself. The end of a background command is an update to its old tool call.
@@ -248,8 +265,16 @@ impl Agent for CodexAgent {
         OpenCheck::Resume
     }
 
-    fn holders(&self, text: &str, session_id: &str) -> Option<Vec<i32>> {
+    fn holders(&self, text: &str, session_id: &str) -> Option<Vec<Holder>> {
         self.standard.holders(text, session_id)
+    }
+
+    fn is_own_program(&self, path: &str) -> bool {
+        self.standard.is_own_program(path)
+    }
+
+    fn told_options(&self) -> &'static [OptionKind] {
+        &[OptionKind::Model, OptionKind::Effort]
     }
 
     fn session_is_open_elsewhere(&self, error: &Value) -> bool {
@@ -272,11 +297,6 @@ impl Agent for CodexAgent {
         Some(SetupFiles {
             instructions: &[".codex/AGENTS.md"],
             skills: SKILL_FOLDERS,
-            guard: GuardFiles {
-                path: ".codex/rules",
-                ending: ".rules",
-                read: guard_in_codex_rules,
-            },
         })
     }
 
@@ -294,6 +314,14 @@ impl Agent for CodexAgent {
 
     fn own_servers(&self, text: &str, _folders: &[String]) -> Option<Vec<OwnServer>> {
         own_servers_in_toml(text)
+    }
+
+    fn user_servers(
+        &self,
+        text: &str,
+        environment: &HashMap<String, String>,
+    ) -> Option<Vec<UserServer>> {
+        user_servers_in_toml(text, environment)
     }
 
     fn server_call(&self, call: &StoredCall) -> Option<ServerCall> {

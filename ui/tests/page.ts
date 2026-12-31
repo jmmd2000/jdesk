@@ -1,4 +1,4 @@
-import { expect, test as base, type Locator, type Page } from "@playwright/test";
+import { expect, test as base, type ConsoleMessage, type FrameLocator, type Locator, type Page } from "@playwright/test";
 import { API_VERSION } from "../src/lib/generated/api";
 import { startPath } from "./fakeHelper/signIns";
 
@@ -13,14 +13,35 @@ export const test = base.extend({
   },
 });
 
+/** Whether a message is about an artefact, which is a page from another port. The browser reports all that it keeps the page from. */
+function isAboutArtefact(page: Page, message: ConsoleMessage): boolean {
+  const { url } = message.location();
+  return url !== "" && new URL(url).origin !== new URL(page.url()).origin;
+}
+
 /** Page errors and console errors, as they come. The browser reports a break of the content policy as a console error. */
 export function watchProblems(page: Page): string[] {
   const problems: string[] = [];
   page.on("pageerror", error => problems.push(`crash: ${error.message}`));
   page.on("console", message => {
-    if (message.type() === "error") problems.push(`console: ${message.text()}`);
+    if (message.type() === "error" && !isAboutArtefact(page, message)) problems.push(`console: ${message.text()}`);
   });
   return problems;
+}
+
+/** The page of the open artefact. The small pictures of artefacts are frames too. */
+export function openFrame(page: Page): FrameLocator {
+  return page.locator("article .view").frameLocator("iframe");
+}
+
+/** Turns the scripts of the open artefact on or off, and leaves the menu closed. */
+export async function setScripts(page: Page, isOn: boolean): Promise<void> {
+  await page.getByRole("article").getByRole("button", { name: "More", exact: true }).click();
+  const scripts = page.getByRole("menuitemcheckbox", { name: "Scripts" });
+  await expect(scripts).toHaveAttribute("aria-checked", String(!isOn));
+  await scripts.click();
+  await expect(scripts).toHaveAttribute("aria-checked", String(isOn));
+  await page.keyboard.press("Escape");
 }
 
 /** The page itself never scrolls, so each part that scrolls down is checked for sideways scroll too. */

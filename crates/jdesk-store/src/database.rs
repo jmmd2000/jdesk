@@ -43,6 +43,10 @@ const MIGRATIONS: &[&str] = &[
     include_str!("migrations/0031_introduction.sql"),
     include_str!("migrations/0032_server_image.sql"),
     include_str!("migrations/0033_alerts.sql"),
+    include_str!("migrations/0034_scripts_on.sql"),
+    include_str!("migrations/0035_shared_server.sql"),
+    include_str!("migrations/0036_message_into_turn.sql"),
+    include_str!("migrations/0037_told_options.sql"),
 ];
 
 /// A single value the helper keeps about itself, in the `meta` table.
@@ -441,6 +445,70 @@ mod tests {
         assert_eq!(
             text("SELECT layout FROM layout"),
             r#"{"docks":{"left":{"is_open":true,"panels":["summary","chats"],"width":null}},"hidden":["summary"]}"#
+        );
+    }
+
+    #[test]
+    fn a_database_from_before_the_shared_servers_keeps_its_settings_and_its_alerts() {
+        let parent = tempfile::tempdir().unwrap();
+        let folder = test_folder(&parent);
+        let old = Database::open_with(&folder, &MIGRATIONS[..33]).unwrap();
+        old.set_meta_time(MetaKey::RunningSince, 7).unwrap();
+        let saved = r#"{"alerts":{"needs_answer":false,"finished":false,"failed":true},"keep_awake":false,"live_limit":4}"#;
+        let insert = "INSERT INTO settings (id, settings) VALUES (1, ?1)";
+        old.connection.execute(insert, [saved]).unwrap();
+        assert_eq!(old.schema_version().unwrap(), 33);
+        drop(old);
+
+        let database = Database::open(&folder).unwrap();
+        assert_eq!(database.schema_version().unwrap(), MIGRATIONS.len());
+        let kept: String = database
+            .connection
+            .query_row("SELECT settings FROM settings", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(kept, saved);
+        let reader = Reader::open(&folder).unwrap();
+        assert_eq!(reader.settings().unwrap().live_limit, Some(4));
+        assert_eq!(reader.shared_servers().unwrap(), []);
+        database.check().unwrap();
+    }
+
+    #[test]
+    fn scripts_are_on_for_an_artefact_that_nobody_has_set() {
+        let parent = tempfile::tempdir().unwrap();
+        let folder = test_folder(&parent);
+        let old = Database::open_with(&folder, &MIGRATIONS[..33]).unwrap();
+        // `off` was turned on and off again after its version. `same` has a newer version, written together with its row.
+        old.connection
+            .execute_batch(
+                "INSERT INTO chat (id, folder, origin, created_at, last_activity_at, change)
+                   VALUES ('one', '/work', 'jdesk', 1, 1, 1);
+                 INSERT INTO artefact (id, chat_id, path, kind, scripts_allowed, created_at, change)
+                   VALUES ('same', 'one', 'a.html', 'html', 0, 1, 7), ('off', 'one', 'b.html', 'html', 0, 1, 9),
+                     ('on', 'one', 'c.html', 'html', 1, 1, 9);
+                 INSERT INTO artefact_version (id, artefact_id, position, content_hash, size, seen_at, change)
+                   VALUES ('1', 'same', 1, 'h', 1, 1, 3), ('2', 'same', 2, 'h', 1, 1, 7), ('3', 'off', 1, 'h', 1, 1, 7),
+                     ('4', 'on', 1, 'h', 1, 1, 7);",
+            )
+            .unwrap();
+        drop(old);
+
+        let mut database = Database::open(&folder).unwrap();
+        let new = json!({ "chat_id": "one", "path": "d.html", "kind": "html", "created_at": 1 });
+        database
+            .write(&[patch(Table::Artefact, "new", new)])
+            .unwrap();
+        let rows = read_rows(&database.connection, Table::Artefact, "ORDER BY id", []).unwrap();
+        let allowed: Vec<(&str, bool)> = rows
+            .iter()
+            .filter_map(|row| match row {
+                Row::Artefact(artefact) => Some((artefact.id.as_str(), artefact.scripts_allowed)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            allowed,
+            [("new", true), ("off", false), ("on", true), ("same", true)]
         );
     }
 

@@ -54,16 +54,16 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    font-size: 13px;
+    font-size: calc(13px * var(--text-scale));
     font-weight: 600;
 
     @media (width < 720px) {
-      font-size: 14px;
+      font-size: calc(14px * var(--text-scale));
     }
   }
 
   span {
-    font-size: 12px;
+    font-size: calc(12px * var(--text-scale));
     font-weight: 500;
     font-variant-numeric: tabular-nums;
     color: var(--text-tertiary);

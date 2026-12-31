@@ -23,7 +23,7 @@
 
 <style>
   p {
-    font-size: 13px;
+    font-size: calc(13px * var(--text-scale));
     font-weight: 500;
   }
 </style>

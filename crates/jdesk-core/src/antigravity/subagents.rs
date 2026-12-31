@@ -52,7 +52,7 @@ impl Subagents {
                 changes.extend(self.end_all());
                 Translated::PromptEnded { changes, end }
             }
-            Translated::Nothing => Translated::Nothing,
+            other @ (Translated::Nothing | Translated::MessageAnswered { .. }) => other,
         }
     }
 
