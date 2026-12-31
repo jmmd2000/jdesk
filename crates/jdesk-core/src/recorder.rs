@@ -1,0 +1,882 @@
+//! Turns the changes of a chat into writes to its rows.
+//!
+//! The recorder knows which row each tool call, subagent and open message has, and gives new rows their place in the
+//! thread. It holds this for one segment. A chat that wakes gets a new one, because nothing is open while it sleeps.
+
+use std::collections::{BTreeMap, HashMap};
+
+use serde_json::{Map, Value, json};
+
+use crate::change::{
+    Change, MessagePiece, NewRequest, RecordWrite, SubagentChange, ToolCallChange, TurnClose,
+    UsageChange, Write,
+};
+use crate::line::LinePlace;
+use crate::record::{Patch, Role, Table, TurnKind};
+
+/// The longest text kept inside `extra`, in bytes. The trace has the whole of it.
+const LONGEST_EXTRA_TEXT: usize = 4096;
+
+/// The positions that the next thread row of a chat and the next turn of its segment get.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NextPositions {
+    pub thread: i64,
+    pub turn: i64,
+}
+
+#[derive(Debug)]
+pub struct Recorder {
+    chat_id: String,
+    segment_id: String,
+    next: NextPositions,
+    /// Row IDs by the agent's tool call ID.
+    tool_calls: HashMap<String, String>,
+    /// Row IDs by the subagent's session ID.
+    subagents: HashMap<String, String>,
+    /// The message each session is writing now, by session ID.
+    open_messages: BTreeMap<String, OpenMessage>,
+    /// Row IDs by turn and subagent.
+    usage: HashMap<(String, Option<String>), String>,
+    last_turn_id: Option<String>,
+}
+
+#[derive(Debug)]
+struct OpenMessage {
+    id: String,
+    role: Role,
+    agent_message_id: Option<String>,
+    other_content: Vec<Value>,
+}
+
+/// What the changes of one `Write` share.
+struct Context<'a> {
+    turn_id: Option<&'a str>,
+    line: Option<&'a LinePlace>,
+    at: i64,
+}
+
+impl<'a> Context<'a> {
+    /// The turn and the line, which a row made from a line needs.
+    fn turn_and_line(&self) -> Option<(&'a str, &'a LinePlace)> {
+        Some((self.turn_id?, self.line?))
+    }
+}
+
+impl Recorder {
+    pub fn new(chat_id: String, segment_id: String, next: NextPositions) -> Recorder {
+        Recorder {
+            chat_id,
+            segment_id,
+            next,
+            tool_calls: HashMap::new(),
+            subagents: HashMap::new(),
+            open_messages: BTreeMap::new(),
+            usage: HashMap::new(),
+            last_turn_id: None,
+        }
+    }
+
+    pub fn record(&mut self, write: &Write) -> Vec<RecordWrite> {
+        let context = Context {
+            turn_id: write.turn_id.as_deref(),
+            line: write.line.as_ref(),
+            at: write.at,
+        };
+        let mut writes = Vec::new();
+        for change in &write.changes {
+            self.record_change(&context, change, &mut writes);
+        }
+        writes
+    }
+
+    fn record_change(&mut self, context: &Context, change: &Change, writes: &mut Vec<RecordWrite>) {
+        match change {
+            Change::Message(piece) => self.message(context, piece, writes),
+            Change::ToolCall(tool_call) => self.tool_call(context, tool_call, writes),
+            Change::Subagent(subagent) => self.subagent(context, subagent, writes),
+            Change::Plan(entries) => self.plan(context, entries, writes),
+            Change::Commands(commands) => {
+                writes.push(self.segment_row(json!({ "commands": commands })));
+            }
+            Change::Options(options) => {
+                writes.push(self.segment_row(json!({ "options": options })));
+            }
+            Change::Title(title) => writes.push(self.chat_row(json!({ "title": title }))),
+            Change::Usage(usage) => self.usage(context, usage, writes),
+            Change::TurnExtra(extra) => writes.push(self.turn_or_segment_extra(context, extra)),
+            Change::SegmentExtra(extra) => writes.push(self.segment_extra(extra)),
+            Change::Unknown { kind, fields } => {
+                writes.push(self.keep_aside(context, kind, json!(fields)));
+            }
+            Change::TurnOpened(kind) => self.turn_opened(context, *kind, writes),
+            Change::TurnClosed(close) => self.turn_closed(context, close, writes),
+            Change::TurnStalled(stalled) => {
+                writes.extend(turn_row(context, json!({ "stalled": stalled })));
+            }
+            Change::TurnSlept => writes.extend(turn_row(context, json!({ "slept": true }))),
+            Change::ToolCallLongRunning { agent_tool_id } => {
+                if let Some(id) = self.tool_calls.get(agent_tool_id) {
+                    writes.push(row(Table::ToolCall, id, json!({ "long_running": true })));
+                }
+            }
+            Change::RequestOpened(request) => self.request_opened(context, request, writes),
+            Change::RequestAnswered {
+                row_id,
+                kind,
+                answer,
+            } => {
+                let fields = json!({ "answer": answer.to_column(), "answered_at": context.at });
+                writes.push(row(kind.table(), row_id, fields));
+            }
+            Change::LastError(reason) => {
+                writes.push(self.chat_row(json!({ "last_error": reason })));
+            }
+            Change::CutShort => {
+                self.open_messages.clear();
+                writes.push(RecordWrite::CutShort {
+                    chat_id: self.chat_id.clone(),
+                });
+            }
+        }
+    }
+
+    // Turns
+
+    fn turn_opened(&mut self, context: &Context, kind: TurnKind, writes: &mut Vec<RecordWrite>) {
+        let Some(turn_id) = context.turn_id else {
+            return;
+        };
+        let position = self.next.turn;
+        self.next.turn += 1;
+        self.last_turn_id = Some(turn_id.to_string());
+        writes.push(row(
+            Table::Turn,
+            turn_id,
+            json!({
+                "segment_id": self.segment_id,
+                "position": position,
+                "kind": kind,
+                "status": "running",
+                "started_at": context.at,
+            }),
+        ));
+        if kind == TurnKind::Prompt {
+            let fields = json!({
+                "turn_id": turn_id,
+                "chat_id": self.chat_id,
+                "position": self.take_position(),
+                "role": Role::User,
+                "final": true,
+            });
+            writes.push(RecordWrite::TakePrompt {
+                prompt_id: turn_id.to_string(),
+                message: patch(Table::Message, &format!("{turn_id}-message"), fields),
+            });
+        }
+        writes.push(self.chat_row(json!({ "last_activity_at": context.at })));
+    }
+
+    fn turn_closed(&mut self, context: &Context, close: &TurnClose, writes: &mut Vec<RecordWrite>) {
+        for message in std::mem::take(&mut self.open_messages).into_values() {
+            writes.push(RecordWrite::FinishMessage {
+                message_id: message.id,
+            });
+        }
+        let fields = json!({
+            "status": close.status,
+            "stop_reason": close.stop_reason,
+            "error": close.error,
+            "cancel_step": close.cancel_step,
+            "ended_at": context.at,
+        });
+        writes.extend(turn_row(context, fields));
+        writes.push(self.chat_row(json!({ "last_activity_at": context.at })));
+    }
+
+    fn plan(&self, context: &Context, entries: &Value, writes: &mut Vec<RecordWrite>) {
+        match turn_row(context, json!({ "plan": entries })) {
+            Some(write) => writes.push(write),
+            None => writes.push(self.keep_aside(context, "plan", entries.clone())),
+        }
+    }
+
+    // Messages
+
+    fn message(&mut self, context: &Context, piece: &MessagePiece, writes: &mut Vec<RecordWrite>) {
+        let Some((turn_id, line)) = context.turn_and_line() else {
+            writes.push(self.keep_aside(context, "message", json!(piece)));
+            return;
+        };
+        let continues = self
+            .open_messages
+            .get(&piece.session_id)
+            .is_some_and(|open| {
+                open.role == piece.role && open.agent_message_id == piece.agent_message_id
+            });
+        if !continues {
+            self.start_message(turn_id, line, piece, writes);
+        }
+        let Some(open) = self.open_messages.get_mut(&piece.session_id) else {
+            return;
+        };
+
+        let mut extra = piece.extra.clone();
+        if let Some(content) = &piece.other_content {
+            open.other_content.push(content.clone());
+            extra.insert("content".to_string(), json!(open.other_content));
+        }
+        if !extra.is_empty() {
+            writes.push(extra_row(Table::Message, &open.id, &extra));
+        }
+        if let Some(image) = &piece.image {
+            writes.push(RecordWrite::Images {
+                table: Table::Message,
+                id: open.id.clone(),
+                images: vec![image.clone()],
+            });
+        }
+        if !piece.text.is_empty() {
+            writes.push(RecordWrite::AppendText {
+                message_id: open.id.clone(),
+                text: piece.text.clone(),
+            });
+        }
+    }
+
+    fn start_message(
+        &mut self,
+        turn_id: &str,
+        line: &LinePlace,
+        piece: &MessagePiece,
+        writes: &mut Vec<RecordWrite>,
+    ) {
+        self.finish_message(&piece.session_id, writes);
+        let id = line.row_id(Table::Message);
+        let fields = json!({
+            "turn_id": turn_id,
+            "chat_id": self.chat_id,
+            "position": self.take_position(),
+            "role": piece.role,
+            "subagent_id": self.subagents.get(&piece.session_id),
+            "agent_message_id": piece.agent_message_id,
+        });
+        writes.push(row(Table::Message, &id, fields));
+        let open = OpenMessage {
+            id,
+            role: piece.role,
+            agent_message_id: piece.agent_message_id.clone(),
+            other_content: Vec::new(),
+        };
+        self.open_messages.insert(piece.session_id.clone(), open);
+    }
+
+    /// Ends the message a session is writing, because something else follows it in the thread.
+    fn finish_message(&mut self, session_id: &str, writes: &mut Vec<RecordWrite>) {
+        if let Some(message) = self.open_messages.remove(session_id) {
+            writes.push(RecordWrite::FinishMessage {
+                message_id: message.id,
+            });
+        }
+    }
+
+    // Tool calls
+
+    fn tool_call(
+        &mut self,
+        context: &Context,
+        change: &ToolCallChange,
+        writes: &mut Vec<RecordWrite>,
+    ) {
+        let mut fields = Map::new();
+        let id = match self.tool_calls.get(&change.agent_tool_id) {
+            Some(id) => id.clone(),
+            None => {
+                let Some((turn_id, line)) = context.turn_and_line() else {
+                    writes.push(self.keep_aside(context, "tool_call", json!(change)));
+                    return;
+                };
+                self.finish_message(&change.session_id, writes);
+                let id = line.row_id(Table::ToolCall);
+                self.tool_calls
+                    .insert(change.agent_tool_id.clone(), id.clone());
+                fields = self.new_tool_call(turn_id, context.at, change);
+                id
+            }
+        };
+
+        for (name, value) in [
+            ("kind", &change.kind),
+            ("title", &change.title),
+            ("status", &change.status),
+        ] {
+            if let Some(value) = value {
+                fields.insert(name.to_string(), json!(value));
+            }
+        }
+        if let Some(locations) = &change.locations {
+            fields.insert("locations".to_string(), json!(locations));
+        }
+        if let Some(is_running) = change.is_running() {
+            let ended_at = (!is_running).then_some(context.at);
+            fields.insert("ended_at".to_string(), json!(ended_at));
+        }
+        if !change.extra.is_empty() {
+            fields.insert("extra".to_string(), shortened(&change.extra));
+        }
+        if !fields.is_empty() {
+            writes.push(row(Table::ToolCall, &id, Value::Object(fields)));
+        }
+        write_tool_content(&id, change, writes);
+    }
+
+    fn new_tool_call(
+        &mut self,
+        turn_id: &str,
+        at: i64,
+        change: &ToolCallChange,
+    ) -> Map<String, Value> {
+        let name = change.extra.get("name").and_then(Value::as_str);
+        let fields = json!({
+            "turn_id": turn_id,
+            "chat_id": self.chat_id,
+            "position": self.take_position(),
+            "agent_tool_id": change.agent_tool_id,
+            "subagent_id": self.subagents.get(&change.session_id),
+            "title": name.unwrap_or("Tool call"),
+            "started_at": at,
+        });
+        into_fields(fields)
+    }
+
+    // Subagents, usage and requests
+
+    fn subagent(
+        &mut self,
+        context: &Context,
+        change: &SubagentChange,
+        writes: &mut Vec<RecordWrite>,
+    ) {
+        let mut fields = Map::new();
+        let id = match self.subagents.get(&change.agent_session_id) {
+            Some(id) => id.clone(),
+            None => {
+                let Some((turn_id, line)) = context.turn_and_line() else {
+                    writes.push(self.keep_aside(context, "subagent", json!(change)));
+                    return;
+                };
+                let id = line.row_id(Table::Subagent);
+                self.subagents
+                    .insert(change.agent_session_id.clone(), id.clone());
+                fields = into_fields(json!({
+                    "chat_id": self.chat_id,
+                    "turn_id": turn_id,
+                    "agent_session_id": change.agent_session_id,
+                    "state": "running",
+                    "started_at": context.at,
+                }));
+                id
+            }
+        };
+        for (name, value) in [
+            ("title", &change.title),
+            ("kind", &change.kind),
+            ("state", &change.state),
+            ("stop_reason", &change.stop_reason),
+        ] {
+            if let Some(value) = value {
+                fields.insert(name.to_string(), json!(value));
+            }
+        }
+        if let Some(state) = &change.state {
+            let ended_at = (state == "idle").then_some(context.at);
+            fields.insert("ended_at".to_string(), json!(ended_at));
+        }
+        if !change.extra.is_empty() {
+            fields.insert("extra".to_string(), shortened(&change.extra));
+        }
+        if !fields.is_empty() {
+            writes.push(row(Table::Subagent, &id, Value::Object(fields)));
+        }
+    }
+
+    /// Figures that arrive after a turn has ended still belong to that turn.
+    fn usage(&mut self, context: &Context, change: &UsageChange, writes: &mut Vec<RecordWrite>) {
+        let turn_id = context.turn_id.or(self.last_turn_id.as_deref());
+        let (Some(turn_id), Some(line)) = (turn_id, context.line) else {
+            writes.push(self.keep_aside(context, "usage", json!(change)));
+            return;
+        };
+        let subagent_id = self.subagents.get(&change.session_id).cloned();
+        let id = self
+            .usage
+            .entry((turn_id.to_string(), subagent_id.clone()))
+            .or_insert_with(|| line.row_id(Table::Usage));
+
+        let mut fields = into_fields(json!({ "turn_id": turn_id, "subagent_id": subagent_id }));
+        if let Some(used) = change.context_used {
+            fields.insert("context_used".to_string(), json!(used));
+        }
+        if let Some(size) = change.context_size {
+            fields.insert("context_size".to_string(), json!(size));
+        }
+        if let Some(tokens) = &change.tokens {
+            fields.insert("tokens".to_string(), json!({ "total": tokens }));
+        }
+        if let Some(cost) = change.cost {
+            fields.insert("cost".to_string(), json!(cost));
+        }
+        if !change.extra.is_empty() {
+            fields.insert("extra".to_string(), shortened(&change.extra));
+        }
+        writes.push(row(Table::Usage, id, Value::Object(fields)));
+    }
+
+    fn request_opened(
+        &mut self,
+        context: &Context,
+        request: &NewRequest,
+        writes: &mut Vec<RecordWrite>,
+    ) {
+        let Some((turn_id, line)) = context.turn_and_line() else {
+            return;
+        };
+        if let Some(tool_call) = &request.tool_call {
+            self.tool_call(context, tool_call, writes);
+        }
+        self.finish_message(&request.session_id, writes);
+
+        let mut extra = request.extra.clone();
+        let mut tool_call_id = None;
+        if let Some(agent_tool_id) = &request.agent_tool_id {
+            tool_call_id = self.tool_calls.get(agent_tool_id);
+            if tool_call_id.is_none() {
+                extra.insert("toolCallId".to_string(), json!(agent_tool_id));
+            }
+        }
+        let fields = json!({
+            "turn_id": turn_id,
+            "chat_id": self.chat_id,
+            "position": self.next.thread,
+            "tool_call_id": tool_call_id,
+            "request_id": request.request_id,
+            "subagent_id": self.subagents.get(&request.session_id),
+            "options": request.options,
+            "asked_at": context.at,
+            "extra": shortened(&extra),
+        });
+        self.next.thread += 1;
+        let table = request.kind.table();
+        writes.push(row(table, &line.row_id(table), fields));
+    }
+
+    // Rows
+
+    fn take_position(&mut self) -> i64 {
+        let position = self.next.thread;
+        self.next.thread += 1;
+        position
+    }
+
+    fn chat_row(&self, fields: Value) -> RecordWrite {
+        row(Table::Chat, &self.chat_id, fields)
+    }
+
+    fn segment_row(&self, fields: Value) -> RecordWrite {
+        row(Table::Segment, &self.segment_id, fields)
+    }
+
+    fn segment_extra(&self, extra: &Map<String, Value>) -> RecordWrite {
+        extra_row(Table::Segment, &self.segment_id, extra)
+    }
+
+    fn turn_or_segment_extra(&self, context: &Context, extra: &Map<String, Value>) -> RecordWrite {
+        match context.turn_id {
+            Some(turn_id) => extra_row(Table::Turn, turn_id, extra),
+            None => self.segment_extra(extra),
+        }
+    }
+
+    /// Keeps an update that has no row of its own, on the turn or else on the segment. The newest of each kind stays.
+    fn keep_aside(&self, context: &Context, kind: &str, update: Value) -> RecordWrite {
+        let extra = into_fields(json!({ "updates": { kind: update } }));
+        self.turn_or_segment_extra(context, &extra)
+    }
+}
+
+fn write_tool_content(id: &str, change: &ToolCallChange, writes: &mut Vec<RecordWrite>) {
+    if let Some(text) = &change.input {
+        writes.push(RecordWrite::ToolInput {
+            id: id.to_string(),
+            text: text.clone(),
+        });
+    }
+    if let Some(text) = &change.output {
+        writes.push(RecordWrite::ToolOutput {
+            id: id.to_string(),
+            text: text.clone(),
+        });
+    }
+    if let Some(diffs) = &change.diffs {
+        writes.push(RecordWrite::ToolDiffs {
+            id: id.to_string(),
+            diffs: diffs.clone(),
+        });
+    }
+    if !change.images.is_empty() {
+        writes.push(RecordWrite::Images {
+            table: Table::ToolCall,
+            id: id.to_string(),
+            images: change.images.clone(),
+        });
+    }
+}
+
+fn turn_row(context: &Context, fields: Value) -> Option<RecordWrite> {
+    Some(row(Table::Turn, context.turn_id?, fields))
+}
+
+fn extra_row(table: Table, id: &str, extra: &Map<String, Value>) -> RecordWrite {
+    row(table, id, json!({ "extra": shortened(extra) }))
+}
+
+fn row(table: Table, id: &str, fields: Value) -> RecordWrite {
+    RecordWrite::Row(patch(table, id, fields))
+}
+
+fn patch(table: Table, id: &str, fields: Value) -> Patch {
+    Patch {
+        table,
+        id: id.to_string(),
+        fields: into_fields(fields),
+    }
+}
+
+fn into_fields(value: Value) -> Map<String, Value> {
+    match value {
+        Value::Object(fields) => fields,
+        _ => Map::new(),
+    }
+}
+
+/// The fields with each long text cut to its start, followed by its full length.
+fn shortened(extra: &Map<String, Value>) -> Value {
+    let mut value = Value::Object(extra.clone());
+    shorten_texts(&mut value);
+    value
+}
+
+fn shorten_texts(value: &mut Value) {
+    match value {
+        Value::String(text) if text.len() > LONGEST_EXTRA_TEXT => {
+            let bytes = text.len();
+            text.truncate(text.floor_char_boundary(LONGEST_EXTRA_TEXT));
+            text.push_str(&format!("… ({bytes} bytes)"));
+        }
+        Value::Array(items) => items.iter_mut().for_each(shorten_texts),
+        Value::Object(fields) => fields.values_mut().for_each(shorten_texts),
+        _ => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::change::{Answer, RequestKind};
+    use crate::record::TurnStatus;
+
+    /// A recorder with a turn open, and the number of the next line.
+    struct Thread {
+        recorder: Recorder,
+        line: i64,
+        turn_id: Option<&'static str>,
+    }
+
+    impl Thread {
+        fn new() -> Thread {
+            let next = NextPositions { thread: 4, turn: 2 };
+            let mut thread = Thread {
+                recorder: Recorder::new("chat".to_string(), "seg".to_string(), next),
+                line: 1,
+                turn_id: Some("turn"),
+            };
+            thread.add(Change::TurnOpened(TurnKind::Late));
+            thread
+        }
+
+        /// Records one change as its own line.
+        fn add(&mut self, change: Change) -> Vec<RecordWrite> {
+            let write = Write {
+                turn_id: self.turn_id.map(str::to_string),
+                line: Some(LinePlace {
+                    segment_id: "seg".to_string(),
+                    number: self.line,
+                }),
+                at: self.line * 100,
+                changes: vec![change],
+            };
+            self.line += 1;
+            self.recorder.record(&write)
+        }
+    }
+
+    fn piece(session_id: &str, role: Role, agent_message_id: &str) -> Change {
+        Change::Message(MessagePiece {
+            session_id: session_id.to_string(),
+            role,
+            agent_message_id: Some(agent_message_id.to_string()),
+            text: "text".to_string(),
+            image: None,
+            other_content: None,
+            extra: Map::new(),
+        })
+    }
+
+    fn reply() -> Change {
+        piece("main", Role::Agent, "m-1")
+    }
+
+    fn tool(id: &str, starts_call: bool, status: Option<&str>) -> Change {
+        Change::ToolCall(ToolCallChange {
+            session_id: "main".to_string(),
+            agent_tool_id: id.to_string(),
+            starts_call,
+            status: status.map(str::to_string),
+            ..ToolCallChange::default()
+        })
+    }
+
+    fn append(line: i64) -> RecordWrite {
+        RecordWrite::AppendText {
+            message_id: format!("seg-{line}-message"),
+            text: "text".to_string(),
+        }
+    }
+
+    fn finish(line: i64) -> RecordWrite {
+        RecordWrite::FinishMessage {
+            message_id: format!("seg-{line}-message"),
+        }
+    }
+
+    fn fields(write: &RecordWrite) -> &Map<String, Value> {
+        match write {
+            RecordWrite::Row(patch) => &patch.fields,
+            other => panic!("not a row: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn pieces_that_follow_each_other_make_one_message() {
+        let mut thread = Thread::new();
+        let first = thread.add(reply());
+        assert_eq!(fields(&first[0])["position"], 4);
+        assert_eq!(first[1], append(2));
+        // News of an earlier tool call does not split the message.
+        thread.add(Change::Usage(UsageChange::default()));
+        assert_eq!(thread.add(reply()), [append(2)]);
+    }
+
+    #[test]
+    fn a_message_ends_when_something_else_follows_it() {
+        for next in [
+            piece("main", Role::Thought, "m-1"),
+            piece("main", Role::Agent, "m-2"),
+            tool("t-1", true, None),
+        ] {
+            let mut thread = Thread::new();
+            thread.add(reply());
+            let writes = thread.add(next);
+            assert_eq!(writes[0], finish(2));
+            assert_eq!(fields(&writes[1])["position"], 5);
+            // The same reply goes on in a new row, after what came between.
+            let writes = thread.add(reply());
+            assert!(writes.contains(&append(4)), "{writes:?}");
+        }
+    }
+
+    #[test]
+    fn an_update_to_a_known_tool_call_does_not_end_the_message() {
+        let mut thread = Thread::new();
+        thread.add(tool("t-1", true, None));
+        thread.add(reply());
+        thread.add(tool("t-1", false, Some("completed")));
+        assert_eq!(thread.add(reply()), [append(3)]);
+    }
+
+    #[test]
+    fn a_subagent_writes_its_own_message_at_the_same_time() {
+        let mut thread = Thread::new();
+        thread.add(Change::Subagent(SubagentChange {
+            agent_session_id: "child".to_string(),
+            ..SubagentChange::default()
+        }));
+        thread.add(reply());
+        let child = thread.add(piece("child", Role::Agent, "m-9"));
+        assert_eq!(fields(&child[0])["subagent_id"], "seg-2-subagent");
+        assert_eq!(thread.add(reply()), [append(3)]);
+        assert_eq!(thread.add(piece("child", Role::Agent, "m-9")), [append(4)]);
+    }
+
+    #[test]
+    fn a_tool_call_keeps_its_row_and_its_end_follows_its_status() {
+        let mut thread = Thread::new();
+        let started = thread.add(tool("t-1", true, None));
+        assert_eq!(fields(&started[0])["started_at"], 200);
+        assert_eq!(fields(&started[0])["ended_at"], Value::Null);
+
+        thread.turn_id = None;
+        let ended = thread.add(tool("t-1", false, Some("completed")));
+        assert_eq!(
+            ended,
+            [row(
+                Table::ToolCall,
+                "seg-2-tool_call",
+                json!({ "status": "completed", "ended_at": 300 })
+            )]
+        );
+        let again = thread.add(tool("t-1", false, Some("in_progress")));
+        assert_eq!(fields(&again[0])["ended_at"], Value::Null);
+        assert_eq!(thread.add(tool("t-1", false, None)), []);
+    }
+
+    #[test]
+    fn a_request_points_at_its_tool_call_or_keeps_the_agents_id() {
+        let request = |agent_tool_id: &str, tool_call: Option<ToolCallChange>| {
+            Change::RequestOpened(NewRequest {
+                kind: RequestKind::Question,
+                session_id: "main".to_string(),
+                request_id: json!(1),
+                agent_tool_id: Some(agent_tool_id.to_string()),
+                tool_call,
+                options: json!({}),
+                extra: Map::new(),
+            })
+        };
+        let mut thread = Thread::new();
+        thread.add(tool("t-1", true, None));
+        let known = thread.add(request("t-1", None));
+        assert_eq!(fields(&known[0])["tool_call_id"], "seg-2-tool_call");
+
+        let Change::ToolCall(unsent) = tool("t-2", false, None) else {
+            unreachable!();
+        };
+        let with_call = thread.add(request("t-2", Some(unsent)));
+        assert_eq!(fields(&with_call[0])["title"], "Tool call");
+        assert_eq!(fields(&with_call[1])["tool_call_id"], "seg-4-tool_call");
+        assert_eq!(fields(&with_call[1])["position"], 7);
+
+        let unknown = thread.add(request("t-3", None));
+        assert_eq!(fields(&unknown[0])["tool_call_id"], Value::Null);
+        assert_eq!(fields(&unknown[0])["extra"], json!({ "toolCallId": "t-3" }));
+    }
+
+    #[test]
+    fn usage_after_a_turn_goes_on_that_turns_row() {
+        let mut thread = Thread::new();
+        let usage = |used: i64| {
+            Change::Usage(UsageChange {
+                context_used: Some(used),
+                ..UsageChange::default()
+            })
+        };
+        thread.add(usage(1));
+        thread.turn_id = None;
+        let after = thread.add(usage(2));
+        assert_eq!(
+            after,
+            [row(
+                Table::Usage,
+                "seg-2-usage",
+                json!({ "turn_id": "turn", "subagent_id": null, "context_used": 2 })
+            )]
+        );
+    }
+
+    #[test]
+    fn news_with_no_turn_and_no_row_is_kept_on_the_segment() {
+        let mut thread = Thread::new();
+        thread.turn_id = None;
+        for change in [
+            reply(),
+            tool("t-9", false, None),
+            Change::Plan(json!([])),
+            Change::Unknown {
+                kind: "made_up".to_string(),
+                fields: Map::new(),
+            },
+        ] {
+            let writes = thread.add(change);
+            let [RecordWrite::Row(patch)] = writes.as_slice() else {
+                panic!("not one row: {writes:?}");
+            };
+            assert_eq!(patch.table, Table::Segment);
+            assert!(patch.fields["extra"]["updates"].is_object());
+        }
+    }
+
+    #[test]
+    fn the_end_of_a_turn_finishes_its_messages() {
+        let mut thread = Thread::new();
+        thread.add(reply());
+        let writes = thread.add(Change::TurnClosed(TurnClose {
+            status: TurnStatus::Ended,
+            stop_reason: None,
+            error: None,
+            cancel_step: None,
+        }));
+        assert_eq!(writes[0], finish(2));
+        assert_eq!(fields(&writes[1])["status"], "ended");
+    }
+
+    #[test]
+    fn a_long_text_with_no_column_is_cut() {
+        let long = "é".repeat(5000);
+        let extra = json!({ "short": "a", "list": [{ "long": long }] });
+        let cut = shortened(extra.as_object().unwrap());
+        assert_eq!(cut["short"], "a");
+        let text = cut["list"][0]["long"].as_str().unwrap();
+        assert!(text.len() < 4200);
+        assert!(text.ends_with("é… (10000 bytes)"), "{text}");
+    }
+
+    #[test]
+    fn an_answer_is_kept_and_sent_in_its_own_form() {
+        let chosen = Answer::Chosen {
+            option_id: "yes".to_string(),
+        };
+        let filled = Answer::Filled {
+            values: into_fields(json!({ "colour": "Blue" })),
+        };
+        let approval = RequestKind::Approval;
+        let question = RequestKind::Question;
+        for (answer, kind, column, reply) in [
+            (
+                chosen,
+                approval,
+                json!("yes"),
+                json!({ "outcome": { "outcome": "selected", "optionId": "yes" } }),
+            ),
+            (
+                filled,
+                question,
+                json!({ "colour": "Blue" }),
+                json!({ "action": "accept", "content": { "colour": "Blue" } }),
+            ),
+            (
+                Answer::Cancelled,
+                approval,
+                json!("cancelled"),
+                json!({ "outcome": { "outcome": "cancelled" } }),
+            ),
+            (
+                Answer::Cancelled,
+                question,
+                json!("cancelled"),
+                json!({ "action": "cancel" }),
+            ),
+        ] {
+            assert_eq!(answer.to_column(), column);
+            assert_eq!(answer.to_reply(kind), reply);
+        }
+    }
+}

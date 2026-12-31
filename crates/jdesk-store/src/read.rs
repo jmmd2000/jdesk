@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use jdesk_core::api::{ChangesSinceReply, ChatHistoryReply, ChatPlace, ChatsListReply};
 use jdesk_core::record::{Chat, Row, Table};
+use jdesk_core::recorder::NextPositions;
 use rusqlite::{Connection, OpenFlags, OptionalExtension};
 
 use crate::database::meta_time;
@@ -17,6 +18,14 @@ use crate::{DataFolder, MetaKey, StoreError};
 pub struct TableSize {
     pub name: String,
     pub bytes: u64,
+}
+
+/// Where a chat's record left off.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ResumePoint {
+    pub next: NextPositions,
+    /// The IDs of the prompts that wait to be sent, in order.
+    pub queue: Vec<String>,
 }
 
 /// A read-only connection to the database.
@@ -160,6 +169,39 @@ impl Reader {
             rows,
             next,
         }))
+    }
+
+    /// What a chat that is about to wake has to know of its own past.
+    pub fn resume_point(
+        &mut self,
+        chat_id: &str,
+        segment_id: &str,
+    ) -> Result<ResumePoint, StoreError> {
+        let snapshot = self.connection.transaction()?;
+        let positions = union_of(&THREAD_TABLES, |table| {
+            format!("SELECT position FROM {table} WHERE chat_id = ?1")
+        });
+        let last_in_thread: i64 = snapshot.query_row(
+            &format!("SELECT COALESCE(MAX(position), 0) FROM ({positions})"),
+            [chat_id],
+            |row| row.get(0),
+        )?;
+        let last_turn: i64 = snapshot.query_row(
+            "SELECT COALESCE(MAX(position), 0) FROM turn WHERE segment_id = ?1",
+            [segment_id],
+            |row| row.get(0),
+        )?;
+        let queue = snapshot
+            .prepare_cached("SELECT id FROM queued_prompt WHERE chat_id = ?1 ORDER BY position")?
+            .query_map([chat_id], |row| row.get(0))?
+            .collect::<Result<Vec<String>, rusqlite::Error>>()?;
+        Ok(ResumePoint {
+            next: NextPositions {
+                thread: last_in_thread + 1,
+                turn: last_turn + 1,
+            },
+            queue,
+        })
     }
 
     /// A page of the rows written after the change number `since`, the oldest change first.
@@ -419,6 +461,28 @@ mod tests {
         assert_eq!(reader.history("none", None, 10).unwrap(), None);
         let page = reader.history("one", None, 10).unwrap().unwrap();
         assert_eq!((page.rows.len(), page.next), (0, None));
+    }
+
+    #[test]
+    fn a_chat_resumes_after_its_last_row_of_any_kind() {
+        let (_parent, _database, mut reader) = store_with(&[
+            chat("one", 1),
+            segment("old", "one", 1),
+            segment("new", "one", 2),
+            turn("t1", "old", 1),
+            turn("t2", "old", 2),
+            message("m", "one", "t1", 1),
+            approval("a", "one", "t2", 7),
+            tool_call("c", "one", "t2", 6),
+            queued_prompt("later", "one", 2),
+            queued_prompt("first", "one", 1),
+        ]);
+
+        let old = reader.resume_point("one", "old").unwrap();
+        assert_eq!(old.next, NextPositions { thread: 8, turn: 3 });
+        assert_eq!(old.queue, ["first", "later"]);
+        let new = reader.resume_point("one", "new").unwrap();
+        assert_eq!(new.next, NextPositions { thread: 8, turn: 1 });
     }
 
     #[test]
