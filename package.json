@@ -12,6 +12,7 @@
     "build": "cargo build --workspace --release --locked && pnpm --filter jdesk-ui build",
     "dev": "pnpm --filter jdesk-ui dev",
     "fake-helper": "pnpm --filter jdesk-ui fake-helper",
+    "test-helper": "pnpm --filter jdesk-ui test-helper",
     "lint": "pnpm lint:rust && eslint .",
     "lint:rust": "cargo clippy --workspace --all-targets --locked -- -D warnings",
     "format": "cargo fmt --all && prettier --write . && eslint . --fix",

@@ -1,7 +1,11 @@
 import adapter from "@sveltejs/adapter-static";
 import { sveltekit } from "@sveltejs/kit/vite";
 import { defineConfig } from "vitest/config";
+import { helperProxy, readHelperOrigin } from "./helperProxy.ts";
 import { fakeHelperPort } from "./tests/fakeHelper/port.ts";
+
+const developmentPort = 48601;
+const helperOrigin = readHelperOrigin(process.env.JDESK_HELPER || `http://127.0.0.1:${fakeHelperPort}`);
 
 export default defineConfig({
   plugins: [
@@ -13,19 +17,15 @@ export default defineConfig({
       adapter: adapter({ fallback: "index.html" }),
       typescript: {
         config: tsconfig => {
-          tsconfig.include.push("../playwright.config.ts");
+          tsconfig.include.push("../playwright.config.ts", "../helperProxy.ts");
         },
       },
     }),
   ],
   server: {
-    port: 48601,
+    port: developmentPort,
     strictPort: true,
-    proxy: {
-      "/api": { target: `http://127.0.0.1:${fakeHelperPort}`, ws: true },
-      "/start": { target: `http://127.0.0.1:${fakeHelperPort}` },
-      "/content": { target: `http://127.0.0.1:${fakeHelperPort}` },
-    },
+    proxy: helperProxy(helperOrigin, developmentPort),
   },
   build: {
     // The content policy allows files from the app's own address only, so a small picture or font can't be put inside the stylesheet.

@@ -1,6 +1,6 @@
-.PHONY: build dev fake-helper lint format format\:check types typecheck test\:unit test\:integration test\:e2e test deadcode install uninstall
+.PHONY: build dev fake-helper test-helper lint format format\:check types typecheck test\:unit test\:integration test\:e2e test deadcode install uninstall
 
-build dev fake-helper lint format types typecheck test deadcode:
+build dev fake-helper test-helper lint format types typecheck test deadcode:
 	pnpm $@
 
 format\:check:
