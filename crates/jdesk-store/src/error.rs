@@ -45,6 +45,11 @@ pub enum StoreError {
         source: serde_json::Error,
     },
 
+    #[error(
+        "the trace of the chat {0} is not whole, or a part of the chat came from outside, so it can't be rebuilt"
+    )]
+    TraceNotWhole(String),
+
     #[error("it was asked to stop")]
     Stopped,
 

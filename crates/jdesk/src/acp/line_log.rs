@@ -3,8 +3,9 @@
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use jdesk_core::agent::{Agent, read_line};
-use jdesk_core::chat::Event;
+use jdesk_core::chat::{Clocks, Event};
 use jdesk_core::line::{LinePlace, RawLine, SentRequests};
+use jdesk_core::replay::OwnEvent;
 use jdesk_store::{Direction, Trace, TraceLine};
 
 use crate::clock;
@@ -35,14 +36,15 @@ impl LineLog {
         }
     }
 
-    pub fn heard(&self, text: &str, agent: &dyn Agent, process: u32) -> Vec<Event> {
+    /// Gives the events in the line, which happened at the time that the trace has for it.
+    pub fn heard(&self, text: &str, at: Clocks, agent: &dyn Agent, process: u32) -> Vec<Event> {
         let mut open = self.lock();
         let Some(segment) = open.as_mut() else {
             return Vec::new();
         };
         let place = LinePlace {
             segment_id: segment.id.clone(),
-            number: segment.add(Direction::FromAgent, text),
+            number: segment.add(Direction::FromAgent, text, at),
         };
         let line = RawLine::new(place, text);
         read_line(agent, &line, &mut segment.sent, process)
@@ -52,14 +54,28 @@ impl LineLog {
     pub fn sent(&self, text: &str) {
         if let Some(segment) = self.lock().as_mut() {
             segment.sent.note_sent(text);
-            segment.add(Direction::ToAgent, text);
+            segment.add(Direction::ToAgent, text, clock::now());
         }
     }
 
-    /// Adds a line that is no message of the protocol.
-    pub fn note(&self, direction: Direction, text: &str) {
+    /// Adds a line of the agent's error output.
+    pub fn note_error(&self, text: &str) {
         if let Some(segment) = self.lock().as_mut() {
-            segment.add(direction, text);
+            segment.add(Direction::Stderr, text, clock::now());
+        }
+    }
+
+    /// Adds an event of the helper's own.
+    pub fn note_event(&self, event: &OwnEvent, at: Clocks) {
+        let mut open = self.lock();
+        let Some(segment) = open.as_mut() else {
+            return;
+        };
+        match serde_json::to_string(event) {
+            Ok(text) => {
+                segment.add(Direction::Helper, &text, at);
+            }
+            Err(_) => segment.has_gap = true,
         }
     }
 
@@ -106,8 +122,7 @@ impl LineLog {
 
 impl OpenSegment {
     /// A line that can't be written still gets a number. `is_whole` then says that the trace has a gap.
-    fn add(&mut self, direction: Direction, text: &str) -> i64 {
-        let at = clock::now();
+    fn add(&mut self, direction: Direction, text: &str, at: Clocks) -> i64 {
         let line = TraceLine {
             at,
             direction,

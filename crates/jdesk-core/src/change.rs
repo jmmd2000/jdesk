@@ -3,7 +3,7 @@
 //! A `Change` speaks the agent's language: it names a tool call by the agent's own ID and knows no row.
 //! The recorder turns changes into `RecordWrite`s, which name rows.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use crate::agent::Account;
@@ -225,7 +225,7 @@ pub struct NewRequest {
     pub extra: Map<String, Value>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum Answer {
     /// One of an approval's options.
     Chosen { option_id: String },

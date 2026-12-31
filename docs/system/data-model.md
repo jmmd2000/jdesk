@@ -159,6 +159,8 @@ Each line is a JSON object:
 | `adapter`   | The agent's adapter and its version                                                                       |
 | `line`      | The line itself                                                                                           |
 
+A `helper` line holds the event, the state that a rebuild can't work out by itself, and the agent's last line that the chat had taken in before it. An event that a line of the agent made has the time of that line, in its rows too.
+
 A last line that a crash cut off is left out by the reader, and removed when the trace is next opened. A line that a crash left in both files is read once.
 
 Lines are not saved to disk one by one, and the rows made from them are. A power cut can therefore take the last lines of a trace and leave their rows. When the trace is next opened, numbering starts after the highest number in any row's ID, so no ID is made twice.

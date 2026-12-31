@@ -1,3 +1,4 @@
+use std::path::Path;
 use std::time::Duration;
 
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior};
@@ -100,13 +101,28 @@ impl Database {
             backup::copy_before_change(&self.connection, folder, "migration")?;
         }
 
-        for (index, sql) in migrations.iter().enumerate().skip(found) {
+        self.apply_migrations(migrations, found)
+    }
+
+    fn apply_migrations(&mut self, migrations: &[&str], done: usize) -> Result<(), StoreError> {
+        for (index, sql) in migrations.iter().enumerate().skip(done) {
             let transaction = self.connection.transaction()?;
             transaction.execute_batch(sql)?;
             transaction.pragma_update(None, "user_version", (index + 1) as u32)?;
             transaction.commit()?;
         }
         Ok(())
+    }
+
+    /// Makes a new database that is not worth keeping. It is fast, and a crash can damage it.
+    pub(crate) fn open_scratch(file: &Path) -> Result<Database, StoreError> {
+        let connection = Connection::open(file)?;
+        connection.pragma_update(None, "journal_mode", "MEMORY")?;
+        connection.pragma_update(None, "synchronous", "OFF")?;
+        connection.pragma_update(None, "foreign_keys", true)?;
+        let mut database = Database { connection };
+        database.apply_migrations(MIGRATIONS, 0)?;
+        Ok(database)
     }
 
     /// The number of migrations this database has had. SQLite keeps it in `user_version`.

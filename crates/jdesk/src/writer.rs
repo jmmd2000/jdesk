@@ -8,7 +8,8 @@ use jdesk_core::api::{Changed, HelperEvent, HelperMessage};
 use jdesk_core::change::RecordWrite;
 use jdesk_core::record::{Agent, Patch};
 use jdesk_store::{
-    Applied, ContentStore, Database, FoundFile, NewIDs, RecordWriter, Repo, StoreError, Written,
+    Applied, ContentStore, Database, FoundFile, NewIDs, RebuiltChat, RecordWriter, Repo,
+    StoreError, Written,
 };
 use tokio::sync::{broadcast, oneshot};
 use tokio::task::JoinHandle;
@@ -51,6 +52,10 @@ enum Command {
     KeepVersion {
         file: FoundFile,
         ids: NewIDs,
+        reply: oneshot::Sender<Result<(), StoreError>>,
+    },
+    ReplaceChat {
+        rebuilt: RebuiltChat,
         reply: oneshot::Sender<Result<(), StoreError>>,
     },
     Stop,
@@ -161,6 +166,14 @@ impl Writer {
         Ok(())
     }
 
+    /// Puts the rows of a rebuilt chat in the place of its old ones.
+    pub async fn replace_chat(&self, rebuilt: RebuiltChat) -> Result<(), HelperError> {
+        let (reply, replaced) = oneshot::channel();
+        self.send(Command::ReplaceChat { rebuilt, reply })?;
+        replaced.await.map_err(|_| HelperError::WriterStopped)??;
+        Ok(())
+    }
+
     pub fn stop(&self) -> Result<(), HelperError> {
         self.send(Command::Stop)
     }
@@ -262,6 +275,10 @@ impl Work {
                 let _ = reply.send(kept.map(|written| {
                     written.into_iter().for_each(|one| self.announce(one));
                 }));
+            }
+            Command::ReplaceChat { rebuilt, reply } => {
+                let replaced = self.database.replace_chat(&rebuilt);
+                let _ = reply.send(replaced.map(|written| self.announce(written)));
             }
             Command::Stop => {}
         }

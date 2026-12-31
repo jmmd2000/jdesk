@@ -118,6 +118,15 @@ impl Recorder {
         }
     }
 
+    pub fn chat_id(&self) -> &str {
+        &self.chat_id
+    }
+
+    /// Goes on with a new process in the same segment. Nothing of the one before is open any more.
+    pub fn wake(&mut self) {
+        *self = Recorder::new(self.chat_id.clone(), self.segment_id.clone(), self.next);
+    }
+
     /// Goes on in another segment of the same chat, in which nothing is known yet.
     pub fn start_segment(&mut self, segment_id: String) {
         let next = NextPositions {

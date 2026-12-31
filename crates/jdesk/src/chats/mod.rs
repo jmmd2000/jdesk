@@ -6,6 +6,7 @@ mod error;
 mod places;
 mod prompt;
 mod quota_reply;
+mod rebuild;
 mod task;
 
 use std::collections::HashMap;
@@ -282,6 +283,11 @@ impl Chats {
     pub async fn release_queue(&self, chat_id: &str) -> Result<(), ChatError> {
         self.ask(chat_id, |reply| Request::ReleaseQueue { reply })
             .await
+    }
+
+    /// Makes the chat's rows again from its trace. An idle chat goes to sleep first.
+    pub async fn rebuild(&self, chat_id: &str) -> Result<(), ChatError> {
+        self.ask(chat_id, |reply| Request::Rebuild { reply }).await
     }
 
     /// Sets the chat's model, effort level or mode. A chat that sleeps gets it at its next start.

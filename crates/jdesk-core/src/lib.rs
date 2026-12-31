@@ -17,6 +17,7 @@ pub mod project;
 pub mod quota;
 pub mod record;
 pub mod recorder;
+pub mod replay;
 mod secrets;
 mod subagents;
 #[cfg(test)]

@@ -42,11 +42,7 @@ impl Agents {
             Some(program) => fake_command(kind, program),
             None => self.real_command(kind, environment)?,
         };
-        Some(match kind {
-            AgentKind::Claude => Arc::new(ClaudeAgent::new(command)),
-            AgentKind::Codex => Arc::new(CodexAgent::new(command)),
-            AgentKind::Antigravity => Arc::new(AntigravityAgent::new(command)),
-        })
+        Some(new_agent(kind, command))
     }
 
     fn real_command(&self, kind: AgentKind, environment: &Environment) -> Option<AgentCommand> {
@@ -75,6 +71,19 @@ impl Agents {
             }
         };
         ADAPTERS.into_iter().map(installed).collect()
+    }
+}
+
+/// An agent that only reads lines. It need not be on this PC.
+pub fn reader(kind: AgentKind) -> Arc<dyn Agent> {
+    new_agent(kind, command_of(kind, Path::new("")))
+}
+
+fn new_agent(kind: AgentKind, command: AgentCommand) -> Arc<dyn Agent> {
+    match kind {
+        AgentKind::Claude => Arc::new(ClaudeAgent::new(command)),
+        AgentKind::Codex => Arc::new(CodexAgent::new(command)),
+        AgentKind::Antigravity => Arc::new(AntigravityAgent::new(command)),
     }
 }
 

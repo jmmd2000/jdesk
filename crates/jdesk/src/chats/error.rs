@@ -28,6 +28,8 @@ pub enum ChatError {
     LowMemory,
     #[error("the helper is stopping")]
     Stopping,
+    #[error("the chat has work to do. Wait for it or cancel it, then try again")]
+    Working,
     #[error("the prompt has no text and no attachment")]
     EmptyPrompt,
     #[error("a prompt can have {0} attachments")]

@@ -170,6 +170,7 @@ A chat that has been idle for `JDESK_IDLE_MINUTES` goes to sleep too.
 | `trust`                | Reads the hooks and servers in a settings file                               |
 | `handover`             | The text that tells a new session what was said before it                    |
 | `secrets`              | Hides secrets in text that is about to be sent                               |
+| `replay`               | Runs a trace through the rules again, for a rebuild                          |
 | `translate`            | Reads the standard ACP messages                                              |
 | `line`                 | A line from an agent, its row IDs, and the requests that wait for a reply    |
 | `change`               | What a line or a step changes in the record                                  |

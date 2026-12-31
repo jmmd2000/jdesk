@@ -59,6 +59,10 @@ impl ControlServer {
         let reply = match serde_json::from_str(&line) {
             Ok(Request::Status) => reply_line(self.status().await),
             Ok(Request::Open) => reply_line(self.start_address(caller)),
+            Ok(Request::Rebuild(chat_id)) => {
+                let rebuilt = self.api.chats.rebuild(&chat_id).await;
+                reply_line(rebuilt.map_err(|error| refused(&error.to_string())))
+            }
             Ok(Request::Write(patches)) if self.instance == Instance::Test => {
                 reply_line(self.api.writer.write(patches).await)
             }

@@ -146,6 +146,22 @@ A chat's raw lines are in `~/.local/share/jdesk/trace/<chat>/`. The file of a ch
 zstdcat ~/.local/share/jdesk/trace/<chat>/<segment>.jsonl.zst
 ```
 
+### Rebuilding a chat
+
+A chat's rows can be made again from its trace, for when a line of the agent was once read wrong:
+
+```bash
+JDESK_INSTANCE=daily jdesk rebuild <chat>
+```
+
+`<chat>` is the ID that names the chat's folder in `trace/`. The helper has to run. An idle chat goes to sleep first, and one that works is refused.
+
+- The trace goes through the same translation and the same rules as the live chat did. The new rows then take the place of the old turns, messages, tool calls, subagents, approvals, questions and usage, all or none.
+- The database is copied to `backups/before-change/` first.
+- What the user chose stays: the title they typed, the project, the mode, the model and the effort, the queue, the trusted folders and the artefacts. The text and the files of a prompt come from its old message.
+- A chat is refused when lines of its trace are gone, or when a part of it came from outside.
+- A turn that a crash of the helper cut short may get another end time, because the trace does not have it.
+
 ## Commands
 
 Run these from the repo root. `make <name>` runs the same command. `make install` and `make uninstall` have no `pnpm` form.

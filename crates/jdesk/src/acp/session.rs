@@ -14,11 +14,11 @@ use agent_client_protocol::{
 use futures_channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use futures_util::{SinkExt, StreamExt};
 use jdesk_core::agent::{Agent, SignIn, asks_for_sign_in, sign_in_text};
-use jdesk_core::chat::{Event, StartOptions};
+use jdesk_core::chat::{Clocks, Event, StartOptions};
 use jdesk_core::options::{ChosenOptions, OptionKind, chosen_options, option_id, session_options};
 use jdesk_core::record::{Patch, Segment, Table};
 use jdesk_core::translate::error_text;
-use jdesk_store::{DataFolder, Direction, Trace, TraceFiles};
+use jdesk_store::{DataFolder, Trace, TraceFiles};
 use serde_json::{Map, Value, json};
 use tokio::process::{ChildStderr, ChildStdin, ChildStdout};
 use tokio::sync::{mpsc, oneshot};
@@ -71,6 +71,8 @@ pub struct RunningAgent {
 /// What a chat hears from its agent's connection, in the order it happened.
 pub enum FromAgent {
     Event(Event),
+    /// An event that a line of the agent made, with the time of the line.
+    Heard(Event, Clocks),
     /// The agent's session is gone, so what follows belongs to a new segment.
     NewSegment {
         process: u32,
@@ -216,14 +218,16 @@ async fn read_output(
     let mut reader = LineReader::new(output, exit);
     while let Some(text) = reader.next().await {
         let agent = start.agent.as_ref();
-        let events = start.lines.heard(&text, agent, start.process);
+        let at = clock::now();
+        let events = start.lines.heard(&text, at, agent, start.process);
         for event in &events {
             if let Event::RequestReceived { request, .. } = event {
                 answers.expect(&request.request_id);
             }
         }
         for event in events {
-            start.tell(event).await;
+            // The chat is gone only when the helper stops.
+            let _ = start.news.send(FromAgent::Heard(event, at)).await;
         }
         // An agent may print something that is no message. The crate would answer it with an error.
         if serde_json::from_str::<Map<String, Value>>(&text).is_ok() {
@@ -236,7 +240,7 @@ async fn read_output(
 async fn read_errors(errors: ChildStderr, exit: ExitWatch, lines: Arc<LineLog>) {
     let mut reader = LineReader::new(errors, exit);
     while let Some(text) = reader.next().await {
-        lines.note(Direction::Stderr, &text);
+        lines.note_error(&text);
     }
 }
 
@@ -315,7 +319,7 @@ async fn connect(
     if let Err(error) = result {
         // The agent's exit or the start's time limit ends the chat's turn. This says why.
         let text = format!("the connection failed: {error}");
-        start.lines.note(Direction::Stderr, &text);
+        start.lines.note_error(&text);
     }
 }
 

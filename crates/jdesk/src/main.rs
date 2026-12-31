@@ -61,6 +61,11 @@ enum Command {
     Open,
     /// Prints the running helper's sizes, free space, last backup and last check
     Status,
+    /// Makes a chat's rows again from its trace. It needs a running helper, and copies the database first
+    Rebuild {
+        /// The chat's ID
+        chat: String,
+    },
     /// Starts the helper and keeps this WSL session open. The Windows start task runs it
     Hold,
     /// Installs this program as the daily copy. Use `make install`
@@ -88,6 +93,7 @@ fn main() -> ExitCode {
         Command::Serve => serve(),
         Command::Open => open(),
         Command::Status => status(),
+        Command::Rebuild { chat } => rebuild(chat),
         Command::Hold => hold::hold(),
         Command::Install {
             backup,
@@ -128,6 +134,13 @@ fn open() -> Result<(), HelperError> {
     let config = Config::read(|name| std::env::var(name).ok())?;
     let address: String = control::ask(&config.data, &control::Request::Open)?;
     println!("{address}");
+    Ok(())
+}
+
+fn rebuild(chat: String) -> Result<(), HelperError> {
+    let config = Config::read(|name| std::env::var(name).ok())?;
+    control::ask::<()>(&config.data, &control::Request::Rebuild(chat))?;
+    println!("Rebuilt the chat from its trace");
     Ok(())
 }
 

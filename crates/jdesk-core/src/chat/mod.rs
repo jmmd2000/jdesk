@@ -10,7 +10,7 @@ mod tests;
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::change::{Answer, Change, NewRequest, PromptEnd, RequestKind, ToolKey, Write};
@@ -20,7 +20,7 @@ use crate::record::{CancelStep, ChatStatus, HoldReason, TurnKind, TurnStatus};
 pub use rules::step;
 
 /// Milliseconds on a clock that never jumps. It stands still while the PC sleeps.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct SteadyTime(pub i64);
 
 impl SteadyTime {
@@ -30,17 +30,17 @@ impl SteadyTime {
 }
 
 /// UTC milliseconds. This clock jumps when the PC wakes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct WallTime(pub i64);
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Clocks {
     pub steady: SteadyTime,
     pub wall: WallTime,
 }
 
 /// What the rules take from the helper's settings and from the agent.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Limits {
     /// How long a turn may go with no news before it is marked as stalled.
     pub stall: Duration,
@@ -149,7 +149,7 @@ pub enum Phase {
 }
 
 /// What to set in the session before the agent counts as ready. Without a model or an effort, the agent's own choice stands.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StartOptions {
     pub mode: String,
     pub model: Option<String>,
@@ -180,7 +180,7 @@ pub struct OpenRequest {
 
 /// Something that happened to the chat. An event with a process number is dropped when that process is not the
 /// chat's newest one, or when the chat is asleep.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum Event {
     StartAsked(StartOptions),
     SleepAsked,
@@ -204,23 +204,27 @@ pub enum Event {
         process: u32,
         code: Option<i32>,
     },
+    #[serde(skip_deserializing)]
     Update {
         process: u32,
         line: LinePlace,
         changes: Vec<Change>,
     },
+    #[serde(skip_deserializing)]
     RequestReceived {
         process: u32,
         line: LinePlace,
         request: Box<NewRequest>,
     },
     /// The reply to a prompt.
+    #[serde(skip_deserializing)]
     TurnEnded {
         process: u32,
         line: LinePlace,
         end: PromptEnd,
     },
     /// The agent's mark for the end of a turn it started by itself.
+    #[serde(skip_deserializing)]
     LateTurnEnded {
         process: u32,
         line: LinePlace,
@@ -247,7 +251,7 @@ pub enum Event {
     },
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum CancelTarget {
     /// The open turn, by its ID.
     Turn(String),
@@ -256,6 +260,17 @@ pub enum CancelTarget {
 }
 
 impl Event {
+    /// The line of the agent that made the event. `None` for one of the helper's own.
+    pub fn line(&self) -> Option<&LinePlace> {
+        match self {
+            Event::Update { line, .. }
+            | Event::RequestReceived { line, .. }
+            | Event::TurnEnded { line, .. }
+            | Event::LateTurnEnded { line, .. } => Some(line),
+            _ => None,
+        }
+    }
+
     /// The agent process the event is about.
     fn process(&self) -> Option<u32> {
         match self {
