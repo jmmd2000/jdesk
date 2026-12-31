@@ -1,12 +1,10 @@
 //! Brings the history of a session from outside into a chat of its own.
 
-use std::collections::BTreeSet;
 use std::path::Path;
 use std::sync::Arc;
-use std::sync::atomic::Ordering;
 
 use jdesk_core::outside::{HistoryPlace, HistoryReader};
-use jdesk_core::record::{Agent, OutsideSession, Segment, SegmentSource, Table};
+use jdesk_core::record::{OutsideSession, Segment, SegmentSource, Table};
 use jdesk_core::recorder::{NextPositions, Recorder};
 use jdesk_store::{LARGEST_WRITE, NewHistory, ResumePoint};
 use serde_json::{Value, json};
@@ -14,7 +12,7 @@ use serde_json::{Value, json};
 use super::super::error::ChatError;
 use super::super::{Services, agents, patch};
 use super::list;
-use super::seat::{Answered, Lease, Seat};
+use super::seat::{Answered, Lease};
 use crate::acp::{AgentError, error_value, refused};
 use crate::clock;
 use crate::error::HelperError;
@@ -43,79 +41,6 @@ async fn find(services: &Services, id: &str) -> Result<Option<OutsideSession>, H
     let read = move |reader: &mut jdesk_store::Reader| reader.outside_session(&id);
     let session = services.readers.read(read).await?;
     Ok(session.filter(|session| !session.hidden))
-}
-
-/// Reads every session that is not a chat yet and every chat whose session has changed since, on a task of its own.
-/// A session of an agent that has to open it for that is left until the user asks for it.
-pub fn read_in_background(services: &Arc<Services>) {
-    let is_reading = &services.outside.is_reading;
-    if is_reading.swap(true, Ordering::Relaxed) {
-        return;
-    }
-    let services = Arc::clone(services);
-    tokio::spawn(async move {
-        let mut tried = BTreeSet::new();
-        let count = loop {
-            match read_waiting(&services, &mut tried).await {
-                // More may have been listed meanwhile.
-                Ok(count) if count > 0 => {}
-                Ok(_) => break tried.len(),
-                Err(error) => {
-                    let log = &services.log;
-                    log.error(&format!("stopped reading chats from outside: {error}"));
-                    break tried.len();
-                }
-            }
-        };
-        if count > 0 {
-            let log = &services.log;
-            log.info(&format!("went over {count} chats from outside"));
-        }
-        let is_reading = &services.outside.is_reading;
-        is_reading.store(false, Ordering::Relaxed);
-    });
-}
-
-/// Gives how many sessions it went over. One that fails is tried again after the next list.
-async fn read_waiting(
-    services: &Services,
-    tried: &mut BTreeSet<String>,
-) -> Result<usize, HelperError> {
-    let mut count = 0;
-    for kind in Agent::ALL {
-        let seat = services.outside.seat(kind);
-        // It is known from the list whether the agent has to open a session for its history.
-        if !seat.can_read() {
-            continue;
-        }
-        let read = services
-            .readers
-            .read(move |reader| reader.outside_sessions(kind));
-        for session in read.await? {
-            let is_due = !session.hidden && session.updated_when_read != Some(session.updated_at);
-            if !is_due || !tried.insert(session.id.clone()) {
-                continue;
-            }
-            count += 1;
-            if let Err(error) = read_due(services, seat, &session.id).await {
-                let log = &services.log;
-                log.warn(&format!(
-                    "could not read a chat of {}: {error}",
-                    kind.title()
-                ));
-            }
-        }
-    }
-    Ok(count)
-}
-
-/// The agent is free again between two reads, for a user who waits.
-async fn read_due(services: &Services, seat: &Seat, id: &str) -> Result<(), ChatError> {
-    let mut lease = seat.wait(services).await?;
-    if let Some(session) = find(services, id).await? {
-        bring_in(services, &mut lease, session).await?;
-    }
-    Ok(())
 }
 
 async fn bring_in(
@@ -203,7 +128,7 @@ pub async fn catch_up(
 }
 
 /// Adds the whole history as a new segment, to a new chat or to the one that has an older copy of it.
-async fn add(
+pub async fn add(
     services: &Services,
     lease: &mut Lease,
     session: &OutsideSession,

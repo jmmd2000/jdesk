@@ -8,7 +8,8 @@ use tokio::sync::oneshot;
 
 use super::super::Services;
 use super::super::error::ChatError;
-use super::read::catch_up;
+use super::read::{add, catch_up};
+use crate::acp::AgentError;
 use crate::clock;
 
 const READ_EVERY: Duration = Duration::from_secs(2);
@@ -24,8 +25,10 @@ pub fn follow(services: &Arc<Services>, chat_id: String) -> Following {
     let services = Arc::clone(services);
     tokio::spawn(async move {
         let mut has_failed = false;
+        // An agent that loses the place each time would have the whole history read every two seconds.
+        let mut may_start_again = true;
         loop {
-            match read_once(&services, &chat_id).await {
+            match read_once(&services, &chat_id, &mut may_start_again).await {
                 Ok(true) => has_failed = false,
                 Ok(false) => return,
                 Err(error) if !has_failed => {
@@ -45,7 +48,11 @@ pub fn follow(services: &Arc<Services>, chat_id: String) -> Following {
 }
 
 /// Gives false for a chat that has nothing to follow.
-async fn read_once(services: &Services, chat_id: &str) -> Result<bool, ChatError> {
+async fn read_once(
+    services: &Services,
+    chat_id: &str,
+    may_start_again: &mut bool,
+) -> Result<bool, ChatError> {
     if services.places.is_closed() {
         return Ok(false);
     }
@@ -69,6 +76,13 @@ async fn read_once(services: &Services, chat_id: &str) -> Result<bool, ChatError
         return Ok(false);
     }
     let now = clock::now_milliseconds();
-    catch_up(services, &mut lease, &session, &chat.segment, now).await?;
+    match catch_up(services, &mut lease, &session, &chat.segment, now).await {
+        // The agent does not know the place any more, so the whole history is read again.
+        Err(ChatError::Agent(AgentError::Refused { .. })) if *may_start_again => {
+            *may_start_again = false;
+            add(services, &mut lease, &session, Some(&chat)).await?;
+        }
+        caught_up => caught_up?,
+    }
     Ok(true)
 }

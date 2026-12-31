@@ -18,11 +18,10 @@ sequenceDiagram
   Client->>Helper: chats.list, or outside.refresh
   Helper->>Agent: session/list, page by page
   Helper-->>Client: changed, with an outside_session row for each session
-  loop each session that is new or has changed
-    Helper->>Agent: _session/read
-    Agent-->>Helper: its history, and a cursor
-    Helper-->>Client: changed, with the chat
-  end
+  Client->>Helper: outside.read, when the user opens one
+  Helper->>Agent: _session/read, or session/load
+  Agent-->>Helper: its history, and a cursor
+  Helper-->>Client: changed, with the chat
   Client->>Helper: outside.follow
   loop every two seconds
     Helper->>Agent: _session/read from the cursor
@@ -48,10 +47,12 @@ A session that its agent no longer lists is hidden, unless it is a chat.
 
 ## The history
 
-| Agent                   | Request         | Opens the session | Read in the background | Followed |
-| ----------------------- | --------------- | ----------------- | ---------------------- | -------- |
-| Claude and Codex        | `_session/read` | No                | Yes                    | Yes      |
-| Antigravity, or another | `session/load`  | Yes               | No                     | No       |
+A session is only a row of the list until the user opens it. Its history is read then, and it becomes a chat. `search.find` finds the text of a session from that moment.
+
+| Agent                   | Request         | Opens the session | Followed |
+| ----------------------- | --------------- | ----------------- | -------- |
+| Claude and Codex        | `_session/read` | No                | Yes      |
+| Antigravity, or another | `session/load`  | Yes               | No       |
 
 An agent that can read says so with `_meta.sessionRead.supported` in its reply to `initialize`. A read runs nothing in the session's folder, so it needs no [trust](../auth-and-security.md#trusted-folders). A load does.
 
@@ -62,7 +63,7 @@ The history comes as `session/update` lines, and `HistoryReader` in `crates/jdes
 - The rows are made in a scratch database and put in the record in one write. A read that fails leaves nothing.
 - The chat's place in the list is by its time. See [Reads](../data-model.md#reads).
 
-A later read starts at `segment.read_cursor` and adds to the last turn. When the agent refuses that place, the whole history is read again as a new copy, as after a load. After a load, a session that has changed is loaded again when the user asks. The new copy is a segment of its own and the chat's generation goes up. The old copy is hidden, unless it holds more than the new one.
+A later read starts at `segment.read_cursor` and adds to the last turn. When the agent refuses that place, the whole history is read again as a new copy, as after a load. A chat on screen does that once each time it is opened. After a load, a session that has changed is loaded again when the user asks. The new copy is a segment of its own and the chat's generation goes up. The old copy is hidden, unless it holds more than the new one.
 
 ## The copy
 

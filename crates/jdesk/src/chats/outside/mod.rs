@@ -67,7 +67,6 @@ pub struct Outside {
     seats: [Arc<Seat>; Agent::ALL.len()],
     listed_at: Mutex<Option<Instant>>,
     is_listing: AtomicBool,
-    is_reading: AtomicBool,
 }
 
 impl Outside {
@@ -77,7 +76,6 @@ impl Outside {
             seats: Agent::ALL.map(|agent| Arc::new(Seat::new(agent))),
             listed_at: Mutex::new(None),
             is_listing: AtomicBool::new(false),
-            is_reading: AtomicBool::new(false),
         }
     }
 
@@ -142,7 +140,6 @@ async fn list_all(services: &Arc<Services>, urgency: Urgency) -> Vec<Agent> {
             ));
         }
     }
-    read::read_in_background(services);
     failed
 }
 

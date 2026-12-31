@@ -98,11 +98,21 @@ fn listed(desk: &mut Desk, id: &str) -> Option<Value> {
     sessions.into_iter().find(|row| row["title"] == title)
 }
 
-/// The ID of the session's chat, once it has one.
-fn wait_for_chat_of(desk: &mut Desk, id: &str) -> String {
-    desk.wait_until(|desk| listed(desk, id).is_some_and(|row| row["chat_id"].is_string()));
+/// Brings the session in, as a client does that opens it. Gives the ID of its chat.
+fn open_chat_of(desk: &mut Desk, id: &str) -> String {
+    desk.wait_until(|desk| listed(desk, id).is_some());
     let session = listed(desk, id).unwrap();
-    session["chat_id"].as_str().unwrap().to_string()
+    let reply = desk
+        .client
+        .result("outside.read", json!({ "id": session["id"] }));
+    reply["chat_id"].as_str().unwrap().to_string()
+}
+
+fn follow(desk: &mut Desk, id: Value) {
+    let reply = desk
+        .client
+        .result("outside.follow", json!({ "chat_id": id }));
+    assert_eq!(reply, json!({}));
 }
 
 fn sources(desk: &mut Desk, id: &str) -> Vec<Value> {
@@ -120,7 +130,7 @@ fn sources(desk: &mut Desk, id: &str) -> Vec<Value> {
 }
 
 #[test]
-fn a_client_that_opens_the_list_gets_every_session_and_the_readable_ones_become_chats() {
+fn a_listed_session_becomes_a_chat_when_it_is_opened() {
     let home = Home::new();
     let own = home.parent.path().join("jdesk_dev/empty/plan-antigravity");
     let mut part = session("codex", "Weir", &home.folder(), 2);
@@ -137,8 +147,12 @@ fn a_client_that_opens_the_list_gets_every_session_and_the_readable_ones_become_
         json!({ "folder": home.folder(), "agent": "claude", "text": "And the other end?" }),
     );
 
-    let pond = wait_for_chat_of(&mut desk, "Pond");
-    let weir = wait_for_chat_of(&mut desk, "Weir");
+    desk.wait_until(|desk| listed(desk, "Lake").is_some());
+    for id in ["Pond", "Weir", "Lake"] {
+        assert_eq!(listed(&mut desk, id).unwrap()["chat_id"], Value::Null);
+    }
+    let pond = open_chat_of(&mut desk, "Pond");
+    let weir = open_chat_of(&mut desk, "Weir");
     assert_eq!(
         desk.messages(&pond),
         ["user: How deep is it?", "agent: Pond is two metres deep."]
@@ -160,8 +174,6 @@ fn a_client_that_opens_the_list_gets_every_session_and_the_readable_ones_become_
         .collect();
     assert_eq!(order, [made["chat_id"].clone(), json!(pond), json!(weir)]);
 
-    let lake = listed(&mut desk, "Lake").unwrap();
-    assert_eq!(lake["chat_id"], Value::Null);
     assert_eq!(listed(&mut desk, "Own"), None);
     let found = desk
         .client
@@ -179,13 +191,7 @@ fn a_chat_on_screen_grows_with_its_session_and_an_unwatched_one_does_not() {
     home.write(std::slice::from_ref(&pond));
     let mut desk = home.open();
     refresh(&mut desk);
-    let id = wait_for_chat_of(&mut desk, "Pond");
-    let follow = |desk: &mut Desk, id: Value| {
-        let reply = desk
-            .client
-            .result("outside.follow", json!({ "chat_id": id }));
-        assert_eq!(reply, json!({}));
-    };
+    let id = open_chat_of(&mut desk, "Pond");
     follow(&mut desk, json!(id));
 
     let call = json!({ "sessionUpdate": "tool_call", "toolCallId": "m", "title": "Measure", "status": "in_progress" });
@@ -214,10 +220,7 @@ fn a_chat_on_screen_grows_with_its_session_and_an_unwatched_one_does_not() {
     home.write(std::slice::from_ref(&pond));
     thread::sleep(Duration::from_millis(2_600));
     assert_eq!(desk.messages(&id).len(), 4);
-    // The list says that the session has changed, so its chat is brought up to date without being on screen.
-    pond["updated_at"] = json!("2026-12-30T11:00:00Z");
-    home.write(&[pond]);
-    refresh(&mut desk);
+    follow(&mut desk, json!(id));
     desk.wait_until(|desk| desk.messages(&id).len() == 5);
     assert_eq!(sources(&mut desk, &id), [json!(["read", false, false])]);
     desk.close();
@@ -230,7 +233,7 @@ fn a_session_whose_place_the_agent_has_lost_is_read_again_from_the_start() {
     home.write(std::slice::from_ref(&pond));
     let mut desk = home.open();
     refresh(&mut desk);
-    let id = wait_for_chat_of(&mut desk, "Pond");
+    let id = open_chat_of(&mut desk, "Pond");
 
     pond["forgets_cursors"] = json!(true);
     pond["updated_at"] = json!("2026-12-30T11:00:00Z");
@@ -238,6 +241,7 @@ fn a_session_whose_place_the_agent_has_lost_is_read_again_from_the_start() {
     updates.push(asks("3", "And now?"));
     home.write(&[pond]);
     refresh(&mut desk);
+    follow(&mut desk, json!(id));
     desk.wait_until(|desk| sources(desk, &id).len() == 2);
     assert_eq!(
         sources(&mut desk, &id),
@@ -292,7 +296,7 @@ fn a_chat_goes_on_in_a_copy_that_jdesk_runs() {
     home.write(std::slice::from_ref(&pond));
     let mut desk = home.open_with_limit("1");
     refresh(&mut desk);
-    let id = wait_for_chat_of(&mut desk, "Pond");
+    let id = open_chat_of(&mut desk, "Pond");
     let prompt = json!({ "chat_id": id, "text": "And the other end?" });
     let refused = desk.client.ask("chat.prompt", prompt.clone());
     assert_eq!(code(&refused), "read_only");
@@ -353,7 +357,7 @@ fn a_deleted_chat_stays_away_and_so_does_a_session_that_its_agent_has_no_more() 
     home.write(&[pond.clone(), lake]);
     let mut desk = home.open();
     refresh(&mut desk);
-    let id = wait_for_chat_of(&mut desk, "Pond");
+    let id = open_chat_of(&mut desk, "Pond");
     assert!(listed(&mut desk, "Lake").is_some());
 
     desk.client.result("chat.delete", json!({ "chat_id": id }));
