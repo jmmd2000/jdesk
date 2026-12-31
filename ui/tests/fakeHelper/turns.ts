@@ -190,7 +190,7 @@ export class FakeTurns {
       table: "approval",
       row: {
         ...{ id: this.newID("approval"), turn_id: turnID, chat_id: chatID, position: this.record.nextPosition(chatID), tool_call_id: toolCallID, subagent_title: null },
-        ...{ kind: "execute", title: command, command, locations: [], options: options ?? approvalOptions[agent ?? "claude"], asked_at: askedAt, answered_at: null, answer: null },
+        ...{ kind: "execute", title: command, command, locations: [], options: options ?? approvalOptions[agent ?? "claude"], asked_at: askedAt, answered_at: null, answer: null, extra: {} },
       },
     });
     this.record.updateChat(chatID, { state: "approval" });

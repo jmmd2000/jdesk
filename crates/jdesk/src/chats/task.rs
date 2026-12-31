@@ -15,7 +15,7 @@ use jdesk_core::chat::{
 use jdesk_core::handover::{LONGEST_HANDOVER, Reason, handover_text};
 use jdesk_core::introduction::introduction;
 use jdesk_core::line::LinePlace;
-use jdesk_core::mcp_use::StartedServer;
+use jdesk_core::mcp_use::{StartedServer, has_own_name};
 use jdesk_core::options::OptionKind;
 use jdesk_core::record::{Chat, HoldReason, OutsideSession, Patch, Segment, SegmentSource, Table};
 use jdesk_core::recorder::Recorder;
@@ -182,6 +182,8 @@ struct Awake {
     started: Vec<StartedServer>,
     /// Keeps the token good that the agent has for jdesk's own server.
     _pass: Option<CallerPass>,
+    /// Whether a call to the server with jdesk's name is surely one to jdesk's own.
+    is_own_server_known: bool,
     /// Set once the session is open. Dropping it closes the agent's input.
     connection: Option<Connection>,
     /// Set once the start is carried out.
@@ -984,6 +986,7 @@ impl ChatTask {
             mut servers,
             started,
             mut secrets,
+            is_every_config_read,
         } = self.services.servers.hand_to(&agent, folder).await?;
         let mut pass = None;
         if resume.chat.parent_chat_id.is_none() && self.may_start_subagents().await? {
@@ -1014,6 +1017,7 @@ impl ChatTask {
             artefacts,
             introducing,
             servers,
+            is_own_server_known: pass.is_some() && is_every_config_read && !has_own_name(&started),
             started,
             _pass: pass,
             connection: None,
@@ -1206,6 +1210,10 @@ impl ChatTask {
             stall: self.services.stall,
             long_running: LONG_RUNNING,
             agent_marks_late_turn_end: agent.is_some_and(|agent| agent.marks_late_turn_end()),
+            allows_own_wait: self
+                .awake
+                .as_ref()
+                .is_some_and(|awake| awake.is_own_server_known),
         }
     }
 

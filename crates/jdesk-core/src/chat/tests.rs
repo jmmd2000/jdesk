@@ -3,17 +3,19 @@ use serde_json::json;
 
 use super::*;
 use crate::change::{
-    MessagePiece, SubagentChange, ToolCallChange, ToolKey, TurnClose, UsageChange,
+    ALLOWED_BY, MessagePiece, SubagentChange, ToolCallChange, ToolKey, TurnClose, UsageChange,
 };
-use crate::mcp_use::no_states;
+use crate::mcp_use::{ServerCall, no_states};
 use crate::options::{ChosenOptions, SessionOptions};
 use crate::record::{ChatStatus, HoldReason, Role, Table};
 use crate::standing_question::{StandingQuestion, answer_prompt_id};
+use crate::subagent_tools::{SERVER_NAME, START_TOOL, WAIT_TOOL};
 
 const LIMITS: Limits = Limits {
     stall: Duration::from_secs(300),
     long_running: Duration::from_secs(900),
     agent_marks_late_turn_end: true,
+    allows_own_wait: false,
 };
 const UNMARKED: Limits = Limits {
     agent_marks_late_turn_end: false,
@@ -176,6 +178,7 @@ fn request() -> NewRequest {
         request_id: json!(9),
         agent_tool_id: None,
         tool_call: None,
+        server_call: None,
         message: None,
         options: json!([]),
         extra: serde_json::Map::new(),
@@ -904,6 +907,76 @@ fn request_received_while_running() {
         actions(&step),
         [Effect::Alert(Alert::AnswerNeeded(RequestKind::Approval))]
     );
+}
+
+#[test]
+fn only_the_wait_for_subagents_is_allowed_without_the_user() {
+    let own_wait = ServerCall {
+        server: SERVER_NAME.to_string(),
+        tool: WAIT_TOOL.to_string(),
+    };
+    let options = json!([
+        { "optionId": "always", "kind": "allow_always" },
+        { "optionId": "once", "kind": "allow_once" },
+    ]);
+    let receive = |server_call: &ServerCall, options: &Value, limits: &Limits| {
+        let event = Event::RequestReceived {
+            process: PROCESS,
+            line: line(),
+            request: Box::new(NewRequest {
+                server_call: Some(server_call.clone()),
+                options: options.clone(),
+                ..request()
+            }),
+        };
+        step(&running(), event, clocks(1), limits).unwrap()
+    };
+    let allows = Limits {
+        allows_own_wait: true,
+        ..LIMITS
+    };
+
+    let allowed = receive(&own_wait, &options, &allows);
+    assert!(allowed.state.open_requests.is_empty());
+    let once = Answer::Chosen {
+        option_id: "once".to_string(),
+    };
+    let answer = Effect::SendAnswer {
+        kind: RequestKind::Approval,
+        request_id: json!(9),
+        answer: once.clone(),
+    };
+    assert_eq!(actions(&allowed), [answer]);
+    let row_id = line().row_id(Table::Approval);
+    let changes = changes(&allowed);
+    assert_eq!(changes[1], answered_change(&row_id, once));
+    let Change::RequestOpened(opened) = &changes[0] else {
+        panic!("not a request: {changes:?}");
+    };
+    assert_eq!(opened.extra[ALLOWED_BY], SERVER_NAME);
+
+    let named = |server: &str, tool: &str| ServerCall {
+        server: server.to_string(),
+        tool: tool.to_string(),
+    };
+    let never_once = json!([{ "optionId": "always", "kind": "allow_always" }]);
+    for asks in [
+        receive(&named(SERVER_NAME, START_TOOL), &options, &allows),
+        receive(
+            &named(SERVER_NAME, "wait_for_subagents_too"),
+            &options,
+            &allows,
+        ),
+        receive(&named("jdesk2", WAIT_TOOL), &options, &allows),
+        receive(&own_wait, &never_once, &allows),
+        receive(&own_wait, &options, &LIMITS),
+    ] {
+        assert_eq!(asks.state.open_requests.len(), 1);
+        assert_eq!(
+            actions(&asks),
+            [Effect::Alert(Alert::AnswerNeeded(RequestKind::Approval))]
+        );
+    }
 }
 
 #[test]

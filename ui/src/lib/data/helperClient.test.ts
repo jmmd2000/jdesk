@@ -267,7 +267,7 @@ describe("a chat with a new generation", () => {
   test("that is not open gets its open approval back", async () => {
     const approval = {
       ...{ id: "approval-1", change: 7, turn_id: "turn-1", chat_id: "chat-1", position: 2, tool_call_id: null, subagent_title: null, asked_at: 0, answered_at: null },
-      ...{ kind: "execute", title: "ls", command: "ls", locations: [], options: [], answer: null },
+      ...{ kind: "execute", title: "ls", command: "ls", locations: [], options: [], answer: null, extra: {} },
     };
     const socket = await connect();
     await socket.answer("chats.list", {

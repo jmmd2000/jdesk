@@ -70,6 +70,7 @@ impl Thread {
             stall: Duration::from_secs(300),
             long_running: Duration::from_secs(900),
             agent_marks_late_turn_end: self.agent.marks_late_turn_end(),
+            allows_own_wait: false,
         };
         let now = Clocks {
             steady: SteadyTime(self.line * 100),

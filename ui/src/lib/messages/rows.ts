@@ -244,6 +244,8 @@ const approvalRow = requestColumns.extend({
   locations: z.array(z.string()),
   options: z.array(approvalOption),
   answer: z.string().nullable(),
+  /** `allowed_by` is there when the helper allowed the call by itself. */
+  extra: z.object({ allowed_by: z.string().optional() }),
 });
 export type ApprovalRow = z.infer<typeof approvalRow>;
 

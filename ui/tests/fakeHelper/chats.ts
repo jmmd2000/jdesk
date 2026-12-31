@@ -515,7 +515,7 @@ function saveSteps(record: FakeRecord, place: TurnPlace, steps: Step[]): number 
         table: "approval",
         row: {
           ...{ id: `${turnID}-${position}`, turn_id: turnID, chat_id: chatID, position: position++, tool_call_id: `${turnID}-${position - 2}`, subagent_title: subagent?.title ?? null },
-          ...{ ...step.approval, options: approvalOptions[agent], asked_at: startedAt, answered_at: null, answer: null },
+          ...{ ...step.approval, options: approvalOptions[agent], asked_at: startedAt, answered_at: null, answer: null, extra: {} },
         },
       });
     else if ("question" in step)

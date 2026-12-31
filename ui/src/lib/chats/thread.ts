@@ -72,12 +72,13 @@ function isRunning(toolCall: ToolCallRow): boolean {
 
 /**
  * Approvals and questions in order. Once the turn is over, an approval that was allowed is left out, because its call is with
- * the others. So is a request that the end of the turn cancelled. A subagent can outlive the turn, so one that still waits stays.
+ * the others. So is a request that the end of the turn cancelled. One that the helper allowed by itself is never there. A subagent can outlive the turn, so one that still waits stays.
  */
 function requestItems({ turn, approvals, questions }: LoadedTurn, keptIDs: ReadonlySet<string>): ThreadItem[] {
   const isLive = turn?.status === "running";
   const shownQuestions = questions.filter(question => isLive || question.answer !== "cancelled");
-  const shownApprovals = approvals.filter(approval => isLive || approval.answered_at === null || keptIDs.has(approval.id) || approvalOutcome(approval).isDenied);
+  const askedApprovals = approvals.filter(approval => approval.answered_at === null || approval.extra.allowed_by === undefined);
+  const shownApprovals = askedApprovals.filter(approval => isLive || approval.answered_at === null || keptIDs.has(approval.id) || approvalOutcome(approval).isDenied);
   const items = [
     ...shownApprovals.map(approval => ({ row: approval, item: { type: "approval", key: approval.id, approval } as const })),
     ...shownQuestions.map(question => ({ row: question, item: { type: "question", key: question.id, question } as const })),

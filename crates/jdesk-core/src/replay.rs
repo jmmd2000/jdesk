@@ -116,6 +116,7 @@ impl Replay {
                 stall: Duration::MAX,
                 long_running: Duration::MAX,
                 agent_marks_late_turn_end: true,
+                allows_own_wait: false,
             },
             waiting: VecDeque::new(),
             last_at: 0,
@@ -243,6 +244,7 @@ mod tests {
         stall: Duration::from_secs(300),
         long_running: Duration::from_secs(900),
         agent_marks_late_turn_end: true,
+        allows_own_wait: false,
     };
 
     /// A trace whose chat has sent the prompt `p`, with the number of its next line.

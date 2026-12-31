@@ -49,6 +49,10 @@ pub struct Limits {
     pub long_running: Duration,
     /// Whether the agent marks the end of a turn it started by itself. If not, such a turn ends after a silence.
     pub agent_marks_late_turn_end: bool,
+    /// Whether jdesk allows a call to its own tool that waits for subagents. Only while the chat has that server, and no
+    /// other one with its name.
+    #[serde(default)]
+    pub allows_own_wait: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]

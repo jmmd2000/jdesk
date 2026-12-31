@@ -1,18 +1,21 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 
+use serde_json::json;
+
 use super::{
     Alert, CancelTarget, ChatState, Clocks, Effect, Event, Limits, Look, OpenRequest, Phase,
     Refused, StartOptions, SteadyTime, Step, ToolRun, TurnState,
 };
 use crate::change::{
-    Answer, Change, NewRequest, PromptEnd, RequestKind, SubagentChange, ToolCallChange, TurnClose,
-    UsageChange, Write,
+    ALLOWED_BY, Answer, Change, NewRequest, PromptEnd, RequestKind, SubagentChange, ToolCallChange,
+    TurnClose, UsageChange, Write,
 };
 use crate::line::LinePlace;
-use crate::mcp_use::no_states;
+use crate::mcp_use::{ServerCall, no_states};
 use crate::record::{CancelStep, HoldReason, Table, TurnKind, TurnStatus};
 use crate::standing_question::{answer_prompt_id, is_answer_prompt};
+use crate::subagent_tools::SERVER_NAME;
 
 const START_LIMIT: Duration = Duration::from_secs(60);
 const CANCEL_LIMIT: Duration = Duration::from_secs(10);
@@ -533,7 +536,19 @@ impl Chat<'_> {
 
     // Requests
 
-    fn request_received(&mut self, line: LinePlace, request: Box<NewRequest>) {
+    /// The answer to a request that jdesk gives by itself.
+    fn own_answer(&self, request: &NewRequest) -> Option<Answer> {
+        let is_wait = request
+            .server_call
+            .as_ref()
+            .is_some_and(ServerCall::is_own_wait);
+        if !self.limits.allows_own_wait || !is_wait {
+            return None;
+        }
+        request.allow_once()
+    }
+
+    fn request_received(&mut self, line: LinePlace, mut request: Box<NewRequest>) {
         let row_id = line.row_id(request.kind.table());
         let kind = request.kind;
         let request_id = request.request_id.clone();
@@ -549,7 +564,28 @@ impl Chat<'_> {
         if let Some(tool_call) = &request.tool_call {
             self.follow_tool_call(tool_call);
         }
+        let own_answer = self.own_answer(&request).filter(|_| can_wait);
+        if own_answer.is_some() {
+            request
+                .extra
+                .insert(ALLOWED_BY.to_string(), json!(SERVER_NAME));
+        }
         let mut changes = vec![Change::RequestOpened(request)];
+        if let Some(answer) = own_answer {
+            self.effects.push(Effect::SendAnswer {
+                kind,
+                request_id,
+                answer: answer.clone(),
+            });
+            changes.push(Change::RequestAnswered {
+                row_id,
+                kind,
+                answer,
+            });
+            changes.extend(self.note_news());
+            self.write(Some(&line), changes);
+            return;
+        }
         if can_wait {
             changes.extend(self.note_news());
             self.write(Some(&line), changes);

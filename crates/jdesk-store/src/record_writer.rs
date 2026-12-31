@@ -855,6 +855,7 @@ mod tests {
                 stall: Duration::from_secs(300),
                 long_running: Duration::from_secs(900),
                 agent_marks_late_turn_end: false,
+                allows_own_wait: false,
             };
             let Ok(step) = step(&self.state, event, self.now, &limits) else {
                 return;

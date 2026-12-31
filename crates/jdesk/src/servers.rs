@@ -47,6 +47,8 @@ pub struct HandedServers {
     pub started: Vec<StartedServer>,
     /// The secrets of the whole list. An agent can come upon one that it was not given.
     pub secrets: KnownSecrets,
+    /// False when a config of the agent can't be understood, so that `started` may lack a server.
+    pub is_every_config_read: bool,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -140,6 +142,7 @@ impl Servers {
             }
         };
         let own = self.own_servers(agent, folders_of(folder)).await?;
+        let is_every_config_read = own.unreadable.is_empty();
         for file in own.unreadable {
             let file = file.display();
             self.log
@@ -163,6 +166,7 @@ impl Servers {
                 .map(|server| named(server.name(), ServerOrigin::Jdesk)),
         );
         Ok(HandedServers {
+            is_every_config_read,
             started,
             servers: lacking.into_iter().map(StoredServer::to_acp).collect(),
             secrets: KnownSecrets::new(list.iter().flat_map(StoredServer::secrets)),

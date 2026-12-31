@@ -141,6 +141,7 @@ A request is an approval or a question.
 
 - A request while a turn runs waits for the user. With no turn open, it opens a late turn first.
 - A request while the chat is starting or stopping is answered as cancelled at once. While starting there is no turn, so it gets no row.
+- A request for jdesk's own [wait for subagents](flows/cross-agent-subagents.md#the-time-that-a-call-may-take) is allowed at once. It gets a row and tells nobody.
 - The first answer to a request wins. A second one is refused, and so is an answer of the wrong kind.
 - The end of a turn answers its open requests as cancelled.
 

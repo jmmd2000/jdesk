@@ -9,7 +9,7 @@ use ts_rs::TS;
 
 use crate::change::Change;
 use crate::record::Agent;
-use crate::subagent_tools::SERVER_NAME;
+use crate::subagent_tools::{SERVER_NAME, WAIT_TOOL};
 
 /// The field in a segment's `extra` with the state of each server that its agent told of.
 const STATES: &str = "server_states";
@@ -40,10 +40,25 @@ pub enum ServerState {
 }
 
 /// A call to a tool of a server.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 pub struct ServerCall {
     pub server: String,
     pub tool: String,
+}
+
+impl ServerCall {
+    /// Whether it is the wait for subagents, by the names of the server and the tool. A server of the user's can have the
+    /// same name, which `has_own_name` tells.
+    pub fn is_own_wait(&self) -> bool {
+        self.server == SERVER_NAME && self.tool == WAIT_TOOL
+    }
+}
+
+/// Whether one of these servers can't be told from jdesk's own by the name of a call.
+pub fn has_own_name(started: &[StartedServer]) -> bool {
+    started
+        .iter()
+        .any(|server| name_in_tools(&server.name).eq_ignore_ascii_case(SERVER_NAME))
 }
 
 /// A stored tool call, as far as it tells of a server.

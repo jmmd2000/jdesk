@@ -6,7 +6,7 @@ use std::time::Duration;
 use serde::Serialize;
 use serde_json::{Value, json};
 
-use crate::change::{Change, NewRequest, PromptEnd};
+use crate::change::{ALLOWED_BY, Change, NewRequest, PromptEnd};
 use crate::chat::Event;
 use crate::child_mode::AgentMode;
 use crate::line::{RawLine, SentRequests};
@@ -263,11 +263,21 @@ pub fn read_line(
                 changes,
             });
         }
-        Translated::Request(request) => events.push(Event::RequestReceived {
-            process,
-            line: place,
-            request,
-        }),
+        Translated::Request(mut request) => {
+            request.server_call = request.tool_call.as_ref().and_then(|call| {
+                agent.server_call(&StoredCall {
+                    title: call.title.clone().unwrap_or_default(),
+                    extra: call.extra.clone(),
+                })
+            });
+            // Only jdesk itself says it.
+            request.extra.remove(ALLOWED_BY);
+            events.push(Event::RequestReceived {
+                process,
+                line: place,
+                request,
+            });
+        }
         Translated::PromptEnded { changes, mut end } => {
             if end.extra.get("error").is_some_and(asks_for_sign_in) {
                 end.error = Some(sign_in_text(agent));
