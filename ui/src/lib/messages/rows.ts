@@ -244,7 +244,13 @@ export type QuestionRow = z.infer<typeof questionRow>;
 const savedDock = z.object({ is_open: z.boolean(), panels: z.array(z.string()), width: z.number().nullable().default(null) });
 
 /** Where the panels are. The names are not checked here, because another version of the interface can have other panels. `readLayout` does that. */
-const savedLayout = z.object({ docks: z.object({ left: savedDock, right: savedDock, bottom: savedDock }), folded: z.array(z.string()), hidden: z.array(z.string()) });
+const savedLayout = z.object({
+  docks: z.object({ left: savedDock, right: savedDock, bottom: savedDock }),
+  folded: z.array(z.string()),
+  hidden: z.array(z.string()),
+  /** The projects that were given a place in the chat list, in order. */
+  projects: z.array(z.string()),
+});
 export type SavedLayout = z.infer<typeof savedLayout>;
 
 /** The helper keeps one layout, so there is one row. */

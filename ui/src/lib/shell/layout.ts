@@ -25,6 +25,8 @@ export interface Layout {
   docks: Record<DockSide, DockLayout>;
   folded: PanelID[];
   hidden: PanelID[];
+  /** The keys of the chat list's sections that were given a place, in order. */
+  projects: string[];
   /** The panels that have nothing to show on this page. They keep their place, and are not part of what is saved. */
   absent: PanelID[];
 }
@@ -37,6 +39,7 @@ export const firstLayout: Layout = {
   },
   folded: [],
   hidden: [],
+  projects: [],
   absent: [],
 };
 
@@ -62,13 +65,14 @@ export function readLayout(saved: SavedLayout | null, absent: PanelID[] = []): L
     docks: mapDocks(docks, (dock, side) => ({ ...dock, panels: [...dock.panels, ...firstLayout.docks[side].panels.filter(panel => !placed.has(panel))] })),
     folded: panelIDs.filter(panel => saved.folded.includes(panel)),
     hidden: panelIDs.filter(panel => saved.hidden.includes(panel)),
+    projects: saved.projects,
     absent,
   };
 }
 
 /** What the helper keeps of a layout. */
-export function savedPart({ docks, folded, hidden }: Layout): SavedLayout {
-  return { docks, folded, hidden };
+export function savedPart({ docks, folded, hidden, projects }: Layout): SavedLayout {
+  return { docks, folded, hidden, projects };
 }
 
 export function findDock(layout: Layout, panel: PanelID): DockSide {

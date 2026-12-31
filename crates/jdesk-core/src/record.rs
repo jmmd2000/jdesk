@@ -663,6 +663,9 @@ pub struct PanelLayout {
     pub docks: Docks,
     pub folded: Vec<String>,
     pub hidden: Vec<String>,
+    /// The projects that the user gave a place in the chat list, in order.
+    #[serde(default)]
+    pub projects: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]

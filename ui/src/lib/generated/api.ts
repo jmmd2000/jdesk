@@ -1216,7 +1216,13 @@ export type ArtefactVersion = {
 export type Layout = { id: string; layout: PanelLayout; change: number };
 
 /** The names are the interface's own, and the helper does not check them. */
-export type PanelLayout = { docks: Docks; folded: Array<string>; hidden: Array<string> };
+export type PanelLayout = {
+  docks: Docks;
+  folded: Array<string>;
+  hidden: Array<string>;
+  /** The projects that the user gave a place in the chat list, in order. */
+  projects: Array<string>;
+};
 
 export type Docks = { left: Dock; right: Dock; bottom: Dock };
 

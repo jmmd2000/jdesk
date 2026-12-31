@@ -428,6 +428,13 @@ A panel is one component that draws itself inside `Panel`. There are six: Chats,
 - "Panels" lists what can be shown on the page. The note is also in it while one can be written, and stays open until another chat is opened.
 - Under 1100 pixels the right dock lies under the main area.
 
+### Order of the projects
+
+With "Group by: Project", a section of the chat list is dragged into another place by its header. The header's menu has "Move up" and "Move down", for the keyboard and by touch. The order is `projects` in the layout.
+
+- A project without a place comes first, by its newest chat. The chats with no project come last until they are given a place.
+- A move gives every section that is shown a place. `moveGroup` keeps the places of the projects that have no chat to show now.
+
 ### Layout
 
 `layout.ts` holds the rules as plain functions. A panel is always in the list of one dock, also while it is hidden, so it comes back where it was.
