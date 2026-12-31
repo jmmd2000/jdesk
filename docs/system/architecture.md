@@ -12,7 +12,7 @@ jdesk has two halves: a helper and an interface.
 
 ## Crates
 
-The helper is a Cargo workspace with three crates. The split keeps logic, data access and the outside world apart.
+The repo is a Cargo workspace. The helper is three of its crates. The split keeps logic, data access and the outside world apart.
 
 ```mermaid
 flowchart TD
@@ -22,6 +22,8 @@ flowchart TD
 ```
 
 An arrow means "may use". Nothing points back up.
+
+A fourth crate, `fake-agent`, is a program for the tests. It speaks ACP and does what a script file says. It uses none of the other three.
 
 | Crate         | Kind    | Holds                                               | Rule                                                         |
 | ------------- | ------- | --------------------------------------------------- | ------------------------------------------------------------ |
