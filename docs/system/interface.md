@@ -74,7 +74,7 @@ The reply to `hello` names every method that the helper answers. `lib/data/featu
 | Set-up    | `setup.get`            | No link                                                          |
 | Subagents | `chat.subagents`       | No Subagents panel. The lanes in the thread come with the thread |
 
-The addresses `/archive`, `/set-up` and `/outside/[id]` say "Not available yet". A panel that is left out keeps its place in the layout.
+The helper that comes with this interface has them all. With another one, the addresses `/archive`, `/set-up` and `/outside/[id]` say "Not available yet". A panel that is left out keeps its place in the layout.
 
 ## Connection
 
@@ -199,6 +199,7 @@ Find is in the left dock, and Ctrl K leads to it. While it holds text, the resul
 
 - `findDifferences` lists what not every agent has. A push guard that no agent has is listed too.
 - An MCP server comes from the agent's own config, or from jdesk when a chat starts. Either way the agent has it, so that is not a difference.
+- The screen has what every chat starts with. What a chat's folder adds is not in it.
 - When jdesk hands over a server with a token, the screen says that the agent may keep that token in its own files.
 
 ## Messages
@@ -548,7 +549,7 @@ Vite is told never to put a small file inside the stylesheet, because the policy
 
 ## Fake helper
 
-`ui/tests/fakeHelper` serves the API and the built interface from made-up chats, one of them with a reply that grows. It has the parts that the helper doesn't have yet. Everything else is as in the helper: its methods, rows and errors are typed with the generated types, and it makes the same checks of the sign-in, `Host` and `Origin`. Its agents answer a message by a word in it:
+`ui/tests/fakeHelper` serves the API and the built interface from made-up chats, one of them with a reply that grows. It is as the helper in everything else: its methods, rows and errors are typed with the generated types, and it makes the same checks of the sign-in, `Host` and `Origin`. Its agents answer a message by a word in it:
 
 | Word in the message | The turn                                       |
 | ------------------- | ---------------------------------------------- |

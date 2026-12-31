@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { API_VERSION, type Methods } from "../../src/lib/generated/api.ts";
-import type { MethodName, ParamsOf, PlannedParams, ReplyOf } from "../../src/lib/messages/methods.ts";
+import type { MethodName, ParamsOf } from "../../src/lib/messages/methods.ts";
 import type { Agent, Attachment, QuestionAnswer } from "../../src/lib/messages/rows.ts";
 import { agentChoices, commands, firstChoices, homeFolder, inspectFolder, sessionOptions } from "./agents.ts";
 import { ApiError } from "./apiError.ts";
@@ -15,12 +15,12 @@ import { agentSetups } from "./setup.ts";
 import type { FakeTurns } from "./turns.ts";
 import { readUsage } from "./usage.ts";
 
-type ResultOf<Name extends MethodName> = Name extends keyof Methods ? Methods[Name]["result"] : ReplyOf<Name>;
+type ResultOf<Name extends MethodName> = Methods[Name]["result"];
 type Handlers<Name extends MethodName> = { [Method in Name]: (params: ParamsOf<Method>) => ResultOf<Method> | Promise<ResultOf<Method>> };
 
 /** The methods of the parts beside a chat's turns. */
 type PartMethod =
-  | keyof PlannedParams
+  | "setup.get"
   | "outside.refresh"
   | "outside.read"
   | "outside.follow"

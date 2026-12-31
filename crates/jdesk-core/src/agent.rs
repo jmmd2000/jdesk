@@ -10,8 +10,10 @@ use crate::change::{Change, NewRequest, PromptEnd};
 use crate::chat::Event;
 use crate::line::{RawLine, SentRequests};
 use crate::options::OptionChoice;
+use crate::own_server::{OwnServer, ServerFiles, own_servers_in_json};
 use crate::quota::MeterNews;
 use crate::record::Agent as AgentKind;
+use crate::setup::SetupFiles;
 use crate::translate::translate_standard;
 use crate::trust::{RunKind, runs_in_json};
 
@@ -80,11 +82,21 @@ pub trait Agent: Send + Sync {
     /// that tells by itself which commands are the user's skills.
     fn skill_folders(&self) -> &[&'static str];
 
+    /// Where the user's own set-up of the agent is. `None` for an agent of which nothing is known.
+    fn setup_files(&self) -> Option<SetupFiles>;
+
     /// The files that can make this agent run something without asking, as paths from the working folder.
     fn trust_files(&self) -> &[&'static str];
 
     /// What one of `trust_files` makes the agent run. `None` when the text can't be understood.
     fn folder_runs(&self, text: &str) -> Option<Vec<(RunKind, String)>>;
+
+    /// The files that name the MCP servers the agent has by itself.
+    fn server_files(&self) -> ServerFiles;
+
+    /// The servers that one of `server_files` names for a chat in the first of `folders`. The others are the folders
+    /// above it that count. `None` when the text can't be understood.
+    fn own_servers(&self, text: &str, folders: &[String]) -> Option<Vec<OwnServer>>;
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -224,6 +236,7 @@ pub struct StandardAgent {
     pub command: AgentCommand,
     pub sign_in_command: &'static str,
     pub trust_files: Vec<&'static str>,
+    pub server_files: ServerFiles,
 }
 
 impl Agent for StandardAgent {
@@ -326,12 +339,24 @@ impl Agent for StandardAgent {
         &[]
     }
 
+    fn setup_files(&self) -> Option<SetupFiles> {
+        None
+    }
+
     fn trust_files(&self) -> &[&'static str] {
         &self.trust_files
     }
 
     fn folder_runs(&self, text: &str) -> Option<Vec<(RunKind, String)>> {
         runs_in_json(text)
+    }
+
+    fn server_files(&self) -> ServerFiles {
+        self.server_files
+    }
+
+    fn own_servers(&self, text: &str, folders: &[String]) -> Option<Vec<OwnServer>> {
+        own_servers_in_json(text, folders)
     }
 }
 
@@ -350,6 +375,10 @@ mod tests {
             },
             sign_in_command: "made-up login",
             trust_files: Vec::new(),
+            server_files: ServerFiles {
+                in_home: ".made-up.json",
+                in_folder: ".made-up/servers.json",
+            },
         }
     }
 

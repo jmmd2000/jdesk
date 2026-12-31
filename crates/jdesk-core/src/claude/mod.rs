@@ -16,8 +16,10 @@ use crate::agent::{
 };
 use crate::line::{RawLine, SentRequests};
 use crate::options::OptionChoice;
+use crate::own_server::{OwnServer, ServerFiles};
 use crate::quota::MeterNews;
 use crate::record::Agent as AgentKind;
+use crate::setup::{GuardFiles, SetupFiles, guard_in_claude_settings};
 use crate::trust::RunKind;
 use subagents::Subagents;
 
@@ -58,6 +60,10 @@ impl ClaudeAgent {
                     ".claude/settings.local.json",
                     ".mcp.json",
                 ],
+                server_files: ServerFiles {
+                    in_home: ".claude.json",
+                    in_folder: ".mcp.json",
+                },
             },
             subagents: Mutex::default(),
         }
@@ -153,11 +159,31 @@ impl Agent for ClaudeAgent {
         self.standard.skill_folders()
     }
 
+    fn setup_files(&self) -> Option<SetupFiles> {
+        Some(SetupFiles {
+            instructions: &[".claude/CLAUDE.md"],
+            skills: &[".claude/skills"],
+            guard: GuardFiles {
+                path: ".claude/settings.json",
+                ending: "",
+                read: guard_in_claude_settings,
+            },
+        })
+    }
+
     fn trust_files(&self) -> &[&'static str] {
         self.standard.trust_files()
     }
 
     fn folder_runs(&self, text: &str) -> Option<Vec<(RunKind, String)>> {
         self.standard.folder_runs(text)
+    }
+
+    fn server_files(&self) -> ServerFiles {
+        self.standard.server_files()
+    }
+
+    fn own_servers(&self, text: &str, folders: &[String]) -> Option<Vec<OwnServer>> {
+        self.standard.own_servers(text, folders)
     }
 }

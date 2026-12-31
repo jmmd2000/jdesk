@@ -54,6 +54,8 @@ Ctrl+C in the first terminal stops the helper. Chats are kept.
 
 ## Where each agent looks
 
+"Set-up" in jdesk shows what each agent has of these, and what one agent has and another lacks.
+
 These paths are inside WSL. A skill or a setting in your Windows home folder is not found.
 
 | Item                    | Claude Code                   | Codex                             | Antigravity                                     |

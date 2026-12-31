@@ -15,12 +15,14 @@ pub mod line;
 pub mod note;
 pub mod options;
 pub mod outside;
+pub mod own_server;
 pub mod project;
 pub mod quota;
 pub mod record;
 pub mod recorder;
 pub mod replay;
 pub mod secrets;
+pub mod setup;
 pub mod standing_question;
 mod subagents;
 #[cfg(test)]

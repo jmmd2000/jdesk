@@ -480,6 +480,7 @@ mod tests {
         WallTime, step,
     };
     use jdesk_core::line::{LinePlace, RawLine, SentRequests};
+    use jdesk_core::own_server::ServerFiles;
     use jdesk_core::record::{Agent, ChatStatus, Message, ToolCall, TurnStatus};
     use jdesk_core::recorder::Recorder;
     use proptest::prelude::*;
@@ -868,6 +869,10 @@ mod tests {
                     },
                     sign_in_command: "made-up login",
                     trust_files: Vec::new(),
+                    server_files: ServerFiles {
+                        in_home: ".made-up.json",
+                        in_folder: ".made-up/servers.json",
+                    },
                 },
                 state: ChatState::asleep(Vec::new()),
                 recorder: Recorder::new("one".to_string(), "s".to_string(), resume.next),

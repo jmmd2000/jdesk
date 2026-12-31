@@ -22,17 +22,9 @@ import {
   usageGetReply,
 } from "./replies";
 
-/**
- * The parameters of the methods that the helper doesn't have yet. The parts of the interface that use them stay hidden until the helper
- * names them in its reply to `hello`.
- */
-export interface PlannedParams {
-  "setup.get": Record<never, never>;
-}
+export type MethodName = keyof Methods;
 
-export type MethodName = keyof Methods | keyof PlannedParams;
-
-export type ParamsOf<Name extends MethodName> = Name extends keyof Methods ? Methods[Name]["params"] : Name extends keyof PlannedParams ? PlannedParams[Name] : never;
+export type ParamsOf<Name extends MethodName> = Methods[Name]["params"];
 
 /** The schema of each method's reply. */
 export const replySchemas = {
