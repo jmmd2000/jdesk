@@ -46,3 +46,26 @@ test("a project's section is dragged by its header or moved with its menu, and s
   await askHelper(page, "layout.set", { layout: savedPart(firstLayout) });
   expect(problems).toEqual([]);
 });
+
+test("a menu stays open while another part of the page scrolls, and closes when its own list does", async ({ page }) => {
+  const header = page.getByRole("region", { name: "lighthouse", exact: true }).getByRole("button").first();
+  const menu = page.getByRole("menuitem", { name: "Move down" });
+  await header.click({ button: "right" });
+  await expect(menu).toBeVisible();
+
+  await page.evaluate(() => {
+    const other = document.createElement("div");
+    other.style.cssText = "position: fixed; inset: auto 0 0 auto; width: 9px; height: 9px; overflow: auto";
+    const tall = document.createElement("p");
+    tall.style.height = "99px";
+    other.append(tall);
+    document.body.append(other);
+    other.scrollTop = 50;
+  });
+  await page.evaluate(() => new Promise(requestAnimationFrame));
+  await page.evaluate(() => new Promise(requestAnimationFrame));
+  await expect(menu).toBeVisible();
+
+  await page.getByRole("region", { name: "Unfiled", exact: true }).evaluate(section => section.scrollIntoView());
+  await expect(menu).toBeHidden();
+});

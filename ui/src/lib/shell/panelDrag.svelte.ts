@@ -44,10 +44,13 @@ function pictureOf(section: HTMLElement): HTMLElement {
   return picture;
 }
 
-/** The browser sends a click when a drag ends on the button it started on. That click would open a menu or fold a section. */
+/**
+ * The browser sends a click when a drag ends on the button it started on. That click would open a menu or fold a section. A key
+ * makes a click without a count, and that one is meant.
+ */
 export function ignoreNextClick(): void {
   const listening = new AbortController();
-  addEventListener("click", event => event.stopPropagation(), { capture: true, signal: listening.signal });
+  addEventListener("click", event => event.detail > 0 && event.stopPropagation(), { capture: true, signal: listening.signal });
   setTimeout(() => listening.abort());
 }
 
