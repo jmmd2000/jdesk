@@ -138,7 +138,7 @@ Each message is checked with its schema. A message or a row that fails is report
 
 `buildThread` turns a chat's rows into the list the chat view draws.
 
-- A line marks where the chat starts, where another agent takes over and where jdesk continues a [chat from outside](#chats-from-outside) in a copy. After a handover it shows before the first message to the new agent.
+- A line marks where the chat starts, where another agent takes over and where jdesk continues a [chat from outside](#chats-from-outside) in a copy. After a handover it shows before the first message to the new agent, and goes from the colour of the agent before to that of the new one.
 - A turn is drawn in the order it happened. The finished tool calls between two texts are one line that opens to the calls, and the thoughts between them are one fold in front of it. A call that is still running has its own row with a clock.
 - A turn that is running with no call in progress ends with "Working" and its time. One that failed, was cancelled or was cut short says so.
 - What a subagent wrote and did is in its [lane](#subagents), where the call that started it was.
@@ -151,9 +151,17 @@ A prompt is a filled bubble on the right. What the agent says is plain text on t
 
 While an agent starts for a message, the message is drawn as sent, with "Starting" and the agent's name under it. A chat's agent is stopped after a time with nothing to do, so the first message after that waits a few seconds.
 
-A chat opens at its end and stays there while it grows. Scrolling near the top loads the page before, and what is on screen stays where it is.
+A finished reply, a code block and a command each have a Copy button. It shows on hover and focus, and always on a touch screen. A reply is copied as its Markdown, and code without the line break at its end, because a terminal would run it at once. The button says for a moment "Copied", or "Not copied" when the browser refuses.
 
-The chat list and the Desk show the marks of every agent in `chat.agents`, stacked, three at most. The current one is in front and in line with the other rows.
+A chat opens at its end and stays there while it grows. Scrolling near the top loads the page before, and what is on screen stays where it is. While the end is out of view, "Newest" over the message box leads to it. It has a dot once a row of the chat has changed since then.
+
+The chat list, the Desk, the search page and the archive show the marks of every agent in `chat.agents`, three at most. They share the place of one mark, so every title starts at the same line. The current one is at the lower right.
+
+The title of a chat is heavier and brighter from the end of its turn until the user has seen that, and a screen reader hears "not read". Then `activity_change` is higher than `seen_change`. A chat that another program runs counts as seen.
+
+A chat at work has "Working" and its time as plain text in the list. Only a chat that waits for an answer has a badge.
+
+The row of a chat in the list lights up once, in the agent's colour, when its turn ends while another page is open. `finishedChats` finds these by the state that a chat had before, so a chat that is loaded for the first time doesn't count. With reduced motion nothing lights up.
 
 ## Chats from outside
 
@@ -189,6 +197,7 @@ A chat's menu in the top bar archives, restores or deletes it. A chat that works
 
 - An archived chat is out of the chat list and the Desk. It can be read and takes no messages until it is restored.
 - A right click on a chat in the list opens the same menu as the three dots beside its title: rename it, copy its folder's path, archive it or delete it. A title that is typed stays until it is emptied, and the agent's own title then comes back.
+- "Archived" with "Undo" shows for 6 seconds after a chat was archived, and longer while it is pointed at or has the focus. Chats that are archived meanwhile join it, and "Undo" brings them all back. `passingMessages` shows one such message at a time, in a place that a screen reader follows.
 - "Archive" in the left dock lists the archived chats, the last one first.
 - Deleting asks first. The helper then sends `gone` for the chat and for each chat that its turns started. The session of a chat from outside gets `hidden`, so it is not listed again.
 
@@ -227,7 +236,7 @@ A message leads to `/chat/[id]?message=<id>&position=<number>`. The chat loads o
 
 ## Messages
 
-Enter sends and Shift+Enter starts a new line. On a touch screen Enter starts a new line. Escape leaves the box. The text and the files of a message box are kept while another screen is open, and lost with the page.
+Enter sends and Shift+Enter starts a new line. On a touch screen Enter starts a new line. Escape leaves the box. In an empty box the up arrow brings back the last message that is loaded, to change and send as a new one. The down arrow empties the box again while that text is unchanged. The text and the files of a message box are kept while another screen is open, and lost with the page.
 
 Each message has an ID, a UUID made in the interface. It goes as `prompt_id` with `chat.prompt` and `chat.start`, and is the same when the message is sent again. A message that was changed, or that is sent after one that arrived, gets a new one. For a new chat only what was typed and picked counts, because the defaults can change between two tries. The helper leaves out a repeat: `chat.prompt` answers as it did before, and `chat.start` answers with the chat that the first try started. When the connection is lost before the answer, the box keeps the message and says that it may not have been sent.
 
@@ -244,7 +253,17 @@ stateDiagram-v2
   Sent --> [*]
 ```
 
+While a turn runs and there is nothing to send, the box has one button, Stop. With text or a file in the box, Send is the main button and a quiet Stop is beside it. `PressGuard` takes no press for half a second after the main button changed, and none that started before that, so a click meant for one is never taken by the other.
+
 Stop asks the helper to cancel the turn on screen, by its ID, so a click that comes late can't stop the next turn. With no turn running it sends null, which stops what a turn left in the background. The chat shows "Stopping" until the turn has ended, then "Cancelled".
+
+## Shortcuts
+
+`lib/shortcuts.ts` is one table of keys. The code that acts on a key reads it from there, and so does the list of shortcuts. `?` opens the list when no text field has the focus, and the settings show it too.
+
+- Alt with the down or the up arrow opens the next or the previous chat, in the order of the chat list. Folded groups are passed over, and the ends of the list are where it stops.
+- Alt N opens the next chat that needs an answer, also one in a folded group. After the last one it starts again from the top.
+- They work while the message box has the focus. A key that is held down moves once.
 
 ## Pickers
 
@@ -368,7 +387,7 @@ sequenceDiagram
 - An approval has a button for each option the agent sent. A plain yes or no is "Allow" or "Deny" when it is the only one of its kind. Any other option keeps the agent's words, because they say how far it reaches.
 - Y and N answer the oldest approval in the chat. They work only while its whole card is in view and nothing outside the card has the focus. A card never takes the focus. The letters on the buttons are faint while the keys do nothing.
 - The keys wait half a second more after the focus is let go and after any other key, so the rest of a word answers nothing.
-- A card takes no answer, by key or by button, for half a second after it appears, moves, changes or becomes the one that the keys answer. A click also has to start on the card after that time.
+- A card takes no answer, by key or by button, for half a second after it appears, moves, changes or becomes the one that the keys answer. A click also has to start on the card after that time, and one that is under way when the card changes doesn't count.
 - A command that is longer than its box has the number of lines that are left under it, which scrolls to them. It can be allowed only after both its start and its end have been in view. It can be denied at once.
 - Characters that draw nothing or turn the text around them are written out, such as `\u202e`.
 - `readForm` reads a question's JSON schema into fields, and `checkAnswer` checks what was filled in before it is sent. It leaves a `pattern` to the helper, because a regular expression from an agent can run for ever. A schema with something the form can't hold, or with two choices of one value, shows only Decline.
@@ -377,7 +396,7 @@ sequenceDiagram
 
 ## Settings
 
-`/settings` has a section for each part, in this order: new chats, MCP servers, appearance, agents, alerts, chats, summaries and backups. The helper keeps all of it for every window, except the theme and the loading state. A change is saved at once, and `settings_changed` has the other windows read it again.
+`/settings` has a section for each part, in this order: new chats, MCP servers, appearance, agents, alerts, chats, summaries, backups and shortcuts. The helper keeps all of it for every window, except the theme and the loading state. A change is saved at once, and `settings_changed` has the other windows read it again.
 
 - **New chats:** a model with its effort level, and a mode by its shared name. An effort level belongs to a model, so it can be set only with one.
 - **MCP servers:** see [MCP servers](mcp-servers.md). A secret that is set shows as "Set", and an empty field keeps it. A command is written as one line, and a part with a space goes in quotes. `commandLine.ts` splits it. A server's form has its image, which is saved at once. "Agents' own servers" has those of the agents' own configs, from `setup.get`, for their images only. `serverImage.ts` makes the picture square.
@@ -414,11 +433,11 @@ A message to a sleeping chat asks in the same way, because its folder is checked
 
 ## Desk
 
-The Desk shows each chat that waits for an answer, with the oldest thing it asks, then every chat in a table. The number of waiting chats is on the Desk link, in the page's title and on the taskbar icon, of the installed app and of the [window](window.md#look). A chat's own title that starts with `(` gets a character with no width in front, so it is not read as the number.
+The Desk shows each chat that waits for an answer, with the oldest thing it asks, then every chat in a table. The number of waiting chats is on the Desk link, in the page's title and on the taskbar icon, of the installed app and of the [window](window.md#look). The icon of the browser's tab has a dot while there are any. A chat's own title that starts with `(` gets a character with no width in front, so it is not read as the number.
 
 The page tells the helper which chat the user looks at, with `lookedAt` in `lib/shell`. Only `/chat/[id]` counts, and only while the window has the focus. `#open=/chat/<id>` or `#open=/desk` in the address has the page go there without loading again. The window uses it, and `askedPlace.ts` refuses every other place.
 
-An open chat is marked as seen up to its latest change, when its turn has ended or waits and the page is in view.
+An open chat is marked as seen up to its latest change or activity, when its turn has ended or waits and the page is in view.
 
 ## Markdown
 
@@ -432,6 +451,8 @@ An open chat is marked as seen up to its latest change, when its turn has ended 
 Each has a button that shows its source. A block is drawn once its closing fence is there, so one that still arrives shows as code. A diagram with a fault shows the fault and its source.
 
 Mermaid is loaded with the first diagram. It draws SVG without a DOM, in `drawDiagram`, and DOMPurify then takes out links, pictures, styles, classes and IDs. The colours are CSS properties, so a diagram follows the theme.
+
+Every other code block stands in an element of its own, where `Markdown.svelte` puts the Copy button.
 
 The rest `renderMarkdown` draws with marked and cleans with DOMPurify, which allows a short list of tags and no attributes but a link's address and a list's first number.
 
@@ -457,6 +478,7 @@ A panel is one component that draws itself inside `Panel`. There are seven: Chat
 - A click on a panel's header folds and unfolds it, as its arrow does.
 - While a panel is dragged, every dock is open to take it.
 - The inner edge of a side dock changes its width: drag it, use the left and right keys on it, or double-click it to put the first width back. The helper keeps the width with the layout. An open artefact sets the width of its dock by itself.
+- Space and a strong heading part the panels that are above each other. Those beside each other have a line between them.
 - The right and bottom docks close when they have no panel to show, and have no button in the top bar then. The left dock stays, because it holds the way to the Desk.
 - Subagents, Changes, Artefacts, Summary and MCP belong to the open chat. One with nothing to show is left out and keeps its place, and a page without a chat has none of them. `filledPanels` says which have something. A part that didn't load counts, because its panel has "Retry".
 - "Panels" lists what can be shown on the page. The summary is also in it while one can be written, and stays open until another chat is opened.
@@ -504,7 +526,7 @@ The panel asks for `usage.get` when it opens, when another chat is opened, and w
 
 The open chat comes first, then each agent's plan. The mark on a plan's bar is how much of its time has passed. A bar that is past its mark runs out before it resets, at the rate so far.
 
-- Each agent's windows are shown as the vendor reports them, with the percent used and when each resets. From 80% a window is amber.
+- Each agent's windows are shown as the vendor reports them, with the percent used and when each resets. A bar has the colour of its agent, and is red from 80% on. It slides to a new figure, and has its place at once when it first shows.
 - A window is named by its length, such as "5 hours". When an agent has two of one length, the vendor's own labels are used.
 - A pool with no figure is shown only when it is used up.
 - When a window's reset time has passed since it was reported, its figure is left out until the vendor reports a new one.
@@ -541,6 +563,7 @@ An artefact is a file an agent makes to be looked at. The panel lists the open c
 An open artefact is in the address of its chat, as `?artefact=<id>&version=<number>`. Without a version it shows the newest, also when a newer one is made. A line in the thread always names its version.
 
 - The panel shows the open artefact in place of its list, and its dock gets wider. The other panels in that dock are folded to make room, except the chat list. This is not saved in the layout.
+- The small picture in the gallery or the panel grows into the open artefact, and the artefact shrinks back when it closes. `artefactMotion` gives both one name, and the browser's view transition does the rest. It waits for the page and not for the content. There is none with reduced motion.
 - On a phone the artefact has a screen of its own.
 - An older version has a line over it that says so and leads to the newest.
 - The content is fetched when the artefact is opened.
@@ -596,6 +619,8 @@ Scripts are off until they are allowed for that artefact. The choice covers all 
 ## Look
 
 - Colours are custom properties in `tokens.css`, each with a light and a dark value in `light-dark()`. The theme follows the system until another is picked in the [settings](#settings).
+- A colour stands for an agent. Each has one, such as `--agent-claude`. What belongs to one agent sets `--agent-colour` once, and its parts read that: the thread, the message box, the card and the badge of the agent that asks, and the bars of a plan. What belongs to no agent, such as the focus ring, has `--accent`, which has no hue.
+- The other colours say what something is: the blocks of a turn's work, added and removed lines, the marks of MCP servers, a warning, and `--nearly-full` for a bar.
 - Scrollbars are thin and in the colours of the theme, from `base.css`. The page inside an HTML artefact keeps its own.
 - Inter and Geist Mono come from Fontsource packages and are built into the app. Both have the SIL Open Font License, which allows bundling.
 - Icons are drawn in `Icon.svelte`. An agent is shown by the logo of its models: Claude, GPT or Gemini. The files are in `lib/assets/agents`, and the last two come from LobeHub Icons, under the MIT licence. The logos are trademarks of their owners.

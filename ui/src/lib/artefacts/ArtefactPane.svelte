@@ -11,6 +11,7 @@
   import type { Artefact } from "$lib/data/rowStore";
   import { screen } from "$lib/screen.svelte";
   import ArtefactLink from "./ArtefactLink.svelte";
+  import { artefactMotion } from "./artefactMotion.svelte";
   import PageBar from "./PageBar.svelte";
   import PageFrame from "./PageFrame.svelte";
   import TextArtefact from "./TextArtefact.svelte";
@@ -43,7 +44,7 @@
     </div>
   {/if}
   {#if display === "page"}<PageBar artefact={row} {version} />{/if}
-  <div class={["sheet", display]}>
+  <div class={["sheet", display]} style:view-transition-name={artefactMotion.transitionName(row.id)}>
     {#key `${version.content_hash} ${row.scripts_allowed}`}
       {#if display === "page"}
         <PageFrame artefact={row} {version} />

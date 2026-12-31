@@ -384,7 +384,7 @@ test("a slash command and a file name are picked with the keys", async ({ page }
   await expect(box).toHaveValue('/code-review @"docs/night log.md" ');
   await page.keyboard.press("Enter");
   await expect(page.locator(".prompt").last()).toHaveText('/code-review @"docs/night log.md"');
-  await expect(page.locator(".reply").last()).toHaveText("The command /code-review is done.");
+  await expect(page.locator(".reply").last()).toContainText("The command /code-review is done.");
   expect(problems).toEqual([]);
 });
 

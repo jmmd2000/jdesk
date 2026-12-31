@@ -14,20 +14,27 @@ export interface ListEntry {
   state: ChatRow["state"];
   /** `outside` for a chat that another program runs, and `unopened` for a session that is not a chat yet. */
   mark: "outside" | "unopened" | null;
+  /** Its last turn has ended, and the user has not seen that. */
+  isUnread: boolean;
   chat: ChatRow | null;
+}
+
+/** What came in from another program was seen there, so it doesn't count. */
+function isUnread(chat: ChatRow): boolean {
+  return chat.state === "idle" && chat.source === "live" && chat.activity_change > chat.seen_change;
 }
 
 function chatEntry(chat: ChatRow): ListEntry {
   return {
     ...{ id: chat.id, title: chatTitle(chat), agents: chat.agents, projectID: chat.project_id, folder: chat.folder },
-    ...{ lastActivityAt: chat.last_activity_at, state: chat.state, mark: chat.source === "live" ? null : "outside", chat },
+    ...{ lastActivityAt: chat.last_activity_at, state: chat.state, mark: chat.source === "live" ? null : "outside", isUnread: isUnread(chat), chat },
   };
 }
 
 function sessionEntry(session: OutsideSessionRow): ListEntry {
   return {
     ...{ id: session.id, title: chatTitle({ title: session.title, title_by_user: null }), agents: [session.agent], projectID: session.project_id, folder: session.folder },
-    ...{ lastActivityAt: session.updated_at, state: "idle", mark: "unopened", chat: null },
+    ...{ lastActivityAt: session.updated_at, state: "idle", mark: "unopened", isUnread: false, chat: null },
   };
 }
 

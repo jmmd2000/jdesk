@@ -32,7 +32,7 @@
     border-radius: 50%;
 
     &.accent {
-      background: var(--accent);
+      background: var(--agent-colour, var(--accent));
     }
 
     &.warning {

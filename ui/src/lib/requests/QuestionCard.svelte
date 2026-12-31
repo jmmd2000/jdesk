@@ -16,7 +16,8 @@
 
   /** A child's request shows in its parent too. */
   const asker = $derived(helper.rows.findChat(question.chat_id) ?? chat);
-  const subagent = $derived(askingSubagent(question, asker.agent ? agentNames[asker.agent] : "the agent", asker.id === chat.id ? undefined : asker));
+  const agent = $derived(helper.rows.askingAgent(question));
+  const subagent = $derived(askingSubagent(question, agent ? agentNames[agent] : "the agent", asker.id === chat.id ? undefined : asker));
   const formID = $props.id();
   // A card belongs to one request for as long as it exists.
   // svelte-ignore state_referenced_locally
@@ -47,7 +48,7 @@
 
 {#if question.answered_at === null}
   <div {@attach guard.watch}>
-    <RequestCard {chat} sentence={question.message} askedAt={question.asked_at} {isOnDesk} problem={answering.problem}>
+    <RequestCard {chat} {agent} sentence={question.message} askedAt={question.asked_at} {isOnDesk} problem={answering.problem}>
       {#if subagent}<p class="asker">Asked by {subagent}</p>{/if}
       {#if fields}
         <form id={formID} novalidate onsubmit={submit}>

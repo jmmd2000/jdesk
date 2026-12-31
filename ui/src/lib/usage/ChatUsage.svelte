@@ -4,9 +4,10 @@
   import type { ChatUsage } from "$lib/messages/replies";
   import type { Agent } from "$lib/messages/rows";
   import Meter from "./Meter.svelte";
+  import { nearPercent } from "./plans";
 
   /** `childAgents` run the subagents whose tokens count for chats of their own. */
-  let { title, usage, childAgents }: { title: string; usage: ChatUsage; childAgents: Agent[] } = $props();
+  let { agent, title, usage, childAgents }: { agent: Agent | null; title: string; usage: ChatUsage; childAgents: Agent[] } = $props();
 
   const exact = new Intl.NumberFormat("en-IE");
   const short = new Intl.NumberFormat("en-IE", { notation: "compact", maximumSignificantDigits: 3 });
@@ -20,10 +21,11 @@
   ] as const;
 </script>
 
-<section aria-label="This chat">
+<section aria-label="This chat" style:--agent-colour={agent ? `var(--agent-${agent})` : null}>
   <h3>{title}</h3>
   {#if usage.context_used !== null && usage.context_size}
-    <Meter label="Context" percent={Math.round((usage.context_used / usage.context_size) * 100)} detail="{short.format(usage.context_used)} of {short.format(usage.context_size)}" />
+    {@const percent = Math.round((usage.context_used / usage.context_size) * 100)}
+    <Meter label="Context" {percent} isNear={percent >= nearPercent} detail="{short.format(usage.context_used)} of {short.format(usage.context_size)}" />
   {/if}
   {#each usage.tokens as tokens (tokens.agent)}
     <dl aria-label="Tokens of {agentNames[tokens.agent]}">

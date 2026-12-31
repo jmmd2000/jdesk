@@ -2,8 +2,8 @@ import { formatComing } from "$lib/chats/times";
 import type { QuotaMeter } from "$lib/messages/replies";
 import type { Agent } from "$lib/messages/rows";
 
-/** From this much on, a window is near its limit. */
-const nearPercent = 80;
+/** From this much on, a window or a context is near its limit. */
+export const nearPercent = 80;
 
 const agentOrder: Agent[] = ["claude", "codex", "antigravity"];
 

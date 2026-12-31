@@ -5,7 +5,7 @@ export type MessageItem =
   | { type: "prompt"; key: string; text: string; attachments: Attachment[] }
   /** Text that was sent in front of the first message of a segment. */
   | { type: "handover"; key: string; text: string }
-  | { type: "reply"; key: string; text: string }
+  | { type: "reply"; key: string; text: string; isFinished: boolean }
   /** Thoughts with nothing between them. */
   | { type: "thoughts"; key: string; thoughts: string[] };
 
@@ -26,7 +26,7 @@ export function messageItems(messages: MessageRow[]): MessageItem[] {
         items.push({ type: "handover", key: message.id, text: message.text });
         break;
       case "agent":
-        items.push({ type: "reply", key: message.id, text: message.text });
+        items.push({ type: "reply", key: message.id, text: message.text, isFinished: message.final });
         break;
     }
   }

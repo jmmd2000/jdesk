@@ -4,7 +4,7 @@
   import { archivedChats } from "$lib/chats/listEntries";
   import { formatWhen } from "$lib/chats/times";
   import { clock } from "$lib/clock.svelte";
-  import AgentMark from "$lib/components/AgentMark.svelte";
+  import AgentStack from "$lib/components/AgentStack.svelte";
   import Button from "$lib/components/Button.svelte";
   import { helper } from "$lib/helper.svelte";
   import EmptyMain from "$lib/shell/EmptyMain.svelte";
@@ -23,9 +23,7 @@
       <ul>
         {#each chats as { chat, archivedAt } (chat.id)}
           <li>
-            <span class="mark"
-              >{#if chat.agent}<AgentMark agent={chat.agent} />{/if}</span
-            >
+            <span class="mark"><AgentStack agents={chat.agents} /></span>
             <span class="names">
               <a href={resolve("/chat/[id]", { id: chat.id })}>{chatTitle(chat)}</a>
               <small>{chatPlace(chat, helper.rows.findProject(chat.project_id))} · Archived {formatWhen(archivedAt, clock.minute)}</small>

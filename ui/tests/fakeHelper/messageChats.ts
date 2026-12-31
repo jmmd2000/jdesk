@@ -30,7 +30,7 @@ const charts = [chartImage("spring.png", [88, 128, 196]), chartImage("summer.png
 
 export const messageChats: FakeChat[] = [
   {
-    ...{ id: messageChatIDs.images, title: "Tide photos", project: "lighthouse", age: 4 * day },
+    ...{ id: messageChatIDs.images, title: "Tide photos", project: "lighthouse", age: 4 * day, isUnread: true },
     segments: [
       {
         agent: "codex",

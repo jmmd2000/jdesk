@@ -110,12 +110,12 @@
     }
 
     &:has(:checked) {
-      border-color: var(--accent);
-      box-shadow: 0 0 0 3px var(--accent-ring);
+      border-color: var(--ask-colour);
+      box-shadow: 0 0 0 3px var(--ask-ring);
     }
 
     &:has(:focus-visible) {
-      outline: 2px solid var(--accent);
+      outline: 2px solid var(--ask-colour);
       outline-offset: 2px;
     }
 
@@ -130,7 +130,7 @@
       height: 14px;
       margin: 3px 0 0;
       outline: none;
-      accent-color: var(--accent);
+      accent-color: var(--ask-colour);
     }
 
     @media (width < 720px) {
@@ -151,8 +151,8 @@
 
     &:focus-visible {
       outline: none;
-      border-color: var(--accent);
-      box-shadow: 0 0 0 3px var(--accent-ring);
+      border-color: var(--ask-colour);
+      box-shadow: 0 0 0 3px var(--ask-ring);
     }
 
     @media (width < 720px) {

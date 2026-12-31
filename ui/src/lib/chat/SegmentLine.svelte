@@ -6,7 +6,8 @@
   import type { SegmentStart } from "$lib/chats/thread";
   import type { Agent } from "$lib/messages/rows";
 
-  let { agent, start, startedAt }: { agent: Agent; start: SegmentStart; startedAt: number } = $props();
+  /** `before` is the agent that handed over. The line goes from its colour to that of the agent after it. */
+  let { agent, before, start, startedAt }: { agent: Agent; before: Agent | null; start: SegmentStart; startedAt: number } = $props();
 
   const labels = $derived<Record<SegmentStart, string>>({
     new: agentNames[agent],
@@ -18,7 +19,9 @@
   const time = $derived(isToday(startedAt, minute) ? formatClockTime(startedAt) : `${formatWhen(startedAt, minute)} ${formatClockTime(startedAt)}`);
 </script>
 
-<div><span><AgentMark {agent} />{labels[start]} · {time}</span></div>
+<div class={{ isHandover: before }} style:--before={before ? `var(--agent-${before})` : null} style:--agent-colour="var(--agent-{agent})">
+  <span><AgentMark {agent} />{labels[start]} · {time}</span>
+</div>
 
 <style>
   div {
@@ -35,6 +38,14 @@
       content: "";
       height: 1px;
       background: var(--border);
+    }
+
+    &.isHandover::before {
+      background: linear-gradient(to right, transparent, var(--before));
+    }
+
+    &.isHandover::after {
+      background: linear-gradient(to right, var(--agent-colour), transparent);
     }
 
     @media (width < 720px) {

@@ -1,11 +1,12 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
+  import type { Agent } from "$lib/messages/rows";
 
-  /** `needsAnswer` adds a dot, for something that waits for the person using the app. */
-  let { needsAnswer = false, children }: { needsAnswer?: boolean; children: Snippet } = $props();
+  /** `needsAnswer` adds a dot, for something that waits for the person using the app. It has the colour of the agent that asks. */
+  let { needsAnswer = false, agent = null, children }: { needsAnswer?: boolean; agent?: Agent | null; children: Snippet } = $props();
 </script>
 
-<span class={["badge", { needsAnswer }]}>
+<span class={["badge", { needsAnswer }]} style:--agent-colour={agent ? `var(--agent-${agent})` : null}>
   {#if needsAnswer}<i></i>{/if}{@render children()}
 </span>
 
@@ -39,6 +40,6 @@
     width: 6px;
     height: 6px;
     border-radius: 50%;
-    background: var(--accent);
+    background: var(--agent-colour, var(--accent));
   }
 </style>

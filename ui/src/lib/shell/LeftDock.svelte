@@ -9,6 +9,7 @@
   import Logo from "$lib/components/Logo.svelte";
   import { helper } from "$lib/helper.svelte";
   import { screen } from "$lib/screen.svelte";
+  import { isShortcut, shortcutLabel } from "$lib/shortcuts";
   import ConnectionBanner from "./ConnectionBanner.svelte";
   import DockPanels from "./DockPanels.svelte";
   import PanelView from "./PanelView.svelte";
@@ -18,7 +19,7 @@
   const waitingCount = $derived(waitingChats(helper.rows.listChats()).length);
 
   function handleKey(event: KeyboardEvent): void {
-    if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "k") return;
+    if (!isShortcut(event, "search")) return;
     event.preventDefault();
     // The page itself goes to its field when it is open already.
     if (page.route.id !== "/search") void goto(resolve("/search"));
@@ -33,7 +34,7 @@
     <Button isSquare aria-label="New chat" onclick={() => goto(resolve("/new"))}><Icon name="plus" /></Button>
   </div>
   <div class="banner"><ConnectionBanner /></div>
-  <a href={resolve("/search")} aria-current={page.route.id === "/search" ? "page" : undefined}><Icon name="search" />Search<kbd>Ctrl K</kbd></a>
+  <a href={resolve("/search")} aria-current={page.route.id === "/search" ? "page" : undefined}><Icon name="search" />Search<kbd>{shortcutLabel("search")}</kbd></a>
   <a href={resolve("/desk")} aria-current={page.route.id === "/desk" || page.route.id === "/" ? "page" : undefined}>
     <Icon name="desk" />Desk
     {#if waitingCount > 0}<Badge needsAnswer>{waitingCount}</Badge>{/if}

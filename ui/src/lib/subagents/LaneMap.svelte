@@ -50,7 +50,7 @@
 <div class="scroller">
   <div class="map" bind:clientWidth={room} style:height="{height}px" style:min-width="{left(columns) - gap}px">
     <svg aria-hidden="true">
-      {#each places as place (place.lane.id)}<path class={laneStatus(place.lane).tone} d={drawLine(place)} />{/each}
+      {#each places as place (place.lane.id)}<path class={laneStatus(place.lane).tone} style:--agent-colour={place.lane.agent ? `var(--agent-${place.lane.agent})` : null} d={drawLine(place)} />{/each}
     </svg>
     <div class="card main" style:width="{cardWidth}px" style:height="{cardHeight}px"><MainCard {chat} {turn} {reply} {lanes} /></div>
     {#each places as { lane, column, row } (lane.id)}
@@ -100,7 +100,7 @@
     stroke-width: 1.5;
 
     &.working {
-      stroke: var(--accent);
+      stroke: var(--agent-colour, var(--accent));
     }
 
     &.waiting {

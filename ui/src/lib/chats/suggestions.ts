@@ -1,4 +1,5 @@
 import type { SlashCommand } from "$lib/messages/rows";
+import { shortcutLabel } from "$lib/shortcuts";
 import { showUnseen } from "./approvals";
 
 /** The word at the cursor, when it asks for a list: a command at the start of the message, or a file anywhere in it. */
@@ -26,9 +27,9 @@ export function findTypedWord(text: string, cursor: number): TypedWord | null {
   const before = text.slice(0, cursor);
   const rest = text.slice(cursor).match(/^\S*/)?.[0] ?? "";
   const end = cursor + rest.length;
-  const command = before.match(/^\/(\S*)$/);
+  const command = before.match(new RegExp(`^${shortcutLabel("commands")}(\\S*)$`));
   if (command) return { type: "command", query: command[1], start: 0, end };
-  const file = before.match(/(?:^|\s)@(\S*)$/);
+  const file = before.match(new RegExp(`(?:^|\\s)${shortcutLabel("files")}(\\S*)$`));
   if (file) return { type: "file", query: file[1], start: cursor - file[1].length - 1, end };
   return null;
 }

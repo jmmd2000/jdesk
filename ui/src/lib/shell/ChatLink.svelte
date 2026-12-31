@@ -1,22 +1,25 @@
 <script lang="ts">
   import { page } from "$app/state";
   import { entryAddress } from "$lib/changes/chatAddresses";
+  import { isWaitingForAnswer } from "$lib/chats/groups";
   import { chatPlace } from "$lib/chats/labels";
   import type { ListEntry } from "$lib/chats/listEntries";
-  import { formatWhen } from "$lib/chats/times";
+  import { formatDuration, formatWhen } from "$lib/chats/times";
+  import { clock } from "$lib/clock.svelte";
   import { chatMenuItems, sessionMenuItems } from "$lib/archive/chatMenuItems";
   import AgentStack from "$lib/components/AgentStack.svelte";
   import Badge from "$lib/components/Badge.svelte";
   import ContextMenu, { type MenuPlace } from "$lib/components/ContextMenu.svelte";
   import Icon from "$lib/components/Icon.svelte";
   import { helper } from "$lib/helper.svelte";
+  import { finishedTurns } from "./finishedTurns.svelte";
 
   interface Props {
     entry: ListEntry;
     now: number;
     /** The second line names the project. */
     hasTwoLines: boolean;
-    /** The time stands in place of the state, for a group that says the state already. */
+    /** Only the time shows, for a group that says the state already. */
     isStateHidden?: boolean;
   }
 
@@ -24,6 +27,16 @@
 
   /** A session from outside that was not read has no chat yet. */
   const chat = $derived(helper.rows.findChat(entry.id));
+  const isCurrent = $derived(page.params.id === entry.id);
+  /** The open chat is marked as seen a moment after its turn ends. */
+  const isUnread = $derived(entry.isUnread && !isCurrent);
+  const needsAnswer = $derived(isWaitingForAnswer(entry));
+  const startedAt = $derived(entry.chat?.turn_started_at ?? null);
+  /** It can be a subagent's or a child's, so not always the chat's own. */
+  const askingAgent = $derived.by(() => {
+    const request = needsAnswer ? helper.rows.openRequests(entry.id)[0] : undefined;
+    return request ? helper.rows.askingAgent(request.row) : null;
+  });
   let menuPlace = $state.raw<MenuPlace | null>(null);
 
   const menuItems = $derived(chat ? chatMenuItems(chat) : sessionMenuItems(entry.id));
@@ -35,34 +48,48 @@
   }
 </script>
 
-<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- entryAddress resolves it -->
-<a oncontextmenu={openMenu} href={entryAddress(entry)} aria-current={page.params.id === entry.id ? "page" : undefined} class={{ outside: entry.mark !== null, hasTwoLines }}>
+<!-- eslint-disable svelte/no-navigation-without-resolve -- entryAddress resolves it -->
+<a
+  data-entry={entry.id}
+  oncontextmenu={openMenu}
+  href={entryAddress(entry)}
+  aria-current={isCurrent ? "page" : undefined}
+  class={{ outside: entry.mark !== null, hasTwoLines, isUnread, isLit: finishedTurns.isLit(entry.id) }}
+  style:--agent-colour={entry.agents.length > 0 ? `var(--agent-${entry.agents[0]})` : null}
+>
   <span class="mark"><AgentStack agents={entry.agents} /></span>
-  <span class="title">{entry.title}</span>
+  <span class="title"
+    >{entry.title}{#if isUnread}<span class="unseen">, not read</span>{/if}</span
+  >
   <span class="end">
     {#if entry.mark}<abbr title="Started outside jdesk"><Icon name="outside" size={14} /></abbr>{/if}
-    {#if isStateHidden || entry.state === "idle"}
+    {#if entry.state === "idle" || (isStateHidden && needsAnswer)}
       <time datetime={new Date(entry.lastActivityAt).toISOString()}>{formatWhen(entry.lastActivityAt, now)}</time>
     {:else if entry.state === "approval"}
-      <Badge needsAnswer>Approve</Badge>
+      <Badge needsAnswer agent={askingAgent}>Approve</Badge>
     {:else if entry.state === "question"}
-      <Badge needsAnswer>Answer</Badge>
+      <Badge needsAnswer agent={askingAgent}>Answer</Badge>
     {:else}
-      <Badge>{entry.state === "stopping" ? "Stopping" : "Working"}</Badge>
+      <span class="busy">
+        {#if entry.state === "stopping"}Stopping{:else if !isStateHidden}Working{/if}
+        {#if entry.state === "working" && startedAt !== null}<time>{formatDuration(clock.now - startedAt)}</time>{/if}
+      </span>
     {/if}
   </span>
   {#if hasTwoLines}<small>{chatPlace(entry, helper.rows.findProject(entry.projectID))}</small>{/if}
 </a>
+<!-- eslint-enable svelte/no-navigation-without-resolve -->
 {#if menuPlace}<ContextMenu label="Chat" items={menuItems} place={menuPlace} close={() => (menuPlace = null)} />{/if}
 
 <style>
   a {
+    position: relative;
     height: 32px;
     padding: 0 8px;
     border-radius: var(--radius-small);
     display: grid;
-    grid-template-columns: 10px minmax(0, 1fr) auto;
-    column-gap: 10px;
+    grid-template-columns: 14px minmax(0, 1fr) auto;
+    column-gap: 8px;
     align-items: center;
     font-size: 13.5px;
     text-decoration: none;
@@ -74,24 +101,31 @@
 
     &[aria-current="page"] {
       background: var(--fill);
-      font-weight: 500;
+
+      & .title {
+        font-weight: 500;
+        color: var(--text);
+      }
     }
 
-    &.outside {
-      color: var(--text-secondary);
+    &.isUnread .title {
+      font-weight: 650;
+      color: var(--text);
+    }
 
-      & .mark {
-        color: var(--text-tertiary);
+    &.isLit {
+      @media (prefers-reduced-motion: no-preference) {
+        animation: fade 1600ms var(--ease);
       }
+    }
+
+    &.outside .mark {
+      color: var(--text-tertiary);
     }
 
     &.hasTwoLines {
       height: 48px;
       align-content: center;
-
-      &:not(.outside) .title {
-        font-weight: 500;
-      }
     }
 
     @media (width < 720px) {
@@ -101,6 +135,12 @@
       &.hasTwoLines {
         height: 56px;
       }
+    }
+  }
+
+  @keyframes fade {
+    from {
+      background: color-mix(in oklab, var(--agent-colour, var(--accent)) 42%, transparent);
     }
   }
 
@@ -114,6 +154,10 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  .title {
+    color: var(--text-secondary);
   }
 
   small {
@@ -131,6 +175,10 @@
     font-weight: 400;
     font-variant-numeric: tabular-nums;
     color: var(--text-tertiary);
+  }
+
+  .busy {
+    white-space: nowrap;
   }
 
   abbr {

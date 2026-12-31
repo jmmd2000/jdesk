@@ -2,41 +2,50 @@
   import type { Agent } from "$lib/messages/rows";
   import AgentMark from "./AgentMark.svelte";
 
-  /**
-   * The marks of the agents that a chat used, the current one first. Up to two others stand smaller behind its left side. They take no
-   * room, so the current marks of a list stay in line. A row needs 8 pixels in front of its first mark for them.
-   */
+  /** The marks of the agents that a chat used, the current one first. Up to three share the place of one, with the current one at the lower right. */
   let { agents }: { agents: Agent[] } = $props();
 
-  const others = $derived(agents.slice(1, 3));
+  const shown = $derived(agents.slice(0, 3));
 </script>
 
-<span class="stack">
-  {#each agents.slice(0, 1) as current (current)}<AgentMark agent={current} />{/each}
-  {#each others as agent, index (agent)}
-    <span class="behind" style:--top={others.length === 1 ? "2px" : index === 0 ? "-3px" : "7px"}><AgentMark {agent} /></span>
-  {/each}
+<span class={["stack", { two: shown.length === 2, three: shown.length === 3 }]}>
+  {#each shown as agent (agent)}<AgentMark {agent} />{/each}
 </span>
 
 <style>
   .stack {
     flex: none;
+    align-self: center;
     position: relative;
     width: 14px;
     height: 14px;
     display: block;
   }
 
-  /* The mark in front is cut out of the one behind it, because the colour of the row under them changes. */
-  .behind {
+  /* Two or three marks reach 2 pixels over each edge, which makes them look as large as one. */
+  .two > :global(*),
+  .three > :global(*) {
     position: absolute;
-    top: var(--top);
-    left: -8px;
-    mask-image: radial-gradient(circle at 15px calc(7px - var(--top)), transparent 7.5px, black 8px);
+    right: -2px;
+    bottom: -2px;
+    width: 10px;
+    height: 10px;
+  }
 
-    & > :global(*) {
-      width: 10px;
-      height: 10px;
-    }
+  .two > :global(:nth-child(2)) {
+    inset: -2px auto auto -2px;
+  }
+
+  .three > :global(*) {
+    width: 8.5px;
+    height: 8.5px;
+  }
+
+  .three > :global(:nth-child(2)) {
+    inset: auto auto -2px -2px;
+  }
+
+  .three > :global(:nth-child(3)) {
+    inset: -2px auto auto 2.75px;
   }
 </style>

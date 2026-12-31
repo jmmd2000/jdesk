@@ -69,6 +69,16 @@ a {
   outline-offset: 2px;
 }
 
+/* Only for a screen reader. */
+.unseen {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 /* Drawn part by part, because the standard properties leave the arrows on Windows. A browser takes one way or the other. */
 ::-webkit-scrollbar {
   width: 10px;
@@ -99,6 +109,33 @@ a {
     scrollbar-width: thin;
     scrollbar-color: var(--border-strong) transparent;
   }
+}
+
+/* An artefact that opens or closes. The rest of the page changes at once. */
+::view-transition-old(root) {
+  display: none;
+}
+
+::view-transition-new(root) {
+  animation: none;
+}
+
+::view-transition-group(artefact) {
+  animation-duration: 320ms;
+  animation-timing-function: cubic-bezier(0.25, 1, 0.5, 1);
+}
+
+::view-transition-image-pair(artefact) {
+  border-radius: var(--radius-large);
+  overflow: clip;
+}
+
+::view-transition-old(artefact),
+::view-transition-new(artefact) {
+  height: 100%;
+  object-fit: cover;
+  object-position: top;
+  animation-duration: 160ms;
 }
 
 @media (prefers-reduced-motion: reduce) {

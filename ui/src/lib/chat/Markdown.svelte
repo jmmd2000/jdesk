@@ -1,13 +1,29 @@
 <script lang="ts">
+  import { mount, unmount } from "svelte";
+  import type { Attachment } from "svelte/attachments";
   import { renderMarkdown } from "$lib/chats/markdown";
+  import CopyButton from "$lib/components/CopyButton.svelte";
   import Diagram from "./Diagram.svelte";
   import MarkdownDocument from "./MarkdownDocument.svelte";
 
   /** A document has larger headings than a reply. */
   let { text, isDocument = false }: { text: string; isDocument?: boolean } = $props();
+
+  /** A line break at the end would run a command as soon as it is pasted in a terminal. */
+  const codeOf = (block: HTMLElement) => block.textContent.replace(/\n$/, "");
+
+  /** Puts a button on each code block that was drawn from the source. A document inside the text has its own blocks. */
+  function addCopyButtons(source: string): Attachment<HTMLElement> {
+    return element => {
+      void source;
+      const blocks = [...element.querySelectorAll<HTMLElement>("div > pre")].filter(block => block.closest("figure") === element.closest("figure"));
+      const buttons = blocks.map(block => mount(CopyButton, { target: block.parentElement ?? element, props: { text: codeOf(block), variant: "plain" } }));
+      return () => buttons.forEach(button => void unmount(button));
+    };
+  }
 </script>
 
-<div class={{ isDocument }}>
+<div class={{ isDocument }} {@attach addCopyButtons(text)}>
   {#each renderMarkdown(text) as part, index (index)}
     {#if part.type === "html"}
       <!-- eslint-disable-next-line svelte/no-at-html-tags -- renderMarkdown cleans the HTML -->
@@ -121,6 +137,36 @@
           padding: 0;
           background: none;
           font: 400 13px/22px var(--mono);
+        }
+      }
+
+      div:has(> pre) {
+        position: relative;
+
+        & > button {
+          position: absolute;
+          top: 13px;
+          right: 12px;
+          opacity: 0;
+          transition: opacity 120ms var(--ease);
+
+          @media (pointer: coarse) {
+            top: 7px;
+            right: 8px;
+            opacity: 1;
+          }
+        }
+
+        /* The end of a long line can be scrolled clear of the button. */
+        @media (pointer: coarse) {
+          & > pre {
+            padding-right: 80px;
+          }
+        }
+
+        &:hover > button,
+        & > button:focus-visible {
+          opacity: 1;
         }
       }
 

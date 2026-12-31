@@ -7,10 +7,12 @@
   import AgentStack from "$lib/components/AgentStack.svelte";
   import AskFrame from "$lib/components/AskFrame.svelte";
   import { helper } from "$lib/helper.svelte";
-  import type { ChatRow } from "$lib/messages/rows";
+  import type { Agent, ChatRow } from "$lib/messages/rows";
 
   interface Props {
     chat: ChatRow;
+    /** The agent that asks. The chat can be with another one by now. */
+    agent: Agent | null;
     /** What the agent asks, in a sentence. */
     sentence: string;
     askedAt: number;
@@ -21,10 +23,10 @@
     footer: Snippet;
   }
 
-  let { chat, sentence, askedAt, isOnDesk, problem, children, footer }: Props = $props();
+  let { chat, agent, sentence, askedAt, isOnDesk, problem, children, footer }: Props = $props();
 </script>
 
-<AskFrame label={isOnDesk ? chatTitle(chat) : sentence} isPlain={isOnDesk} {footer}>
+<AskFrame label={isOnDesk ? chatTitle(chat) : sentence} {agent} isPlain={isOnDesk} {footer}>
   {#snippet header()}
     {#if isOnDesk}
       {#if chat.agents.length > 0}<AgentStack agents={chat.agents} />{/if}

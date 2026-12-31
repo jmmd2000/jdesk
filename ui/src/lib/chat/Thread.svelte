@@ -1,6 +1,7 @@
 <script lang="ts">
   import ArtefactLine from "$lib/artefacts/ArtefactLine.svelte";
   import type { ThreadItem } from "$lib/chats/thread";
+  import CopyButton from "$lib/components/CopyButton.svelte";
   import Notice from "$lib/components/Notice.svelte";
   import type { ChatRow, ToolCallRow } from "$lib/messages/rows";
   import RequestView from "$lib/requests/RequestView.svelte";
@@ -42,11 +43,12 @@
 {#each items as item (item.key)}
   <div class={item.type} data-wanted={item.key === (wantedKey ?? wantedMessageKey) ? "" : undefined}>
     {#if item.type === "segment"}
-      <SegmentLine agent={item.agent} start={item.start} startedAt={item.startedAt} />
+      <SegmentLine agent={item.agent} before={item.before} start={item.start} startedAt={item.startedAt} />
     {:else if item.type === "shortened"}
       <TurnStatus label="The history starts part-way" />
     {:else if item.type === "prompt" || item.type === "handover" || item.type === "reply" || item.type === "thoughts"}
       <MessageView {item} isWanted={item.key === wantedMessageKey} handoverLabel={hasSummary && item.key === firstHandover ? "Summary" : "Handover"} />
+      {#if item.type === "reply" && item.isFinished}<div class="copy"><CopyButton text={item.text} /></div>{/if}
     {:else if item.type === "tools"}
       <ToolGroup toolCalls={item.toolCalls} wantedCallID={item.key === wantedKey ? wantedCall?.id : undefined} />
     {:else if item.type === "lanes"}
@@ -109,6 +111,30 @@
     & + :is(.thoughts, .tools, .lanes, .artefact, .runningTool, .working),
     & + :is(.approval, .question):not(:has(> :global(div > section))) {
       margin-top: 6px;
+    }
+  }
+
+  .reply {
+    position: relative;
+  }
+
+  /* In the space under the reply, so nothing moves when it shows. Its text starts where the reply does. */
+  .copy {
+    position: absolute;
+    top: 100%;
+    left: -9px;
+    opacity: 0;
+    transition: opacity 120ms var(--ease);
+
+    .reply:hover > &,
+    &:focus-within {
+      opacity: 1;
+    }
+
+    @media (pointer: coarse) {
+      position: static;
+      margin: 4px 0 -16px -13px;
+      opacity: 1;
     }
   }
 

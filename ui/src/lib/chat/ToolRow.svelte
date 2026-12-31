@@ -2,6 +2,7 @@
   import { formatDuration, minutesBetween } from "$lib/chats/times";
   import { workOf } from "$lib/chats/workStrip";
   import { clock } from "$lib/clock.svelte";
+  import CopyButton from "$lib/components/CopyButton.svelte";
   import Icon, { type IconName } from "$lib/components/Icon.svelte";
   import { helper } from "$lib/helper.svelte";
   import type { ToolCallRow } from "$lib/messages/rows";
@@ -16,6 +17,7 @@
 <div>
   <span class={["icon", workOf(toolCall)]}><Icon name={icons[toolCall.kind] ?? "terminal"} /></span>
   <span class="title">{toolCall.title}</span>
+  {#if toolCall.kind === "execute"}<span class="copy"><CopyButton text={toolCall.title} /></span>{/if}
   {#if toolCall.status === "failed"}
     <span class="end">Failed</span>
   {:else if !hasTimes}
@@ -75,6 +77,30 @@
 
     @media (width < 720px) {
       font-size: 13.5px;
+    }
+  }
+
+  /* As wide as its longest text, so the title keeps its room. */
+  .copy {
+    flex: none;
+    width: 84px;
+    margin-left: auto;
+    display: flex;
+    justify-content: flex-end;
+    opacity: 0;
+    transition: opacity 120ms var(--ease);
+
+    div:hover > &,
+    &:focus-within {
+      opacity: 1;
+    }
+
+    & + .end {
+      margin-left: 0;
+    }
+
+    @media (pointer: coarse) {
+      opacity: 1;
     }
   }
 

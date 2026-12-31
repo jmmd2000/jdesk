@@ -23,7 +23,8 @@
   const isFirst = $derived(hasKeys);
   /** A child's request shows in its parent too. */
   const asker = $derived(helper.rows.findChat(approval.chat_id) ?? chat);
-  const sentence = $derived(approvalSentence(approval, asker.agent ? agentNames[asker.agent] : "The agent", asker.id === chat.id ? undefined : asker));
+  const agent = $derived(helper.rows.askingAgent(approval));
+  const sentence = $derived(approvalSentence(approval, agent ? agentNames[agent] : "The agent", asker.id === chat.id ? undefined : asker));
   const buttons = $derived(answerButtons(approval.options));
   const wanted = $derived(showUnseen(approval.command ?? approval.title));
   const place = $derived(approval.locations.length > 0 ? approval.locations.map(showUnseen).join("\n") : `In ${shortenPath(asker.folder)}`);
@@ -61,7 +62,7 @@
 
 {#if approval.answered_at === null}
   <div class={{ isOnDesk }} {@attach guard.watch}>
-    <RequestCard {chat} {sentence} askedAt={approval.asked_at} {isOnDesk} problem={answering.problem}>
+    <RequestCard {chat} {agent} {sentence} askedAt={approval.asked_at} {isOnDesk} problem={answering.problem}>
       <CommandBox text={wanted} isShort={isOnDesk} bind:isRead />
       <p>{place}</p>
       {#snippet footer()}

@@ -26,10 +26,6 @@
     }
   }
 
-  .working {
-    color: var(--accent);
-  }
-
   .waiting {
     color: var(--warning);
   }

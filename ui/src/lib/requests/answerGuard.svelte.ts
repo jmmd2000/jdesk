@@ -1,3 +1,4 @@
+import { untrack } from "svelte";
 import { Pause } from "./pause.svelte";
 
 const checkInterval = 100;
@@ -34,6 +35,8 @@ export class AnswerGuard {
   }
 
   restart(): void {
+    // A press that is under way was meant for what was there before.
+    this.isPressCounted = false;
     this.pause.restart();
     this.keyPause.restart();
   }
@@ -45,7 +48,8 @@ export class AnswerGuard {
   /** Follows the card, from the element it is attached to. */
   watch = (card: HTMLElement): (() => void) => {
     this.card = card;
-    this.check();
+    // What the check reads must not start the watch again, because that would end a pause without its end.
+    untrack(() => this.check());
     const check = () => this.check();
     const timer = setInterval(check, checkInterval);
     const observer = new IntersectionObserver(entries => this.setInView(entries.at(-1)?.intersectionRatio ?? 0), { threshold: [0, wholeCard] });
