@@ -44,6 +44,7 @@ export function handOver(record: FakeRecord, chatID: string, picked: { agent: Ag
   if (preview.preview_id !== picked.previewID) throw new ApiError("preview_changed");
   const previous = record.findSegment(chatID);
   const { agent } = picked;
+  const used = record.findChat(chatID).agents;
   const first = firstChoices(agent);
   waitingTexts.set(chatID, preview.text);
   record.save({
@@ -60,7 +61,7 @@ export function handOver(record: FakeRecord, chatID: string, picked: { agent: Ag
       started_at: Date.now(),
     },
   });
-  record.updateChat(chatID, { agent, ...first, model: picked.model ?? first.model });
+  record.updateChat(chatID, { agent, agents: [agent, ...used.filter(other => other !== agent)], ...first, model: picked.model ?? first.model });
 }
 
 export function holdText(chatID: string, text: string): void {

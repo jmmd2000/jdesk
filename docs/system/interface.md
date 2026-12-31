@@ -149,6 +149,8 @@ While an agent starts for a message, the message is drawn as sent, with "Startin
 
 A chat opens at its end and stays there while it grows. Scrolling near the top loads the page before, and what is on screen stays where it is.
 
+The chat list and the Desk show the marks of every agent in `chat.agents`, stacked, three at most. The current one is in front and in line with the other rows.
+
 ## Chats from outside
 
 A chat that was started outside jdesk, such as in a terminal, is in the chat list beside jdesk's own. Each agent lists its sessions, and the helper sends one `outside_session` row for each. A session with no `chat_id` has not been read yet.

@@ -194,6 +194,8 @@ pub struct Chat {
     pub activity: Option<String>,
     /// The agent of the newest segment. Null for a chat with no segment.
     pub agent: Option<Agent>,
+    /// Every agent that the chat used, each once, the newest first.
+    pub agents: Vec<Agent>,
     /// The source of the newest segment, or `live` for a chat with none. A chat takes prompts only while it is `live`.
     pub source: SegmentSource,
     /// The prompts that wait to be sent, in order.

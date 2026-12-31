@@ -744,6 +744,34 @@ mod tests {
     }
 
     #[test]
+    fn a_chat_has_each_agent_it_used_once_with_the_newest_first() {
+        let by = |id: &str, position: i64, agent: &str| {
+            let mut segment = segment(id, "one", position);
+            segment.fields.insert("agent".to_string(), json!(agent));
+            segment
+        };
+        let mut hidden = by("hidden", 3, "antigravity");
+        hidden.fields.insert("hidden".to_string(), json!(true));
+        let (_parent, _database, reader) = store_with(&[
+            chat("one", 1),
+            chat("two", 2),
+            by("first", 1, "claude"),
+            by("second", 2, "codex"),
+            hidden,
+            by("last", 4, "claude"),
+        ]);
+        let agents =
+            |id: &str| match &read_rows(&reader.connection, Table::Chat, "WHERE id = ?1", [id])
+                .unwrap()[..]
+            {
+                [Row::Chat(chat)] => json!(chat.agents),
+                rows => panic!("not one chat: {rows:?}"),
+            };
+        assert_eq!(agents("one"), json!(["claude", "codex"]));
+        assert_eq!(agents("two"), json!([]));
+    }
+
+    #[test]
     fn the_chat_list_brings_what_a_state_is_read_from() {
         let (_parent, _database, mut reader) = store_with(&[
             chat("one", 1),

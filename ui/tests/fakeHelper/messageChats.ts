@@ -45,6 +45,9 @@ export const messageChats: FakeChat[] = [
   {
     ...{ id: messageChatIDs.longMessage, title: "Winter checks", project: "lighthouse", age: 5 * day },
     segments: [
+      // Two other agents had it before.
+      { agent: "antigravity", age: 7 * day, turns: [{ prompt: "When does winter start on the rock?", steps: [{ reply: "The first storm comes in the last week of October." }] }] },
+      { agent: "codex", age: 6 * day, turns: [{ prompt: "Which room is the coldest?", steps: [{ reply: "The lamp room, by four degrees." }] }] },
       { agent: "claude", age: 5 * day, turns: [{ prompt: winterChecks, steps: [{ reply: "The list is in order. The oil comes first, because the boat can't land after the first storm." }] }] },
     ],
   },

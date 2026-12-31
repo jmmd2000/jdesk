@@ -4,7 +4,7 @@
   import { formatDuration, formatWhen } from "$lib/chats/times";
   import { describeActivity } from "$lib/chats/waiting";
   import { clock } from "$lib/clock.svelte";
-  import AgentMark from "$lib/components/AgentMark.svelte";
+  import AgentStack from "$lib/components/AgentStack.svelte";
   import Icon from "$lib/components/Icon.svelte";
   import { helper } from "$lib/helper.svelte";
 
@@ -16,12 +16,12 @@
     <tr><th class="chat">Chat</th><th class="project">Project</th><th class="now">Now</th><th class="last">Last</th></tr>
   </thead>
   <tbody>
-    {#each entries as { id, title, agent, projectID, mark, state, lastActivityAt, chat } (id)}
+    {#each entries as { id, title, agents, projectID, mark, state, lastActivityAt, chat } (id)}
       {@const activity = chat ? describeActivity(chat, helper.rows.openRequests(id)[0]) : { state: null, detail: "Not opened" }}
       <tr class={{ outside: mark !== null }}>
         <td class="chat">
           <span class="name">
-            {#if agent}<AgentMark {agent} />{/if}
+            {#if agents.length > 0}<AgentStack {agents} />{/if}
             <a href={chat ? resolve("/chat/[id]", { id }) : resolve("/outside/[id]", { id })}>{title}</a>
             {#if mark}<abbr title="Started outside jdesk"><Icon name="outside" size={14} /></abbr>{/if}
           </span>
@@ -101,6 +101,11 @@
 
   .chat {
     width: 34%;
+  }
+
+  /* The marks of a stack start in front of the cell. A long title is cut by its link. */
+  td.chat {
+    overflow: visible;
   }
 
   .project {

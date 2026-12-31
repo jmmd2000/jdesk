@@ -5,7 +5,7 @@
   import type { ListEntry } from "$lib/chats/listEntries";
   import { formatWhen } from "$lib/chats/times";
   import { chatMenuItems } from "$lib/archive/chatMenuItems";
-  import AgentMark from "$lib/components/AgentMark.svelte";
+  import AgentStack from "$lib/components/AgentStack.svelte";
   import Badge from "$lib/components/Badge.svelte";
   import ContextMenu, { type MenuPlace } from "$lib/components/ContextMenu.svelte";
   import Icon from "$lib/components/Icon.svelte";
@@ -29,9 +29,7 @@
 
 <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- the address is resolved above -->
 <a oncontextmenu={openMenu} href={address} aria-current={page.params.id === entry.id ? "page" : undefined} class={{ outside: entry.mark !== null, hasTwoLines }}>
-  <span class="mark"
-    >{#if entry.agent}<AgentMark agent={entry.agent} />{/if}</span
-  >
+  <span class="mark"><AgentStack agents={entry.agents} /></span>
   <span class="title">{entry.title}</span>
   <span class="end">
     {#if entry.mark}<abbr title="Started outside jdesk"><Icon name="outside" size={14} /></abbr>{/if}

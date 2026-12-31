@@ -88,6 +88,7 @@ fn the_text_that_was_shown_goes_to_the_new_agent_with_the_next_prompt() {
         [&chat["agent"], &chat["model"], &chat["effort"]],
         [&json!("codex"), &json!("large"), &Value::Null]
     );
+    assert_eq!(chat["agents"], json!(["codex", "claude"]));
 
     desk.helper.restart();
     desk.client = desk.helper.connect();

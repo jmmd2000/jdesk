@@ -799,6 +799,8 @@ export type Chat = {
   activity: string | null;
   /** The agent of the newest segment. Null for a chat with no segment. */
   agent: Agent | null;
+  /** Every agent that the chat used, each once, the newest first. */
+  agents: Array<Agent>;
   /** The source of the newest segment, or `live` for a chat with none. A chat takes prompts only while it is `live`. */
   source: SegmentSource;
   /** The prompts that wait to be sent, in order. */

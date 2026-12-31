@@ -4,7 +4,7 @@
   import { chatPlace, chatTitle } from "$lib/chats/labels";
   import { formatWhen } from "$lib/chats/times";
   import { clock } from "$lib/clock.svelte";
-  import AgentMark from "$lib/components/AgentMark.svelte";
+  import AgentStack from "$lib/components/AgentStack.svelte";
   import AskFrame from "$lib/components/AskFrame.svelte";
   import { helper } from "$lib/helper.svelte";
   import type { ChatRow } from "$lib/messages/rows";
@@ -27,7 +27,7 @@
 <AskFrame label={isOnDesk ? chatTitle(chat) : sentence} isPlain={isOnDesk} {footer}>
   {#snippet header()}
     {#if isOnDesk}
-      {#if chat.agent}<AgentMark agent={chat.agent} />{/if}
+      {#if chat.agents.length > 0}<AgentStack agents={chat.agents} />{/if}
       <a href={resolve("/chat/[id]", { id: chat.id })}>{chatTitle(chat)}</a>
       <span>{chatPlace(chat, helper.rows.findProject(chat.project_id))}</span>
       <time datetime={new Date(askedAt).toISOString()}>{formatWhen(askedAt, clock.minute)}</time>
