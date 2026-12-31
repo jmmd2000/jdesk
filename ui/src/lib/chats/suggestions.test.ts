@@ -45,7 +45,7 @@ describe("the commands", () => {
     { name: "review", description: "Review a branch", source: "agent" as const, input: { hint: "[branch]" } },
     { name: "compact", description: "Shorten the chat", source: "agent" as const, input: null },
   ];
-  const labels = (query: string) => suggestCommands(commands, query, "Codex").map(suggestion => suggestion.label);
+  const labels = (query: string) => suggestCommands(commands, query).map(suggestion => suggestion.label);
 
   test("are found by name in any case, with names that start with the query first", () => {
     expect(labels("REV")).toEqual(["/review [branch]", "/code-review"]);
@@ -59,16 +59,16 @@ describe("the commands", () => {
       { name: "boats:compare", description: "", source: "plugin" as const },
       { name: "tide-compare", description: "", source: "user" as const },
     ];
-    expect(suggestCommands(mixed, "", "Codex").map(({ text, group }) => [text, group])).toEqual([
-      ["/tide-compare", "Your skills"],
-      ["/boats:compare", "Plugins"],
-      ["/compact", "Codex"],
+    expect(suggestCommands(mixed, "").map(({ text, source }) => [text, source])).toEqual([
+      ["/tide-compare", "user"],
+      ["/boats:compare", "plugin"],
+      ["/compact", "agent"],
     ]);
-    expect(suggestCommands(mixed, "comp", "Codex")[0].text).toBe("/compact");
+    expect(suggestCommands(mixed, "comp")[0].text).toBe("/compact");
   });
 
   test("show the characters that would turn the text around", () => {
-    expect(suggestCommands([{ name: "safe", description: "a\u202eb", source: "agent" }], "", "Codex")[0].note).toBe("a\\u202eb");
+    expect(suggestCommands([{ name: "safe", description: "a\u202eb", source: "agent" }], "")[0].note).toBe("a\\u202eb");
   });
 });
 

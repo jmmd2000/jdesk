@@ -14,7 +14,7 @@ export interface Suggestion {
   label: string;
   note: string;
   /** Where a command comes from. Null for a file. */
-  group: string | null;
+  source: SlashCommand["source"] | null;
   /** What takes the place of the typed word. */
   text: string;
 }
@@ -42,20 +42,15 @@ function rank<Item>(items: Item[], tests: ((item: Item) => boolean)[]): Item[] {
 /** The user's own come first, and what is built into the agent last. */
 const sources: SlashCommand["source"][] = ["user", "project", "skill", "plugin", "account", "agent"];
 
-function sourceName(source: SlashCommand["source"], agentName: string): string {
-  const names = { user: "Your skills", project: "This project", skill: "Skills", plugin: "Plugins", account: "From claude.ai", agent: agentName };
-  return names[source];
-}
-
 /** The commands with the query in their name. Names that start with it come first. With no query they are sorted by where they come from. */
-export function suggestCommands(commands: SlashCommand[], query: string, agentName: string): Suggestion[] {
+export function suggestCommands(commands: SlashCommand[], query: string): Suggestion[] {
   const wanted = query.toLowerCase();
   const sorted = commands.toSorted((first, second) => sources.indexOf(first.source) - sources.indexOf(second.source));
   const found = rank(sorted, [command => command.name.toLowerCase().startsWith(wanted), command => command.name.toLowerCase().includes(wanted)]);
   return found.map(({ name, description, source, input }) => ({
     label: showUnseen(input ? `/${name} ${input.hint}` : `/${name}`),
     note: showUnseen(description),
-    group: sourceName(source, agentName),
+    source,
     text: `/${name}`,
   }));
 }
@@ -77,7 +72,7 @@ export function suggestFiles(paths: string[], query: string): Suggestion[] {
   const found = rank(usable, [path => fileName(path).toLowerCase().startsWith(wanted), path => fileName(path).toLowerCase().includes(wanted), path => path.toLowerCase().includes(wanted)]);
   return found.slice(0, fileLimit).map(path => {
     const name = fileName(path);
-    return { label: showUnseen(name), note: showUnseen(path.slice(0, -name.length - 1)), group: null, text: mention(path) };
+    return { label: showUnseen(name), note: showUnseen(path.slice(0, -name.length - 1)), source: null, text: mention(path) };
   });
 }
 

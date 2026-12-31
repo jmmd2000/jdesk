@@ -290,7 +290,7 @@ An agent can start a whole chat in another agent. The chat it starts is a child:
 
 `findTypedWord` reads the word at the cursor. A `/` at the start of the message lists the agent's commands, and an `@` after a space lists the files in the chat's folder.
 
-- With only `/` typed, the commands are in groups: the user's own skills, the project's, plain skills, plugins, those of the account, and what is built into the agent. Once more is typed the best match comes first, and each command names its group. The helper reads the group from the marks an agent leaves. Claude marks a skill's source, Codex marks only that it is a skill, and Antigravity marks nothing.
+- With only `/` typed, the commands are sorted by where they come from: the user's own skills, the project's, plain skills, plugins, those of the account, and what is built into the agent. Once more is typed the best match comes first. The user's own skills, the project's and a plugin's each have an icon, and any other command has the agent's logo. The helper reads the source from the marks an agent leaves. Claude marks a skill's source, Codex marks only that it is a skill, and Antigravity marks nothing.
 - The arrow keys move, Enter and Tab pick, and Escape closes the list until the next letter.
 - A picked command stays in the box, so more can be typed after it. It is sent as the text of a message, such as `/review 12`. Enter sends a command that is typed in full.
 - The files are read each time an `@` is typed and filtered in the interface. A picked file is written as `@src/queue.ts`, or `@"docs/night log.md"` when the path has a space.

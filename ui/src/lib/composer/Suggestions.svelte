@@ -1,16 +1,17 @@
 <script lang="ts">
   import { findTypedWord, replaceTypedWord, suggestCommands, suggestFiles } from "$lib/chats/suggestions";
-  import Icon from "$lib/components/Icon.svelte";
+  import AgentMark from "$lib/components/AgentMark.svelte";
+  import Icon, { type IconName } from "$lib/components/Icon.svelte";
   import { describeProblem } from "$lib/data/problems";
   import { helper } from "$lib/helper.svelte";
-  import type { SlashCommand } from "$lib/messages/rows";
+  import type { Agent, SlashCommand } from "$lib/messages/rows";
 
   interface Props {
     text: string;
     cursor: number;
     commands: SlashCommand[];
-    /** Names the commands that are built into the agent. */
-    agentName: string;
+    /** Whose commands they are. */
+    agent: Agent | null;
     /** The folder whose files are listed. */
     folder: string;
     listID: string;
@@ -20,7 +21,7 @@
   }
 
   /** The commands or the files that fit the word at the cursor. The keys stay in the message box, which passes them on to `handleKey`. */
-  let { text, cursor, commands, agentName, folder, listID, activeID = $bindable(), pick }: Props = $props();
+  let { text, cursor, commands, agent, folder, listID, activeID = $bindable(), pick }: Props = $props();
 
   let files = $state.raw<string[]>([]);
   let isCut = $state(false);
@@ -35,12 +36,15 @@
   const isFileList = $derived(wordType === "file" && folder !== "");
   const suggestions = $derived.by(() => {
     if (!word || dismissedText === text) return [];
-    if (word.type === "command") return suggestCommands(commands, word.query, agentName);
+    if (word.type === "command") return suggestCommands(commands, word.query);
     return isFileList ? suggestFiles(files, word.query) : [];
   });
-  /** The whole list is in groups. Once something is typed the best match comes first, so each command names its own group. */
-  const isGrouped = $derived(wordType === "command" && query === "");
-  const startsGroup = (index: number) => isGrouped && suggestions[index].group !== suggestions[index - 1]?.group;
+  /** The sources with an icon of their own. A command of any other source has the agent's logo. */
+  const sourceIcons: Partial<Record<SlashCommand["source"], { icon: IconName; label: string }>> = {
+    user: { icon: "person", label: "Your skill" },
+    project: { icon: "folder", label: "This project's skill" },
+    plugin: { icon: "plug", label: "From a plugin" },
+  };
   const optionID = (index: number) => `${listID}-${index}`;
 
   $effect(() => {
@@ -98,13 +102,11 @@
   <div class="list">
     <ul id={listID} role="listbox" aria-label={wordType === "command" ? "Commands" : "Files"}>
       {#each suggestions as suggestion, index (index)}
-        {#if startsGroup(index)}<li class="heading" role="presentation">{suggestion.group}</li>{/if}
         <!-- The focus stays in the message box, where the keys are read. -->
         <!-- svelte-ignore a11y_click_events_have_key_events -->
         <li id={optionID(index)} role="option" aria-selected={index === activeIndex} onmousedown={event => event.preventDefault()} onclick={() => pickAt(index)}>
-          {#if wordType === "file"}<Icon name="file" />{/if}<b>{suggestion.label}</b>{#if suggestion.note}<span>{suggestion.note}</span>{/if}{#if suggestion.group && !isGrouped}<small
-              >{suggestion.group}</small
-            >{/if}
+          {#if suggestion.source === null}<Icon name="file" />{:else}{@const own = sourceIcons[suggestion.source]}{#if own}<span class="source" title={own.label}><Icon name={own.icon} /></span
+              >{:else if agent}<AgentMark {agent} />{/if}{/if}<b>{suggestion.label}</b>{#if suggestion.note}<span>{suggestion.note}</span>{/if}
         </li>
       {/each}
     </ul>
@@ -158,32 +160,16 @@
     }
   }
 
-  .heading {
-    height: 28px;
-    font-size: 12px;
-    font-weight: 500;
-    color: var(--text-secondary);
-    cursor: default;
-
-    &:hover {
-      background: none;
-    }
-
-    &:not(:first-child) {
-      margin-top: 4px;
-    }
-  }
-
-  small {
+  .source {
     flex: none;
-    margin-left: auto;
-    padding-left: 8px;
-    font-size: 12px;
-    color: var(--text-tertiary);
+    width: 14px;
+    display: grid;
+    place-items: center;
+    overflow: visible;
   }
 
   b,
-  span {
+  span:not(.source) {
     overflow: hidden;
     text-overflow: ellipsis;
   }
