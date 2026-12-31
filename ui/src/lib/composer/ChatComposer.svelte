@@ -100,6 +100,7 @@
       draftKey={chat.id}
       placeholder="Message {chat.agent ? agentNames[chat.agent] : ''}"
       commands={session?.commands ?? []}
+      agentName={chat.agent ? agentNames[chat.agent] : ""}
       folder={chat.folder}
       {hasFocus}
       send={message => startTurn(() => helper.actions.sendPrompt(chat.id, { ...message, prompt_id: draftFor(chat.id).promptID(message) }))}

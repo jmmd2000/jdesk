@@ -9,6 +9,8 @@
     text: string;
     cursor: number;
     commands: SlashCommand[];
+    /** Names the commands that are built into the agent. */
+    agentName: string;
     /** The folder whose files are listed. */
     folder: string;
     listID: string;
@@ -18,7 +20,7 @@
   }
 
   /** The commands or the files that fit the word at the cursor. The keys stay in the message box, which passes them on to `handleKey`. */
-  let { text, cursor, commands, folder, listID, activeID = $bindable(), pick }: Props = $props();
+  let { text, cursor, commands, agentName, folder, listID, activeID = $bindable(), pick }: Props = $props();
 
   let files = $state.raw<string[]>([]);
   let isCut = $state(false);
@@ -33,9 +35,12 @@
   const isFileList = $derived(wordType === "file" && folder !== "");
   const suggestions = $derived.by(() => {
     if (!word || dismissedText === text) return [];
-    if (word.type === "command") return suggestCommands(commands, word.query);
+    if (word.type === "command") return suggestCommands(commands, word.query, agentName);
     return isFileList ? suggestFiles(files, word.query) : [];
   });
+  /** The whole list is in groups. Once something is typed the best match comes first, so each command names its own group. */
+  const isGrouped = $derived(wordType === "command" && query === "");
+  const startsGroup = (index: number) => isGrouped && suggestions[index].group !== suggestions[index - 1]?.group;
   const optionID = (index: number) => `${listID}-${index}`;
 
   $effect(() => {
@@ -93,10 +98,13 @@
   <div class="list">
     <ul id={listID} role="listbox" aria-label={wordType === "command" ? "Commands" : "Files"}>
       {#each suggestions as suggestion, index (index)}
+        {#if startsGroup(index)}<li class="heading" role="presentation">{suggestion.group}</li>{/if}
         <!-- The focus stays in the message box, where the keys are read. -->
         <!-- svelte-ignore a11y_click_events_have_key_events -->
         <li id={optionID(index)} role="option" aria-selected={index === activeIndex} onmousedown={event => event.preventDefault()} onclick={() => pickAt(index)}>
-          {#if wordType === "file"}<Icon name="file" />{/if}<b>{suggestion.label}</b>{#if suggestion.note}<span>{suggestion.note}</span>{/if}
+          {#if wordType === "file"}<Icon name="file" />{/if}<b>{suggestion.label}</b>{#if suggestion.note}<span>{suggestion.note}</span>{/if}{#if suggestion.group && !isGrouped}<small
+              >{suggestion.group}</small
+            >{/if}
         </li>
       {/each}
     </ul>
@@ -148,6 +156,30 @@
     @media (width < 720px) {
       height: 44px;
     }
+  }
+
+  .heading {
+    height: 28px;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text-secondary);
+    cursor: default;
+
+    &:hover {
+      background: none;
+    }
+
+    &:not(:first-child) {
+      margin-top: 4px;
+    }
+  }
+
+  small {
+    flex: none;
+    margin-left: auto;
+    padding-left: 8px;
+    font-size: 12px;
+    color: var(--text-tertiary);
   }
 
   b,

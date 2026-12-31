@@ -15,6 +15,7 @@
     placeholder: string;
     /** What `/` lists. */
     commands: SlashCommand[];
+    agentName: string;
     /** The folder whose files `@` lists. */
     folder: string;
     /** The box is ready to type in when it appears. A touch screen is left out, because its keyboard would cover the chat. */
@@ -27,7 +28,7 @@
     actions?: Snippet;
   }
 
-  let { draftKey, placeholder, commands, folder, hasFocus, problem = $bindable(null), send, pickers, actions }: Props = $props();
+  let { draftKey, placeholder, commands, agentName, folder, hasFocus, problem = $bindable(null), send, pickers, actions }: Props = $props();
 
   // A box belongs to one chat for as long as it exists.
   // svelte-ignore state_referenced_locally
@@ -156,7 +157,7 @@
 
 {#if problem}<p role="alert">{problem}</p>{/if}
 <div class={["box", { dragging: isDragging }]}>
-  {#if isFocused}<Suggestions text={draft.text} {cursor} {commands} {folder} {listID} bind:activeID pick={placeSuggestion} bind:this={suggestions} />{/if}
+  {#if isFocused}<Suggestions text={draft.text} {cursor} {commands} {agentName} {folder} {listID} bind:activeID pick={placeSuggestion} bind:this={suggestions} />{/if}
   {#if draft.attachments.length > 0}
     <ul>
       {#each draft.attachments as attachment (attachment)}

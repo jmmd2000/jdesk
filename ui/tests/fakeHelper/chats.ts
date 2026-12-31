@@ -544,7 +544,7 @@ function childOrigin({ child, segments }: FakeChat, now: number): ChatRow["child
 /** Saves a segment with its turns, from a position in the chat. Returns the position after them. */
 export function saveSegment(record: FakeRecord, chat: Pick<FakeChat, "id" | "project">, segment: FakeSegment, place: { index: number; position: number; now: number }): number {
   const segmentID = `${chat.id}-segment-${place.index}`;
-  const extraCommands = chat.id === chatIDs.hostile ? [{ name: "fold", description: hostileDescription }] : [];
+  const extraCommands = chat.id === chatIDs.hostile ? [{ name: "fold", description: hostileDescription, source: "agent" as const, input: null }] : [];
   record.save({
     table: "segment",
     row: {

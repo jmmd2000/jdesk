@@ -41,11 +41,11 @@ describe("the typed word", () => {
 
 describe("the commands", () => {
   const commands = [
-    { name: "code-review", description: "Review the changes" },
-    { name: "review", description: "Review a branch", input: { hint: "[branch]" } },
-    { name: "compact", description: "Shorten the chat", input: null },
+    { name: "code-review", description: "Review the changes", source: "agent" as const },
+    { name: "review", description: "Review a branch", source: "agent" as const, input: { hint: "[branch]" } },
+    { name: "compact", description: "Shorten the chat", source: "agent" as const, input: null },
   ];
-  const labels = (query: string) => suggestCommands(commands, query).map(suggestion => suggestion.label);
+  const labels = (query: string) => suggestCommands(commands, query, "Codex").map(suggestion => suggestion.label);
 
   test("are found by name in any case, with names that start with the query first", () => {
     expect(labels("REV")).toEqual(["/review [branch]", "/code-review"]);
@@ -53,8 +53,22 @@ describe("the commands", () => {
     expect(labels("changes")).toEqual([]);
   });
 
+  test("are sorted by where they come from, and the best match still comes first", () => {
+    const mixed = [
+      { name: "compact", description: "", source: "agent" as const },
+      { name: "boats:compare", description: "", source: "plugin" as const },
+      { name: "tide-compare", description: "", source: "user" as const },
+    ];
+    expect(suggestCommands(mixed, "", "Codex").map(({ text, group }) => [text, group])).toEqual([
+      ["/tide-compare", "Your skills"],
+      ["/boats:compare", "Plugins"],
+      ["/compact", "Codex"],
+    ]);
+    expect(suggestCommands(mixed, "comp", "Codex")[0].text).toBe("/compact");
+  });
+
   test("show the characters that would turn the text around", () => {
-    expect(suggestCommands([{ name: "safe", description: "a\u202eb" }], "")[0].note).toBe("a\\u202eb");
+    expect(suggestCommands([{ name: "safe", description: "a\u202eb", source: "agent" }], "", "Codex")[0].note).toBe("a\\u202eb");
   });
 });
 

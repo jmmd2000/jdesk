@@ -580,10 +580,14 @@ export type SessionOptions = {
 
 export type OptionChoice = { value: string; name: string };
 
+/** Where a command comes from, as far as the agent tells. */
+export type CommandSource = "user" | "project" | "plugin" | "account" | "skill" | "agent";
+
 /** A command that is typed with a `/` in front. */
 export type SlashCommand = {
   name: string;
   description: string;
+  source: CommandSource;
   /** Null for a command that takes no text after its name. */
   input: CommandInput | null;
 };
