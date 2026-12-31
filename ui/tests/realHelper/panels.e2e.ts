@@ -85,14 +85,14 @@ test("a panel that is moved is there after a reload and in another window", asyn
   const otherProblems = watchProblems(other);
   await other.goto("/desk");
   await page.goto("/desk");
-  await expect(panelsIn(page, "Right dock")).toHaveText(["Usage", "Subagents", "Changes", "Artefacts", "Note"]);
+  await expect(panelsIn(page, "Right dock")).toHaveText(["Usage"]);
   await page.getByRole("button", { name: "Move Usage" }).click();
   await page.getByRole("menuitem", { name: "Move to bottom dock" }).click();
   await expect(panelsIn(page, "Bottom dock")).toHaveText(["Usage"]);
   await expect(panelsIn(other, "Bottom dock")).toHaveText(["Usage"]);
   await page.reload();
   await expect(panelsIn(page, "Bottom dock")).toHaveText(["Usage"]);
-  await expect(panelsIn(page, "Right dock")).toHaveText(["Subagents", "Changes", "Artefacts", "Note"]);
+  await expect(page.locator("[data-dock=right]")).toHaveCount(0);
   expect(otherProblems).toEqual([]);
 });
 

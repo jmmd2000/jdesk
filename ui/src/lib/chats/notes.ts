@@ -1,5 +1,5 @@
 import type { ChatRows } from "$lib/data/rowStore";
-import type { TurnRow } from "$lib/messages/rows";
+import type { ChatRow, TurnRow } from "$lib/messages/rows";
 
 /** What a note's reply is asked to hold, in this order. */
 const sectionTitles = ["Done", "Decided", "Left"] as const;
@@ -36,6 +36,11 @@ export function readNote(raw: string): NoteSection[] | null {
   const hasEachOnce = sections.length === sectionTitles.length && sectionTitles.every(title => sections.some(section => section.title === title));
   if (!hasEachOnce) return null;
   return sections.map(({ title, lines }) => ({ title, text: lines.join("\n").trim() }));
+}
+
+/** A chat from outside jdesk has no agent running here that can write one, until it is carried on. */
+export function canWriteNote({ agent, source, archived_at }: ChatRow): boolean {
+  return agent !== null && source === "live" && archived_at === null;
 }
 
 /** The turn in which the chat's agent is writing a note, if there is one. */

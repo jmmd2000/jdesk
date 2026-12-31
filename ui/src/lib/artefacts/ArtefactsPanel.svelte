@@ -18,16 +18,10 @@
   const artefacts = $derived(chatID !== undefined && status === "ready" ? helper.rows.chatArtefacts(chatID) : []);
   /** A phone shows an open artefact on a screen of its own. */
   const shown = $derived(screen.isPhone ? undefined : openArtefact.artefact);
-
-  $effect(() => {
-    if (chatID !== undefined) helper.openArtefacts(chatID);
-  });
 </script>
 
 <Panel panel="artefacts" note={artefacts.length > 0 ? artefacts.length : undefined} isWide={shown !== undefined}>
-  {#if chatID === undefined}
-    <p>No open chat</p>
-  {:else if status === "failed"}
+  {#if chatID !== undefined && status === "failed"}
     <p>The artefacts didn't load</p>
     <div class="retry"><Button onclick={() => helper.openArtefacts(chatID)}>Retry</Button></div>
   {:else if shown}
@@ -47,8 +41,6 @@
             </span>
           </ArtefactLink>
         </li>
-      {:else}
-        <li class="none">No artefacts</li>
       {/each}
     </ul>
   {/if}
@@ -111,8 +103,7 @@
     }
   }
 
-  p,
-  .none {
+  p {
     padding: 4px 8px;
     font-size: 13px;
     color: var(--text-tertiary);

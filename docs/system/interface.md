@@ -421,7 +421,9 @@ A panel is one component that draws itself inside `Panel`. There are six: Chats,
 - A click on a panel's header folds and unfolds it, as its arrow does.
 - While a panel is dragged, every dock is open to take it.
 - The inner edge of a side dock changes its width: drag it, use the left and right keys on it, or double-click it to put the first width back. The helper keeps the width with the layout. An open artefact sets the width of its dock by itself.
-- The right and bottom docks close when they have no panel to show. The left dock stays, because it holds the way to the Desk.
+- The right and bottom docks close when they have no panel to show, and have no button in the top bar then. The left dock stays, because it holds the way to the Desk.
+- Subagents, Changes, Artefacts and Note belong to the open chat. One with nothing to show is left out and keeps its place, and a page without a chat has none of them. `filledPanels` says which have something. A part that didn't load counts, because its panel has "Retry".
+- "Panels" lists what can be shown on the page. The note is also in it while one can be written, and stays open until another chat is opened.
 - Under 1100 pixels the right dock lies under the main area.
 
 ### Layout
@@ -442,7 +444,7 @@ sequenceDiagram
 
 - The helper keeps one layout for every window. The last change wins.
 - A change made with no connection stays in its window and is sent again every 5 seconds.
-- A panel that the helper has nothing for is in `absent`, which is not saved.
+- A panel that the helper has nothing for, or that is empty on this page, is in `absent`, which is not saved.
 - `readLayout` checks a saved layout. It drops a panel that no longer exists, and puts one that is not named in the dock it starts in.
 
 ### Phone

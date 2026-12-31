@@ -10,7 +10,7 @@
   import { screen } from "$lib/screen.svelte";
   import ConnectionBanner from "./ConnectionBanner.svelte";
   import PanelSheet from "./PanelSheet.svelte";
-  import { hidePanel, isDockShown, offeredPanels, panelTitles, setDockOpen, showPanel, shownPanels, type DockSide } from "./layout";
+  import { hidePanel, isDockShown, panelTitles, setDockOpen, showPanel, shownPanels, type DockSide, type PanelID } from "./layout";
   import { panelLayout } from "./panelLayout.svelte";
 
   interface Props {
@@ -34,13 +34,20 @@
   ];
 
   const layout = $derived(panelLayout.current);
+  /** The left dock also holds the way to the Desk, so it always has a button. */
+  const usedToggles = $derived(toggles.filter(({ side }) => side === "left" || shownPanels(layout, side).length > 0));
 
   const panelItems: MenuItem[] = $derived(
-    offeredPanels(layout).map(panel => {
-      const isOn = !layout.hidden.includes(panel);
-      return { type: "toggle", label: panelTitles[panel], isOn, toggle: () => panelLayout.change(current => (isOn ? hidePanel(current, panel) : showPanel(current, panel))) };
+    panelLayout.offered.map(panel => {
+      const isOn = panelLayout.isShown(panel);
+      return { type: "toggle", label: panelTitles[panel], isOn, toggle: () => togglePanel(panel, !isOn) };
     })
   );
+
+  function togglePanel(panel: PanelID, isOn: boolean): void {
+    if (isOn) panelLayout.ask(panel);
+    panelLayout.change(current => (isOn ? showPanel(current, panel) : hidePanel(current, panel)));
+  }
 </script>
 
 <svelte:head><title>{pageTitle(title, waitingChats(helper.rows.listChats()).length)}</title></svelte:head>
@@ -59,16 +66,9 @@
     {@render controls?.()}
     <div data-panels><Picker label="Panels" menuLabel="Panels" items={panelItems} size="medium" isAtEnd>Panels</Picker></div>
     <div class="toggles">
-      {#each toggles as { side, label, icon } (side)}
+      {#each usedToggles as { side, label, icon } (side)}
         {@const isShown = isDockShown(layout, side)}
-        <Button
-          variant="quiet"
-          isSquare
-          aria-label={label}
-          aria-pressed={isShown}
-          disabled={side !== "left" && shownPanels(layout, side).length === 0}
-          onclick={() => panelLayout.change(current => setDockOpen(current, side, !isShown))}><Icon name={icon} /></Button
-        >
+        <Button variant="quiet" isSquare aria-label={label} aria-pressed={isShown} onclick={() => panelLayout.change(current => setDockOpen(current, side, !isShown))}><Icon name={icon} /></Button>
       {/each}
     </div>
   {/if}

@@ -25,7 +25,7 @@ export interface Layout {
   docks: Record<DockSide, DockLayout>;
   folded: PanelID[];
   hidden: PanelID[];
-  /** The panels that the helper has nothing for yet. They keep their place, and are not part of what is saved. */
+  /** The panels that have nothing to show on this page. They keep their place, and are not part of what is saved. */
   absent: PanelID[];
 }
 
@@ -78,11 +78,6 @@ export function findDock(layout: Layout, panel: PanelID): DockSide {
 /** The panels of a dock that can be seen, in order. */
 export function shownPanels(layout: Layout, side: DockSide): PanelID[] {
   return layout.docks[side].panels.filter(panel => !layout.hidden.includes(panel) && !layout.absent.includes(panel));
-}
-
-/** The panels to choose from. */
-export function offeredPanels(layout: Layout): PanelID[] {
-  return panelIDs.filter(panel => !layout.absent.includes(panel));
 }
 
 /** The one column of a phone: the panels of each dock in turn. The chat list is left out, because a phone gives it a screen of its own. */

@@ -1,7 +1,7 @@
 <script lang="ts">
   import TurnStatus from "$lib/chat/TurnStatus.svelte";
   import { agentNames } from "$lib/chats/labels";
-  import { findNoteTurn } from "$lib/chats/notes";
+  import { canWriteNote, findNoteTurn } from "$lib/chats/notes";
   import { formatWhen } from "$lib/chats/times";
   import { clock } from "$lib/clock.svelte";
   import Button from "$lib/components/Button.svelte";
@@ -42,7 +42,7 @@
 
 <Panel panel="note" note={note ? `${agentNames[note.agent]} · ${formatWhen(note.written_at, clock.minute)}` : undefined}>
   {#snippet controls()}
-    {#if chat?.agent && chat.source === "live" && chat.archived_at === null && !noteTurn}<span><Button isSmall disabled={chat.state !== "idle"} onclick={() => write(chat)}>Write</Button></span>{/if}
+    {#if chat && canWriteNote(chat) && !noteTurn}<span><Button isSmall disabled={chat.state !== "idle"} onclick={() => write(chat)}>Write</Button></span>{/if}
   {/snippet}
 
   <div class="content">
