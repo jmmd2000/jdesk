@@ -1,22 +1,22 @@
 import type { Artefact, ChatRows } from "$lib/data/rowStore";
-import type { Agent, Attachment, ApprovalRow, ArtefactVersionRow, MessageRow, QuestionRow, SegmentRow, ToolCallRow, TurnRow } from "$lib/messages/rows";
+import type { Agent, ApprovalRow, ArtefactVersionRow, ChildChat, MessageRow, QuestionRow, SegmentRow, ToolCallRow, TurnRow } from "$lib/messages/rows";
 import { approvalOutcome } from "./approvals";
+import { groupByPrompt, laneStatus, turnLanes, type Lane } from "./lanes";
+import { messageItems, type MessageItem } from "./messageItems";
 
 /** One thing the thread draws. `key` stays the same while the thing grows. */
 export type ThreadItem =
   | { type: "segment"; key: string; agent: Agent; isContinued: boolean; startedAt: number }
-  | { type: "prompt"; key: string; text: string; attachments: Attachment[] }
-  | { type: "handover"; key: string; text: string }
-  | { type: "reply"; key: string; text: string; thoughts: string[] }
-  /** Thinking with no reply after it yet. */
-  | { type: "thoughts"; key: string; thoughts: string[] }
+  | MessageItem
   | { type: "tools"; key: string; toolCalls: ToolCallRow[]; subagentCount: number }
+  /** The subagents and child chats of the turn. `comparisons` are the children that share a prompt. */
+  | { type: "lanes"; key: string; lanes: Lane[]; comparisons: ChildChat[][] }
   /** An artefact that the turn made or changed, at the last version it left. */
   | { type: "artefact"; key: string; artefact: Artefact; version: ArtefactVersionRow }
   | { type: "runningTool"; key: string; toolCall: ToolCallRow }
   | { type: "approval"; key: string; approval: ApprovalRow }
   | { type: "question"; key: string; question: QuestionRow }
-  | { type: "working"; key: string; startedAt: number; status: "working" | "stalled" | "stopping" }
+  | { type: "working"; key: string; startedAt: number; status: "working" | "stalled" | "stopping" | "note" }
   | { type: "ending"; key: string; status: "cancelled" | "cut_short" | "failed"; error: string | null };
 
 /** The rows of one turn that are loaded. A turn cut by the edge of a page has only its later ones. */
@@ -30,7 +30,8 @@ interface LoadedTurn {
   questions: QuestionRow[];
 }
 
-function collectTurns({ turns, messages, toolCalls, approvals, questions }: ChatRows): LoadedTurn[] {
+/** What a child chat asks goes to the turn that started the child. */
+function collectTurns({ turns, messages, toolCalls, children, approvals, questions }: ChatRows): LoadedTurn[] {
   const loaded = new Map<string, LoadedTurn>();
   const find = (row: { turn_id: string; position: number }): LoadedTurn => {
     const found = loaded.get(row.turn_id) ?? {
@@ -43,34 +44,14 @@ function collectTurns({ turns, messages, toolCalls, approvals, questions }: Chat
   };
   for (const message of messages) find(message).messages.push(message);
   for (const toolCall of toolCalls) find(toolCall).toolCalls.push(toolCall);
-  for (const approval of approvals) find(approval).approvals.push(approval);
-  for (const question of questions) find(question).questions.push(question);
+  const parentTurnIDs = new Map(children.map(chat => [chat.id, chat.child.parent_turn_id]));
+  const findAsking = (row: { chat_id: string; turn_id: string; position: number }): LoadedTurn | undefined => {
+    const parentTurnID = parentTurnIDs.get(row.chat_id);
+    return parentTurnID === undefined ? find(row) : loaded.get(parentTurnID);
+  };
+  for (const approval of approvals) findAsking(approval)?.approvals.push(approval);
+  for (const question of questions) findAsking(question)?.questions.push(question);
   return [...loaded.values()].sort((first, second) => first.position - second.position);
-}
-
-/** Prompts and replies in order, with each run of thoughts under the reply that follows it. */
-function messageItems(messages: MessageRow[]): ThreadItem[] {
-  const items: ThreadItem[] = [];
-  let thoughts: MessageRow[] = [];
-  for (const message of messages) {
-    switch (message.role) {
-      case "thought":
-        thoughts.push(message);
-        break;
-      case "user":
-        items.push({ type: "prompt", key: message.id, text: message.text, attachments: message.attachments });
-        break;
-      case "handover":
-        items.push({ type: "handover", key: message.id, text: message.text });
-        break;
-      case "agent":
-        items.push({ type: "reply", key: message.id, text: message.text, thoughts: thoughts.map(thought => thought.text) });
-        thoughts = [];
-        break;
-    }
-  }
-  if (thoughts.length > 0) items.push({ type: "thoughts", key: thoughts[0].id, thoughts: thoughts.map(thought => thought.text) });
-  return items;
 }
 
 function isRunning(toolCall: ToolCallRow): boolean {
@@ -79,17 +60,17 @@ function isRunning(toolCall: ToolCallRow): boolean {
 
 /**
  * Approvals and questions in order. Once the turn is over, an approval that was allowed is left out, because its call is with
- * the others. So is a request that the end of the turn cancelled.
+ * the others. So is a request that the end of the turn cancelled. A subagent can outlive the turn, so one that still waits stays.
  */
 function requestItems({ turn, approvals, questions }: LoadedTurn, keptIDs: ReadonlySet<string>): ThreadItem[] {
   const isLive = turn?.status === "running";
   const shownQuestions = questions.filter(question => isLive || question.answer !== "cancelled");
-  const shownApprovals = approvals.filter(approval => isLive || keptIDs.has(approval.id) || approvalOutcome(approval).isDenied);
+  const shownApprovals = approvals.filter(approval => isLive || approval.answered_at === null || keptIDs.has(approval.id) || approvalOutcome(approval).isDenied);
   const items = [
-    ...shownApprovals.map(approval => ({ position: approval.position, item: { type: "approval", key: approval.id, approval } as const })),
-    ...shownQuestions.map(question => ({ position: question.position, item: { type: "question", key: question.id, question } as const })),
+    ...shownApprovals.map(approval => ({ row: approval, item: { type: "approval", key: approval.id, approval } as const })),
+    ...shownQuestions.map(question => ({ row: question, item: { type: "question", key: question.id, question } as const })),
   ];
-  return items.sort((first, second) => first.position - second.position).map(({ item }) => item);
+  return items.sort((first, second) => first.row.asked_at - second.row.asked_at || first.row.position - second.row.position).map(({ item }) => item);
 }
 
 function isAnswered(item: ThreadItem): boolean {
@@ -101,6 +82,7 @@ function isAnswered(item: ThreadItem): boolean {
 function runningStatus(turn: TurnRow, isExplained: boolean, isStopping: boolean): ThreadItem[] {
   const item = { type: "working", key: `${turn.id}-end`, startedAt: turn.started_at } as const;
   if (isStopping) return [{ ...item, status: "stopping" }];
+  if (turn.kind === "note") return [{ ...item, status: "note" }];
   if (turn.stalled) return [{ ...item, status: "stalled" }];
   return isExplained ? [] : [{ ...item, status: "working" }];
 }
@@ -115,14 +97,23 @@ function artefactItems(turnID: string, artefacts: Artefact[]): ThreadItem[] {
     .sort((first, second) => first.version.seen_at - second.version.seen_at);
 }
 
-function turnItems(loaded: LoadedTurn, artefacts: Artefact[], isStopping: boolean, keptIDs: ReadonlySet<string>): ThreadItem[] {
+/** A turn that writes a note says no more than it has to, because the Note panel shows what comes of it. */
+function noteTurnItems(loaded: LoadedTurn, turn: TurnRow, { isStopping, keptIDs }: ThreadOptions): ThreadItem[] {
+  const items = requestItems(loaded, keptIDs);
+  if (turn.status === "running") items.push(...runningStatus(turn, false, isStopping));
+  if (turn.status === "failed") items.push({ type: "ending", key: `${turn.id}-end`, status: "failed", error: turn.error });
+  return items;
+}
+
+function turnItems(loaded: LoadedTurn, rows: ChatRows, { isStopping, keptIDs }: ThreadOptions): ThreadItem[] {
   const { id, turn, messages, toolCalls, approvals } = loaded;
-  // A subagent's own messages and calls are counted, not drawn.
-  const items = messageItems(messages.filter(message => message.subagent_id === null));
+  const items: ThreadItem[] = messageItems(messages.filter(message => message.subagent_id === null));
+  const lanes = turnLanes(id, { ...rows, messages, toolCalls });
   // A call that was denied didn't run. Its approval says so.
   const deniedIDs = new Set(approvals.filter(approval => approvalOutcome(approval).isDenied).map(approval => approval.tool_call_id));
-  const ownCalls = toolCalls.filter(toolCall => toolCall.subagent_id === null && !deniedIDs.has(toolCall.id));
-  const subagentCount = new Set([...messages, ...toolCalls].flatMap(row => row.subagent_id ?? [])).size;
+  // A call that started a subagent is drawn by its lane.
+  const startingIDs = new Set(lanes.flatMap(lane => (lane.type === "subagent" ? (lane.subagent.tool_call_id ?? []) : [])));
+  const ownCalls = toolCalls.filter(toolCall => toolCall.subagent_id === null && !deniedIDs.has(toolCall.id) && !startingIDs.has(toolCall.id));
 
   const isLive = turn?.status === "running";
   const unfinished = isLive ? ownCalls.filter(isRunning) : [];
@@ -132,45 +123,56 @@ function turnItems(loaded: LoadedTurn, artefacts: Artefact[], isStopping: boolea
   const running = unfinished.filter(toolCall => !waitingIDs.has(toolCall.id));
   const requests = requestItems(loaded, keptIDs);
   const openRequests = requests.filter(item => !isAnswered(item));
-  if (finished.length > 0 || subagentCount > 0) items.push({ type: "tools", key: `${id}-tools`, toolCalls: finished, subagentCount });
-  items.push(...artefactItems(id, artefacts));
+  if (finished.length > 0) items.push({ type: "tools", key: `${id}-tools`, toolCalls: finished, subagentCount: lanes.length });
+  if (lanes.length > 0) items.push({ type: "lanes", key: `${id}-lanes`, lanes, comparisons: groupByPrompt(lanes.flatMap(lane => (lane.type === "child" ? lane.chat : []))) });
+  items.push(...artefactItems(id, rows.artefacts));
   items.push(...requests.filter(isAnswered));
   for (const toolCall of running) items.push({ type: "runningTool", key: toolCall.id, toolCall });
   items.push(...openRequests);
 
   if (!turn || turn.status === "ended") return items;
-  if (turn.status === "running") items.push(...runningStatus(turn, running.length + openRequests.length > 0, isStopping));
+  const hasRunningLane = lanes.some(lane => laneStatus(lane).endedAt === null);
+  if (turn.status === "running") items.push(...runningStatus(turn, running.length + openRequests.length > 0 || hasRunningLane, isStopping));
   else items.push({ type: "ending", key: `${id}-end`, status: turn.status, error: turn.error });
   return items;
 }
 
 /** The line where another agent takes over, or where the chat starts. */
-function segmentItem(segment: SegmentRow, segments: SegmentRow[]): ThreadItem[] {
-  const previous = segments[segments.indexOf(segment) - 1];
+function segmentItem(segment: SegmentRow, previous: SegmentRow | undefined): ThreadItem[] {
   if (previous?.agent === segment.agent) return [];
   return [{ type: "segment", key: segment.id, agent: segment.agent, isContinued: previous !== undefined, startedAt: segment.started_at }];
 }
 
+interface ThreadOptions {
+  /** True from the click on Stop until the turn has ended. */
+  isStopping: boolean;
+  /** Approvals to show for good. */
+  keptIDs: ReadonlySet<string>;
+}
+
 /**
  * Turns a chat's rows into what the thread draws, oldest first. `hasOlder` is true while older rows are not loaded. The line of
- * the oldest segment then waits, because the segment may start further up. `isStopping` is true from the click on
- * Stop until the turn has ended. `keptIDs` are approvals to show for good.
+ * the oldest segment then waits, because the segment may start further up. A chat that was just handed over ends with the line of its new
+ * agent, before any turn.
  */
-export function buildThread(rows: ChatRows, hasOlder: boolean, isStopping = false, keptIDs: ReadonlySet<string> = new Set()): ThreadItem[] {
+export function buildThread(rows: ChatRows, hasOlder: boolean, options: ThreadOptions = { isStopping: false, keptIDs: new Set() }): ThreadItem[] {
   const segments = rows.segments.filter(segment => !segment.hidden);
   const hiddenIDs = new Set(rows.segments.filter(segment => segment.hidden).map(segment => segment.id));
   const items: ThreadItem[] = [];
-  let currentSegmentID: string | undefined;
+  let current: SegmentRow | undefined;
   collectTurns(rows).forEach((loaded, index) => {
     const segmentID = loaded.turn?.segment_id;
     if (segmentID !== undefined && hiddenIDs.has(segmentID)) return;
     const segment = segments.find(candidate => candidate.id === segmentID);
-    if (segment && segment.id !== currentSegmentID) {
-      currentSegmentID = segment.id;
+    if (segment && segment !== current) {
       const mayStartFurtherUp = hasOlder && index === 0;
-      if (!mayStartFurtherUp) items.push(...segmentItem(segment, segments));
+      if (!mayStartFurtherUp) items.push(...segmentItem(segment, current ?? segments[segments.indexOf(segment) - 1]));
+      current = segment;
     }
-    items.push(...turnItems(loaded, rows.artefacts, isStopping, keptIDs));
+    if (loaded.turn?.kind === "note") items.push(...noteTurnItems(loaded, loaded.turn, options));
+    else items.push(...turnItems(loaded, rows, options));
   });
+  const newest = segments.at(-1);
+  if (current && newest && newest !== current) items.push(...segmentItem(newest, current));
   return items;
 }

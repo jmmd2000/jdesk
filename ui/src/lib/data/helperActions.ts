@@ -4,14 +4,17 @@ import {
   doneReply,
   folderFilesReply,
   folderInspectReply,
+  previewHandoverReply,
   startReply,
   usageGetReply,
   type AgentChoice,
   type FolderFiles,
   type FolderInspection,
+  type HandoverPreview,
   type Usage,
 } from "$lib/messages/replies";
 import type { Agent, Attachment, QuestionAnswer, SavedLayout } from "$lib/messages/rows";
+import type { PickedModel } from "$lib/chats/models";
 import type { HelperClient } from "./helperClient";
 
 export interface NewMessage {
@@ -61,6 +64,21 @@ export class HelperActions {
 
   async setOption(chatID: string, option: "model" | "effort" | "mode", value: string): Promise<void> {
     await this.client.request("chat.setOption", { chat_id: chatID, option, value }, doneReply);
+  }
+
+  /** Asks what a handover to another agent's model would send. Nothing is sent. */
+  async previewHandover(chatID: string, { agent, model }: PickedModel): Promise<HandoverPreview> {
+    return this.client.request("chat.previewHandover", { chat_id: chatID, agent, model }, previewHandoverReply);
+  }
+
+  /** Hands the chat over. The text of the preview goes out with the next message. */
+  async handOver(chatID: string, { agent, model }: PickedModel, previewID: string): Promise<void> {
+    await this.client.request("chat.handover", { chat_id: chatID, agent, model, preview_id: previewID }, doneReply);
+  }
+
+  /** Asks the chat's agent for a note. It arrives as a row when the agent has written it. */
+  async writeNote(chatID: string): Promise<void> {
+    await this.client.request("note.write", { chat_id: chatID }, doneReply);
   }
 
   async markSeen(chatID: string, change: number): Promise<void> {

@@ -2,6 +2,8 @@ import type { ApprovalRow, Attachment, MessageRow, QuestionAnswer, QuestionRow, 
 import { approvalOptions } from "./agents.ts";
 import { ApiError } from "./apiError.ts";
 import { baitChatID } from "./chats.ts";
+import { takeText } from "./handover.ts";
+import { saveNote, writtenNote } from "./notes.ts";
 import type { FakeRecord } from "./record.ts";
 
 // Made-up agents that answer. What a prompt says decides what its turn does:
@@ -12,6 +14,7 @@ const wordInterval = 60;
 const wordsPerSave = 3;
 /** Long enough to be seen. A real agent stops in under a second. */
 const cancelDelay = 3_000;
+const noteDelay = 2_500;
 
 const calendarForm = {
   type: "object",
@@ -62,6 +65,28 @@ export class FakeTurns {
   releaseQueue(chatID: string): void {
     this.record.updateChat(chatID, { queue_held: false });
     this.sendNext(chatID);
+  }
+
+  /** Runs a turn that ends with a note, unless it is stopped. */
+  writeNote(chatID: string): void {
+    if (this.record.findChat(chatID).state !== "idle") throw new ApiError("turn_running");
+    const now = Date.now();
+    const id = this.newID("note");
+    this.record.updateChat(chatID, { state: "working", turn_started_at: now });
+    this.record.save({ table: "turn", row: { id, segment_id: this.record.findSegment(chatID).id, kind: "note", status: "running", stalled: false, error: null, started_at: now } });
+    this.saveMessage(chatID, id, { role: "user", text: "Write a note with the headings Done, Decided and Left." });
+    setTimeout(() => {
+      if (this.record.findChat(chatID).state !== "working") return;
+      this.saveMessage(chatID, id, { role: "agent", text: writtenNote });
+      saveNote(this.record, id, chatID, { raw: writtenNote, writtenAt: Date.now() });
+      this.closeTurn(chatID, { status: "ended" });
+    }, noteDelay);
+  }
+
+  /** Puts a whole message at the end of a chat. */
+  private saveMessage(chatID: string, turnID: string, { role, text, attachments = [] }: Pick<MessageRow, "role" | "text"> & { attachments?: Attachment[] }): void {
+    const row = { id: `${turnID}-${role}`, turn_id: turnID, chat_id: chatID, position: this.record.nextPosition(chatID), role, subagent_id: null, text, attachments, final: true };
+    this.record.save({ table: "message", row });
   }
 
   cancel(chatID: string): void {
@@ -121,21 +146,10 @@ export class FakeTurns {
     if (!prompt || chat.state !== "idle" || chat.queue_held) return;
     const now = Date.now();
     this.record.updateChat(chatID, { queue: rest, state: "working", turn_started_at: now, last_activity_at: now });
-    this.record.save({ table: "turn", row: { id: prompt.id, segment_id: this.record.findSegment(chatID).id, status: "running", stalled: false, error: null, started_at: now } });
-    this.record.save({
-      table: "message",
-      row: {
-        id: `${prompt.id}-text`,
-        turn_id: prompt.id,
-        chat_id: chatID,
-        position: this.record.nextPosition(chatID),
-        role: "user",
-        subagent_id: null,
-        text: prompt.text,
-        attachments: prompt.attachments,
-        final: true,
-      },
-    });
+    this.record.save({ table: "turn", row: { id: prompt.id, segment_id: this.record.findSegment(chatID).id, kind: "prompt", status: "running", stalled: false, error: null, started_at: now } });
+    const handover = takeText(chatID);
+    if (handover !== undefined) this.saveMessage(chatID, prompt.id, { role: "handover", text: handover });
+    this.saveMessage(chatID, prompt.id, { role: "user", text: prompt.text, attachments: prompt.attachments });
     const names = prompt.attachments.map(attachment => `\`${attachment.name}\``);
     if (names.length > 0) this.type(chatID, `I have read ${names.join(" and ")}.`, () => this.closeTurn(chatID, { status: "ended" }));
     else this.play(chatID, prompt.id, prompt.text.toLowerCase());

@@ -11,6 +11,8 @@ import { ArtefactServer } from "./artefactServer.ts";
 import { chatIDs, fillRecord, liveReply } from "./chats.ts";
 import { hasContent, readBytes, serveContent, storeContent } from "./content.ts";
 import { listFiles } from "./files.ts";
+import { handOver, holdText, previewHandover } from "./handover.ts";
+import { fillNotes } from "./notes.ts";
 import { FakeRecord } from "./record.ts";
 import { FakeTurns } from "./turns.ts";
 import { readUsage } from "./usage.ts";
@@ -45,10 +47,11 @@ interface Request {
       layout?: SavedLayout;
       position?: number;
       allowed?: boolean;
+      note_id?: string | null;
     };
 }
 
-type TextParams = Record<"id" | "artefact_id" | "chat_id" | "prompt_id" | "option_id" | "folder" | "listed" | "text" | "value", string>;
+type TextParams = Record<"id" | "artefact_id" | "preview_id" | "chat_id" | "prompt_id" | "option_id" | "folder" | "listed" | "text" | "value", string>;
 
 /** SvelteKit puts an element with this style attribute in every page. It reads out the new page's title to a screen reader. */
 const announcerStyleHash = "sha256-S8qMpvofolR8Mpjy4kQvEm7m1q8clzU4dfDH0AmvZjo=";
@@ -124,10 +127,12 @@ function startChat(record: FakeRecord, turns: FakeTurns, { folder = "", agent = 
     table: "chat",
     row: {
       ...{ id, project_id: project?.id ?? null, folder: path, title: text.slice(0, 60), title_by_user: null, origin: "jdesk", archived_at: null, last_error: null },
-      ...{ last_activity_at: Date.now(), seen_change: 0, state: "idle", agent, queue: [], queue_held: false, activity: null, turn_started_at: null },
+      ...{ last_activity_at: Date.now(), seen_change: 0, state: "idle", agent, queue: [], queue_held: false, activity: null, turn_started_at: null, child: null },
       ...{ model: params.model ?? first.model, effort: params.effort ?? first.effort, mode: params.mode ?? first.mode },
     },
   });
+  const note = record.list("note").find(row => row.id === params.note_id);
+  if (note) holdText(id, note.raw);
   turns.submit(id, text, attachments);
   return { chat_id: id };
 }
@@ -141,6 +146,8 @@ const reads: Record<string, Read> = {
   "chat.history": (record, { chat_id = "", before = null, limit = 100 }) => ({ change: record.change, ...record.historyPage(record.findChat(chat_id).id, before, limit) }),
   "chat.changes": (record, { chat_id = "" }) => ({ change: record.change, rows: record.chatChanges(record.findChat(chat_id).id) }),
   "chat.artefacts": (record, { chat_id = "" }) => ({ change: record.change, rows: record.listArtefacts(record.findChat(chat_id).id) }),
+  "chat.subagents": (record, { chat_id = "" }) => ({ change: record.change, rows: record.chatSubagents(record.findChat(chat_id).id) }),
+  "chat.previewHandover": (record, { chat_id = "" }) => previewHandover(record, chat_id),
   "artefacts.list": record => ({ change: record.change, rows: record.listArtefacts(), next: null }),
   "changes.since": (record, { change = 0, limit = 100 }) => ({ ...record.changedSince(change, limit), gone: [] }),
   "usage.get": (_, { chat_id }) => readUsage(chat_id ?? null, Date.now()),
@@ -159,6 +166,8 @@ const actions: Record<string, Action> = {
   "chat.releaseQueue": (turns, { chat_id = "" }) => turns.releaseQueue(chat_id),
   "chat.cancel": (turns, { chat_id = "" }) => turns.cancel(chat_id),
   "chat.setOption": (_, { chat_id = "", option = "mode", value }, record) => record.updateChat(chat_id, { [option]: value }),
+  "chat.handover": (_, { chat_id = "", agent = "claude", model, preview_id = "" }, record) => handOver(record, chat_id, { agent, model, previewID: preview_id }),
+  "note.write": (turns, { chat_id = "" }) => turns.writeNote(chat_id),
   "layout.set": (_, { layout }, record) => {
     if (layout) record.save({ table: "layout", row: { id: "layout", layout } });
   },
@@ -188,6 +197,7 @@ export function startFakeHelper(port: number): Server {
   const interfaceOrigin = `http://127.0.0.1:${port}`;
   const record = new FakeRecord();
   fillRecord(record, Date.now());
+  fillNotes(record, Date.now());
   fillArtefacts(record, Date.now(), interfaceOrigin);
   const artefactServer = new ArtefactServer(port + 1, [interfaceOrigin, ...developmentOrigins]);
   artefactServer.listen();

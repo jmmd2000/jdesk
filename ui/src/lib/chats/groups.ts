@@ -20,11 +20,11 @@ export function isWaitingForAnswer(chat: ChatRow): boolean {
   return chat.state === "approval" || chat.state === "question";
 }
 
-/** The chats to list, newest first: those not archived whose title holds the words looked for. */
+/** The chats to list, newest first: those not archived whose title holds the words looked for. A child is found in its parent. */
 export function listedChats(chats: ChatRow[], searchText: string): ChatRow[] {
   const wanted = searchText.trim().toLowerCase();
   return chats
-    .filter(chat => chat.archived_at === null && chatTitle(chat).toLowerCase().includes(wanted))
+    .filter(chat => chat.archived_at === null && chat.child === null && chatTitle(chat).toLowerCase().includes(wanted))
     .sort((first, second) => second.last_activity_at - first.last_activity_at || first.id.localeCompare(second.id));
 }
 

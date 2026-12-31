@@ -1,4 +1,5 @@
-import type { ApprovalRow, ArtefactRow, ArtefactVersionRow, ChatRow, LayoutRow, MessageRow, ProjectRow, QuestionRow, SegmentRow, TableRow, ToolCallRow, TurnRow } from "../../src/lib/messages/rows.ts";
+import type { ApprovalRow, ArtefactRow, ArtefactVersionRow, ChatRow, LayoutRow, MessageRow, NoteRow } from "../../src/lib/messages/rows.ts";
+import type { ProjectRow, QuestionRow, SegmentRow, SubagentRow, TableRow, ToolCallRow, TurnRow } from "../../src/lib/messages/rows.ts";
 
 type PositionedRow = Extract<TableRow, { table: "message" | "tool_call" | "approval" | "question" }>;
 type RowOf<Table extends TableRow["table"]> = Extract<TableRow, { table: Table }>["row"];
@@ -31,6 +32,8 @@ export class FakeRecord {
       | { table: "turn"; row: Columns<TurnRow> }
       | { table: "message"; row: Columns<MessageRow> }
       | { table: "tool_call"; row: Columns<ToolCallRow> }
+      | { table: "subagent"; row: Columns<SubagentRow> }
+      | { table: "note"; row: Columns<NoteRow> }
       | { table: "approval"; row: Columns<ApprovalRow> }
       | { table: "question"; row: Columns<QuestionRow> }
       | { table: "layout"; row: Columns<LayoutRow> }
@@ -78,15 +81,17 @@ export class FakeRecord {
     return this.positionedRows(chatID).reduce((last, entry) => Math.max(last, entry.row.position), 0) + 1;
   }
 
-  /** The chats and projects, and what the chats wait for. */
+  /** The chats and projects, each chat's newest note, and what the chats wait for. */
   listChats(): TableRow[] {
+    const newestNotes = new Map(this.list("note").map(note => [note.chat_id, note.id]));
     return [...this.rows.values()].filter(entry => {
       if (entry.table === "approval" || entry.table === "question") return entry.row.answered_at === null;
+      if (entry.table === "note") return newestNotes.get(entry.row.chat_id) === entry.row.id;
       return entry.table === "chat" || entry.table === "project";
     });
   }
 
-  /** The newest rows before a position, with their turns and segments. */
+  /** The newest rows before a position, with their turns, subagents and segments. */
   historyPage(chatID: string, before: number | null, limit: number): HistoryPage {
     const earlier = this.positionedRows(chatID)
       .filter(entry => before === null || entry.row.position < before)
@@ -99,6 +104,10 @@ export class FakeRecord {
   chatChanges(chatID: string): TableRow[] {
     const calls = this.positionedRows(chatID).filter(entry => entry.table === "tool_call" && entry.row.diffs.length > 0);
     return [...this.turnsAndSegments(chatID, calls), ...calls];
+  }
+
+  chatSubagents(chatID: string): TableRow[] {
+    return [...this.rows.values()].filter(entry => entry.table === "subagent" && entry.row.chat_id === chatID);
   }
 
   /** The artefacts of one chat, or of every chat, with all their versions. */
@@ -131,7 +140,8 @@ export class FakeRecord {
     const turnIDs = new Set(page.map(entry => entry.row.turn_id));
     const turns = [...this.rows.values()].filter(entry => entry.table === "turn" && turnIDs.has(entry.row.id));
     const segments = [...this.rows.values()].filter(entry => entry.table === "segment" && entry.row.chat_id === chatID);
-    return [...segments, ...turns];
+    const subagents = this.chatSubagents(chatID).filter(entry => entry.table === "subagent" && turnIDs.has(entry.row.turn_id));
+    return [...segments, ...turns, ...subagents];
   }
 
   changedSince(change: number, limit: number): { rows: TableRow[]; change: number; more: boolean } {

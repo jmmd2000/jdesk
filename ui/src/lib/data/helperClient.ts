@@ -3,7 +3,7 @@ import { changedMessage, goneMessage, streamMessage } from "$lib/messages/notifi
 import { artefactsListReply, changesSinceReply, chatHistoryReply, chatPartReply, chatsListReply, helloReply, layoutGetReply } from "$lib/messages/replies";
 import { drawnTables, tableRow, type TableRow, type uncheckedRow } from "$lib/messages/rows";
 import { Listeners } from "./listeners";
-import type { ChatPart, RowStore } from "./rowStore";
+import { chatParts, type ChatPart, type RowStore } from "./rowStore";
 import { ConnectionLostError, RequestError, RpcSocket } from "./rpcSocket";
 
 const apiVersion = 1;
@@ -42,7 +42,7 @@ export class HelperClient {
   private isSynchronising = false;
   private readonly openedChats = new Set<string>();
   /** The chats that each part is wanted of. */
-  private readonly wantedParts: Record<ChatPart, Set<string>> = { changes: new Set(), artefacts: new Set() };
+  private readonly wantedParts: Record<ChatPart, Set<string>> = { changes: new Set(), artefacts: new Set(), subagents: new Set() };
   private isGalleryWanted = false;
   private readonly loadingOlder = new Map<string, Promise<void>>();
 
@@ -241,7 +241,7 @@ export class HelperClient {
       this.store.setHistory(chatID, { status: "loading", before: null });
       void this.loadNewestPage(chatID);
     }
-    for (const part of ["changes", "artefacts"] as const) {
+    for (const part of chatParts) {
       for (const chatID of this.wantedParts[part]) {
         if (this.store.findPartStatus(part, chatID) !== "ready") void this.loadPart(part, chatID);
       }
@@ -340,8 +340,7 @@ export class HelperClient {
       await this.loadChatList();
       if (!this.store.findChat(chatID)) {
         this.openedChats.delete(chatID);
-        this.wantedParts.changes.delete(chatID);
-        this.wantedParts.artefacts.delete(chatID);
+        for (const part of chatParts) this.wantedParts[part].delete(chatID);
       }
       this.loadWanted();
     } catch (error) {

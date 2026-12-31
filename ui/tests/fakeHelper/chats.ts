@@ -3,6 +3,7 @@ import { approvalOptions, commands, firstChoices, homeFolder, sessionOptions } f
 import { hostileFile } from "./files.ts";
 import { diffs, fileDiff } from "./diffs.ts";
 import type { FakeRecord } from "./record.ts";
+import { explorer, subagentChatIDs, subagentChats } from "./subagentChats.ts";
 
 // Made-up projects and chats. None of them is real.
 
@@ -16,11 +17,25 @@ interface CallStep {
   file?: string;
   seconds?: number;
   isLong?: boolean;
-  subagent?: string;
   diff?: string;
 }
 
-type Step =
+export interface FakeSubagent {
+  id: string;
+  title: string;
+  kind: string | null;
+  /** How long it worked. With none, it is still running. */
+  seconds?: number;
+  /** The title of the call that started it, when the agent has one. */
+  call?: string;
+  stopReason?: string;
+  recent: string[];
+  steps: Step[];
+}
+
+export type Step =
+  | { prompt: string }
+  | { subagent: FakeSubagent }
   | { thought: string }
   | { reply: string }
   | CallStep
@@ -36,7 +51,7 @@ interface FakeTurn {
   error?: string;
 }
 
-interface FakeChat {
+export interface FakeChat {
   id: string;
   title: string;
   project: string | null;
@@ -47,6 +62,9 @@ interface FakeChat {
   activity?: string;
   /** Messages that wait. They are held when no turn runs. */
   queue?: string[];
+  model?: string;
+  /** The first turn of another chat started this one. */
+  child?: { parentID: string; status: TurnRow["status"]; seconds: number | null };
   segments: { agent: Agent; age: number; turns: FakeTurn[] }[];
 }
 
@@ -54,7 +72,8 @@ interface FakeChat {
 export const baitChatID = "fog-bell";
 export const chatIDs = {
   ...{ tideAlerts: "tide-alerts", liveTurn: "chart-export", long: "station-names", planLimit: "harvest-totals" },
-  ...{ pruning: "pruning-dates", guide: "keeper-guide", hostile: "hostile", bait: baitChatID },
+  ...{ pruning: "pruning-dates", guide: "keeper-guide", hostile: "hostile", handedOver: "log-service", bait: baitChatID },
+  ...subagentChatIDs,
 };
 /** HTML that would run a script, as a title from an agent. */
 export const hostileTitle = `<img src="x" onerror="document.title='run'"><script>document.title='run'</script>`;
@@ -72,7 +91,18 @@ const projects = ["lighthouse", "orchard", "paper-boats"];
 
 const readFiles = (folder: string, names: string[]): Step[] => names.map(name => ({ kind: "read", title: `Read ${name}`, file: `${folder}/${name}`, seconds: 1 }));
 
+const tester: FakeSubagent = {
+  ...{ id: "tester", title: "tester", kind: "general-purpose", seconds: 65, call: "Agent", stopReason: "max_turn_requests" },
+  recent: ["Write src/alerts/sender.test.ts", "npm test -- sender", "Stopped at the turn limit"],
+  steps: [
+    { prompt: "Write tests for the sender." },
+    { kind: "edit", title: "Write sender.test.ts", file: "src/alerts/sender.test.ts", seconds: 2, diff: diffs.senderTest },
+    { kind: "execute", title: "npm test -- sender", seconds: 11 },
+  ],
+};
+
 const chats: FakeChat[] = [
+  ...subagentChats,
   {
     id: chatIDs.tideAlerts,
     title: "Tide alerts",
@@ -93,9 +123,9 @@ const chats: FakeChat[] = [
               { kind: "edit", title: "Edit queue.ts", file: "src/alerts/queue.ts", seconds: 1, diff: diffs.queueColumns },
               { kind: "edit", title: "Edit sender.ts", file: "src/alerts/sender.ts", seconds: 1, diff: diffs.sender },
               { kind: "edit", title: "Edit queue.ts", file: "src/alerts/queue.ts", seconds: 1, diff: diffs.queueRetry },
-              { kind: "edit", title: "Write sender.test.ts", file: "src/alerts/sender.test.ts", seconds: 2, subagent: "tester", diff: diffs.senderTest },
+              { subagent: tester },
               { kind: "execute", title: "npm test -- alerts --run", seconds: 16 },
-              { kind: "search", title: "Find callers of sendAlert", seconds: 3, subagent: "explorer" },
+              { subagent: explorer },
               { reply: "Alerts are in and their 42 tests pass. An alert that fails is sent again three times, 2, 8 and 30 seconds apart, then marked `failed` with the last error kept." },
             ],
           },
@@ -156,6 +186,23 @@ const chats: FakeChat[] = [
         agent: "claude",
         age: 120 * minute,
         turns: [{ prompt: "Write a short guide for a new keeper.", steps: [{ reply: "The guide is in `docs/keeper.md`. It covers the lamp, the log and the fog bell." }] }],
+      },
+    ],
+  },
+  {
+    id: chatIDs.handedOver,
+    title: "Log service",
+    project: "lighthouse",
+    age: 95 * minute,
+    activity: "The log is written every hour",
+    segments: [
+      {
+        agent: "claude",
+        age: 125 * minute,
+        turns: [
+          { prompt: "The log service needs a key. Use sk-example-0000 while you test.", steps: [{ reply: "The key works. I keep it out of the repo." }] },
+          { prompt: "Write the log every hour.", steps: [{ reply: "The log is written every hour, and once more when the lamp goes out." }] },
+        ],
       },
     ],
   },
@@ -366,11 +413,13 @@ interface TurnPlace {
   position: number;
   startedAt: number;
   folder: string;
+  /** Set inside a subagent. */
+  subagent?: FakeSubagent;
 }
 
-function toolCallRow({ chatID, turnID, folder, startedAt }: TurnPlace, step: CallStep, position: number): Omit<ToolCallRow, "change"> {
+function toolCallRow({ chatID, turnID, folder, startedAt, subagent }: TurnPlace, step: CallStep, position: number): Omit<ToolCallRow, "change"> {
   return {
-    ...{ id: `${turnID}-${position}`, turn_id: turnID, chat_id: chatID, position, subagent_id: step.subagent ?? null, subagent_title: step.subagent ?? null },
+    ...{ id: `${turnID}-${position}`, turn_id: turnID, chat_id: chatID, position, subagent_id: subagent?.id ?? null, subagent_title: subagent?.title ?? null },
     ...{ kind: step.kind, title: step.title, status: step.seconds === undefined ? "in_progress" : "completed" },
     ...{ locations: step.file ? [step.file] : [], diffs: step.file && step.diff ? [fileDiff(`${folder}/${step.file}`, step.diff)] : [] },
     ...{ long_running: step.isLong ?? false, started_at: startedAt, ended_at: step.seconds === undefined ? null : startedAt + step.seconds * 1000 },
@@ -378,28 +427,57 @@ function toolCallRow({ chatID, turnID, folder, startedAt }: TurnPlace, step: Cal
 }
 
 function saveTurn(record: FakeRecord, place: TurnPlace, turn: FakeTurn): number {
-  const { chatID, agent, segmentID, turnID, startedAt } = place;
-  let { position } = place;
+  const { segmentID, turnID, startedAt } = place;
   record.save({
     table: "turn",
-    row: { id: turnID, segment_id: segmentID, status: turn.status ?? "ended", stalled: turn.stalled ?? false, error: turn.error ?? null, started_at: startedAt },
+    row: { id: turnID, segment_id: segmentID, kind: "prompt", status: turn.status ?? "ended", stalled: turn.stalled ?? false, error: turn.error ?? null, started_at: startedAt },
   });
+  return saveSteps(record, place, [{ prompt: turn.prompt }, ...turn.steps]);
+}
 
+/** Saves a subagent after the call that starts it, then what it did. */
+function saveSubagent(record: FakeRecord, place: TurnPlace, subagent: FakeSubagent): number {
+  const { chatID, turnID, startedAt } = place;
+  const { id, title, kind, seconds, call, stopReason = "end_turn", recent } = subagent;
+  let { position } = place;
+  let toolCallID: string | null = null;
+  if (call !== undefined) {
+    const row = toolCallRow(place, { kind: "think", title: call, seconds }, position);
+    record.save({ table: "tool_call", row });
+    toolCallID = row.id;
+    position += 1;
+  }
+  const isRunning = seconds === undefined;
+  record.save({
+    table: "subagent",
+    row: {
+      ...{ id, chat_id: chatID, turn_id: turnID, position, tool_call_id: toolCallID, title, kind, recent },
+      ...{ state: isRunning ? "running" : "idle", stop_reason: isRunning ? null : stopReason, started_at: startedAt, ended_at: isRunning ? null : startedAt + seconds * 1000 },
+    },
+  });
+  return saveSteps(record, { ...place, position, subagent }, subagent.steps);
+}
+
+/** Returns the position after the last step. */
+function saveSteps(record: FakeRecord, place: TurnPlace, steps: Step[]): number {
+  const { chatID, agent, turnID, startedAt, subagent } = place;
+  let { position } = place;
   const saveMessage = (role: "user" | "agent" | "thought", text: string) =>
     record.save({
       table: "message",
-      row: { id: `${turnID}-${position}`, turn_id: turnID, chat_id: chatID, position: position++, role, subagent_id: null, text, attachments: [], final: true },
+      row: { id: `${turnID}-${position}`, turn_id: turnID, chat_id: chatID, position: position++, role, subagent_id: subagent?.id ?? null, text, attachments: [], final: true },
     });
 
-  saveMessage("user", turn.prompt);
-  for (const step of turn.steps) {
-    if ("thought" in step) saveMessage("thought", step.thought);
+  for (const step of steps) {
+    if ("prompt" in step) saveMessage("user", step.prompt);
+    else if ("subagent" in step) position = saveSubagent(record, { ...place, position }, step.subagent);
+    else if ("thought" in step) saveMessage("thought", step.thought);
     else if ("reply" in step) saveMessage("agent", step.reply);
     else if ("approval" in step)
       record.save({
         table: "approval",
         row: {
-          ...{ id: `${turnID}-${position}`, turn_id: turnID, chat_id: chatID, position: position++, tool_call_id: `${turnID}-${position - 2}`, subagent_title: null },
+          ...{ id: `${turnID}-${position}`, turn_id: turnID, chat_id: chatID, position: position++, tool_call_id: `${turnID}-${position - 2}`, subagent_title: subagent?.title ?? null },
           ...{ ...step.approval, options: approvalOptions[agent], asked_at: startedAt, answered_at: null, answer: null },
         },
       });
@@ -417,6 +495,16 @@ function saveTurn(record: FakeRecord, place: TurnPlace, turn: FakeTurn): number 
     }
   }
   return position;
+}
+
+function childOrigin({ child, segments }: FakeChat, now: number): ChatRow["child"] {
+  if (!child) return null;
+  const { parentID, status, seconds } = child;
+  const startedAt = seconds === null ? now - 42_000 : now - segments[0].age;
+  return {
+    ...{ parent_chat_id: parentID, parent_turn_id: `${parentID}-segment-0-turn-0`, prompt: segments[0].turns[0].prompt, status },
+    ...{ started_at: startedAt, ended_at: seconds === null ? null : startedAt + seconds * 1000 },
+  };
 }
 
 function saveChat(record: FakeRecord, chat: FakeChat, now: number): void {
@@ -452,8 +540,9 @@ function saveChat(record: FakeRecord, chat: FakeChat, now: number): void {
     row: {
       ...{ id: chat.id, project_id: chat.project, folder, title: chat.title, title_by_user: null },
       ...{ origin: chat.origin ?? "jdesk", archived_at: null, last_error: null, last_activity_at: now - chat.age, seen_change: 0 },
-      ...{ state: chat.state ?? "idle", agent, ...firstChoices(agent ?? "claude") },
+      ...{ state: chat.state ?? "idle", agent, ...firstChoices(agent ?? "claude"), ...(chat.model && { model: chat.model }) },
       ...{ queue, queue_held: isIdle && queue.length > 0, activity: chat.activity ?? null, turn_started_at: isIdle ? null : now - 42_000 },
+      child: childOrigin(chat, now),
     },
   });
 }

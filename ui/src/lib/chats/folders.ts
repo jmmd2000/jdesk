@@ -9,7 +9,7 @@ export interface FolderGroup {
 }
 
 function newestFirst(chats: ChatRow[]): ChatRow[] {
-  return chats.filter(chat => chat.archived_at === null).toSorted((first, second) => second.last_activity_at - first.last_activity_at);
+  return chats.filter(chat => chat.archived_at === null && chat.child === null).toSorted((first, second) => second.last_activity_at - first.last_activity_at);
 }
 
 /** The chat a new one takes its folder and agent from until others are picked. */

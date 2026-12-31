@@ -29,6 +29,7 @@ export const helper = {
   openChat: (chatID: string) => client.openChat(chatID),
   openChanges: (chatID: string) => client.openPart("changes", chatID),
   openArtefacts: (chatID: string) => client.openPart("artefacts", chatID),
+  openSubagents: (chatID: string) => client.openPart("subagents", chatID),
   openGallery: () => client.openGallery(),
   loadOlder: (chatID: string) => client.loadOlder(chatID),
 };

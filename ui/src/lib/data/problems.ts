@@ -8,6 +8,8 @@ const problems: Record<string, string> = {
   folder_missing: "Folder not found",
   live_limit: "Too many chats are awake",
   not_running: "The turn has ended",
+  preview_changed: "The chat changed. Read the new text",
+  turn_running: "A turn is still running",
 };
 
 /** Whether the helper gave this name to the problem. */

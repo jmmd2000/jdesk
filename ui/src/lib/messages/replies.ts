@@ -5,14 +5,14 @@ import { agent, layoutRow, sessionOptions, slashCommand, uncheckedRow } from "./
 
 export const helloReply = z.object({ version: z.string(), change: z.number().int() });
 
-/** A page of `chat` and `project` rows, with the approvals and questions of those chats that wait for an answer. `next` is the cursor of the next page, and null on the last one. */
+/** A page of `chat` and `project` rows, with the newest note of each chat and the approvals and questions that wait for an answer. `next` is the cursor of the next page, and null on the last one. */
 export const chatsListReply = z.object({
   change: z.number().int(),
   rows: z.array(uncheckedRow),
   next: z.string().nullable(),
 });
 
-/** A page of one chat's rows, with their turns and segments. `before` is the position to ask for next, and null once the first row is in. */
+/** A page of one chat's rows, with their turns, subagents and segments. `before` is the position to ask for next, and null once the first row is in. */
 export const chatHistoryReply = z.object({
   change: z.number().int(),
   rows: z.array(uncheckedRow),
@@ -31,6 +31,7 @@ export const changesSinceReply = z.object({
  * One part of a chat, whole:
  * - `chat.changes`: every tool call that changed a file, with its turn and the chat's segments.
  * - `chat.artefacts`: every artefact with all its versions.
+ * - `chat.subagents`: every subagent, without its messages and calls.
  */
 export const chatPartReply = z.object({ change: z.number().int(), rows: z.array(uncheckedRow) });
 
@@ -75,6 +76,13 @@ export type Usage = z.infer<typeof usageGetReply>;
 
 /** The reply to a request that only does something. */
 export const doneReply = z.object({});
+
+/**
+ * What a handover would send to the other agent: the chat's note and its recent turns. `text` is exact, with each secret already replaced
+ * by `[secret hidden]`. `hidden_count` says how many were. `preview_id` stands for this text, so a yes can't cover another one.
+ */
+export const previewHandoverReply = z.object({ text: z.string(), hidden_count: z.number().int().nonnegative(), preview_id: z.string() });
+export type HandoverPreview = z.infer<typeof previewHandoverReply>;
 
 export const startReply = z.object({ chat_id: z.string() });
 

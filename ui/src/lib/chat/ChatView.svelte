@@ -14,12 +14,15 @@
   /** Within this of the end, the view follows new text. */
   const followDistance = 40;
 
-  /** `wantedCallID` is a tool call to open the chat at, in place of its end. */
-  let { chat, wantedCallID = null }: { chat: ChatRow; wantedCallID?: string | null } = $props();
+  /** `wantedCallID` is a tool call to open the chat at, in place of its end. `wantedSubagentID` is a subagent whose lane to open it at. */
+  let { chat, wantedCallID, wantedSubagentID }: { chat: ChatRow; wantedCallID: string | null; wantedSubagentID: string | null } = $props();
 
   const history = $derived(helper.rows.findHistory(chat.id));
   const hasOlder = $derived(history?.before !== null);
-  const items = $derived(history?.status === "ready" ? buildThread(helper.rows.chatRows(chat.id), hasOlder, chat.state === "stopping", lateAnswers) : []);
+  const rows = $derived(helper.rows.chatRows(chat.id));
+  /** The text in front of a chat's first message is a note, because nothing was handed over yet. */
+  const hasNote = $derived(rows.messages.some(message => message.role === "handover" && rows.turns.get(message.turn_id)?.segment_id === rows.segments[0]?.id));
+  const items = $derived(history?.status === "ready" ? buildThread(rows, hasOlder, { isStopping: chat.state === "stopping", keptIDs: lateAnswers }) : []);
 
   let scroller: HTMLElement;
   let scrollerHeight = $state(0);
@@ -33,12 +36,15 @@
 
   $effect(() => helper.openChat(chat.id));
 
-  /** The changes tell where the call is, also when it is from before the loaded pages. */
+  /** The changes tell where the call is, also when it is from before the loaded pages. The list of subagents does the same for a lane. */
   const wantedCall = $derived(wantedCallID === null ? undefined : helper.rows.findToolCall(wantedCallID));
-  let shownCallID: string | null = null;
+  const wantedSubagent = $derived(rows.subagents.find(subagent => subagent.id === wantedSubagentID));
+  const wantedRow = $derived(wantedCall ?? wantedSubagent);
+  let shownID: string | null = null;
 
   $effect(() => {
     if (wantedCallID !== null) helper.openChanges(chat.id);
+    if (wantedSubagentID !== null) helper.openSubagents(chat.id);
   });
 
   // A turn that runs changes several times a second, so the chat is marked as seen when the turn ends or waits.
@@ -100,13 +106,13 @@
     });
   });
   $effect(() => {
-    if (!wantedCall || wantedCall.id === shownCallID || history?.status !== "ready") return;
-    shownCallID = wantedCall.id;
-    void showCall(wantedCall.position);
+    if (!wantedRow || wantedRow.id === shownID || history?.status !== "ready") return;
+    shownID = wantedRow.id;
+    void showPosition(wantedRow.position);
   });
 
-  /** Loads older pages until the wanted call is among them, then scrolls to it. */
-  async function showCall(position: number): Promise<void> {
+  /** Loads older pages until the wanted row is among them, then scrolls to it. */
+  async function showPosition(position: number): Promise<void> {
     let before = helper.rows.findHistory(chat.id)?.before ?? null;
     while (before !== null && position < before) {
       await helper.loadOlder(chat.id);
@@ -130,7 +136,7 @@
         {#snippet footer()}<Button onclick={() => helper.openChat(chat.id)}>Retry</Button>{/snippet}
       </Notice>
     {/if}
-    <Thread {chat} {items} {wantedCall} />
+    <Thread {chat} {items} {wantedCall} wantedSubagentID={wantedSubagent?.id} {hasNote} />
     {#if chat.last_error}<div class="error"><Notice title="The agent didn't start">{chat.last_error}</Notice></div>{/if}
   </div>
 </div>

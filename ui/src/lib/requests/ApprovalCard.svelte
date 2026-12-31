@@ -18,9 +18,12 @@
   // svelte-ignore state_referenced_locally
   const answering = new Answering(approval.id);
   const shownAt = Date.now();
+  /** A child's request shows in its parent too. */
+  const asker = $derived(helper.rows.findChat(approval.chat_id) ?? chat);
+  const sentence = $derived(approvalSentence(approval, asker.agent ? agentNames[asker.agent] : "The agent", asker.id === chat.id ? undefined : asker));
   const buttons = $derived(answerButtons(approval.options));
   const wanted = $derived(showUnseen(approval.command ?? approval.title));
-  const place = $derived(approval.locations.length > 0 ? approval.locations.map(showUnseen).join("\n") : `In ${shortenPath(chat.folder)}`);
+  const place = $derived(approval.locations.length > 0 ? approval.locations.map(showUnseen).join("\n") : `In ${shortenPath(asker.folder)}`);
 
   function answer(optionID: string): void {
     void answering.send(() => helper.actions.answerApproval(approval.id, optionID));
@@ -52,7 +55,7 @@
 
 {#if approval.answered_at === null}
   <div class={{ isOnDesk }} tabindex="-1" {@attach takeKeyboard}>
-    <RequestCard {chat} sentence={approvalSentence(approval, chat.agent ? agentNames[chat.agent] : "The agent")} askedAt={approval.asked_at} {isOnDesk} problem={answering.problem}>
+    <RequestCard {chat} {sentence} askedAt={approval.asked_at} {isOnDesk} problem={answering.problem}>
       <pre>{wanted}</pre>
       <p>{place}</p>
       {#snippet footer()}

@@ -2,14 +2,17 @@ import type { SavedLayout } from "$lib/messages/rows";
 
 // Where each panel sits. A panel is always in the list of one dock, also while it is hidden, so it comes back where it was.
 
-export const panelIDs = ["chats", "usage", "changes", "artefacts"] as const;
+export const panelIDs = ["chats", "usage", "subagents", "changes", "artefacts"] as const;
 export type PanelID = (typeof panelIDs)[number];
 
 /** In the order a phone shows their panels. */
 export const dockSides = ["left", "right", "bottom"] as const;
 export type DockSide = (typeof dockSides)[number];
 
-export const panelTitles: Record<PanelID, string> = { chats: "Chats", usage: "Usage", changes: "Changes", artefacts: "Artefacts" };
+export const panelTitles: Record<PanelID, string> = {
+  ...{ chats: "Chats", usage: "Usage", subagents: "Subagents" },
+  ...{ changes: "Changes", artefacts: "Artefacts" },
+};
 
 export interface DockLayout {
   is_open: boolean;
@@ -25,7 +28,7 @@ export interface Layout {
 export const firstLayout: Layout = {
   docks: {
     left: { is_open: true, panels: ["chats"] },
-    right: { is_open: true, panels: ["usage", "changes", "artefacts"] },
+    right: { is_open: true, panels: ["usage", "subagents", "changes", "artefacts"] },
     bottom: { is_open: false, panels: [] },
   },
   folded: [],

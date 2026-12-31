@@ -1,6 +1,7 @@
 import { describe, expect, test } from "vitest";
 import type { ChatRows } from "$lib/data/rowStore";
-import type { Agent, ApprovalRow, MessageRow, SegmentRow, ToolCallRow, TurnRow } from "$lib/messages/rows";
+import type { Agent, ApprovalRow, MessageRow, SegmentRow, SubagentRow, ToolCallRow, TurnRow } from "$lib/messages/rows";
+import { childChat } from "$lib/messages/testRows";
 import { buildThread } from "./thread";
 
 function segment(id: string, position: number, agent: Agent, columns: Partial<SegmentRow> = {}): SegmentRow {
@@ -8,7 +9,7 @@ function segment(id: string, position: number, agent: Agent, columns: Partial<Se
 }
 
 function turn(id: string, segmentID: string, columns: Partial<TurnRow> = {}): TurnRow {
-  return { id, change: 1, segment_id: segmentID, status: "ended", stalled: false, error: null, started_at: 0, ...columns };
+  return { id, change: 1, segment_id: segmentID, kind: "prompt", status: "ended", stalled: false, error: null, started_at: 0, ...columns };
 }
 
 function message(id: string, turnID: string, position: number, columns: Partial<MessageRow> = {}): MessageRow {
@@ -19,6 +20,14 @@ function toolCall(id: string, turnID: string, position: number, columns: Partial
   return {
     ...{ id, change: 1, turn_id: turnID, chat_id: "chat", position, subagent_id: null, subagent_title: null, kind: "read", title: id, status: "completed" },
     ...{ locations: [], diffs: [], long_running: false, started_at: 0, ended_at: 1 },
+    ...columns,
+  };
+}
+
+function subagent(id: string, columns: Partial<SubagentRow> = {}): SubagentRow {
+  return {
+    ...{ id, change: 1, chat_id: "chat", turn_id: "one", position: 1, tool_call_id: null, title: id, kind: null },
+    ...{ state: "idle", stop_reason: null, recent: [], started_at: 0, ended_at: 1 },
     ...columns,
   };
 }
@@ -36,9 +45,9 @@ function approval(id: string, position: number, columns: Partial<ApprovalRow> = 
   };
 }
 
-function rows(parts: { segments: SegmentRow[]; turns: TurnRow[]; messages?: MessageRow[]; toolCalls?: ToolCallRow[]; approvals?: ApprovalRow[] }): ChatRows {
-  const turns = new Map(parts.turns.map(row => [row.id, row]));
-  return { segments: parts.segments, turns, messages: parts.messages ?? [], toolCalls: parts.toolCalls ?? [], approvals: parts.approvals ?? [], questions: [], artefacts: [] };
+function rows({ turns, ...parts }: Partial<Omit<ChatRows, "turns">> & { segments: SegmentRow[]; turns: TurnRow[] }): ChatRows {
+  const none = { messages: [], toolCalls: [], subagents: [], children: [], approvals: [], questions: [], artefacts: [] };
+  return { ...none, ...parts, turns: new Map(turns.map(row => [row.id, row])) };
 }
 
 function outline(chatRows: ChatRows, hasOlder = false): string[] {
@@ -52,6 +61,15 @@ describe("the segment line", () => {
 
   test("shows where the chat starts and where another agent takes over", () => {
     expect(outline(rows({ segments, turns, messages }))).toEqual(["segment first", "reply a", "reply b", "segment third", "reply c"]);
+  });
+
+  test("shows at the end as soon as the chat is handed over, and goes when it is handed back before a message", () => {
+    const handedOver = { segments: segments.slice(1), turns: [turns[1]], messages: [messages[1]] };
+    expect(outline(rows(handedOver))).toEqual(["segment second", "reply b", "segment third"]);
+    const handedBack = { ...handedOver, segments: [...handedOver.segments, segment("fourth", 3, "claude")] };
+    expect(outline(rows(handedBack))).toEqual(["segment second", "reply b"]);
+    const carriedOn = { ...handedBack, turns: [turns[1], turn("four", "fourth")], messages: [messages[1], message("d", "four", 4)] };
+    expect(outline(rows(carriedOn))).toEqual(["segment second", "reply b", "reply d"]);
   });
 
   test("waits at the top while the segment may start further up", () => {
@@ -96,14 +114,33 @@ describe("a turn", () => {
     expect(outline(cut, true)).toEqual(["tools one-tools", "ending one-end"]);
   });
 
-  test("a subagent's messages and calls are counted and not drawn", () => {
-    const messages = [message("a", "one", 1), message("inner", "one", 2, { subagent_id: "helper-1" })];
-    const toolCalls = [toolCall("x", "one", 3, { subagent_id: "helper-1" }), toolCall("y", "one", 4, { subagent_id: "helper-2" })];
-    const items = buildThread(rows({ segments, turns: [turn("one", "only")], messages, toolCalls }), true);
-    expect(items).toEqual([
-      { type: "reply", key: "a", text: "a", thoughts: [] },
-      { type: "tools", key: "one-tools", toolCalls: [], subagentCount: 2 },
-    ]);
+  test("a subagent's messages and calls are in its lane, and so is the call that started it", () => {
+    const messages = [message("a", "one", 1), message("inner", "one", 3, { subagent_id: "helper" })];
+    const toolCalls = [toolCall("start", "one", 2), toolCall("x", "one", 4, { subagent_id: "helper" }), toolCall("y", "one", 5)];
+    const items = buildThread(rows({ segments, turns: [turn("one", "only")], messages, toolCalls, subagents: [subagent("helper", { tool_call_id: "start" })] }), true);
+    expect(items.map(item => item.key)).toEqual(["a", "one-tools", "one-lanes"]);
+    expect(items[1]).toMatchObject({ toolCalls: [{ id: "y" }], subagentCount: 1 });
+    expect(items[2]).toMatchObject({ lanes: [{ id: "helper", entries: [{ key: "inner" }, { key: "x" }] }] });
+  });
+
+  test("a subagent that is done doesn't stand for the work of a turn that still runs", () => {
+    const parts = { segments, turns: [turn("one", "only", { status: "running" })], messages: [message("a", "one", 1)] };
+    expect(outline(rows({ ...parts, subagents: [subagent("helper")] }), true)).toEqual(["reply a", "lanes one-lanes", "working one-end"]);
+    expect(outline(rows({ ...parts, subagents: [subagent("helper", { state: "running", ended_at: null })] }), true)).toEqual(["reply a", "lanes one-lanes"]);
+  });
+
+  test("what a child asks shows in the turn that started it, also when that turn is over", () => {
+    const child = childChat("child", { parent_turn_id: "one" });
+    const approvals = [approval("own", 2, { answered_at: 1, answer: "yes" }), approval("asked", 9, { chat_id: "child", turn_id: "elsewhere", asked_at: 5 })];
+    const parts = { segments, messages: [message("a", "one", 1), message("b", "two", 3)], children: [child], approvals };
+    expect(outline(rows({ ...parts, turns: [turn("one", "only"), turn("two", "only")] }), true)).toEqual(["reply a", "lanes one-lanes", "approval asked", "reply b"]);
+  });
+
+  test("a turn that writes a note shows only what it asks and that it runs", () => {
+    const parts = { segments, messages: [message("n", "one", 1, { role: "user" }), message("written", "one", 2)], approvals: [approval("ask", 3)] };
+    const running = buildThread(rows({ ...parts, turns: [turn("one", "only", { kind: "note", status: "running" })] }), true);
+    expect(running).toMatchObject([{ type: "approval" }, { type: "working", status: "note" }]);
+    expect(outline(rows({ ...parts, approvals: [], turns: [turn("one", "only", { kind: "note" })] }), true)).toEqual([]);
   });
 
   test("an approval that waits stands in for its call, at the end of the turn", () => {

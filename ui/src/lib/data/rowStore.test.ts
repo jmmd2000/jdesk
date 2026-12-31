@@ -72,7 +72,7 @@ describe("rows", () => {
     const store = storeWithChat();
     store.setHistory("chat-2", { status: "ready", before: null });
     const segment = { change: 1, position: 0, agent: "codex", hidden: false, options: null, commands: null, started_at: 0 } as const;
-    const turn = { change: 1, status: "ended", stalled: false, error: null, started_at: 0 } as const;
+    const turn = { change: 1, kind: "prompt", status: "ended", stalled: false, error: null, started_at: 0 } as const;
     store.apply([
       { table: "segment", row: { ...segment, id: "segment-1", chat_id: "chat-1" } },
       { table: "segment", row: { ...segment, id: "segment-2", chat_id: "chat-2" } },

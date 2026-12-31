@@ -1,5 +1,6 @@
 import type { StreamMessage } from "$lib/messages/notifications";
-import type { ApprovalRow, ArtefactRow, ArtefactVersionRow, ChatRow, LayoutRow, MessageRow, ProjectRow, QuestionRow, SegmentRow, TableRow, ToolCallRow, TurnRow } from "$lib/messages/rows";
+import type { ApprovalRow, ArtefactRow, ArtefactVersionRow, ChatRow, ChildChat, LayoutRow, MessageRow } from "$lib/messages/rows";
+import type { NoteRow, ProjectRow, QuestionRow, SegmentRow, SubagentRow, TableRow, ToolCallRow, TurnRow } from "$lib/messages/rows";
 import { Listeners } from "./listeners";
 
 /** How much of one chat's history is held. */
@@ -10,12 +11,15 @@ export interface ChatHistory {
   before: number | null;
 }
 
-/** One chat's rows, in the order the thread shows them. */
+/** One chat's rows, in the order the thread shows them. The approvals and questions of its children are after its own. */
 export interface ChatRows {
   segments: SegmentRow[];
   turns: Map<string, TurnRow>;
   messages: MessageRow[];
   toolCalls: ToolCallRow[];
+  subagents: SubagentRow[];
+  /** The chats that its turns started, oldest first. */
+  children: ChildChat[];
   approvals: ApprovalRow[];
   questions: QuestionRow[];
   artefacts: Artefact[];
@@ -30,16 +34,25 @@ export interface Artefact {
 /** An approval or a question that waits for an answer. */
 export type OpenRequest = { type: "approval"; row: ApprovalRow } | { type: "question"; row: QuestionRow };
 
-/** What can be loaded of a chat as a whole, however old: its changes to files, and its artefacts. */
-export type ChatPart = "changes" | "artefacts";
+/** What can be loaded of a chat as a whole, however old: its changes to files, its artefacts, and its subagents. */
+export const chatParts = ["changes", "artefacts", "subagents"] as const;
+export type ChatPart = (typeof chatParts)[number];
 
 type LoadStatus = "loading" | "ready" | "failed";
+
+function isChild(chat: ChatRow): chat is ChildChat {
+  return chat.child !== null;
+}
 
 /** Puts a row in its table, unless the copy held is as new. */
 function keepNewer<Row extends { id: string; change: number }>(table: Map<string, Row>, row: Row): void {
   const held = table.get(row.id);
   if (held && held.change >= row.change) return;
   table.set(row.id, row);
+}
+
+function removeRows<Row>(table: Map<string, Row>, isRemoved: (row: Row) => boolean): void {
+  for (const [id, row] of table) if (isRemoved(row)) table.delete(id);
 }
 
 /** Holds the rows the interface draws. Rows can arrive in any order and more than once, and the newest copy of each is kept. */
@@ -50,12 +63,14 @@ export class RowStore {
   private readonly turns = new Map<string, TurnRow>();
   private readonly messages = new Map<string, MessageRow>();
   private readonly toolCalls = new Map<string, ToolCallRow>();
+  private readonly subagents = new Map<string, SubagentRow>();
+  private readonly notes = new Map<string, NoteRow>();
   private readonly approvals = new Map<string, ApprovalRow>();
   private readonly questions = new Map<string, QuestionRow>();
   private readonly histories = new Map<string, ChatHistory>();
   private readonly artefacts = new Map<string, ArtefactRow>();
   private readonly artefactVersions = new Map<string, ArtefactVersionRow>();
-  private readonly partStatuses: Record<ChatPart, Map<string, LoadStatus>> = { changes: new Map(), artefacts: new Map() };
+  private readonly partStatuses: Record<ChatPart, Map<string, LoadStatus>> = { changes: new Map(), artefacts: new Map(), subagents: new Map() };
   private currentGalleryStatus: LoadStatus | undefined;
   private savedLayout: LayoutRow | null | undefined;
   private readonly listeners = new Listeners();
@@ -126,14 +141,16 @@ export class RowStore {
   }
 
   /**
-   * Messages and tool calls are kept only for a chat whose history is held. The rest are read when their chat is opened.
-   * An approval or a question is always kept, because the Desk shows the open ones of every chat. So is an artefact, for the gallery.
+   * Messages, tool calls and subagents are kept only for a chat whose history is held. The rest are read when their chat is opened.
+   * An approval or a question is always kept, because the Desk shows the open ones of every chat. So is an artefact, for the gallery,
+   * and a note, for a new chat in the same project.
    */
   apply(rows: TableRow[]): void {
     for (const row of rows) this.keep(row);
     this.listeners.notify();
   }
 
+  // eslint-disable-next-line complexity -- one flat case for each table
   private keep(entry: TableRow): void {
     switch (entry.table) {
       case "chat":
@@ -150,6 +167,11 @@ export class RowStore {
       case "tool_call":
         if (this.histories.has(entry.row.chat_id)) keepNewer(this.toolCalls, entry.row);
         return;
+      case "subagent":
+        if (this.histories.has(entry.row.chat_id)) keepNewer(this.subagents, entry.row);
+        return;
+      case "note":
+        return keepNewer(this.notes, entry.row);
       case "approval":
         return keepNewer(this.approvals, entry.row);
       case "question":
@@ -182,15 +204,38 @@ export class RowStore {
     const before = this.histories.get(chatID)?.before ?? null;
     const isLoaded = (row: { chat_id: string; position: number }) => row.chat_id === chatID && (before === null || row.position >= before);
     const byPosition = (first: { position: number }, second: { position: number }) => first.position - second.position;
+    const children = this.childChats(chatID);
+    const childRows = <Row extends { chat_id: string; asked_at: number }>(table: Map<string, Row>) =>
+      children.flatMap(child => [...table.values()].filter(row => row.chat_id === child.id)).sort((first, second) => first.asked_at - second.asked_at);
     return {
       segments: [...this.segments.values()].filter(segment => segment.chat_id === chatID).sort(byPosition),
       turns: this.turns,
       messages: [...this.messages.values()].filter(isLoaded).sort(byPosition),
       toolCalls: [...this.toolCalls.values()].filter(isLoaded).sort(byPosition),
-      approvals: [...this.approvals.values()].filter(isLoaded).sort(byPosition),
-      questions: [...this.questions.values()].filter(isLoaded).sort(byPosition),
+      subagents: this.chatSubagents(chatID),
+      children,
+      approvals: [...[...this.approvals.values()].filter(isLoaded).sort(byPosition), ...childRows(this.approvals)],
+      questions: [...[...this.questions.values()].filter(isLoaded).sort(byPosition), ...childRows(this.questions)],
       artefacts: this.chatArtefacts(chatID),
     };
+  }
+
+  /** The subagents held of a chat, oldest first. Those from before the loaded pages are in it too. */
+  chatSubagents(chatID: string): SubagentRow[] {
+    return [...this.subagents.values()].filter(subagent => subagent.chat_id === chatID).sort((first, second) => first.position - second.position);
+  }
+
+  /** The chats that a chat's turns started, oldest first. */
+  childChats(chatID: string): ChildChat[] {
+    return [...this.chats.values()]
+      .filter(isChild)
+      .filter(chat => chat.child.parent_chat_id === chatID)
+      .sort((first, second) => first.child.started_at - second.child.started_at || first.id.localeCompare(second.id));
+  }
+
+  /** The newest note that is wanted, such as those of one chat. */
+  newestNote(isWanted: (note: NoteRow) => boolean): NoteRow | undefined {
+    return [...this.notes.values()].filter(isWanted).sort((first, second) => second.written_at - first.written_at || second.change - first.change)[0];
   }
 
   /** The artefacts held, of every chat, with the newest version first. */
@@ -217,12 +262,13 @@ export class RowStore {
     return this.toolCalls.get(toolCallID);
   }
 
-  /** What a chat waits for, oldest first. */
+  /** What a chat and its children wait for, oldest first. */
   openRequests(chatID: string): OpenRequest[] {
-    const isOpen = (row: { chat_id: string; answered_at: number | null }) => row.chat_id === chatID && row.answered_at === null;
+    const chatIDs = new Set([chatID, ...this.childChats(chatID).map(child => child.id)]);
+    const isOpen = (row: { chat_id: string; answered_at: number | null }) => chatIDs.has(row.chat_id) && row.answered_at === null;
     const approvals = [...this.approvals.values()].filter(isOpen).map((row): OpenRequest => ({ type: "approval", row }));
     const questions = [...this.questions.values()].filter(isOpen).map((row): OpenRequest => ({ type: "question", row }));
-    return [...approvals, ...questions].sort((first, second) => first.row.position - second.row.position);
+    return [...approvals, ...questions].sort((first, second) => first.row.asked_at - second.row.asked_at || first.row.position - second.row.position);
   }
 
   /** The highest change number among the rows of a chat's thread. The chat's own row is left out, because marking a chat as seen changes it. */
@@ -234,19 +280,21 @@ export class RowStore {
   }
 
   dropChat(chatID: string): void {
-    const segmentIDs = new Set([...this.segments.values()].filter(segment => segment.chat_id === chatID).map(segment => segment.id));
-    for (const turn of this.turns.values()) if (segmentIDs.has(turn.segment_id)) this.turns.delete(turn.id);
-    for (const segmentID of segmentIDs) this.segments.delete(segmentID);
-    for (const message of this.messages.values()) if (message.chat_id === chatID) this.messages.delete(message.id);
-    for (const toolCall of this.toolCalls.values()) if (toolCall.chat_id === chatID) this.toolCalls.delete(toolCall.id);
-    for (const approval of this.approvals.values()) if (approval.chat_id === chatID) this.approvals.delete(approval.id);
-    for (const question of this.questions.values()) if (question.chat_id === chatID) this.questions.delete(question.id);
-    const artefactIDs = new Set([...this.artefacts.values()].filter(artefact => artefact.chat_id === chatID).map(artefact => artefact.id));
-    for (const version of this.artefactVersions.values()) if (artefactIDs.has(version.artefact_id)) this.artefactVersions.delete(version.id);
-    for (const artefactID of artefactIDs) this.artefacts.delete(artefactID);
+    const isOwn = (row: { chat_id: string }) => row.chat_id === chatID;
+    const segmentIDs = new Set([...this.segments.values()].filter(isOwn).map(segment => segment.id));
+    const artefactIDs = new Set([...this.artefacts.values()].filter(isOwn).map(artefact => artefact.id));
+    removeRows(this.turns, turn => segmentIDs.has(turn.segment_id));
+    removeRows(this.artefactVersions, version => artefactIDs.has(version.artefact_id));
+    removeRows(this.segments, isOwn);
+    removeRows(this.messages, isOwn);
+    removeRows(this.toolCalls, isOwn);
+    removeRows(this.subagents, isOwn);
+    removeRows(this.notes, isOwn);
+    removeRows(this.approvals, isOwn);
+    removeRows(this.questions, isOwn);
+    removeRows(this.artefacts, isOwn);
     this.histories.delete(chatID);
-    this.partStatuses.changes.delete(chatID);
-    this.partStatuses.artefacts.delete(chatID);
+    for (const part of chatParts) this.partStatuses[part].delete(chatID);
     // A chat that was rebuilt still has its artefacts, so the gallery is read again.
     this.currentGalleryStatus = undefined;
     this.chats.delete(chatID);
@@ -254,8 +302,9 @@ export class RowStore {
   }
 
   clear(): void {
-    for (const table of [this.chats, this.projects, this.segments, this.turns, this.messages, this.toolCalls, this.approvals, this.questions]) table.clear();
-    for (const table of [this.artefacts, this.artefactVersions, this.histories, this.partStatuses.changes, this.partStatuses.artefacts]) table.clear();
+    for (const table of [this.chats, this.projects, this.segments, this.turns, this.messages, this.toolCalls, this.subagents, this.notes]) table.clear();
+    for (const table of [this.approvals, this.questions, this.artefacts, this.artefactVersions, this.histories]) table.clear();
+    for (const part of chatParts) this.partStatuses[part].clear();
     this.currentGalleryStatus = undefined;
     this.savedLayout = undefined;
     this.listeners.notify();

@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { askingSubagent } from "$lib/chats/approvals";
+  import { agentNames } from "$lib/chats/labels";
   import { checkAnswer, readForm, type FieldValue } from "$lib/chats/questionForm";
   import { answerText } from "$lib/chats/questions";
   import Button from "$lib/components/Button.svelte";
@@ -11,6 +13,9 @@
 
   let { question, chat, isOnDesk = false }: { question: QuestionRow; chat: ChatRow; isOnDesk?: boolean } = $props();
 
+  /** A child's request shows in its parent too. */
+  const asker = $derived(helper.rows.findChat(question.chat_id) ?? chat);
+  const subagent = $derived(askingSubagent(question, asker.agent ? agentNames[asker.agent] : "the agent", asker.id === chat.id ? undefined : asker));
   const formID = $props.id();
   // A card belongs to one request for as long as it exists.
   // svelte-ignore state_referenced_locally
@@ -35,6 +40,7 @@
 
 {#if question.answered_at === null}
   <RequestCard {chat} sentence={question.message} askedAt={question.asked_at} {isOnDesk} problem={answering.problem}>
+    {#if subagent}<p class="asker">Asked by {subagent}</p>{/if}
     {#if fields}
       <form id={formID} novalidate onsubmit={submit}>
         {#each fields as field, index (field.key)}
@@ -63,5 +69,9 @@
   p {
     font-size: 13px;
     color: var(--text-secondary);
+  }
+
+  .asker {
+    margin-bottom: 12px;
   }
 </style>

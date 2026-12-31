@@ -1,4 +1,5 @@
-import type { ApprovalOption, ApprovalRow } from "$lib/messages/rows";
+import type { ApprovalOption, ApprovalRow, ChatRow } from "$lib/messages/rows";
+import { chatTitle } from "./labels";
 
 export interface AnswerButton {
   optionID: string;
@@ -55,9 +56,15 @@ const wishes: Record<string, string> = {
   fetch: "fetch a page",
 };
 
+/** The subagent that asks something, or null when the chat's own agent does. `child` is the chat it comes from, when that is not the one it shows in. */
+export function askingSubagent(request: { subagent_title: string | null }, agentName: string, child?: ChatRow): string | null {
+  if (request.subagent_title) return `${agentName}'s subagent “${showUnseen(request.subagent_title)}”`;
+  return child ? `“${showUnseen(chatTitle(child))}” in ${agentName}` : null;
+}
+
 /** Such as "Codex wants to run a command". */
-export function approvalSentence(approval: ApprovalRow, agentName: string): string {
-  const asker = approval.subagent_title ? `${agentName}'s subagent ${approval.subagent_title}` : agentName;
+export function approvalSentence(approval: ApprovalRow, agentName: string, child?: ChatRow): string {
+  const asker = askingSubagent(approval, agentName, child) ?? agentName;
   return `${asker} wants to ${wishes[approval.kind] ?? "use a tool"}`;
 }
 

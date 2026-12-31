@@ -20,7 +20,7 @@ import {
 } from "./layout";
 
 /** Panels of the right dock moved to the bottom, in the order given. */
-function bottomLayout(...panels: ("usage" | "changes" | "artefacts")[]): Layout {
+function bottomLayout(...panels: ("usage" | "subagents" | "changes" | "artefacts")[]): Layout {
   return panels.reduce((layout, panel) => movePanel(layout, panel, "bottom", null), firstLayout);
 }
 
@@ -36,13 +36,13 @@ describe("moving", () => {
 
   test("the right and bottom docks close when their last panel leaves or is hidden, and the left one stays", () => {
     expect(isDockShown(bottomLayout("usage"), "right")).toBe(true);
-    expect(isDockShown(bottomLayout("usage", "changes", "artefacts"), "right")).toBe(false);
+    expect(isDockShown(bottomLayout("usage", "subagents", "changes", "artefacts"), "right")).toBe(false);
     expect(isDockShown(hidePanel(bottomLayout("usage"), "usage"), "bottom")).toBe(false);
     expect(isDockShown(movePanel(firstLayout, "chats", "right", null), "left")).toBe(true);
   });
 
   test("a step changes places with the next panel that is shown, past a hidden one", () => {
-    const layout = hidePanel(hidePanel(movePanel(firstLayout, "chats", "right", null), "changes"), "artefacts");
+    const layout = (["subagents", "changes", "artefacts"] as const).reduce(hidePanel, movePanel(firstLayout, "chats", "right", null));
     const list = shownPanels(layout, "right");
     expect(shownPanels(stepPanel(layout, "usage", list, 1), "right")).toEqual(["chats", "usage"]);
     expect(shownPanels(stepPanel(layout, "chats", list, -1), "right")).toEqual(["chats", "usage"]);
@@ -56,7 +56,7 @@ describe("moving", () => {
   test("a step up a phone's column past the edge of a dock joins the dock above", () => {
     const layout = bottomLayout("changes");
     const stepped = stepPanel(layout, "changes", columnPanels(layout), -1);
-    expect(columnPanels(stepped)).toEqual(["usage", "changes", "artefacts"]);
+    expect(columnPanels(stepped)).toEqual(["usage", "subagents", "changes", "artefacts"]);
     expect(findDock(stepped, "changes")).toBe("right");
   });
 });
@@ -64,7 +64,7 @@ describe("moving", () => {
 test("a hidden panel comes back where it was, in an open dock", () => {
   const hidden = setDockOpen(hidePanel(firstLayout, "usage"), "right", false);
   const shown = showPanel(hidden, "usage");
-  expect(shownPanels(shown, "right")).toEqual(["usage", "changes", "artefacts"]);
+  expect(shownPanels(shown, "right")).toEqual(["usage", "subagents", "changes", "artefacts"]);
   expect(isDockShown(shown, "right")).toBe(true);
 });
 
@@ -81,7 +81,7 @@ describe("a saved layout", () => {
     const layout = readLayout({ docks: { left: closed, right: closed, bottom: { is_open: true, panels: ["weather", "usage"] } }, folded: ["weather"], hidden: ["weather", "changes"] });
     expect(layout.docks.bottom.panels).toEqual(["usage"]);
     expect(layout.docks.left.panels).toEqual(["chats"]);
-    expect(layout.docks.right.panels).toEqual(["changes", "artefacts"]);
+    expect(layout.docks.right.panels).toEqual(["subagents", "changes", "artefacts"]);
     expect(layout.folded).toEqual([]);
     expect(layout.hidden).toEqual(["changes"]);
   });
@@ -89,7 +89,7 @@ describe("a saved layout", () => {
   test("the order in a dock is kept, and a panel named twice stays in the first dock", () => {
     const layout = readLayout({ docks: { left: { is_open: true, panels: ["changes", "chats"] }, right: { is_open: true, panels: ["usage", "changes"] }, bottom: closed }, folded: [], hidden: [] });
     expect(layout.docks.left.panels).toEqual(["changes", "chats"]);
-    expect(layout.docks.right.panels).toEqual(["usage", "artefacts"]);
+    expect(layout.docks.right.panels).toEqual(["usage", "subagents", "artefacts"]);
   });
 });
 
