@@ -2,11 +2,12 @@
 
 jdesk is a desktop app for chatting with Claude Code, Codex and Antigravity from one window. Each agent runs through the Agent Client Protocol (ACP), signed in with its own subscription. It is built for one person on Windows with WSL.
 
-The build has just started. The helper starts and looks after its own database, and it runs no agents yet.
+The build has just started. The helper starts with Windows and looks after its own database, and it runs no agents yet.
 
 ## Features
 
 - **Backups:** the helper copies its database once a day and before every change to its layout.
+- **Starts at sign-in:** a Windows task starts WSL and the helper, with no terminal open.
 - **Status:** `jdesk status` prints sizes, free space, the last backup and anything that needs attention.
 
 ## Stack
@@ -28,9 +29,19 @@ pnpm install
 pnpm build
 ```
 
+## Installing
+
+`make install` builds jdesk and installs the daily copy. It adds a user service, a Windows task and one WSL setting. Run it in a WSL terminal, and name a backup folder on a Windows drive:
+
+```bash
+make install BACKUP='D:\jdesk backup'
+```
+
+`make uninstall` reverses it and keeps the data. [Operations](docs/system/operations.md#installing) lists every change to the PC.
+
 ## Commands
 
-Run these from the repo root. `make <name>` runs the same command.
+Run these from the repo root. `make <name>` runs the same command. `make install` and `make uninstall` have no `pnpm` form.
 
 | Command                 | Purpose                                                                  |
 | ----------------------- | ------------------------------------------------------------------------ |
@@ -46,7 +57,7 @@ Run these from the repo root. `make <name>` runs the same command.
 
 ## Deployment
 
-jdesk is not deployed anywhere. It runs on the PC it is built on.
+jdesk is not deployed anywhere. `make install` installs it on the PC it is built on.
 
 ## Docs
 

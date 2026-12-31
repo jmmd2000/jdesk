@@ -38,7 +38,7 @@ The interface talks only to the helper. The helper uses the two libraries. Today
 
 - [Architecture](architecture.md): the crates and folders, and which may use which.
 - [Config](config.md): every environment variable, the instances and what the data folder holds.
-- [Operations](operations.md): local set-up, running the helper, commands, the commit hooks and the tests.
+- [Operations](operations.md): local set-up, running the helper, installing and uninstalling, commands, the commit hooks and the tests.
 - [Decisions](decisions.md): why things are the way they are, and the alternatives turned down.
 
 A part of the build adds a page when it builds the thing the page describes.
@@ -52,4 +52,5 @@ A part of the build adds a page when it builds the thing the page describes.
 | `crates/jdesk-store` | The database, content files, traces and backups       |
 | `ui`                 | The interface                                         |
 | `scripts`            | Scripts the hooks run                                 |
+| `packaging`          | The systemd unit and the Windows scripts              |
 | `docs/system`        | These docs                                            |

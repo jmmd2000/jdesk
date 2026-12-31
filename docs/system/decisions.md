@@ -41,6 +41,18 @@ The helper is a local service for one user, so the record is a SQLite file.
 
 Turned down: Postgres, which would be one more service to start and keep running on the PC.
 
+## A Windows task starts the helper
+
+The task starts WSL at sign-in and keeps it running. `jdesk hold`, inside that session, starts the service.
+
+Turned down: enabling the service so systemd starts it at boot. It would start before the session's variables are known, and the agents could not run Windows programs.
+
+## The installer is part of the program
+
+`jdesk install` edits `.wslconfig`, keeps a record and reverses its own changes. Rust gives those steps types, lints and tests like the rest of the helper.
+
+Turned down: a shell script. It is shorter for running commands, but the edit and its reversal would be harder to test.
+
 ## Planning stays out of the repo
 
 The repo is public. The plan, the design notes and the test captures are kept outside it. The docs here describe what is built.

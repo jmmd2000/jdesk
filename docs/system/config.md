@@ -15,6 +15,17 @@ The helper reads its settings from the environment once, when it starts. A missi
 | `SHELL`          | No                    | The login shell to read the environment from. `/bin/sh` when it is not set  |
 | `HOME`           | For the defaults      | Used to find the default data folder                                        |
 
+## Settings of the installed copy
+
+The service sets `JDESK_INSTANCE=daily` and reads two files. Neither has to exist.
+
+| File                                 | Written by                                         | Holds                                       |
+| ------------------------------------ | -------------------------------------------------- | ------------------------------------------- |
+| `~/.config/jdesk/service.env`        | `make install`, which changes only the backup line | `JDESK_BACKUP`                              |
+| `$XDG_RUNTIME_DIR/jdesk/windows.env` | `jdesk hold`, at each start of the Windows task    | `WSL_INTEROP`, `WSL_DISTRO_NAME` and `PATH` |
+
+After a change to `service.env`, run `systemctl --user restart jdesk.service`.
+
 ## Instances and data folders
 
 Each instance has its own data folder and its own lock, so two can run side by side.

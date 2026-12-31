@@ -31,9 +31,65 @@ JDESK_INSTANCE=dev cargo run -p jdesk -- status
 
 `status` prints the size of the database and its tables, the backups and the logs, the free space, the last backup and check, the programs found on the login shell's `PATH`, and any warnings. It needs a running helper.
 
+When the backup folder is on a Windows drive, `status` also reads the folder's permissions and warns if another account can open it.
+
+For the installed copy, use `JDESK_INSTANCE=daily jdesk status`.
+
+## Installing
+
+Run this in a WSL terminal, as a normal user:
+
+```bash
+make install BACKUP='D:\jdesk backup'
+```
+
+`BACKUP` is a full Windows path to a new or empty folder. Pick a drive on another disk from the one that holds WSL. A later install without `BACKUP` keeps the folder already set. With none ever set, the backups stay inside the data folder.
+
+The WSL setting takes effect when WSL next starts: after `wsl --shutdown` in PowerShell, or after a restart of Windows.
+
+### Changes to the PC
+
+| Change                                                                                                    | How `make uninstall` reverses it                                                        |
+| --------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| The program at `~/.local/bin/jdesk`, with the one it replaced beside it as `jdesk.previous`               | Deletes both                                                                            |
+| The unit `~/.config/systemd/user/jdesk.service`                                                           | Stops the service and deletes the unit                                                  |
+| `JDESK_BACKUP` in `~/.config/jdesk/service.env`                                                           | Removes that line, and the file if nothing else is in it                                |
+| Linger, which lets the user's services run with no terminal open                                          | Turns it off, if the install turned it on                                               |
+| The Windows task `jdesk helper`, with its script and log in `%LOCALAPPDATA%\jdesk`                        | Stops and removes the task and those files                                              |
+| `vmIdleTimeout=-1` under `[wsl2]` in the Windows user's `.wslconfig`, which turns off WSL's idle shutdown | Takes the edit back and keeps later edits. Does nothing if the key was already negative |
+| `.wslconfig.before-jdesk`, a copy from before the edit                                                    | Deletes it, unless `.wslconfig` has other edits since                                   |
+| The backup folder, which only the owner's Windows account can open                                        | Leaves it, with the backups                                                             |
+| The installer's record and scripts in `~/.local/lib/jdesk`                                                | Deletes them last                                                                       |
+
+The data in `~/.local/share/jdesk` stays after an uninstall.
+
+An install or uninstall that stops half way can be run again.
+
+### Going back
+
+If the new helper does not answer within 60 seconds, the install fails and prints the command that puts the previous program back:
+
+```bash
+mv ~/.local/bin/jdesk.previous ~/.local/bin/jdesk && systemctl --user restart jdesk.service
+```
+
+A retry after a failed start keeps that same previous program. If the previous program says the database is from a newer version, stop the service and replace `jdesk.sqlite` with the newest file in `backups/before-change/`.
+
+### Stopping and starting
+
+| To do this                               | Run                                                           |
+| ---------------------------------------- | ------------------------------------------------------------- |
+| Restart the helper                       | `systemctl --user restart jdesk.service`                      |
+| Read why the helper would not start      | `journalctl --user -u jdesk.service -n 50`                    |
+| Start WSL and the helper from PowerShell | `Start-ScheduledTask -TaskName 'jdesk helper'`                |
+| Stop the task from starting WSL again    | `Stop-ScheduledTask -TaskName 'jdesk helper'`                 |
+| Read when the task started WSL           | `Get-Content "$env:LOCALAPPDATA\jdesk\start-wsl.log" -Tail 5` |
+
+The task starts WSL again 10 seconds after `wsl --shutdown`. Stop the task first when WSL must stay down.
+
 ## Commands
 
-Run these from the repo root. `make <name>` runs the same command.
+Run these from the repo root. `make <name>` runs the same command. `make install` and `make uninstall` have no `pnpm` form.
 
 | Command                 | What it runs                                                           |
 | ----------------------- | ---------------------------------------------------------------------- |
@@ -79,4 +135,6 @@ Two tiers exist.
 - **Unit tests** sit beside the code and run in the commit hook. The backup keep rule also has a property test, which checks the rule against made-up sets of dates.
 - **Integration tests** are in `crates/jdesk/tests`. Each starts `jdesk serve` as a process on a data folder in a temporary place, then stops it. They stay out of the commit hook.
 
-Every test uses a temporary folder whose name ends in `_test`. No test can open the daily or the development data, because the helper refuses a folder that does not fit its instance.
+The installer's tests run it in a scratch home folder. Their `PATH` holds only fake versions of `systemctl`, `loginctl`, `wslpath` and `powershell.exe`, which record how they were called. They run the daily instance, so their data folder is named `jdesk` inside a temporary folder. The PowerShell scripts themselves have no tests.
+
+Every other test uses a temporary folder whose name ends in `_test`. No test can open the daily or the development data, because the helper refuses a folder that does not fit its instance.
