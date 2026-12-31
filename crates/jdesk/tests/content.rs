@@ -9,7 +9,7 @@ mod agent;
 mod browser;
 mod common;
 
-use agent::{Desk, ends};
+use agent::{Desk, edits, ends, rows_of};
 use browser::{HTTPReply, SignIn, send};
 use serde_json::{Value, json};
 
@@ -139,5 +139,61 @@ fn an_attachment_that_is_not_there_refuses_the_prompt_and_saves_nothing() {
     assert_eq!(refused["error"]["data"]["code"], "content_missing");
     let list = desk.client.result("chats.list", json!({}));
     assert_eq!(list["rows"], json!([]));
+    desk.close();
+}
+
+#[test]
+fn the_changes_of_a_chat_are_the_edits_that_went_through() {
+    let mut desk = Desk::open();
+    let sign_in = desk.helper.sign_in();
+    let mut steps = Vec::new();
+    steps.extend(edits(
+        "t-1",
+        "/work/new.txt",
+        Value::Null,
+        "one\ntwo\n",
+        "completed",
+    ));
+    steps.extend(edits(
+        "t-2",
+        "/work/refused.txt",
+        json!("a\n"),
+        "b\n",
+        "failed",
+    ));
+    steps.extend(edits(
+        "t-3",
+        "/work/list.txt",
+        json!("a\nb\n"),
+        "a\nc\nd\n",
+        "completed",
+    ));
+    // A change that the agent never finished.
+    steps.push(edits("t-4", "/work/later.txt", json!("a\n"), "b\n", "none").remove(0));
+    steps.push(ends());
+    let id = desk.start_chat(&json!({ "prompts": { "Edit": steps } }), "Edit");
+    desk.wait_until(|desk| desk.statuses(&id) == ["ended"]);
+
+    let changes = desk.client.result("chat.changes", json!({ "chat_id": id }));
+    assert!(changes["change"].is_i64());
+    assert_eq!(rows_of(&changes, "segment").len(), 1);
+    assert_eq!(rows_of(&changes, "turn").len(), 1);
+    let calls = rows_of(&changes, "tool_call");
+    let expected = [
+        ("/work/new.txt", 2, 0, "@@ -0,0 +1,2 @@\n+one\n+two\n"),
+        ("/work/list.txt", 2, 1, "@@ -1,2 +1,3 @@\n a\n-b\n+c\n+d\n"),
+    ];
+    assert_eq!(calls.len(), expected.len());
+    for (call, (path, added, removed, text)) in calls.iter().zip(expected) {
+        let diff = &call["diffs"][0];
+        assert_eq!(diff["path"], path);
+        assert_eq!(
+            (&diff["added"], &diff["removed"]),
+            (&json!(added), &json!(removed))
+        );
+        let file = get(&desk, &sign_in, diff["diff_hash"].as_str().unwrap());
+        assert_eq!(file.body, text);
+        assert_eq!(call["subagent_title"], Value::Null);
+    }
     desk.close();
 }

@@ -8,6 +8,7 @@ export interface Methods {
   hello: { params: HelloParams; result: HelloReply };
   "chats.list": { params: ChatsListParams; result: ChatsListReply };
   "chat.history": { params: ChatHistoryParams; result: ChatHistoryReply };
+  "chat.changes": { params: ChatChangesParams; result: ChatRowsReply };
   "changes.since": { params: ChangesSinceParams; result: ChangesSinceReply };
   "usage.get": { params: UsageGetParams; result: UsageGetReply };
   "layout.get": { params: LayoutGetParams; result: LayoutGetReply };
@@ -86,6 +87,16 @@ export type ChatHistoryReply = {
   rows: Array<Row>;
   /** Where the next page starts. Null once the start of the chat is reached. */
   before: number | null;
+};
+
+/** Asks for every change that a chat's tool calls made to a file. */
+export type ChatChangesParams = { chat_id: string };
+
+/** One part of a chat, whole. */
+export type ChatRowsReply = {
+  /** The change number of the snapshot the rows were read from. */
+  change: number;
+  rows: Array<Row>;
 };
 
 /** Asks for a page of the rows written after a change number, the oldest change first. */
@@ -612,6 +623,7 @@ export type ToolCall = {
   input_hash: string | null;
   output_preview: string | null;
   output_hash: string | null;
+  /** They count as changes only when `status` is `completed`. */
   diffs: Array<FileDiff>;
   /** The content hashes of the images in the output. */
   attachments: Array<string>;
@@ -622,8 +634,15 @@ export type ToolCall = {
   extra: { [key in string]: JsonValue };
 };
 
-/** A file's content before and after a tool call. A new file has no old hash, and a deleted one no new hash. */
-export type FileDiff = { path: string; old_hash: string | null; new_hash: string | null };
+/** One change that a tool call made to a file. An agent may send the change of one file in several parts. */
+export type FileDiff = {
+  path: string;
+  /** How many lines the change adds. */
+  added: number;
+  removed: number;
+  /** The content file with the change as a unified diff. It has the changed parts and no file names. */
+  diff_hash: string;
+};
 
 export type Subagent = {
   id: string;

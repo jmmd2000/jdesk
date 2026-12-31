@@ -4,6 +4,7 @@ mod backup;
 mod backup_content;
 mod content;
 mod database;
+mod diff;
 mod error;
 mod folder_trust;
 mod folders;

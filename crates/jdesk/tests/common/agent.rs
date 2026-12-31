@@ -325,6 +325,15 @@ pub fn says(text: &str) -> Value {
     }})
 }
 
+/// A tool call that writes a whole file, up to its end.
+pub fn edits(id: &str, path: &str, old: Value, new: &str, status: &str) -> Vec<Value> {
+    let content = json!([{ "type": "diff", "path": path, "oldText": old, "newText": new }]);
+    vec![
+        json!({ "update": { "sessionUpdate": "tool_call", "toolCallId": id, "title": "Edit", "kind": "edit", "content": content } }),
+        json!({ "update": { "sessionUpdate": "tool_call_update", "toolCallId": id, "status": status } }),
+    ]
+}
+
 pub fn ends() -> Value {
     json!({ "end": { "stopReason": "end_turn" } })
 }

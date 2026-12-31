@@ -257,6 +257,27 @@ impl Method for ChatHistoryParams {
     type Reply = ChatHistoryReply;
 }
 
+/// Asks for every change that a chat's tool calls made to a file.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct ChatChangesParams {
+    pub chat_id: String,
+}
+
+/// One part of a chat, whole.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+pub struct ChatRowsReply {
+    /// The change number of the snapshot the rows were read from.
+    pub change: i64,
+    pub rows: Vec<Row>,
+}
+
+/// It gets the tool calls that changed a file, with their turns and the chat's segments.
+impl Method for ChatChangesParams {
+    const NAME: &'static str = "chat.changes";
+    type Reply = ChatRowsReply;
+}
+
 /// Asks for a page of the rows written after a change number, the oldest change first.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(deny_unknown_fields)]

@@ -404,6 +404,7 @@ pub struct ToolCall {
     pub input_hash: Option<String>,
     pub output_preview: Option<String>,
     pub output_hash: Option<String>,
+    /// They count as changes only when `status` is `completed`.
     pub diffs: Vec<FileDiff>,
     /// The content hashes of the images in the output.
     pub attachments: Vec<String>,
@@ -414,12 +415,15 @@ pub struct ToolCall {
     pub extra: Map<String, Value>,
 }
 
-/// A file's content before and after a tool call. A new file has no old hash, and a deleted one no new hash.
+/// One change that a tool call made to a file. An agent may send the change of one file in several parts.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 pub struct FileDiff {
     pub path: String,
-    pub old_hash: Option<String>,
-    pub new_hash: Option<String>,
+    /// How many lines the change adds.
+    pub added: i64,
+    pub removed: i64,
+    /// The content file with the change as a unified diff. It has the changed parts and no file names.
+    pub diff_hash: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]

@@ -36,8 +36,7 @@ pub(crate) const NAMED_HASHES: &str = "
     UNION SELECT input_hash FROM tool_call WHERE input_hash IS NOT NULL
     UNION SELECT output_hash FROM tool_call WHERE output_hash IS NOT NULL
     UNION SELECT value FROM tool_call, json_each(tool_call.attachments)
-    UNION SELECT value ->> 'old_hash' FROM tool_call, json_each(tool_call.diffs) WHERE value ->> 'old_hash' IS NOT NULL
-    UNION SELECT value ->> 'new_hash' FROM tool_call, json_each(tool_call.diffs) WHERE value ->> 'new_hash' IS NOT NULL
+    UNION SELECT value ->> 'diff_hash' FROM tool_call, json_each(tool_call.diffs)
     UNION SELECT value ->> 'hash' FROM queued_prompt, json_each(queued_prompt.attachments)";
 
 /// The hashes of the content files that a row names. A new column of hashes goes here and in `NAMED_HASHES`.
@@ -52,10 +51,7 @@ pub(crate) fn named_hashes(row: &Row) -> Vec<&str> {
             hashes.extend(&tool_call.input_hash);
             hashes.extend(&tool_call.output_hash);
             hashes.extend(&tool_call.attachments);
-            for diff in &tool_call.diffs {
-                hashes.extend(&diff.old_hash);
-                hashes.extend(&diff.new_hash);
-            }
+            hashes.extend(tool_call.diffs.iter().map(|diff| &diff.diff_hash));
         }
         Row::QueuedPrompt(prompt) => {
             hashes.extend(prompt.attachments.iter().map(|one| &one.hash));
@@ -481,6 +477,10 @@ mod tests {
         }
     }
 
+    fn diff(hash: &str) -> serde_json::Value {
+        json!({ "path": "/work/list.txt", "added": 1, "removed": 0, "diff_hash": hash })
+    }
+
     fn attachment(hash: &str) -> serde_json::Value {
         json!({ "hash": hash, "name": "list.txt", "mime_type": "text/plain", "size": 1 })
     }
@@ -511,13 +511,9 @@ mod tests {
             3 => patch(
                 Table::ToolCall,
                 "b",
-                json!({ "diffs": [{ "path": "/work/list.txt", "old_hash": hash, "new_hash": null }] }),
+                json!({ "diffs": [diff(hash), diff(hash)] }),
             ),
-            4 => patch(
-                Table::ToolCall,
-                "a",
-                json!({ "diffs": [{ "path": "/work/list.txt", "old_hash": null, "new_hash": hash }] }),
-            ),
+            4 => patch(Table::ToolCall, "a", json!({ "diffs": [diff(hash)] })),
             5 => patch(
                 Table::Message,
                 "m",

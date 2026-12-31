@@ -1,6 +1,6 @@
 //! Carries out what the chat logic asks of the record, and moves large content out of the rows.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::sync::Arc;
 
@@ -14,6 +14,7 @@ use rusqlite::OptionalExtension;
 use serde_json::{Map, Value, json};
 
 use crate::content::{LARGEST_FIELD, preview};
+use crate::diff::{FirstLines, unified_diff};
 use crate::growing::{GrowingText, whole_text_fields};
 use crate::tables::read_rows;
 use crate::write::LARGEST_WRITE;
@@ -227,22 +228,39 @@ impl RecordWriter {
         ]))
     }
 
+    /// Turns each change into a unified diff in a content file. One that changes nothing is left out.
     fn save_diffs(
         &self,
         database: &Database,
         diffs: Vec<WholeDiff>,
         at: i64,
     ) -> Result<Vec<FileDiff>, StoreError> {
-        let save = |text: Option<String>| {
-            text.map(|text| self.contents.save(database, text.as_bytes(), at))
-                .transpose()
-        };
         let mut saved = Vec::new();
-        for diff in diffs {
+        // How many lines the parts before this one have added to each file.
+        let mut shifts: HashMap<String, i64> = HashMap::new();
+        for WholeDiff {
+            path,
+            first_line,
+            old_text,
+            new_text,
+        } in diffs
+        {
+            let shift = shifts.entry(path.clone()).or_default();
+            let new = first_line.unwrap_or(1);
+            let first = FirstLines {
+                old: first_line.map_or(1, |line| line - *shift),
+                new,
+            };
+            let Some(diff) = unified_diff(old_text.as_deref(), new_text.as_deref(), first) else {
+                continue;
+            };
+            let (added, removed) = (line_count(diff.added), line_count(diff.removed));
+            *shift += added - removed;
             saved.push(FileDiff {
-                path: diff.path,
-                old_hash: save(diff.old_text)?,
-                new_hash: save(diff.new_text)?,
+                path,
+                added,
+                removed,
+                diff_hash: self.contents.save(database, diff.text.as_bytes(), at)?,
             });
         }
         Ok(saved)
@@ -392,6 +410,10 @@ impl Pending {
         }
         Ok(written)
     }
+}
+
+fn line_count(lines: usize) -> i64 {
+    i64::try_from(lines).unwrap_or(i64::MAX)
 }
 
 fn patch(table: Table, id: String, fields: Map<String, Value>) -> Patch {
@@ -703,6 +725,45 @@ mod tests {
     }
 
     #[test]
+    fn the_parts_of_a_change_have_the_numbers_of_both_files() {
+        let mut store = store(&[turn("t", "s", 1), tool_call("c", "one", "t", 1)]);
+        let part = |path: &str, first_line: Option<i64>, old: &str, new: &str| WholeDiff {
+            path: path.to_string(),
+            first_line,
+            old_text: Some(old.to_string()),
+            new_text: Some(new.to_string()),
+        };
+        store.apply(vec![RecordWrite::ToolDiffs {
+            id: "c".to_string(),
+            diffs: vec![
+                part("/work/a", Some(4), "x", "x\ny\nz"),
+                part("/work/b", None, "", ""),
+                part("/work/a", Some(90), "one", "two"),
+                part("/work/b", Some(7), "one", "two"),
+            ],
+        }]);
+        let headers: Vec<(String, String)> = store
+            .tool_call()
+            .diffs
+            .iter()
+            .map(|diff| {
+                let text =
+                    String::from_utf8(store.contents.read(&diff.diff_hash).unwrap()).unwrap();
+                (diff.path.clone(), text.lines().next().unwrap().to_string())
+            })
+            .collect();
+        let header = |path: &str, header: &str| (path.to_string(), header.to_string());
+        assert_eq!(
+            headers,
+            [
+                header("/work/a", "@@ -4,1 +4,3 @@"),
+                header("/work/a", "@@ -88,1 +90,1 @@"),
+                header("/work/b", "@@ -7,1 +7,1 @@"),
+            ]
+        );
+    }
+
+    #[test]
     fn images_add_up_in_the_order_they_came() {
         let mut store = with_message();
         let images = |all: &[&str]| RecordWrite::Images {
@@ -903,8 +964,10 @@ mod tests {
         );
         assert_eq!(tool_call.status, "completed");
         assert!(tool_call.ended_at.is_some());
-        let diff = tool_call.diffs[0].new_hash.as_ref().unwrap();
-        assert_eq!(run.store.contents.read(diff).unwrap(), b"one\n");
+        let diff = &tool_call.diffs[0];
+        assert_eq!((diff.added, diff.removed), (1, 0));
+        let text = run.store.contents.read(&diff.diff_hash).unwrap();
+        assert_eq!(text, b"@@ -0,0 +1,1 @@\n+one\n");
         assert_eq!(approval.tool_call_id.as_ref(), Some(&tool_call.id));
         assert_eq!(approval.answer, Some(json!("yes")));
         assert_eq!(turn.status, TurnStatus::Ended);

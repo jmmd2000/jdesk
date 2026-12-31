@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 use std::time::Duration;
 
-use jdesk_core::api::{ChangesSinceReply, ChatHistoryReply, ChatsListReply};
+use jdesk_core::api::{ChangesSinceReply, ChatHistoryReply, ChatRowsReply, ChatsListReply};
 use jdesk_core::record::{Agent, Chat, Layout, QueuedPrompt, Row, Segment, Table};
 use jdesk_core::recorder::NextPositions;
 use rusqlite::{Connection, OpenFlags, OptionalExtension};
@@ -216,6 +216,38 @@ impl Reader {
             change: change_number(&snapshot)?,
             rows,
             before: next,
+        }))
+    }
+
+    /// Every tool call of a chat that changed a file, with the chat's segments and the calls' turns. A call that failed or
+    /// was refused changed nothing. `None` when there is no such chat.
+    pub fn chat_changes(&mut self, chat_id: &str) -> Result<Option<ChatRowsReply>, StoreError> {
+        let snapshot = self.connection.transaction()?;
+        if read_rows(&snapshot, Table::Chat, "WHERE id = ?1", [chat_id])?.is_empty() {
+            return Ok(None);
+        }
+        const CHANGED: &str = "chat_id = ?1 AND status = 'completed' AND diffs != '[]'";
+        let mut rows = read_rows(
+            &snapshot,
+            Table::Segment,
+            "WHERE chat_id = ?1 ORDER BY position",
+            [chat_id],
+        )?;
+        rows.extend(read_rows(
+            &snapshot,
+            Table::Turn,
+            &format!("WHERE id IN (SELECT turn_id FROM tool_call WHERE {CHANGED})"),
+            [chat_id],
+        )?);
+        rows.extend(read_rows(
+            &snapshot,
+            Table::ToolCall,
+            &format!("WHERE {CHANGED} ORDER BY position"),
+            [chat_id],
+        )?);
+        Ok(Some(ChatRowsReply {
+            change: change_number(&snapshot)?,
+            rows,
         }))
     }
 

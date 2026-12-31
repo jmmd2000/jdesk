@@ -229,6 +229,7 @@ fn read_tool_call(session_id: String, starts_call: bool, mut fields: Fields) -> 
     };
     if let Some(content) = take_list(&mut fields, "content") {
         read_tool_content(content, &mut change, &mut fields);
+        note_first_lines(&mut change, &fields);
     }
     // Agents often send the output twice: as content to show, and raw.
     if change.output.is_none() {
@@ -253,6 +254,7 @@ fn read_tool_content(content: Vec<Value>, change: &mut ToolCallChange, fields: &
             Some("diff") if item["path"].is_string() => {
                 diffs.push(WholeDiff {
                     path: item["path"].as_str().unwrap_or_default().to_string(),
+                    first_line: None,
                     old_text: item["oldText"].as_str().map(str::to_string),
                     new_text: item["newText"].as_str().map(str::to_string),
                 });
@@ -270,6 +272,22 @@ fn read_tool_content(content: Vec<Value>, change: &mut ToolCallChange, fields: &
     change.diffs = (!diffs.is_empty()).then_some(diffs);
     if !others.is_empty() {
         fields.insert("content".to_string(), Value::Array(others));
+    }
+}
+
+/// An agent that sends a change in parts gives the place of each part in a list of its own, in the same order.
+fn note_first_lines(change: &mut ToolCallChange, fields: &Fields) {
+    let Some(diffs) = &mut change.diffs else {
+        return;
+    };
+    let places = fields.get("locations").and_then(Value::as_array);
+    let Some(places) = places.filter(|places| places.len() == diffs.len()) else {
+        return;
+    };
+    for (diff, place) in diffs.iter_mut().zip(places) {
+        if place["path"] == *diff.path {
+            diff.first_line = place["line"].as_i64().filter(|line| *line > 0);
+        }
     }
 }
 
@@ -570,6 +588,7 @@ mod tests {
         assert_eq!(middle.locations, Some(vec!["/work/list.txt".to_string()]));
         let diff = WholeDiff {
             path: "/work/list.txt".to_string(),
+            first_line: None,
             old_text: None,
             new_text: Some("one\n".to_string()),
         };
@@ -613,6 +632,32 @@ mod tests {
                 "content": [{ "type": "terminal", "terminalId": "x-1" }],
             }))
         );
+    }
+
+    #[test]
+    fn the_parts_of_a_change_know_their_places() {
+        let first_lines = |locations: Value| {
+            let part = json!({ "type": "diff", "path": "/work/a", "oldText": "a", "newText": "b" });
+            let change = tool_call(json!({
+                "sessionUpdate": "tool_call_update",
+                "toolCallId": "t-1",
+                "content": [part, part],
+                "locations": locations,
+            }));
+            let diffs = change.diffs.unwrap();
+            [diffs[0].first_line, diffs[1].first_line]
+        };
+        let place = |path: &str, line: i64| json!({ "path": path, "line": line });
+        assert_eq!(
+            first_lines(json!([place("/work/a", 4), place("/work/a", 90)])),
+            [Some(4), Some(90)]
+        );
+        assert_eq!(
+            first_lines(json!([place("/work/b", 4), place("/work/a", 0)])),
+            [None, None]
+        );
+        // One place for the file says nothing of its parts.
+        assert_eq!(first_lines(json!([place("/work/a", 4)])), [None, None]);
     }
 
     #[test]

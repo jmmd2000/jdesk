@@ -5,9 +5,9 @@ use std::time::Duration;
 
 use axum::extract::ws::{CloseFrame, Message, WebSocket, close_code};
 use jdesk_core::api::{
-    API_VERSION, ChangesSinceParams, ChatHistoryParams, ChatHistoryReply, ChatsListParams, Done,
-    ErrorBody, ErrorCode, ErrorData, ErrorMessage, HelloParams, HelloReply, HelperEvent,
-    HelperMessage, LayoutGetParams, LayoutGetReply, LayoutSetParams, Method, Protocol,
+    API_VERSION, ChangesSinceParams, ChatChangesParams, ChatHistoryParams, ChatHistoryReply,
+    ChatsListParams, Done, ErrorBody, ErrorCode, ErrorData, ErrorMessage, HelloParams, HelloReply,
+    HelperEvent, HelperMessage, LayoutGetParams, LayoutGetReply, LayoutSetParams, Method, Protocol,
     ReplyMessage, RequestID, RequestMessage, UsageGetParams, UsageGetReply,
 };
 use jdesk_core::record::{Layout, Patch, Table};
@@ -174,6 +174,14 @@ async fn call(
         ChatHistoryParams::NAME => {
             let reply = chat_history(api, params(request)?).await?;
             result::<ChatHistoryParams>(api, &reply)
+        }
+        ChatChangesParams::NAME => {
+            let ChatChangesParams { chat_id } = params(request)?;
+            let read = api
+                .readers
+                .read(move |reader| reader.chat_changes(&chat_id));
+            let changes = read.await.map_err(|error| failed(api, &error))?;
+            result::<ChatChangesParams>(api, &changes.ok_or_else(unknown_chat)?)
         }
         ChangesSinceParams::NAME => {
             let params: ChangesSinceParams = params(request)?;

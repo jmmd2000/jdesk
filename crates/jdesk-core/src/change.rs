@@ -138,10 +138,13 @@ impl ToolCallChange {
     }
 }
 
-/// A file's whole text before and after a change. A new file has no old text, and a deleted one no new text.
+/// The text before and after a change, of a file or of a part of it. A new file has no old text, and a deleted one no
+/// new text.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct WholeDiff {
     pub path: String,
+    /// The number of the first line of `new_text` in the file. `None` when the agent does not say.
+    pub first_line: Option<i64>,
     pub old_text: Option<String>,
     pub new_text: Option<String>,
 }

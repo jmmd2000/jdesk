@@ -21,6 +21,7 @@ fn main() {
     print_method::<HelloParams>(&config);
     print_method::<ChatsListParams>(&config);
     print_method::<ChatHistoryParams>(&config);
+    print_method::<ChatChangesParams>(&config);
     print_method::<ChangesSinceParams>(&config);
     print_method::<UsageGetParams>(&config);
     print_method::<LayoutGetParams>(&config);
@@ -46,6 +47,8 @@ fn main() {
     print_type::<ChatsListReply>(&config);
     print_type::<ChatHistoryParams>(&config);
     print_type::<ChatHistoryReply>(&config);
+    print_type::<ChatChangesParams>(&config);
+    print_type::<ChatRowsReply>(&config);
     print_type::<ChangesSinceParams>(&config);
     print_type::<ChangesSinceReply>(&config);
     print_type::<UsageGetParams>(&config);
