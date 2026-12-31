@@ -11,6 +11,8 @@ export interface Script {
   commands?: { name: string; description: string }[];
   /** What each prompt does, by its text. */
   prompts: Record<string, Step[]>;
+  /** What any other prompt does. */
+  other_prompts?: Step[];
 }
 
 export function update(sessionUpdate: string, fields: Record<string, JsonValue>): Step {

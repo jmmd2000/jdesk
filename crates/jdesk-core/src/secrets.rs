@@ -4,7 +4,8 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 
-const HIDDEN: &str = "[hidden]";
+/// What a client looks for to show where a secret was.
+const HIDDEN: &str = "[secret hidden]";
 
 /// Each pattern, and what takes its place. The order counts: a whole key goes before the parts of one.
 static PATTERNS: LazyLock<Vec<(Regex, String)>> = LazyLock::new(|| {
@@ -24,9 +25,9 @@ static PATTERNS: LazyLock<Vec<(Regex, String)>> = LazyLock::new(|| {
             r"(?i)\b(bearer|basic)\s+[\w.~+/=-]{12,}",
             format!("${{1}} {HIDDEN}"),
         ),
-        // A value with a name such as `API_KEY=` or `"password": ` in front.
+        // A value with a name such as `API_KEY=` or `"password": ` in front. A mark in the value counts as a part of it.
         (
-            r#"(?i)([\w-]*(?:password|passwd|secret|token|api[_-]?key|private[_-]?key)[\w-]*["']?\s*[:=]\s*)(?:"[^"\n]+"|'[^'\n]+'|[^\s,;"']+)"#,
+            r#"(?i)([\w-]*(?:password|passwd|secret|token|api[_-]?key|private[_-]?key)[\w-]*["']?\s*[:=]\s*)(?:"[^"\n]+"|'[^'\n]+'|(?:\[secret hidden\]|[^\s,;"'])+)"#,
             format!("${{1}}{HIDDEN}"),
         ),
     ]
@@ -35,13 +36,19 @@ static PATTERNS: LazyLock<Vec<(Regex, String)>> = LazyLock::new(|| {
     .collect()
 });
 
-/// The text with each secret that can be told by its shape or its name replaced.
+/// The text with each secret that can be told by its shape or its name replaced. Text that has been through it already
+/// stays the same.
 pub fn hide_secrets(text: &str) -> String {
     let mut text = text.to_string();
     for (pattern, shown) in PATTERNS.iter() {
         text = pattern.replace_all(&text, shown).into_owned();
     }
     text
+}
+
+/// How many secrets were hidden in a text.
+pub fn count_hidden(text: &str) -> usize {
+    text.matches(HIDDEN).count()
 }
 
 #[cfg(test)]
@@ -85,8 +92,16 @@ mod tests {
             let (secret, body) = secrets()[index].clone();
             let hidden = hide_secrets(&format!("{before} {secret} {after}"));
             prop_assert!(!hidden.contains(body), "{hidden}");
-            prop_assert!(hidden.contains(HIDDEN));
+            prop_assert_eq!(count_hidden(&hidden), 1);
+            prop_assert_eq!(hide_secrets(&hidden), hidden);
         }
+    }
+
+    #[test]
+    fn a_secret_inside_a_named_value_leaves_nothing_behind() {
+        let (key, _) = &secrets()[0];
+        let hidden = hide_secrets(&format!("NOTES_TOKEN=one:{key}:two is set"));
+        assert_eq!(hidden, format!("NOTES_TOKEN={HIDDEN} is set"));
     }
 
     #[test]

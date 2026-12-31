@@ -12,6 +12,7 @@ use crate::change::{
     ToolKey, TurnClose, UsageChange, Write,
 };
 use crate::line::LinePlace;
+use crate::note::NOTE_PROMPT;
 use crate::record::{Patch, Role, Table, TurnKind};
 use crate::standing_question::StandingQuestion;
 
@@ -42,6 +43,7 @@ pub struct Recorder {
     /// Row IDs by turn and subagent.
     usage: HashMap<(String, Option<String>), String>,
     last_turn_id: Option<String>,
+    is_writing_note: bool,
     /// What the next turn sends before its prompt.
     handover: Option<String>,
 }
@@ -115,6 +117,7 @@ impl Recorder {
             open_messages: BTreeMap::new(),
             usage: HashMap::new(),
             last_turn_id: None,
+            is_writing_note: false,
             handover: None,
         }
     }
@@ -188,6 +191,12 @@ impl Recorder {
             }
             Change::Handover(text) => self.handover = Some(text.clone()),
             Change::TurnOpened(kind) => self.turn_opened(context, *kind, writes),
+            Change::NoteWritten => {
+                if let Some(turn_id) = context.turn_id {
+                    let turn_id = turn_id.to_string();
+                    writes.push(RecordWrite::SaveNote { turn_id });
+                }
+            }
             Change::TurnClosed(close) => self.turn_closed(context, close, writes),
             Change::TurnStalled(stalled) => {
                 writes.extend(turn_row(context, json!({ "stalled": stalled })));
@@ -242,6 +251,7 @@ impl Recorder {
         let position = self.next.turn;
         self.next.turn += 1;
         self.last_turn_id = Some(turn_id.to_string());
+        self.is_writing_note = kind == TurnKind::Note;
         writes.push(row(
             Table::Turn,
             turn_id,
@@ -264,10 +274,15 @@ impl Recorder {
                 "role": Role::User,
                 "final": true,
             });
-            writes.push(RecordWrite::TakePrompt {
-                prompt_id: turn_id.to_string(),
-                message: patch(Table::Message, &format!("{turn_id}-message"), fields),
-            });
+            let mut message = patch(Table::Message, &format!("{turn_id}-message"), fields);
+            if kind == TurnKind::Note {
+                let text = json!(NOTE_PROMPT);
+                message.fields.insert("text".to_string(), text);
+                writes.push(RecordWrite::Row(message));
+            } else {
+                let prompt_id = turn_id.to_string();
+                writes.push(RecordWrite::TakePrompt { prompt_id, message });
+            }
         }
         writes.push(self.chat_row(json!({ "last_activity_at": context.at })));
     }
@@ -282,7 +297,8 @@ impl Recorder {
             "final": true,
         });
         writes.push(row(Table::Message, &format!("{turn_id}-handover"), fields));
-        writes.push(self.segment_row(json!({ "handover_pending": false })));
+        let sent = json!({ "handover_pending": false, "handover_text": null });
+        writes.push(self.segment_row(sent));
     }
 
     fn turn_closed(&mut self, context: &Context, close: &TurnClose, writes: &mut Vec<RecordWrite>) {
@@ -388,13 +404,14 @@ impl Recorder {
         }
     }
 
-    /// A reply of the agent becomes what the chat did last. One of a subagent does not.
+    /// A reply of the agent becomes what the chat did last. One of a subagent does not, and neither does a note.
     fn close_message(&self, message: OpenMessage, writes: &mut Vec<RecordWrite>) {
         writes.push(RecordWrite::FinishMessage {
             message_id: message.id,
         });
         let line = message.first_line.text.trim();
-        if message.role == Role::Agent && !message.is_of_subagent && !line.is_empty() {
+        let is_reply = message.role == Role::Agent && !message.is_of_subagent;
+        if is_reply && !self.is_writing_note && !line.is_empty() {
             writes.push(self.chat_row(json!({ "activity": line })));
         }
     }

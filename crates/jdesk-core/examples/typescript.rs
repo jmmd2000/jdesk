@@ -46,6 +46,7 @@ fn main() {
     print_method::<ChatDeleteParams>(&config);
     print_method::<ApprovalAnswerParams>(&config);
     print_method::<QuestionAnswerParams>(&config);
+    print_method::<NoteWriteParams>(&config);
     println!("}}\n");
 
     print_type::<HelloParams>(&config);
@@ -97,6 +98,7 @@ fn main() {
     print_type::<ApprovalAnswerParams>(&config);
     print_type::<QuestionAnswerParams>(&config);
     print_type::<QuestionAnswer>(&config);
+    print_type::<NoteWriteParams>(&config);
 
     print_type::<Protocol>(&config);
     print_type::<RequestID>(&config);
@@ -140,6 +142,7 @@ fn main() {
     print_type::<Subagent>(&config);
     print_type::<Approval>(&config);
     print_type::<Question>(&config);
+    print_type::<Note>(&config);
     print_type::<Usage>(&config);
     print_type::<Artefact>(&config);
     print_type::<ArtefactKind>(&config);

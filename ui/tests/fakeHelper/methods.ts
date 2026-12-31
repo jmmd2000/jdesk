@@ -20,7 +20,7 @@ type ResultOf<Name extends MethodName> = Name extends keyof Methods ? Methods[Na
 type Handlers<Name extends MethodName> = { [Method in Name]: (params: ParamsOf<Method>) => ResultOf<Method> | Promise<ResultOf<Method>> };
 
 /** The methods of the parts beside a chat's turns. */
-type PartMethod = keyof PlannedParams | "chat.archive" | "chat.delete";
+type PartMethod = keyof PlannedParams | "chat.archive" | "chat.delete" | "note.write";
 
 const done = {};
 const runID = randomUUID();

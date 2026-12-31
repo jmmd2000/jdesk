@@ -37,8 +37,7 @@ export class HelperActions {
 
   /** Starts a chat with its first message and returns the chat's ID. */
   async startChat(chat: NewChat): Promise<string> {
-    const { note_id: noteID, ...params } = chat;
-    const reply = await this.client.request("chat.start", noteID === null ? params : { ...params, note_id: noteID });
+    const reply = await this.client.request("chat.start", chat);
     return reply.chat_id;
   }
 

@@ -12,6 +12,7 @@ use jdesk_core::chat::{
 };
 use jdesk_core::handover::{LONGEST_HANDOVER, handover_text};
 use jdesk_core::line::LinePlace;
+use jdesk_core::note::NOTE_PROMPT;
 use jdesk_core::options::OptionKind;
 use jdesk_core::record::{Chat, Patch, Table};
 use jdesk_core::recorder::Recorder;
@@ -29,6 +30,7 @@ use super::rebuild;
 use crate::acp::{self, Connection, FromAgent, LineLog, RunningAgent};
 use crate::clock;
 use crate::error::HelperError;
+use crate::random;
 use crate::scope::{self, ScopeWatch};
 
 /// The variable that names the chat's artefacts folder to its agent and to what the agent runs.
@@ -55,6 +57,10 @@ pub enum Request {
         reply: Reply,
     },
     ReleaseQueue {
+        reply: Reply,
+    },
+    /// Write a note on the chat. Refused while the chat has work to do.
+    WriteNote {
         reply: Reply,
     },
     SetOption {
@@ -205,10 +211,14 @@ impl ChatTask {
                     plan_check::after_turn(&self.services, awake.agent.kind());
                 }
             }
-            FromAgent::NewSegment { process, id } => {
+            FromAgent::NewSegment {
+                process,
+                id,
+                handover_text,
+            } => {
                 if process == self.state.process {
                     self.recorder.start_segment(id);
-                    self.prepare_handover().await;
+                    self.prepare_handover(handover_text).await;
                 }
             }
             FromAgent::Opened {
@@ -261,6 +271,9 @@ impl ChatTask {
             Request::ReleaseQueue { reply } => {
                 let _ = reply.send(self.release_queue().await);
             }
+            Request::WriteNote { reply } => {
+                let _ = reply.send(self.write_note().await);
+            }
             Request::SetOption {
                 option,
                 value,
@@ -286,9 +299,9 @@ impl ChatTask {
                 let _ = reply.send(self.rebuild().await);
             }
             Request::Hold { reply, release } => {
-                let is_held = match self.state.standing_questions.is_empty() {
-                    true => self.rest().await,
-                    false => Err(ChatError::Working),
+                let is_held = match self.check_has_no_work() {
+                    Ok(()) => self.rest().await,
+                    refused => refused,
                 };
                 if is_held.is_err() {
                     let _ = reply.send(is_held);
@@ -358,6 +371,20 @@ impl ChatTask {
         Ok(())
     }
 
+    async fn write_note(&mut self) -> Result<(), ChatError> {
+        self.check_has_no_work()?;
+        self.check_can_run().await?;
+        self.wake().await?;
+        let prompt = Prompt {
+            id: random::uuid()?,
+            text: NOTE_PROMPT.to_string(),
+            attachments: Vec::new(),
+        };
+        let turn_id = prompt.id.clone();
+        self.prompts.insert(turn_id.clone(), prompt);
+        self.step(Event::NoteAsked { turn_id }).await
+    }
+
     async fn release_queue(&mut self) -> Result<(), ChatError> {
         self.check_can_run().await?;
         if !self.state.queue.is_empty() {
@@ -377,6 +404,14 @@ impl ChatTask {
         let folder = Path::new(&chat.folder);
         if !self.services.trust.allows(agent, folder).await? {
             return Err(ChatError::FolderNotTrusted);
+        }
+        Ok(())
+    }
+
+    /// Fails for a chat that works or waits for an answer.
+    fn check_has_no_work(&self) -> Result<(), ChatError> {
+        if self.state.is_working() || !self.state.standing_questions.is_empty() {
+            return Err(ChatError::Working);
         }
         Ok(())
     }
@@ -542,15 +577,20 @@ impl ChatTask {
             }
         };
         self.step(Event::StartAsked(options)).await?;
-        let start = self.awake.as_ref().map(|awake| &awake.start);
-        if start.is_some_and(|start| start.segment.handover_pending) {
-            self.prepare_handover().await;
+        let segment = self.awake.as_ref().map(|awake| &awake.start.segment);
+        if let Some(segment) = segment.filter(|segment| segment.handover_pending) {
+            let text = segment.handover_text.clone();
+            self.prepare_handover(text).await;
         }
         Ok(())
     }
 
-    /// Has what was said last sent before the next prompt, because the session is new.
-    async fn prepare_handover(&mut self) {
+    /// Has a text sent before the next prompt, because the session is new. With none given, it is what was said last.
+    async fn prepare_handover(&mut self, text: Option<String>) {
+        if let Some(text) = text {
+            self.step_or_log(Event::HandoverReady { text }).await;
+            return;
+        }
         let id = self.id.clone();
         let said = self
             .services

@@ -23,6 +23,7 @@ use jdesk_core::agent::Agent as AgentRules;
 use jdesk_core::api::{AgentChoice, ChatStartParams, FolderInspectReply};
 use jdesk_core::change::{Answer, RecordWrite};
 use jdesk_core::chat::{CancelTarget, Event, Refused};
+use jdesk_core::note::note_text;
 use jdesk_core::options::{OptionKind, SessionOptions, stored_commands};
 use jdesk_core::record::{Agent, ChatStatus, HoldReason, Patch, Table};
 use jdesk_core::standing_question::{answer_prompt_id, answer_text};
@@ -268,10 +269,18 @@ impl Chats {
             return Err(ChatError::FolderNotTrusted);
         }
 
+        let handover = match params.note_id.clone() {
+            Some(id) => Some(self.note_text(id).await?),
+            None => None,
+        };
+
         let chat_id = random::uuid()?;
         // The place comes first, because a chat that can't start is not saved.
         self.services.places.take(&chat_id).await?;
-        if let Err(error) = self.save_new_chat(&chat_id, &folder, &params).await {
+        let saved = self
+            .save_new_chat(&chat_id, &folder, &params, handover)
+            .await;
+        if let Err(error) = saved {
             self.services.places.give_back(&chat_id);
             return Err(error);
         }
@@ -280,12 +289,19 @@ impl Chats {
         Ok(chat_id)
     }
 
-    /// Writes the rows of a chat and starts its task.
+    async fn note_text(&self, note_id: String) -> Result<String, ChatError> {
+        let readers = &self.services.readers;
+        let note = readers.read(move |reader| reader.note(&note_id)).await?;
+        Ok(note_text(&note.ok_or(ChatError::UnknownNote)?.raw))
+    }
+
+    /// Writes the rows of a chat and starts its task. `handover` goes to the agent in front of the first prompt.
     async fn save_new_chat(
         &self,
         chat_id: &str,
         folder: &Path,
         params: &ChatStartParams,
+        handover: Option<String>,
     ) -> Result<(), ChatError> {
         let project_id = match projects::repo_of(folder).await {
             Some(repo) => Some(self.services.writer.project_of(repo).await?),
@@ -309,6 +325,8 @@ impl Chats {
             "agent": params.agent,
             "source": "live",
             "started_at": now,
+            "handover_pending": handover.is_some(),
+            "handover_text": handover,
         });
         let rows = vec![
             patch(Table::Chat, chat_id, chat),
@@ -328,6 +346,12 @@ impl Chats {
 
     pub async fn release_queue(&self, chat_id: &str) -> Result<(), ChatError> {
         self.ask(chat_id, |reply| Request::ReleaseQueue { reply })
+            .await
+    }
+
+    /// Has the chat's agent write a note. It wakes a chat that sleeps.
+    pub async fn write_note(&self, chat_id: &str) -> Result<(), ChatError> {
+        self.ask(chat_id, |reply| Request::WriteNote { reply })
             .await
     }
 

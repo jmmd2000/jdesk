@@ -31,7 +31,6 @@ export interface PlannedParams {
   "chat.subagents": { chat_id: string };
   "chat.previewHandover": { chat_id: string; agent: Agent; model: string | null };
   "chat.handover": { chat_id: string; agent: Agent; model: string | null; preview_id: string };
-  "note.write": { chat_id: string };
   "outside.refresh": Record<never, never>;
   "outside.read": { id: string };
   "outside.follow": { chat_id: string | null };
@@ -40,17 +39,9 @@ export interface PlannedParams {
   "setup.get": Record<never, never>;
 }
 
-/** Parameters that a method of the helper doesn't take yet. */
-interface PlannedExtras {
-  /** The note to send with the first message. */
-  "chat.start": { note_id?: string };
-}
-
 export type MethodName = keyof Methods | keyof PlannedParams;
 
-type BuiltParams<Name extends keyof Methods> = Name extends keyof PlannedExtras ? Methods[Name]["params"] & PlannedExtras[Name] : Methods[Name]["params"];
-
-export type ParamsOf<Name extends MethodName> = Name extends keyof Methods ? BuiltParams<Name> : Name extends keyof PlannedParams ? PlannedParams[Name] : never;
+export type ParamsOf<Name extends MethodName> = Name extends keyof Methods ? Methods[Name]["params"] : Name extends keyof PlannedParams ? PlannedParams[Name] : never;
 
 /** The schema of each method's reply. */
 export const replySchemas = {

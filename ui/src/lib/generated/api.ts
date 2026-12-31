@@ -32,6 +32,7 @@ export interface Methods {
   "chat.delete": { params: ChatDeleteParams; result: Done };
   "approval.answer": { params: ApprovalAnswerParams; result: Done };
   "question.answer": { params: QuestionAnswerParams; result: Done };
+  "note.write": { params: NoteWriteParams; result: Done };
 }
 
 /** The first message on every connection. */
@@ -69,7 +70,7 @@ export type ChatsListReply = {
   change: number;
   /**
    * The chats in order. After them come every project, on the first page only, and each chat's newest segment, its newest turn with that turn's segment,
-   * and its approvals and questions that wait for an answer.
+   * its newest note, and its approvals and questions that wait for an answer.
    */
   rows: Array<Row>;
   /** Where the next page starts. Null on the last page. */
@@ -300,6 +301,8 @@ export type ChatStartParams = {
   mode?: string | null;
   text: string;
   attachments?: Array<Attachment> | null;
+  /** The note that goes to the agent in front of the prompt. */
+  note_id?: string | null;
   /** Makes a repeat safe: a second start with the same ID makes no chat, and gives the first one. See `chat.prompt`. */
   prompt_id?: string | null;
 };
@@ -370,6 +373,12 @@ export type QuestionAnswerParams = {
 };
 
 export type QuestionAnswer = { action: "accept"; content: { [key in string]: JsonValue } } | { action: "decline" };
+
+/**
+ * Asks the chat's agent for a note on the chat. The reply comes at once, and the note is a row once the agent has written
+ * it.
+ */
+export type NoteWriteParams = { chat_id: string };
 
 /** The protocol's own version, `"2.0"` in every message. */
 export type Protocol = "2.0";
@@ -477,6 +486,7 @@ export type Row =
   | { table: "subagent"; row: Subagent }
   | { table: "approval"; row: Approval }
   | { table: "question"; row: Question }
+  | { table: "note"; row: Note }
   | { table: "usage"; row: Usage }
   | { table: "layout"; row: Layout }
   | { table: "artefact"; row: Artefact }
@@ -647,8 +657,11 @@ export type Turn = {
   extra: { [key in string]: JsonValue };
 };
 
-/** `late` is a turn the agent started with no prompt open. `answer` is one whose prompt is the answer to a question. */
-export type TurnKind = "prompt" | "late" | "answer";
+/**
+ * `late` is a turn the agent started with no prompt open. `answer` is one whose prompt is the answer to a question.
+ * `note` is one that writes a note on the chat.
+ */
+export type TurnKind = "prompt" | "late" | "answer" | "note";
 
 export type TurnStatus = "running" | "ended" | "cancelled" | "cut_short" | "failed";
 
@@ -811,6 +824,19 @@ export type Question = {
   answer: JsonValue | null;
   change: number;
   extra: { [key in string]: JsonValue };
+};
+
+/** What a chat's agent wrote when it was asked for a note. */
+export type Note = {
+  id: string;
+  chat_id: string;
+  /** The project of the chat. Null for a chat in a folder outside any repo. */
+  project_id: string | null;
+  agent: Agent;
+  /** The whole reply, with secrets hidden. */
+  raw: string;
+  written_at: number;
+  change: number;
 };
 
 export type Usage = {

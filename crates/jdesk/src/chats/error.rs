@@ -32,6 +32,8 @@ pub enum ChatError {
     Working,
     #[error("the chat is archived. Restore it, then try again")]
     Archived,
+    #[error("there is no such note")]
+    UnknownNote,
     #[error("the prompt has no text and no attachment")]
     EmptyPrompt,
     #[error("the ID of a prompt must be a UUID in lower case")]

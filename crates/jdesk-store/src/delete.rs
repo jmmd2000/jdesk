@@ -16,7 +16,7 @@ const OF_TURNS: &str =
                         WHERE segment.chat_id = ?1)";
 
 /// The tables that hold rows of a chat, with what picks the rows. A row goes before the ones it points at.
-const CHAT_TABLES: [(&str, &str); 12] = [
+const CHAT_TABLES: [(&str, &str); 13] = [
     (
         "artefact_version",
         "artefact_id IN (SELECT id FROM artefact WHERE chat_id = ?1)",
@@ -29,6 +29,7 @@ const CHAT_TABLES: [(&str, &str); 12] = [
     ("tool_call", OF_CHAT),
     ("subagent", OF_CHAT),
     ("queued_prompt", OF_CHAT),
+    ("note", OF_CHAT),
     ("turn", OF_SEGMENTS),
     ("segment", OF_CHAT),
     ("chat", "id = ?1"),
@@ -154,7 +155,7 @@ mod tests {
     use super::*;
     use crate::tables::TABLES;
     use crate::testing::{
-        approval, chat, folder, message, patch, queued_prompt, segment, tool_call, turn,
+        approval, chat, folder, message, note, patch, queued_prompt, segment, tool_call, turn,
     };
 
     /// The rows left in every table that a chat can have rows in.
@@ -195,6 +196,7 @@ mod tests {
                 &own("question"),
                 json!({ "chat_id": id, "turn_id": turn_id, "position": 4, "request_id": 1, "options": {}, "asked_at": 1 }),
             ),
+            note(&own("note"), id),
             patch(Table::Usage, &own("usage"), json!({ "turn_id": turn_id })),
             queued_prompt(&own("waiting"), id, 1),
             patch(
@@ -230,7 +232,7 @@ mod tests {
             .collect();
         assert_eq!(gone, ["child", "one"]);
         assert!(rows_left(&database).iter().all(|(_, count)| *count == 1));
-        assert_eq!(rows_left(&database).len(), 11);
+        assert_eq!(rows_left(&database).len(), 12);
         // A client that was away hears of it too.
         let missed = reader.changes(before, 10).unwrap();
         assert_eq!((missed.gone, missed.change), (written.gone, before + 1));

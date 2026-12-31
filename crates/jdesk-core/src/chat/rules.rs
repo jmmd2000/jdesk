@@ -83,6 +83,7 @@ impl Chat<'_> {
                 self.state.queue.push(prompt_id);
                 self.send_next_prompt();
             }
+            Event::NoteAsked { turn_id } => self.note_asked(turn_id)?,
             Event::QueueReleased => {
                 self.state.queue_held = None;
                 self.send_next_prompt();
@@ -103,6 +104,8 @@ impl Chat<'_> {
         self.state.process += 1;
         self.state.phase = Phase::Starting { since: None };
         self.state.last_tick = Some(self.now);
+        // The segment that is opened next says whether something goes before the first prompt.
+        self.state.handover = None;
         self.write(None, vec![Change::LastError(None)]);
         self.effects.push(Effect::StartAgent {
             process: self.state.process,
@@ -114,6 +117,7 @@ impl Chat<'_> {
     fn agent_ready(&mut self) {
         if matches!(self.state.phase, Phase::Starting { .. }) {
             self.state.phase = Phase::Idle;
+            self.start_note();
             self.send_next_prompt();
         }
     }
@@ -176,6 +180,7 @@ impl Chat<'_> {
         self.state.tools_left_running.clear();
         self.state.subagents.clear();
         self.state.subagents_running.clear();
+        self.state.note = None;
         self.state.scope_busy = false;
         self.state.last_tick = None;
         self.state.phase = Phase::Asleep;
@@ -207,6 +212,26 @@ impl Chat<'_> {
         Ok(())
     }
 
+    fn note_asked(&mut self, turn_id: String) -> Result<(), Refused> {
+        let is_free = matches!(self.state.phase, Phase::Starting { .. } | Phase::Idle);
+        if !is_free || self.state.note.is_some() || !self.state.open_requests.is_empty() {
+            return Err(Refused::NotIdle);
+        }
+        self.state.note = Some(turn_id);
+        self.start_note();
+        Ok(())
+    }
+
+    /// Opens the turn that writes a note, if one is asked for and the agent is ready.
+    fn start_note(&mut self) {
+        if self.state.phase != Phase::Idle {
+            return;
+        }
+        if let Some(turn_id) = self.state.note.take() {
+            self.send_prompt(turn_id, TurnKind::Note);
+        }
+    }
+
     /// Sends the first waiting prompt, if the chat is free to. One that the user typed takes the place of an answer to
     /// what stands.
     fn send_next_prompt(&mut self) {
@@ -227,6 +252,10 @@ impl Chat<'_> {
             self.write(None, changes);
             TurnKind::Prompt
         };
+        self.send_prompt(prompt_id, kind);
+    }
+
+    fn send_prompt(&mut self, prompt_id: String, kind: TurnKind) {
         let handover = self.state.handover.take();
         if let Some(text) = &handover {
             self.write(None, vec![Change::Handover(text.clone())]);
@@ -257,6 +286,7 @@ impl Chat<'_> {
     /// Ends the open turn, then sends the next prompt if the turn ended well.
     fn close_turn(&mut self, close: TurnClose, line: Option<&LinePlace>, news: Vec<Change>) {
         let status = close.status;
+        let is_note = self.turn_kind() == Some(TurnKind::Note);
         let mut changes = news;
         changes.extend(self.cancel_open_requests());
         if status == TurnStatus::Cancelled {
@@ -264,6 +294,9 @@ impl Chat<'_> {
         }
         changes.extend(self.let_go_of_tools(status));
         changes.push(Change::TurnClosed(close));
+        if is_note && status == TurnStatus::Ended {
+            changes.push(Change::NoteWritten);
+        }
         self.write(line, changes);
         if status != TurnStatus::Cancelled {
             self.effects.push(Effect::Alert(Alert::TurnEnded(status)));
@@ -397,7 +430,10 @@ impl Chat<'_> {
     }
 
     fn prompt_ended(&mut self, line: LinePlace, end: PromptEnd) {
-        if !matches!(self.turn_kind(), Some(TurnKind::Prompt | TurnKind::Answer)) {
+        if !matches!(
+            self.turn_kind(),
+            Some(TurnKind::Prompt | TurnKind::Answer | TurnKind::Note)
+        ) {
             return;
         }
         // Some agents stop with `cancelled` when the user refuses a tool call.

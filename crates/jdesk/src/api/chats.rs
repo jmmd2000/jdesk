@@ -5,7 +5,7 @@ use jdesk_core::api::{
     ChatDeleteParams, ChatPromptParams, ChatReleaseQueueParams, ChatRemovePromptParams,
     ChatSeenParams, ChatSetOptionParams, ChatStartParams, ChatStartReply, Done, ErrorCode,
     FolderFilesParams, FolderFilesReply, FolderInspectParams, FolderTrustParams, Method,
-    QuestionAnswer, QuestionAnswerParams, RequestMessage,
+    NoteWriteParams, QuestionAnswer, QuestionAnswerParams, RequestMessage,
 };
 use jdesk_core::change::Answer;
 use jdesk_core::chat::Refused;
@@ -109,6 +109,10 @@ pub async fn call(api: &Api, request: &RequestMessage) -> Result<Value, ApiError
             };
             chats.answer(Table::Question, params.id, answer).await
         }
+        NoteWriteParams::NAME => {
+            let NoteWriteParams { chat_id } = params(request)?;
+            chats.write_note(&chat_id).await
+        }
         other => return Err(unknown_method(other)),
     };
     done.map_err(|error| refusal(api, &error))?;
@@ -128,7 +132,8 @@ fn refusal(api: &Api, error: &ChatError) -> ApiError {
         ChatError::LowMemory => ErrorCode::LowMemory,
         ChatError::ContentMissing(_) => ErrorCode::ContentMissing,
         ChatError::OptionRefused { .. } => ErrorCode::OptionRefused,
-        ChatError::EmptyPrompt
+        ChatError::UnknownNote
+        | ChatError::EmptyPrompt
         | ChatError::BadPromptID
         | ChatError::PromptIDTaken
         | ChatError::TooManyAttachments(_)

@@ -85,14 +85,14 @@ test("a panel that is moved is there after a reload and in another window", asyn
   const otherProblems = watchProblems(other);
   await other.goto("/desk");
   await page.goto("/desk");
-  await expect(panelsIn(page, "Right dock")).toHaveText(["Usage", "Changes", "Artefacts"]);
+  await expect(panelsIn(page, "Right dock")).toHaveText(["Usage", "Changes", "Artefacts", "Note"]);
   await page.getByRole("button", { name: "Move Usage" }).click();
   await page.getByRole("menuitem", { name: "Move to bottom dock" }).click();
   await expect(panelsIn(page, "Bottom dock")).toHaveText(["Usage"]);
   await expect(panelsIn(other, "Bottom dock")).toHaveText(["Usage"]);
   await page.reload();
   await expect(panelsIn(page, "Bottom dock")).toHaveText(["Usage"]);
-  await expect(panelsIn(page, "Right dock")).toHaveText(["Changes", "Artefacts"]);
+  await expect(panelsIn(page, "Right dock")).toHaveText(["Changes", "Artefacts", "Note"]);
   expect(otherProblems).toEqual([]);
 });
 
@@ -129,9 +129,9 @@ test("the parts that the helper doesn't have are hidden, and their addresses say
   await startChat(page, folder, "Count the jars.");
   await expectIdle(page);
   await expect(page.getByRole("button", { name: "Refresh chats from outside jdesk" })).toHaveCount(0);
-  await expect(panelsIn(page, "Right dock")).toHaveText(["Usage", "Changes", "Artefacts"]);
+  await expect(panelsIn(page, "Right dock")).toHaveText(["Usage", "Changes", "Artefacts", "Note"]);
   await page.getByRole("button", { name: "Panels", exact: true }).click();
-  await expect(page.getByRole("menuitemcheckbox")).toHaveText(["Chats", "Usage", "Changes", "Artefacts"]);
+  await expect(page.getByRole("menuitemcheckbox")).toHaveText(["Chats", "Usage", "Changes", "Artefacts", "Note"]);
   await page.keyboard.press("Escape");
   await page.getByRole("button", { name: /^Model: / }).click();
   await expect(page.getByRole("menu")).toContainText("Claude Code");

@@ -44,7 +44,6 @@ type MessageMisfits = {
 interface PlannedColumns {
   chat: "source" | "child";
   subagent: "recent" | "position";
-  note: "no such table";
   outside_session: "no such table";
 }
 

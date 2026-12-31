@@ -56,6 +56,8 @@ pub enum Change {
     /// The text that goes to a new session before its first prompt. The turn that sends it opens next.
     Handover(String),
     TurnOpened(TurnKind),
+    /// The turn's reply is a note on the chat. The turn has ended by now.
+    NoteWritten,
     TurnClosed(TurnClose),
     TurnStalled(bool),
     TurnSlept,
@@ -306,6 +308,10 @@ pub enum RecordWrite {
     },
     FinishMessage {
         message_id: String,
+    },
+    /// Keeps the last reply of a turn as a note on its chat.
+    SaveNote {
+        turn_id: String,
     },
     ToolInput {
         id: String,

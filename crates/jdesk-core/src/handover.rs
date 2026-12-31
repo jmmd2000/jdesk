@@ -86,7 +86,7 @@ mod tests {
             said(Role::Agent, " "),
         ];
         let text = handover_text(&messages).unwrap();
-        let talk = "User:\nHow many plants?\n\nAgent:\nTwelve. NOTES_TOKEN=[hidden] is set.";
+        let talk = "User:\nHow many plants?\n\nAgent:\nTwelve. NOTES_TOKEN=[secret hidden] is set.";
         assert_eq!(text, format!("{START}\n\n{talk}\n\n{END}"));
         assert_eq!(handover_text(&[]), None);
         assert_eq!(handover_text(&messages[2..]), None);

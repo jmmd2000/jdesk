@@ -96,3 +96,13 @@ pub fn queued_prompt(id: &str, chat_id: &str, position: i64) -> Patch {
     });
     patch(Table::QueuedPrompt, id, fields)
 }
+
+pub fn note(id: &str, chat_id: &str) -> Patch {
+    let fields = json!({
+        "chat_id": chat_id,
+        "agent": "claude",
+        "raw": "## Done\nThe list.",
+        "written_at": 1,
+    });
+    patch(Table::Note, id, fields)
+}

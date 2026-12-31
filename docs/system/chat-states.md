@@ -64,7 +64,7 @@ When the task itself panics, the supervisor does the clean-up. It ends the chat'
 
 ## Prompts and turns
 
-A turn is one of three kinds. A `prompt` turn starts when a prompt is sent. An `answer` turn starts when the answer to a [question that stands](#requests) is sent. A `late` turn starts when the agent works by itself, as when a background command it waited for has finished.
+A turn is one of four kinds. A `prompt` turn starts when a prompt is sent. An `answer` turn starts when the answer to a [question that stands](#requests) is sent. A `late` turn starts when the agent works by itself, as when a background command it waited for has finished. A `note` turn starts when the user asks for a [note](#notes).
 
 - A prompt goes to the end of the queue. The first one is sent when the chat is idle and the queue is not held. Its message is saved before it goes to the agent.
 - A turn that does not end well holds the queue, and so does an agent that stops. The prompts then wait until the user releases them. Prompts left in the queue by an earlier run of the helper wait too.
@@ -88,6 +88,16 @@ A turn is one of three kinds. A `prompt` turn starts when a prompt is sent. An `
 An agent may stop with `cancelled` when the user refuses a tool call. The turn's row keeps the reason.
 
 A turn with an open request does not end by silence. A prompt turn ends only with the reply to its prompt, and the agent's mark ends only a late turn. An agent may send its mark at the end of every turn, just before the reply.
+
+## Notes
+
+A note is what the chat's agent answers to a fixed prompt, `NOTE_PROMPT` in `crates/jdesk-core/src/note.rs`. The prompt asks for the headings Done, Decided and Left.
+
+- A chat that works or waits for an answer writes no note. One that sleeps is woken for it.
+- The turn goes before the prompts that wait. They stay held when they were held.
+- When the turn has `ended`, its last reply becomes the note. Any other end leaves none, and so does an agent that does not start.
+
+A new chat can start with a note, from any chat of the project. It goes to the agent in front of the first prompt, and has a message with the role `handover`. `segment.handover_text` keeps it until then.
 
 ## Requests
 

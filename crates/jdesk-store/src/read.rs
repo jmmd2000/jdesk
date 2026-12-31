@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use jdesk_core::api::{ChangesSinceReply, ChatHistoryReply, ChatRowsReply, ChatsListReply};
 use jdesk_core::handover::Said;
-use jdesk_core::record::{Agent, Chat, Layout, QueuedPrompt, Role, Row, Segment, Table};
+use jdesk_core::record::{Agent, Chat, Layout, Note, QueuedPrompt, Role, Row, Segment, Table};
 use jdesk_core::recorder::NextPositions;
 use rusqlite::{Connection, OpenFlags, OptionalExtension};
 use serde_json::Value;
@@ -265,6 +265,14 @@ impl Reader {
         }))
     }
 
+    pub fn note(&mut self, id: &str) -> Result<Option<Note>, StoreError> {
+        let row = read_rows(&self.connection, Table::Note, "WHERE id = ?1", [id])?.pop();
+        Ok(match row {
+            Some(Row::Note(note)) => Some(note),
+            _ => None,
+        })
+    }
+
     /// The saved layout of the panels. `None` until there is one.
     pub fn layout(&self) -> Result<Option<Layout>, StoreError> {
         let row = read_rows(&self.connection, Table::Layout, "", [])?.pop();
@@ -505,7 +513,7 @@ fn union_of(tables: &[Table], query: impl Fn(&str) -> String) -> String {
 }
 
 /// The rows a chat's state is read from: its newest segment, its newest turn with that turn's segment,
-/// and its open approvals and questions.
+/// its newest note, and its open approvals and questions.
 fn state_of_chat(connection: &Connection, chat_id: &str) -> Result<Vec<Row>, StoreError> {
     let turn = read_rows(
         connection,
@@ -526,6 +534,12 @@ fn state_of_chat(connection: &Connection, chat_id: &str) -> Result<Vec<Row>, Sto
         (chat_id, segment_of_turn),
     )?;
     rows.extend(turn);
+    rows.extend(read_rows(
+        connection,
+        Table::Note,
+        "WHERE chat_id = ?1 ORDER BY change DESC LIMIT 1",
+        [chat_id],
+    )?);
     for table in [Table::Approval, Table::Question] {
         rows.extend(read_rows(
             connection,
@@ -590,7 +604,7 @@ mod tests {
     use super::*;
     use crate::Database;
     use crate::testing::{
-        approval, chat, folder, message, patch, queued_prompt, segment, tool_call, turn,
+        approval, chat, folder, message, note, patch, queued_prompt, segment, tool_call, turn,
     };
 
     fn id(row: &Row) -> &str {
@@ -604,6 +618,7 @@ mod tests {
             Row::Subagent(row) => &row.id,
             Row::Approval(row) => &row.id,
             Row::Question(row) => &row.id,
+            Row::Note(row) => &row.id,
             Row::Usage(row) => &row.id,
             Row::Layout(row) => &row.id,
             Row::Artefact(row) => &row.id,
@@ -665,16 +680,26 @@ mod tests {
             ),
             approval("one-open", "one", "one-second", 3),
             queued_prompt("one-waiting", "one", 1),
+            note("one-note-old", "one"),
+            note("one-note", "one"),
         ]);
 
         let page = reader.chats(None, 10, None).unwrap();
 
         assert_eq!(
             ids(&page.rows),
-            ["two", "one", "one-old", "one-new", "one-second", "one-open"]
+            [
+                "two",
+                "one",
+                "one-old",
+                "one-new",
+                "one-second",
+                "one-note",
+                "one-open"
+            ]
         );
         assert_eq!(page.next, None);
-        assert_eq!(page.change, 11);
+        assert_eq!(page.change, 13);
     }
 
     #[test]

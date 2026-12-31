@@ -10,6 +10,7 @@ use jdesk_core::api::Stream;
 use jdesk_core::attachment::{Attachment, image_type};
 use jdesk_core::change::{Image, RecordWrite, WholeDiff};
 use jdesk_core::record::{FileDiff, HoldReason, Patch, Row, Table};
+use jdesk_core::secrets::hide_secrets;
 use rusqlite::OptionalExtension;
 use serde_json::{Map, Value, json};
 
@@ -84,6 +85,13 @@ impl RecordWriter {
                 RecordWrite::FinishMessage { message_id } => {
                     let patch = self.finish_message(database, message_id, at)?;
                     pending.patches.push(patch);
+                }
+                RecordWrite::SaveNote { turn_id } => {
+                    // The reply is among the writes before this one.
+                    applied.extend(pending.save(database)?.into_iter().map(Applied::Written));
+                    pending
+                        .patches
+                        .extend(note_of_turn(database, &turn_id, at)?);
                 }
                 RecordWrite::ToolInput { id, text } => {
                     let fields = self.preview_and_hash(database, "input", &text, at)?;
@@ -374,6 +382,36 @@ impl RecordWriter {
         }
         Ok(patches)
     }
+}
+
+/// The turn's last reply as a note on its chat, with secrets hidden. `None` when the agent said nothing.
+fn note_of_turn(database: &Database, turn_id: &str, at: i64) -> Result<Option<Patch>, StoreError> {
+    let note = database
+        .connection
+        .prepare_cached(
+            "SELECT message.text, message.chat_id, chat.project_id, segment.agent FROM message
+             JOIN turn ON turn.id = message.turn_id
+             JOIN segment ON segment.id = turn.segment_id
+             JOIN chat ON chat.id = message.chat_id
+             WHERE turn.id = ?1 AND message.role = 'agent' AND message.subagent_id IS NULL
+               AND trim(message.text) != ''
+             ORDER BY message.position DESC LIMIT 1",
+        )?
+        .query_row([turn_id], |row| {
+            let text: String = row.get("text")?;
+            Ok(json!({
+                "chat_id": row.get::<_, String>("chat_id")?,
+                "project_id": row.get::<_, Option<String>>("project_id")?,
+                "agent": row.get::<_, String>("agent")?,
+                "raw": hide_secrets(text.trim()),
+                "written_at": at,
+            }))
+        })
+        .optional()?;
+    Ok(match note {
+        Some(Value::Object(fields)) => Some(patch(Table::Note, format!("{turn_id}-note"), fields)),
+        _ => None,
+    })
 }
 
 /// The patches that make each chat's row say that its agent has stopped. A question that stands still waits.
