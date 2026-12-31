@@ -51,10 +51,12 @@ case "$1" in
 esac
 "#;
 
-/// Answers the question about the profile folder, and the one about disks from the file `disks`. Registering the task runs `jdesk hold`, as the task would.
+/// Answers the question about the profile folder, and the one about disks from the file `disks`.
+/// The task's log is in use until the session file is gone. Registering the task runs `jdesk hold`, as the task would.
 const POWERSHELL: &str = r#"
 case "$*" in
   *UserProfile*) printf '%s\n' 'C:\Users\Some One' ;;
+  *remove-task-files.ps1*) if [ -f "$XDG_RUNTIME_DIR/jdesk/windows.env" ]; then echo 'The log is in use.' >&2; exit 1; fi ;;
   *compare-disks.ps1*) if [ -f "$ROOT/disks" ]; then /usr/bin/cat "$ROOT/disks"; else exit 1; fi ;;
   *register-start-task.ps1*)
     if [ -f "$ROOT/refuse_task" ]; then echo 'Access is denied.' >&2; exit 1; fi
@@ -242,6 +244,7 @@ fn a_first_install_sets_up_both_sides_and_uninstall_reverses_it() {
 
     let calls = computer.text("calls");
     assert!(calls.contains("remove-start-task.ps1 -TaskName jdesk helper"));
+    assert!(calls.contains("remove-task-files.ps1"));
     assert!(calls.contains("systemctl --user stop jdesk.service"));
     assert!(!computer.path("linger").exists());
     assert!(!computer.path("runtime/jdesk/windows.env").exists());

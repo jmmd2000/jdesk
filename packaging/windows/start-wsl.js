@@ -48,10 +48,14 @@ function quoted(text) {
 
 var wsl = quoted("%SystemRoot%\\System32\\wsl.exe");
 var hold = wsl + " --distribution " + quoted(distribution) + " --exec " + quoted(program) + " hold";
+// cmd.exe adds what is printed, errors too, to the log. With /s it takes off only the outer quotes.
+// WSL_UTF8 makes wsl.exe print its own messages in UTF-8, not UTF-16.
+var holdWithLog = "set WSL_UTF8=1&& " + hold + " >> " + quoted(log) + " 2>&1";
+var command = quoted("%SystemRoot%\\System32\\cmd.exe") + " /d /s /c " + quoted(holdWithLog);
 
 while (true) {
   writeLog("starting " + distribution);
-  var exitCode = shell.Run(hold, HIDDEN, true);
+  var exitCode = shell.Run(command, HIDDEN, true);
   writeLog(distribution + " stopped with exit code " + exitCode + ". Starting it again in 10 seconds");
   WScript.Sleep(PAUSE_MILLISECONDS);
 }

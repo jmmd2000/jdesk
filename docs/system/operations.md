@@ -106,13 +106,15 @@ For a daily copy, name a file in the backup folder instead. Delete `replaced` on
 
 ### Stopping and starting
 
-| To do this                               | Run                                                           |
-| ---------------------------------------- | ------------------------------------------------------------- |
-| Restart the helper                       | `systemctl --user restart jdesk.service`                      |
-| Read why the helper would not start      | `journalctl --user -u jdesk.service -n 50`                    |
-| Start WSL and the helper from PowerShell | `Start-ScheduledTask -TaskName 'jdesk helper'`                |
-| Stop the task from starting WSL again    | `Stop-ScheduledTask -TaskName 'jdesk helper'`                 |
-| Read when the task started WSL           | `Get-Content "$env:LOCALAPPDATA\jdesk\start-wsl.log" -Tail 5` |
+| To do this                                             | Run                                                            |
+| ------------------------------------------------------ | -------------------------------------------------------------- |
+| Restart the helper                                     | `systemctl --user restart jdesk.service`                       |
+| Read why the helper would not start                    | `journalctl --user -u jdesk.service -n 50`                     |
+| Start WSL and the helper from PowerShell               | `Start-ScheduledTask -TaskName 'jdesk helper'`                 |
+| Stop the task from starting WSL again                  | `Stop-ScheduledTask -TaskName 'jdesk helper'`                  |
+| Read when the task started WSL, and why a start failed | `Get-Content "$env:LOCALAPPDATA\jdesk\start-wsl.log" -Tail 20` |
+
+The log holds each start and stop, and what `wsl.exe` and `jdesk hold` printed. At 1 MB the task deletes it and starts a new one.
 
 The task starts WSL again 10 seconds after `wsl --shutdown`. Stop the task first when WSL must stay down.
 

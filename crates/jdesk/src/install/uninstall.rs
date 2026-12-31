@@ -18,9 +18,11 @@ pub fn uninstall() -> Result<(), HelperError> {
     let mut record = Record::load(&places.record)?.ok_or(HelperError::NotInstalled)?;
 
     // The task goes first, because it would start the service again.
-    Scripts::write_to(places.support.join("windows"))?.remove_start_task()?;
+    let scripts = Scripts::write_to(places.support.join("windows"))?;
+    scripts.remove_start_task()?;
     // `jdesk hold` ends when this file is gone.
     files::remove_if_present(&places.session_file)?;
+    scripts.remove_task_files()?;
 
     if places.unit.exists() {
         command::run("systemctl", &["--user", "stop", SERVICE])?;

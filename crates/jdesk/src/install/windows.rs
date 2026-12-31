@@ -14,11 +14,12 @@ pub const TASK_NAME: &str = "jdesk helper";
 
 const REGISTER_START_TASK: &str = "register-start-task.ps1";
 const REMOVE_START_TASK: &str = "remove-start-task.ps1";
+const REMOVE_TASK_FILES: &str = "remove-task-files.ps1";
 const CREATE_BACKUP_FOLDER: &str = "create-backup-folder.ps1";
 const COMPARE_DISKS: &str = "compare-disks.ps1";
 
 /// Every script, built into the program so the uninstaller works without the repo.
-const SCRIPTS: [(&str, &str); 5] = [
+const SCRIPTS: [(&str, &str); 6] = [
     (
         "start-wsl.js",
         include_str!("../../../../packaging/windows/start-wsl.js"),
@@ -30,6 +31,10 @@ const SCRIPTS: [(&str, &str); 5] = [
     (
         REMOVE_START_TASK,
         include_str!("../../../../packaging/windows/remove-start-task.ps1"),
+    ),
+    (
+        REMOVE_TASK_FILES,
+        include_str!("../../../../packaging/windows/remove-task-files.ps1"),
     ),
     (
         CREATE_BACKUP_FOLDER,
@@ -77,6 +82,12 @@ impl Scripts {
 
     pub fn remove_start_task(&self) -> Result<(), HelperError> {
         self.run(REMOVE_START_TASK, &["-TaskName", TASK_NAME])?;
+        Ok(())
+    }
+
+    /// Deletes the task's script and log. The log is in use until `jdesk hold` has ended.
+    pub fn remove_task_files(&self) -> Result<(), HelperError> {
+        self.run(REMOVE_TASK_FILES, &[])?;
         Ok(())
     }
 
