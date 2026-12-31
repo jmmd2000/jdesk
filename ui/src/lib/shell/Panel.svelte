@@ -114,13 +114,10 @@
   }
 
   h2 {
-    min-width: 0;
     margin-right: 6px;
     font-size: 14px;
     font-weight: 600;
     letter-spacing: -0.012em;
-    overflow: hidden;
-    text-overflow: ellipsis;
     white-space: nowrap;
   }
 
