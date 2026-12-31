@@ -35,7 +35,7 @@ It works with the helper, and shows only what that helper has. See [Parts the he
 | `lib/desk`         | The Desk                                                                                                                                                                                                                                                                                     |                            |
 | `lib/outside`      | What a chat from outside jdesk shows beside its thread, and the screen that opens one                                                                                                                                                                                                        |                            |
 | `lib/archive`      | The archive, a chat's menu and the question before a chat is deleted                                                                                                                                                                                                                         |                            |
-| `lib/search`       | What Find and the search page show                                                                                                                                                                                                                                                           |                            |
+| `lib/search`       | The search page                                                                                                                                                                                                                                                                              |                            |
 | `lib/setUp`        | The set-up check                                                                                                                                                                                                                                                                             |                            |
 | `lib/styles`       | Colours, sizes and base styles                                                                                                                                                                                                                                                               |                            |
 | `lib/settings`     | The Settings page, and the draft of an MCP server                                                                                                                                                                                                                                            |
@@ -75,7 +75,7 @@ The reply to `hello` names every method that the helper answers. `lib/data/featu
 | Summaries | `summary.write`        | No Summary panel                                                 |
 | Images    | `servers.setImage`     | A server has its mark, and Settings has no "Choose image"        |
 | Outside   | `outside.refresh`      | No refresh button                                                |
-| Search    | `search.find`          | Find looks in the titles only, and `/search` is not available    |
+| Search    | `search.find`          | The search page finds chats and artefacts, and no messages       |
 | Set-up    | `setup.get`            | No link                                                          |
 | Subagents | `chat.subagents`       | No Subagents panel. The lanes in the thread come with the thread |
 
@@ -194,17 +194,27 @@ A chat's menu in the top bar archives, restores or deletes it. A chat that works
 
 ## Search
 
-Find is in the left dock, and Ctrl K leads to it. While it holds text, the results take the place of the links and panels under it.
+`/search` has one field, a bar with the kinds and the filters, and the results. "Search" in the left dock opens it, and so does Ctrl K, which goes to the field when the page is open already.
 
-- Chats and sessions whose title matches are first. The interface filters them.
-- `search.find` brings the messages that match, by chat, with the first three of each chat and how many there are. Archived chats are searched too.
+| Kind      | Found by                  | Where                                                     |
+| --------- | ------------------------- | --------------------------------------------------------- |
+| Chats     | The title                 | The interface, in the chats and sessions of the chat list |
+| Messages  | The text                  | The helper, with `search.find`                            |
+| Artefacts | The name, with its folder | The interface, in the rows of the gallery                 |
+
+- "All" has up to 4 chats, 3 artefacts and 20 messages. "Show all" goes to one kind, which has 30 rows and "Show more". That asks `search.find` again with a higher limit.
+- With nothing typed, "All" has the 14 most recent chats, "Chats" and "Artefacts" have them all, and "Messages" has the last message of each chat.
+- A chat has one row under "Messages": the message that fits best, and how many match.
+- The filters are the project, the agent and the time. An agent of a chat or an artefact is any that the chat used. The time of a chat is its last activity, and that of an artefact its newest version.
+- An archived chat is not found by its title. Its messages, which say "Archived", and its artefacts are found.
+- The counts come once every kind has an answer. The last answer stays while the next one is on its way.
 - A snippet comes in pieces, with the matching ones marked. Each piece is drawn as text.
-- A result leads to `/chat/[id]?message=<id>&position=<number>`. The chat loads older pages until that position is in, then scrolls to the message and marks it.
-- `findLanding` finds the message in the thread. A subagent's message opens its lane. A message that is not drawn, such as what a turn of the kind `summary` was asked, leads to the nearest one before it.
-- The arrow keys move between the field and the results.
-- Enter in Find, or "Open in search" over the results, opens `/search` with the same text.
 
-`/search` has a large field, the same results, and filters for the project and the agent. The text and the filters are in the address, so a link or the way back brings them. The helper filters the messages. The interface filters the titles, and an agent there is any that the chat used.
+The field is a combobox and each group of results is a listbox. Focus stays in the field. The up and down keys move the chosen row, which `aria-activedescendant` names, Enter opens it and Escape clears the field. When the messages for the text are still on their way, Enter waits for them.
+
+The text, the kind and the filters are in the address, so a link or the way back brings them.
+
+A message leads to `/chat/[id]?message=<id>&position=<number>`. The chat loads older pages until that position is in, then scrolls to the message and marks it. `findLanding` finds the message in the thread. A subagent's message opens its lane. A message that is not drawn, such as what a turn of the kind `summary` was asked, leads to the nearest one before it.
 
 ## Set-up check
 

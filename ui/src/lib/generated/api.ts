@@ -196,31 +196,33 @@ export type ChangesSinceReply = {
 
 /**
  * Looks for messages of the user and of the agents that have every word of a text. The last word may be the start of a
- * longer one.
+ * longer one. An empty text gives the last message of each chat.
  */
 export type SearchFindParams = {
   text: string;
-  /** How many chats to give, from 1 to 200. 50 when left out. */
+  /** How many chats to give, from 1 to 10,000. 50 when left out. */
   limit?: number | null;
   /** Only the chats of this project. */
   project_id?: string | null;
   /** Only what was said in this agent's part of a chat. */
   agent?: Agent | null;
+  /** Only the messages of the turns that started at this time or later. */
+  since?: number | null;
 };
 
 export type SearchFindReply = {
-  /** The chats with a match, the latest activity first. Those that are archived are in it too. */
+  /** The chats with a match, the newest hit first. Those that are archived are in it too. */
   results: Array<SearchResult>;
-  /** True when more chats match. */
-  more: boolean;
+  /** How many chats match, with those that the limit leaves out. */
+  total: number;
 };
 
 export type SearchResult = {
   chat_id: string;
   /** How many of the chat's messages match. */
   count: number;
-  /** The newest of them, three at most. */
-  hits: Array<SearchHit>;
+  /** The one that fits the text best. */
+  hit: SearchHit;
 };
 
 /** A message that matches. */
@@ -235,7 +237,7 @@ export type SearchHit = {
   subagent_id: string | null;
   /** When the message's turn started. */
   at: number;
-  /** The words around the first matches, with secrets hidden. */
+  /** The words around the first matches, or the start of the message when the text is empty. Secrets are hidden. */
   snippet: Array<SnippetPiece>;
 };
 

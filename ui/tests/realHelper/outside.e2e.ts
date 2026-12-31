@@ -56,7 +56,7 @@ test("a chat from a terminal grows on screen, goes on in its own session once th
   await expect(page.locator(".prompt")).toHaveText(["How deep is the lake?", "In winter too?", "And at the reeds?", "And at the reeds?"]);
   await expectIdle(page);
 
-  await page.getByRole("searchbox", { name: "Find" }).fill("ten metres");
+  await page.goto("/search?text=ten+metres");
   await expect(page.locator("mark").first()).toHaveText(/ten/i);
 });
 

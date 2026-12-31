@@ -485,12 +485,12 @@ impl Method for ChangesSinceParams {
 }
 
 /// Looks for messages of the user and of the agents that have every word of a text. The last word may be the start of a
-/// longer one.
+/// longer one. An empty text gives the last message of each chat.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(deny_unknown_fields)]
 pub struct SearchFindParams {
     pub text: String,
-    /// How many chats to give, from 1 to 200. 50 when left out.
+    /// How many chats to give, from 1 to 10,000. 50 when left out.
     #[ts(optional = nullable)]
     pub limit: Option<u32>,
     /// Only the chats of this project.
@@ -499,14 +499,17 @@ pub struct SearchFindParams {
     /// Only what was said in this agent's part of a chat.
     #[ts(optional = nullable)]
     pub agent: Option<Agent>,
+    /// Only the messages of the turns that started at this time or later.
+    #[ts(optional = nullable)]
+    pub since: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 pub struct SearchFindReply {
-    /// The chats with a match, the latest activity first. Those that are archived are in it too.
+    /// The chats with a match, the newest hit first. Those that are archived are in it too.
     pub results: Vec<SearchResult>,
-    /// True when more chats match.
-    pub more: bool,
+    /// How many chats match, with those that the limit leaves out.
+    pub total: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
@@ -514,8 +517,8 @@ pub struct SearchResult {
     pub chat_id: String,
     /// How many of the chat's messages match.
     pub count: i64,
-    /// The newest of them, three at most.
-    pub hits: Vec<SearchHit>,
+    /// The one that fits the text best.
+    pub hit: SearchHit,
 }
 
 /// A message that matches.
@@ -531,7 +534,7 @@ pub struct SearchHit {
     pub subagent_id: Option<String>,
     /// When the message's turn started.
     pub at: i64,
-    /// The words around the first matches, with secrets hidden.
+    /// The words around the first matches, or the start of the message when the text is empty. Secrets are hidden.
     pub snippet: Vec<SnippetPiece>,
 }
 

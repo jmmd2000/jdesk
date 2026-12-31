@@ -1,157 +1,201 @@
 <script lang="ts">
+  import { tick } from "svelte";
   import { replaceState } from "$app/navigation";
   import { resolve } from "$app/paths";
   import { page } from "$app/state";
-  import { agentNames } from "$lib/chats/labels";
   import Icon from "$lib/components/Icon.svelte";
-  import type { MenuItem } from "$lib/components/Menu.svelte";
-  import Picker from "$lib/components/Picker.svelte";
   import { helper } from "$lib/helper.svelte";
-  import type { Agent } from "$lib/messages/rows";
-  import EmptyMain from "$lib/shell/EmptyMain.svelte";
   import TopBar from "$lib/shell/TopBar.svelte";
+  import SearchBar from "./SearchBar.svelte";
   import SearchResults from "./SearchResults.svelte";
-  import { readSearch, searchQuery, type SearchFilters } from "./filters";
+  import { readSearch, searchQuery, type WantedSearch } from "./filters";
   import { Search } from "./search.svelte";
+
+  /** A search starts this long after the last letter. */
+  const typingDelay = 150;
 
   const search = new Search();
   let field: HTMLInputElement;
-
-  const projects = $derived(helper.rows.listProjects().toSorted((first, second) => first.name.localeCompare(second.name)));
-  const projectName = $derived(helper.rows.findProject(search.filters.projectID)?.name ?? "All projects");
-  const agentName = $derived(search.filters.agent ? agentNames[search.filters.agent] : "All agents");
+  let scroller: HTMLElement;
+  /** Enter was pressed before the messages for the text were there. */
+  let opensWhenSettled = $state(false);
 
   // A link to the page, and the way back to it, bring the search with them.
   $effect.pre(() => {
     // After the way back, `page.url` is still the address from before `replaceState`.
     void page.url;
-    const { text, filters } = readSearch(new URLSearchParams(location.search));
-    search.text = text;
-    search.filters = filters;
+    search.change(readSearch(new URLSearchParams(location.search)));
+  });
+
+  $effect(() => helper.openGallery());
+
+  $effect(() => {
+    if (helper.readyConnection === 0 || !search.needsMessages) return;
+    const { wantedText, filters, rowLimit } = search;
+    const timer = setTimeout(() => void search.findMessages(wantedText, filters, rowLimit), typingDelay);
+    return () => clearTimeout(timer);
+  });
+
+  $effect(() => {
+    if (!opensWhenSettled || !search.isChosenSettled) return;
+    opensWhenSettled = false;
+    findChosen()?.click();
   });
 
   /** The address follows what is typed, without a step in the history for each letter. */
-  function keepInAddress(): void {
+  function change(wanted: Partial<WantedSearch>): void {
+    search.change(wanted);
+    opensWhenSettled = false;
+    scroller.scrollTop = 0;
     // eslint-disable-next-line svelte/no-navigation-without-resolve -- only the query is added to the resolved path
-    replaceState(`${resolve("/search")}${searchQuery(search.text, search.filters)}`, {});
-  }
-
-  function filter(change: Partial<SearchFilters>): void {
-    search.filters = { ...search.filters, ...change };
-    keepInAddress();
+    replaceState(`${resolve("/search")}${searchQuery(search)}`, {});
   }
 
   function clear(): void {
-    search.text = "";
-    keepInAddress();
+    change({ text: "" });
     field.focus();
   }
 
-  const projectItems: MenuItem[] = $derived([
-    { type: "choice", label: "All projects", isChosen: search.filters.projectID === null, choose: () => filter({ projectID: null }) },
-    ...projects.map((project): MenuItem => ({ type: "choice", label: project.name, isChosen: project.id === search.filters.projectID, choose: () => filter({ projectID: project.id }) })),
-  ]);
+  async function moveChosen(step: 1 | -1): Promise<void> {
+    search.moveChosen(step);
+    opensWhenSettled = false;
+    await tick();
+    findChosen()?.scrollIntoView({ block: "nearest" });
+  }
 
-  const agentItems: MenuItem[] = $derived([
-    { type: "choice", label: "All agents", isChosen: search.filters.agent === null, choose: () => filter({ agent: null }) },
-    ...(Object.keys(agentNames) as Agent[]).map((agent): MenuItem => ({ type: "choice", label: agentNames[agent], agent, isChosen: agent === search.filters.agent, choose: () => filter({ agent }) })),
-  ]);
+  function findChosen(): HTMLElement | null {
+    return search.chosen ? document.getElementById(search.chosen.id) : null;
+  }
+
+  function handleFieldKey(event: KeyboardEvent): void {
+    // These keys also choose and end a word that is put together from several keys, as in Japanese.
+    if (event.isComposing) return;
+    if (event.key === "ArrowDown") void moveChosen(1);
+    else if (event.key === "ArrowUp") void moveChosen(-1);
+    else if (event.key === "Escape") clear();
+    else if (event.key === "Enter") opensWhenSettled = true;
+    else return;
+    event.preventDefault();
+  }
+
+  /** The left dock opens the page with the same keys. */
+  function handleKey(event: KeyboardEvent): void {
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") field.select();
+  }
 </script>
 
+<svelte:window onkeydown={handleKey} />
+
 <TopBar title="Search" />
-<EmptyMain>
-  <div class="board">
-    <label>
-      <Icon name="search" />
-      <!-- The page is opened to type here, or to go on typing. -->
-      <!-- svelte-ignore a11y_autofocus -->
-      <input type="search" aria-label="Search" autofocus bind:this={field} bind:value={search.text} oninput={keepInAddress} />
-      {#if search.text !== ""}<button type="button" aria-label="Clear" onclick={clear}><Icon name="close" /></button>{/if}
-    </label>
-    <div class="filters">
-      <Picker label="Project: {projectName}" menuLabel="Project" items={projectItems}>{projectName}</Picker>
-      <Picker label="Agent: {agentName}" menuLabel="Agent" items={agentItems}>{agentName}</Picker>
+<div class="scroller" bind:this={scroller}>
+  <div class="page">
+    <div class="top">
+      <label>
+        <Icon name="search" />
+        <!-- The page is opened to type here, or to go on typing. -->
+        <!-- svelte-ignore a11y_autofocus -->
+        <input
+          type="text"
+          role="combobox"
+          aria-label="Search"
+          aria-autocomplete="list"
+          aria-expanded={search.hasRows}
+          aria-controls="search-results"
+          aria-activedescendant={search.chosen?.id}
+          autocomplete="off"
+          spellcheck="false"
+          enterkeyhint="go"
+          autofocus
+          bind:this={field}
+          bind:value={() => search.text, text => change({ text })}
+          onkeydown={handleFieldKey}
+        />
+        {#if search.text !== ""}<button type="button" onclick={clear}>Clear</button>{/if}
+      </label>
+      <SearchBar {search} {change} />
     </div>
-    {#if search.text.trim() !== ""}<div class="results"><SearchResults {search} /></div>{/if}
+    <SearchResults
+      {search}
+      showKind={kind => {
+        change({ kind });
+        field.focus();
+      }}
+    />
   </div>
-</EmptyMain>
+</div>
 
 <style>
-  .board {
-    width: 100%;
-    /* The content is 760 pixels wide at most. */
-    padding: 24px max(24px, 100% - 784px) 24px 24px;
-    /* The clouds show under the board and not behind its text. */
+  .scroller {
+    flex: 1;
+    min-height: 0;
+    overflow: hidden auto;
+    /* A chosen row is scrolled clear of the field and the bar. */
+    scroll-padding: 170px 0 24px;
+
+    @container (width < 700px) {
+      scroll-padding-top: 230px;
+    }
+  }
+
+  .page {
+    max-width: 808px;
+    margin-inline: auto;
+    padding: 0 24px 48px;
+
+    @media (width < 720px) {
+      padding-inline: 16px;
+    }
+  }
+
+  .top {
+    position: sticky;
+    z-index: 1;
+    top: 0;
+    padding-top: 24px;
+    border-bottom: 1px solid var(--border);
     background: var(--background);
 
     @media (width < 720px) {
-      padding: 16px;
+      padding-top: 16px;
     }
   }
 
   label {
-    height: 48px;
-    padding: 0 14px;
+    height: 44px;
+    padding: 0 12px;
     border: 1px solid var(--border-strong);
-    border-radius: var(--radius-large);
-    background: var(--background);
+    border-radius: var(--radius-medium);
     display: flex;
     align-items: center;
-    gap: 12px;
-    font-size: 17px;
+    gap: 10px;
+    font-size: 16px;
     color: var(--text-tertiary);
 
     &:focus-within {
-      border-color: var(--text-tertiary);
+      border-color: var(--accent);
+      box-shadow: 0 0 0 3px var(--accent-ring);
     }
   }
 
   input {
     flex: 1;
+    align-self: stretch;
     min-width: 0;
     border: 0;
     outline: 0;
     background: none;
     color: var(--text);
-
-    /* The button beside the field does this. */
-    &::-webkit-search-cancel-button {
-      display: none;
-    }
   }
 
-  label button {
-    flex: none;
-    width: 28px;
-    height: 28px;
+  button {
+    align-self: stretch;
     margin-right: -6px;
-    border-radius: var(--radius-small);
-    display: grid;
-    place-items: center;
+    padding: 0 6px;
+    font-size: 13px;
+    color: var(--text-secondary);
 
     &:hover {
       color: var(--text);
     }
-
-    @media (width < 720px) {
-      width: 44px;
-      height: 44px;
-      margin-right: -14px;
-    }
-  }
-
-  /* The text of the filters and the results starts where the field does. Their hover colour goes past it. */
-  .filters {
-    margin: 8px -6px;
-    display: flex;
-    gap: 8px;
-
-    @media (width < 720px) {
-      margin: 4px -8px;
-    }
-  }
-
-  .results {
-    margin-inline: -8px;
   }
 </style>

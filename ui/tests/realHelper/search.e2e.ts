@@ -12,15 +12,20 @@ test("a word is found in a message, and the result leads to it", async ({ page, 
   await send(page, "And then?");
   await expect(page.getByText("Nothing to say of that.")).toBeVisible();
   await expectIdle(page);
-  await page.goto("/");
+  await page.goto("/search");
 
-  await page.getByRole("searchbox", { name: "Find" }).fill("quince blos");
-  const found = page.getByRole("region", { name: "Messages" }).getByRole("link");
+  const field = page.getByRole("combobox", { name: "Search" });
+  await field.fill("quince blos");
+  const found = page.getByRole("listbox", { name: "Messages" }).getByRole("option");
   await expect(found).toHaveCount(1);
   await expect(found.locator("mark")).toHaveText(["quince", "blossom"]);
   await found.click();
   await expect(page.locator("main [data-wanted]")).toContainText("The quince, because its blossom is late.");
 
-  await page.getByRole("searchbox", { name: "Find" }).fill("quince pear");
+  await page.goBack();
+  await field.fill("quince pear");
   await expect(page.getByText("No matches")).toBeVisible();
+  await field.fill("");
+  await page.getByRole("button", { name: "Messages" }).click();
+  await expect(found).toContainText("Nothing to say of that.");
 });

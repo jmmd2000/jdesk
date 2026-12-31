@@ -11,6 +11,7 @@ use std::path::PathBuf;
 use std::process::{Child, Stdio};
 use std::time::Duration;
 
+use jdesk_core::api::API_VERSION;
 use serde_json::{Value, json};
 use tungstenite::client::IntoClientRequest;
 use tungstenite::{Error, Message, WebSocket};
@@ -228,7 +229,7 @@ pub struct SignIn {
 
 impl SignIn {
     pub fn hello(&self) -> Value {
-        json!({ "api_version": 6, "page_secret": self.page_secret })
+        json!({ "api_version": API_VERSION, "page_secret": self.page_secret })
     }
 }
 

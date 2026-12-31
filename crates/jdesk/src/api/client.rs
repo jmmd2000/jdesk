@@ -79,6 +79,8 @@ const HEARTBEAT_EVERY: Duration = Duration::from_secs(5);
 /// How many requests of one client run at the same time. One more waits.
 const MOST_REQUESTS: usize = 32;
 const LARGEST_PAGE: u32 = 200;
+/// A search is asked again with a higher limit to see more of it, so it has room for every chat.
+const MOST_FOUND_CHATS: u32 = 10_000;
 pub(super) const USUAL_PAGE: u32 = 50;
 
 pub(super) struct ApiError {
@@ -346,12 +348,14 @@ async fn call(
                 limit,
                 project_id,
                 agent,
+                since,
             } = params(request)?;
-            let limit = page_size(limit, USUAL_PAGE)?;
+            let limit = checked_limit(limit, USUAL_PAGE, MOST_FOUND_CHATS)?;
             let scope = SearchScope {
                 hidden_folder: api.hidden_folder.clone(),
                 project_id,
                 agent,
+                since,
             };
             let read = api
                 .readers
@@ -498,13 +502,17 @@ pub(super) fn list_place(cursor: Option<&str>) -> Result<Option<ListPlace>, ApiE
 }
 
 pub(super) fn page_size(asked: Option<u32>, usual: u32) -> Result<u32, ApiError> {
+    checked_limit(asked, usual, LARGEST_PAGE)
+}
+
+fn checked_limit(asked: Option<u32>, usual: u32, most: u32) -> Result<u32, ApiError> {
     let limit = asked.unwrap_or(usual);
-    if (1..=LARGEST_PAGE).contains(&limit) {
+    if (1..=most).contains(&limit) {
         return Ok(limit);
     }
     Err(ApiError::new(
         ErrorCode::BadParams,
-        format!("limit is {limit}, but it must be from 1 to {LARGEST_PAGE}"),
+        format!("limit is {limit}, but it must be from 1 to {most}"),
     ))
 }
 
