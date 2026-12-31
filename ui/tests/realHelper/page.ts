@@ -47,9 +47,18 @@ export const test = base.extend<TestFixtures, { programs: void }>({
   ],
 });
 
-/** Fills in a new chat, and presses Send. */
-export async function sendFirstPrompt(page: Page, folder: string, text: string): Promise<void> {
+const agentOrder = ["Claude Code", "Codex", "Antigravity"];
+
+/** Fills in a new chat, and presses Send. The agent is the usual one, unless `agent` names another. */
+export async function sendFirstPrompt(page: Page, folder: string, text: string, agent?: string): Promise<void> {
   await page.getByRole("button", { name: "New chat" }).click();
+  if (agent !== undefined) {
+    await page.getByRole("button", { name: /^Model: SMALL/ }).click();
+    // Each agent has a model of this name, under the agent's own.
+    const models = page.getByRole("menu").getByRole("menuitemradio", { name: "SMALL" });
+    await expect(models).toHaveCount(agentOrder.length);
+    await models.nth(agentOrder.indexOf(agent)).click();
+  }
   await page.getByRole("button", { name: /^Folder/ }).click();
   await page.keyboard.type(folder);
   await page.keyboard.press("Enter");
@@ -57,8 +66,8 @@ export async function sendFirstPrompt(page: Page, folder: string, text: string):
   await page.getByRole("button", { name: "Send" }).click();
 }
 
-export async function startChat(page: Page, folder: string, text: string): Promise<void> {
-  await sendFirstPrompt(page, folder, text);
+export async function startChat(page: Page, folder: string, text: string, agent?: string): Promise<void> {
+  await sendFirstPrompt(page, folder, text, agent);
   await expect(page).toHaveURL(/\/chat\//);
   await expect(page.locator(".prompt").last()).toHaveText(text);
 }

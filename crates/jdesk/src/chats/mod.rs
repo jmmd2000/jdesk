@@ -25,6 +25,7 @@ use jdesk_core::change::{Answer, RecordWrite};
 use jdesk_core::chat::{CancelTarget, Event, Refused};
 use jdesk_core::options::{OptionKind, SessionOptions};
 use jdesk_core::record::{Agent, ChatStatus, HoldReason, Patch, Table};
+use jdesk_core::standing_question::{answer_prompt_id, answer_text};
 use jdesk_store::{ContentStore, DataFolder};
 use serde_json::{Value, json};
 use tokio::sync::{Mutex as AsyncMutex, mpsc, oneshot};
@@ -34,6 +35,7 @@ use tokio::time::MissedTickBehavior;
 use self::offers::Asked;
 use self::places::Places;
 use self::plan_check::PlanChecks;
+use self::prompt::Prompt;
 use self::task::{ChatTask, Reply, Request};
 use crate::acp::SideStart;
 use crate::clock;
@@ -481,6 +483,27 @@ impl Chats {
                 return Err(ChatError::UnknownOption(option_id.clone()));
             }
         }
+        if let (Some(message), Answer::Filled { values }) = (&request.standing_message, &answer)
+            && let Some(text) = answer_text(message, &request.options, values)
+        {
+            let prompt = Prompt {
+                id: answer_prompt_id(&id),
+                text,
+                attachments: Vec::new(),
+            };
+            let answered = |reply| Request::AnswerWithPrompt {
+                question_id: id,
+                answer,
+                prompt,
+                reply,
+            };
+            return self.ask(&request.chat_id, answered).await;
+        }
+        // A standing question whose form was sent back empty is as good as declined.
+        let answer = match request.standing_message {
+            Some(_) => Answer::Declined,
+            None => answer,
+        };
         let event = Event::RequestAnswered { row_id: id, answer };
         self.send_event(&request.chat_id, event).await
     }
@@ -648,9 +671,12 @@ async fn save_panic(services: &Services, chat_id: &str) -> Result<(), HelperErro
         .readers
         .read(move |reader| reader.resume_point(&id))
         .await?;
+    let has_question = resume
+        .as_ref()
+        .is_some_and(|resume| !resume.standing_questions.is_empty());
     let has_queue = resume.is_some_and(|resume| !resume.queue.is_empty());
     let fields = json!({
-        "state": ChatStatus::Idle,
+        "state": if has_question { ChatStatus::Question } else { ChatStatus::Idle },
         "last_error": PANIC_REASON,
         "queue_held": has_queue,
         "queue_held_reason": has_queue.then_some(HoldReason::AgentStopped),

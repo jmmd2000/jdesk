@@ -6,11 +6,12 @@ use super::{
     StartOptions, SteadyTime, Step, ToolRun, TurnState,
 };
 use crate::change::{
-    Answer, Change, NewRequest, PromptEnd, SubagentChange, ToolCallChange, TurnClose, UsageChange,
-    Write,
+    Answer, Change, NewRequest, PromptEnd, RequestKind, SubagentChange, ToolCallChange, TurnClose,
+    UsageChange, Write,
 };
 use crate::line::LinePlace;
 use crate::record::{CancelStep, HoldReason, Table, TurnKind, TurnStatus};
+use crate::standing_question::{answer_prompt_id, is_answer_prompt};
 
 const START_LIMIT: Duration = Duration::from_secs(60);
 const CANCEL_LIMIT: Duration = Duration::from_secs(10);
@@ -161,7 +162,9 @@ impl Chat<'_> {
                 error: None,
                 cancel_step: Some(step),
             };
-            self.write(None, vec![Change::TurnClosed(close)]);
+            let mut changes = self.drop_standing_questions();
+            changes.push(Change::TurnClosed(close));
+            self.write(None, changes);
         }
         self.state.turn = None;
         self.write(None, vec![Change::CutShort]);
@@ -183,9 +186,13 @@ impl Chat<'_> {
 
     /// A queue that is held already keeps its first reason.
     fn hold_queue(&mut self, reason: HoldReason) {
-        if !self.state.queue.is_empty() {
+        if self.has_typed_prompts() {
             self.state.queue_held.get_or_insert(reason);
         }
+    }
+
+    fn has_typed_prompts(&self) -> bool {
+        self.state.queue.iter().any(|id| !is_answer_prompt(id))
     }
 
     fn prompt_removed(&mut self, prompt_id: String) -> Result<(), Refused> {
@@ -193,27 +200,38 @@ impl Chat<'_> {
             return Err(Refused::PromptNotQueued);
         }
         self.state.queue.retain(|queued| *queued != prompt_id);
-        if self.state.queue.is_empty() {
+        if !self.has_typed_prompts() {
             self.state.queue_held = None;
         }
         self.write(None, vec![Change::PromptRemoved { prompt_id }]);
         Ok(())
     }
 
-    /// Sends the first waiting prompt, if the chat is free to.
+    /// Sends the first waiting prompt, if the chat is free to. One that the user typed takes the place of an answer to
+    /// what stands.
     fn send_next_prompt(&mut self) {
+        let Some(is_answer) = self.state.queue.first().map(|id| is_answer_prompt(id)) else {
+            return;
+        };
         let is_free = self.state.phase == Phase::Idle
-            && self.state.queue_held.is_none()
+            && (is_answer || self.state.queue_held.is_none())
             && self.state.open_requests.is_empty();
-        if !is_free || self.state.queue.is_empty() {
+        if !is_free {
             return;
         }
         let prompt_id = self.state.queue.remove(0);
+        let kind = if is_answer {
+            TurnKind::Answer
+        } else {
+            let changes = self.drop_standing_questions();
+            self.write(None, changes);
+            TurnKind::Prompt
+        };
         let handover = self.state.handover.take();
         if let Some(text) = &handover {
             self.write(None, vec![Change::Handover(text.clone())]);
         }
-        self.open_turn(prompt_id.clone(), TurnKind::Prompt, None);
+        self.open_turn(prompt_id.clone(), kind, None);
         self.effects.push(Effect::SendPrompt {
             turn_id: prompt_id,
             handover,
@@ -241,6 +259,9 @@ impl Chat<'_> {
         let status = close.status;
         let mut changes = news;
         changes.extend(self.cancel_open_requests());
+        if status == TurnStatus::Cancelled {
+            changes.extend(self.drop_standing_questions());
+        }
         changes.extend(self.let_go_of_tools(status));
         changes.push(Change::TurnClosed(close));
         self.write(line, changes);
@@ -289,6 +310,7 @@ impl Chat<'_> {
             match change {
                 Change::ToolCall(tool_call) => self.follow_tool_call(tool_call),
                 Change::Subagent(subagent) => self.follow_subagent(subagent),
+                Change::QuestionStands(_) => self.question_stands(&line),
                 _ => {}
             }
         }
@@ -300,7 +322,7 @@ impl Chat<'_> {
     /// An update to a tool call is not: it belongs to a call that an earlier turn started.
     fn opens_late_turn(&self, change: &Change) -> bool {
         match change {
-            Change::Message(_) => true,
+            Change::Message(_) | Change::QuestionStands(_) => true,
             Change::ToolCall(tool_call) => {
                 tool_call.starts_call && !self.state.tools_left_running.contains(&tool_call.key())
             }
@@ -310,6 +332,17 @@ impl Chat<'_> {
             }
             _ => false,
         }
+    }
+
+    /// A question with no turn gets no row, so nobody could answer it.
+    fn question_stands(&mut self, line: &LinePlace) {
+        if self.state.turn.is_none() {
+            return;
+        }
+        let row_id = line.row_id(Table::Question);
+        self.state.standing_questions.insert(row_id);
+        let alert = Alert::AnswerNeeded(RequestKind::Question);
+        self.effects.push(Effect::Alert(alert));
     }
 
     fn follow_tool_call(&mut self, tool_call: &ToolCallChange) {
@@ -364,7 +397,7 @@ impl Chat<'_> {
     }
 
     fn prompt_ended(&mut self, line: LinePlace, end: PromptEnd) {
-        if self.turn_kind() != Some(TurnKind::Prompt) {
+        if !matches!(self.turn_kind(), Some(TurnKind::Prompt | TurnKind::Answer)) {
             return;
         }
         // Some agents stop with `cancelled` when the user refuses a tool call.
@@ -468,6 +501,9 @@ impl Chat<'_> {
     }
 
     fn request_answered(&mut self, row_id: String, answer: Answer) -> Result<(), Refused> {
+        if self.state.standing_questions.contains(&row_id) {
+            return self.standing_question_answered(row_id, answer);
+        }
         let request = self
             .state
             .open_requests
@@ -491,6 +527,52 @@ impl Chat<'_> {
         changes.extend(self.note_news());
         self.write(None, changes);
         Ok(())
+    }
+
+    /// The answer goes out as the next prompt. An answer with nothing in it closes the question and sends nothing.
+    fn standing_question_answered(
+        &mut self,
+        row_id: String,
+        answer: Answer,
+    ) -> Result<(), Refused> {
+        if !answer.fits(RequestKind::Question) {
+            return Err(Refused::AnswerDoesNotFit);
+        }
+        self.state.standing_questions.remove(&row_id);
+        let is_filled = matches!(answer, Answer::Filled { .. });
+        let answer = if is_filled { answer } else { Answer::Cancelled };
+        let prompt_id = answer_prompt_id(&row_id);
+        let answered = Change::RequestAnswered {
+            row_id,
+            kind: RequestKind::Question,
+            answer,
+        };
+        self.write(None, vec![answered]);
+        if is_filled {
+            let waits = &mut self.state.queue;
+            let place = waits.iter().take_while(|id| is_answer_prompt(id)).count();
+            waits.insert(place, prompt_id);
+            self.send_next_prompt();
+        }
+        Ok(())
+    }
+
+    /// Closes the questions that stand, and takes back the answers that wait to be sent. Gives the changes that say so.
+    fn drop_standing_questions(&mut self) -> Vec<Change> {
+        let questions = std::mem::take(&mut self.state.standing_questions);
+        let cancelled = questions.into_iter().map(|row_id| Change::RequestAnswered {
+            row_id,
+            kind: RequestKind::Question,
+            answer: Answer::Cancelled,
+        });
+        let queue = std::mem::take(&mut self.state.queue);
+        let (answers, typed) = queue.into_iter().partition(|id| is_answer_prompt(id));
+        self.state.queue = typed;
+        let answers: Vec<String> = answers;
+        let taken_back = answers
+            .into_iter()
+            .map(|prompt_id| Change::PromptRemoved { prompt_id });
+        cancelled.chain(taken_back).collect()
     }
 
     /// Answers each open request as cancelled. Gives the changes that write the answers.
@@ -535,7 +617,17 @@ impl Chat<'_> {
                 Ok(())
             }
             (Phase::Idle, CancelTarget::BackgroundWork) if self.state.has_background_work() => {
+                let changes = self.drop_standing_questions();
+                self.write(None, changes);
                 self.clean_up(HoldReason::Cancelled);
+                Ok(())
+            }
+            (Phase::Idle | Phase::Asleep, CancelTarget::BackgroundWork)
+                if !self.state.standing_questions.is_empty() =>
+            {
+                let changes = self.drop_standing_questions();
+                self.write(None, changes);
+                self.send_next_prompt();
                 Ok(())
             }
             _ => Err(Refused::NothingToCancel),

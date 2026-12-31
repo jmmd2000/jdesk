@@ -3,7 +3,7 @@ import path from "node:path";
 import { expect } from "@playwright/test";
 import { clickAnswer, expectNoSidewaysScroll } from "../page";
 import { expectIdle, send, sendFirstPrompt, startChat, test } from "./page";
-import { asksQuestion, asksToRun, ends, says, types, wait } from "./script";
+import { asksQuestion, asksToRun, ends, says, types, update, wait } from "./script";
 
 // Chats in the real helper, whose agent does what a script says.
 
@@ -65,6 +65,27 @@ test("an approval is answered with a key, and a question with its form", async (
   await clickAnswer(page.getByRole("button", { name: "Answer" }));
   await expect(page.getByText('"wall":"South wall"', { exact: false })).toBeVisible();
   await expectIdle(page);
+});
+
+test("a question that Antigravity asks waits after its turn, and its answer goes on with the chat", async ({ page, helper }) => {
+  const args = { questions: [{ question: "Which bed comes first?", options: ["North", "(Recommended) South"], is_multi_select: false }] };
+  const asks = update("tool_call", { toolCallId: "ask", name: "ask_question", args, title: "Run ask_question", kind: "other", status: "pending" });
+  const folder = helper.makeFolder("allotment", {
+    prompts: { "Plan the beds.": [asks, says("North or South?"), ends()], "Which bed comes first? South": [says("I start in the south."), ends()] },
+  });
+  await startChat(page, folder, "Plan the beds.", "Antigravity");
+  await expect(page.getByText("North or South?")).toBeVisible();
+  await expect(page).toHaveTitle(/^\(1\) /);
+  await expect(page.getByText("Run ask_question")).toHaveCount(0);
+  await page.reload();
+  await page.getByRole("radio", { name: "(Recommended) South" }).check();
+  await clickAnswer(page.getByRole("button", { name: "Answer" }));
+  await expect(page.getByText("I start in the south.")).toBeVisible();
+  await expect(page.getByRole("radio")).toHaveCount(0);
+  await expect(page.locator(".prompt")).toHaveCount(1);
+  await expect(page.locator("main").getByText("South", { exact: true })).toBeVisible();
+  await expectIdle(page);
+  await expect(page).not.toHaveTitle(/^\(/);
 });
 
 test("a message waits while a turn runs, is held when the turn is stopped, and is sent by hand", async ({ page, helper }) => {

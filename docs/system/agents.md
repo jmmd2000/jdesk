@@ -45,6 +45,7 @@ Each of the three agents holds a standard agent and asks it for everything it do
 | User's own skills             | Marked in the description                                           | By name                                                     | By name                                            |
 | Quota                         | `quota/status_update`                                               | `quota/status_update`                                       | The text of `/usage`                               |
 | Subagents                     | A session of their own, or calls that name the parent's call        | A session of their own                                      | Calls with the subagent's ID in front of their own |
+| A question                    | A form                                                              | A form                                                      | A tool call. The answer is the next prompt         |
 | A refused approval            | The turn goes on                                                    | The turn ends as `cancelled`                                | The turn goes on                                   |
 | A background command          | Can outlive its turn. Claude then starts a turn by itself           | Can outlive its turn. Its end is one update to the old call | The turn stays open until it ends                  |
 | End of a late turn            | A `usage_update` with `cumulativeUsage`                             | It starts none                                              | It starts none                                     |
@@ -190,6 +191,15 @@ The session takes a place among the chats that are awake. With no free place not
 An agent with no `quota_command` is never asked. When the user sends the command in a chat, that reply is read too.
 
 `quota_from_text` reads the limits out of the reply. A limit there is what remains, and a meter holds what is used. Text with no limit that can be read gives nothing, so that the last known figures can stay.
+
+### Questions
+
+Antigravity asks with its own tool `ask_question`, which a client can't answer. It then says the question again as text and ends its turn. The call becomes a [question that stands](chat-states.md#requests), in the form that Claude gives one:
+
+- a field for each question, with one choice or several, and a field for another answer beside it
+- `(Recommended) ` in front of a choice is shown, and is left out of the answer
+
+The call gets no row of its own. A call whose arguments can't be read stays a tool call.
 
 ### Subagents
 

@@ -193,6 +193,69 @@ fn a_rebuilt_chat_has_the_rows_that_the_live_one_made() {
     desk.close();
 }
 
+/// A turn that asks a question with no request, in the way of Antigravity.
+fn asking_script() -> Value {
+    let args =
+        json!({ "questions": [{ "question": "Which bed?", "options": ["North", "South"] }] });
+    let asks = json!({ "update": {
+        "sessionUpdate": "tool_call", "toolCallId": "ask", "name": "ask_question", "args": args,
+        "title": "Run ask_question", "kind": "other", "status": "pending",
+    }});
+    json!({ "prompts": {
+        "Ask": [says("I need to know."), asks, says("Which bed?"), ends()],
+        "Which bed? South": [says("South."), ends()],
+        "Dig": [says("Dug."), ends()],
+    }})
+}
+
+/// The user closes one question while the chat sleeps, which the trace knows nothing of.
+#[test]
+fn a_rebuilt_chat_has_its_questions_with_what_became_of_each() {
+    let mut desk = Desk::open_with(vec![("JDESK_IDLE_MINUTES", "0.02".to_string())]);
+    let id = desk.start_chat_with("antigravity", &asking_script(), "Ask");
+    let ends_turn = |desk: &mut Desk, count: usize| {
+        desk.wait_until(|desk| desk.statuses(&id) == vec!["ended"; count]);
+    };
+    let ask = |desk: &mut Desk, text: &str| {
+        let params = json!({ "chat_id": id, "text": text });
+        desk.client.result("chat.prompt", params);
+    };
+    let answer = |desk: &mut Desk, answer: Value| {
+        let question = desk.rows(&id, "question").pop().unwrap()["id"].clone();
+        let params = json!({ "id": question, "answer": answer });
+        desk.client.result("question.answer", params);
+    };
+    ends_turn(&mut desk, 1);
+    desk.wait_until(|desk| desk.scopes().is_empty());
+    answer(&mut desk, json!({ "action": "decline" }));
+    ask(&mut desk, "Ask");
+    ends_turn(&mut desk, 2);
+    ask(&mut desk, "Dig");
+    ends_turn(&mut desk, 3);
+    ask(&mut desk, "Ask");
+    ends_turn(&mut desk, 4);
+    desk.wait_until(|desk| desk.scopes().is_empty());
+    let south = json!({ "action": "accept", "content": { "question_0": "South" } });
+    answer(&mut desk, south);
+    ends_turn(&mut desk, 5);
+    ask(&mut desk, "Ask");
+    ends_turn(&mut desk, 6);
+    desk.wait_until(|desk| desk.scopes().is_empty());
+    thread::sleep(Duration::from_millis(500));
+
+    let live = snapshot(&desk.database());
+    let questions = live.iter().filter(|row| row.starts_with("question "));
+    assert_eq!(questions.count(), 4);
+    assert_done(&rebuild(&desk, &id));
+    let rebuilt = snapshot(&desk.database());
+    for (live, rebuilt) in live.iter().zip(&rebuilt) {
+        assert_eq!(live, rebuilt);
+    }
+    assert_eq!(live.len(), rebuilt.len());
+    assert_eq!(desk.chat(&id)["state"], "question");
+    desk.close();
+}
+
 #[test]
 fn a_chat_that_works_or_has_lost_lines_is_not_rebuilt() {
     let mut desk = Desk::open();

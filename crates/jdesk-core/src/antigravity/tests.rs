@@ -246,6 +246,96 @@ fn text_with_no_limit_does_not_count_as_an_empty_plan() {
     }
 }
 
+// Questions
+
+/// A call that asks. The agent says nothing of its end.
+fn asks(id: &str, args: &Value) -> Value {
+    json!({
+        "sessionUpdate": "tool_call",
+        "toolCallId": id,
+        "name": "ask_question",
+        "args": args,
+        "status": "pending",
+        "kind": "other",
+        "title": "Run ask_question",
+        "rawInput": args,
+    })
+}
+
+#[test]
+fn a_call_that_asks_becomes_a_question_and_no_tool_call() {
+    let mut thread = Thread::prompted(agent());
+    let args = json!({ "questions": [{
+        "question": "Which bed comes first?",
+        "options": ["North", "(Recommended) South", "South"],
+        "is_multi_select": false,
+    }]});
+    thread.update(MAIN, asks("call_1", &args));
+    let mut again = asks("call_1", &args);
+    again["sessionUpdate"] = json!("tool_call_update");
+    thread.update(MAIN, again);
+    assert!(thread.rows(Table::ToolCall).is_empty());
+    let [question] = thread.rows(Table::Question)[..] else {
+        panic!("not one question");
+    };
+    assert_eq!(question.fields["message"], "Which bed comes first?");
+    assert!(!question.fields.contains_key("request_id"));
+    let form = json!({ "type": "object", "properties": {
+        "question_0": { "type": "string", "title": "Answer", "oneOf": [
+            { "const": "North", "title": "North" },
+            { "const": "South", "title": "(Recommended) South" },
+        ]},
+        "question_0_custom": { "type": "string", "title": "Other" },
+    }});
+    assert_eq!(question.fields["options"], form);
+
+    thread.hear(&prompt_ends());
+    assert_eq!(thread.state.phase, Phase::Idle);
+    assert_eq!(thread.state.standing_questions.len(), 1);
+}
+
+#[test]
+fn several_questions_make_one_form() {
+    let mut thread = Thread::prompted(agent());
+    let args = json!({ "questions": [
+        { "question": "Which tools?", "options": ["Rake", "Hoe"], "is_multi_select": true },
+        { "question": "When?" },
+    ]});
+    thread.update(MAIN, asks("call_1", &args));
+    let question = &thread.rows(Table::Question)[0].fields;
+    assert_eq!(question["message"], "2 questions");
+    let choice = |value: &str| json!({ "const": value, "title": value });
+    let form = json!({ "type": "object", "properties": {
+        "question_0": {
+            "type": "array",
+            "title": "Which tools?",
+            "items": { "anyOf": [choice("Rake"), choice("Hoe")] },
+        },
+        "question_0_custom": { "type": "string", "title": "Other" },
+        "question_1": { "type": "string", "title": "When?" },
+    }});
+    assert_eq!(question["options"], form);
+}
+
+#[test]
+fn a_call_with_arguments_that_can_not_be_read_stays_a_tool_call() {
+    for args in [
+        json!(null),
+        json!({}),
+        json!({ "questions": [] }),
+        json!({ "questions": "Which bed?" }),
+        json!({ "questions": [{ "question": " " }] }),
+        json!({ "questions": [{ "question": "Which bed?", "options": [{ "name": "North" }] }] }),
+    ] {
+        let mut thread = Thread::prompted(agent());
+        thread.update(MAIN, asks("call_1", &args));
+        assert!(thread.rows(Table::Question).is_empty(), "{args}");
+        assert_eq!(thread.rows(Table::ToolCall).len(), 1);
+        thread.hear(&prompt_ends());
+        assert!(!thread.state.is_working());
+    }
+}
+
 // What Antigravity offers
 
 #[test]

@@ -228,7 +228,7 @@ pub struct SignIn {
 
 impl SignIn {
     pub fn hello(&self) -> Value {
-        json!({ "api_version": 3, "page_secret": self.page_secret })
+        json!({ "api_version": 4, "page_secret": self.page_secret })
     }
 }
 

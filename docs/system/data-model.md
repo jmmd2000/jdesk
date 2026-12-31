@@ -51,6 +51,7 @@ Times are UTC milliseconds. A yes or no is stored as 1 or 0. Lists and objects a
 | -------------------------------- | -------------------------------------------------------- |
 | Made from a line the agent sent  | The segment's ID, the line's number and the table's name |
 | Turn that a prompt opened        | The queued prompt's ID                                   |
+| Prompt that carries an answer    | The question's ID, then `-answer`                        |
 | Message that holds a sent prompt | The queued prompt's ID, then `-message`                  |
 
 The same lines always give the same IDs. A line's number is its number in the segment's trace.
@@ -104,6 +105,8 @@ A `quota/status_update` replaces every meter of the pools it is about.
 A text inside `extra` is cut after 4 KB, and its full length follows. The trace has the whole of it.
 
 `chat.state`, `chat.queue_held` and `chat.queue_held_reason` are explained in [Chat states](chat-states.md).
+
+`question.request_id` is null for a [question that stands](chat-states.md#requests). A rebuild keeps what became of such a question, because the user can close it while the chat sleeps and there is no trace of that.
 
 **Projects.** `chat.project_id` is set when the chat is made, and is null in a folder outside any repo. `project.remote` is the repo's remote address as `host/path`, which is the same for its SSH and HTTPS forms and has no user name or token in it. Two copies of a repo with one remote are one project. A repo with no remote is known by its path, and stays the same project when it gets a remote. A `git worktree` belongs to the repo it was made from. `chat.project_id` has no foreign key.
 
@@ -221,3 +224,4 @@ A page is cut at a position or at a change number, never between two rows that s
 | `0017_account.sql`            | `account`                                                                               |
 | `0018_offer.sql`              | `offer`                                                                                 |
 | `0019_deleted.sql`            | `deleted_chat` and `deleted_session`. Puts archived chats in `chat_by_activity`         |
+| `0020_standing_question.sql`  | Lets `question.request_id` be null                                                      |

@@ -19,6 +19,7 @@ pub mod record;
 pub mod recorder;
 pub mod replay;
 mod secrets;
+pub mod standing_question;
 mod subagents;
 #[cfg(test)]
 mod testing;

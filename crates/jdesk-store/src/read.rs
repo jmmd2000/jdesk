@@ -33,6 +33,8 @@ pub struct ResumePoint {
     /// The prompts that wait to be sent, in order.
     pub queue: Vec<QueuedPrompt>,
     pub next_queue_position: i64,
+    /// The IDs of the questions that stand until they are answered.
+    pub standing_questions: Vec<String>,
     /// One more than the highest line number that a row of the segment was made from.
     pub line_after_rows: i64,
 }
@@ -73,6 +75,8 @@ pub struct OpenRequest {
     pub chat_id: String,
     pub answered_at: Option<i64>,
     pub options: Value,
+    /// The text of a question that has no request to reply to.
+    pub standing_message: Option<String>,
 }
 
 /// A read-only connection to the database.
@@ -315,6 +319,13 @@ impl Reader {
             _ => None,
         })
         .collect();
+        let standing_questions = snapshot
+            .prepare_cached(
+                "SELECT id FROM question WHERE chat_id = ?1 AND answered_at IS NULL AND request_id IS NULL
+                 ORDER BY position",
+            )?
+            .query_map([chat_id], |row| row.get(0))?
+            .collect::<Result<Vec<String>, rusqlite::Error>>()?;
         Ok(Some(ResumePoint {
             next: NextPositions {
                 thread: last_in_thread + 1,
@@ -322,6 +333,7 @@ impl Reader {
             },
             queue,
             next_queue_position: last_in_queue + 1,
+            standing_questions,
             line_after_rows: line_after_rows(&snapshot, &segment.id)?,
             chat,
             segment,
@@ -403,11 +415,13 @@ impl Reader {
                 chat_id: row.chat_id,
                 answered_at: row.answered_at,
                 options: row.options,
+                standing_message: None,
             }),
             Some(Row::Question(row)) => Some(OpenRequest {
                 chat_id: row.chat_id,
                 answered_at: row.answered_at,
                 options: row.options,
+                standing_message: row.request_id.is_none().then_some(row.message),
             }),
             _ => None,
         })

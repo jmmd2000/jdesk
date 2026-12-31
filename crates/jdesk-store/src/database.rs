@@ -26,6 +26,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("migrations/0017_account.sql"),
     include_str!("migrations/0018_offer.sql"),
     include_str!("migrations/0019_deleted.sql"),
+    include_str!("migrations/0020_standing_question.sql"),
 ];
 
 /// A single value the helper keeps about itself, in the `meta` table.
@@ -187,11 +188,13 @@ pub(crate) fn check_connection(connection: &Connection) -> Result<(), StoreError
 mod tests {
     use std::fs;
 
-    use jdesk_core::record::Row;
+    use jdesk_core::record::{Row, Table};
+    use serde_json::json;
 
     use super::*;
     use crate::Reader;
-    use crate::testing::chat;
+    use crate::tables::read_rows;
+    use crate::testing::{chat, patch};
 
     fn test_folder(parent: &tempfile::TempDir) -> DataFolder {
         DataFolder::open(&parent.path().join("jdesk_test")).unwrap()
@@ -303,6 +306,41 @@ mod tests {
             })
             .collect();
         assert_eq!(ids, ["new", "c", "b", "a"]);
+    }
+
+    #[test]
+    fn a_question_from_before_one_could_stand_is_kept_as_it_was() {
+        let parent = tempfile::tempdir().unwrap();
+        let folder = test_folder(&parent);
+        let old = Database::open_with(&folder, &MIGRATIONS[..19]).unwrap();
+        old.connection
+            .execute_batch(
+                r#"INSERT INTO chat (id, folder, origin, created_at, last_activity_at, change)
+                     VALUES ('one', '/work', 'jdesk', 1, 1, 1);
+                   INSERT INTO segment (id, chat_id, position, agent, source, started_at, change)
+                     VALUES ('s', 'one', 1, 'claude', 'live', 1, 1);
+                   INSERT INTO turn (id, segment_id, position, kind, status, started_at, change)
+                     VALUES ('t', 's', 1, 'prompt', 'ended', 1, 1);
+                   INSERT INTO question (id, turn_id, chat_id, position, request_id, message, options, asked_at, answered_at, answer, change)
+                     VALUES ('q', 't', 'one', 3, '7', 'Which bed?', '{"a":1}', 4, 5, '"cancelled"', 6);"#,
+            )
+            .unwrap();
+        drop(old);
+
+        let mut database = Database::open(&folder).unwrap();
+        let row = read_rows(&database.connection, Table::Question, "", []).unwrap();
+        let [Row::Question(question)] = row.as_slice() else {
+            panic!("not one question: {row:?}");
+        };
+        assert_eq!(question.request_id, Some(json!(7)));
+        assert_eq!((question.position, question.change), (3, 6));
+        assert_eq!(question.message, "Which bed?");
+        assert_eq!(question.answer, Some(json!("cancelled")));
+        let stands = json!({ "chat_id": "one", "turn_id": "t", "position": 4, "options": {}, "asked_at": 6 });
+        database
+            .write(&[patch(Table::Question, "standing", stands)])
+            .unwrap();
+        database.check().unwrap();
     }
 
     #[test]

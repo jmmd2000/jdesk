@@ -345,12 +345,13 @@ pub struct Turn {
     pub extra: Map<String, Value>,
 }
 
-/// `late` is a turn the agent started with no prompt open.
+/// `late` is a turn the agent started with no prompt open. `answer` is one whose prompt is the answer to a question.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
 pub enum TurnKind {
     Prompt,
     Late,
+    Answer,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -512,8 +513,9 @@ pub struct Question {
     pub position: i64,
     /// The tool call that asked.
     pub tool_call_id: Option<String>,
-    /// The JSON-RPC ID the answer goes back to.
-    pub request_id: Value,
+    /// The JSON-RPC ID the answer goes back to. Null for a question whose answer goes to the agent as a prompt. Such a
+    /// question can stay open after its turn.
+    pub request_id: Option<Value>,
     /// Set when a subagent asked.
     pub subagent_id: Option<String>,
     pub subagent_title: Option<String>,

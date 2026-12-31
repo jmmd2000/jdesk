@@ -142,7 +142,10 @@ impl Replay {
                     run.end_process(at.wall.0, &mut self.recorded);
                     run.agent = (self.new_agent)(run.kind);
                     run.sent = SentRequests::default();
-                    run.state = ChatState::asleep(Vec::new());
+                    run.state = ChatState {
+                        standing_questions: std::mem::take(&mut run.state.standing_questions),
+                        ..ChatState::asleep(Vec::new())
+                    };
                     run.recorder.wake();
                 } else if let Some(after) = &own.after {
                     run.take_waiting(Some(after), &mut self.recorded);

@@ -174,8 +174,10 @@ function turnItems(loaded: LoadedTurn, rows: ChatRows, { isStopping, keptIDs }: 
     const comparisons = groupByPrompt(lanes.flatMap(lane => (lane.type === "child" ? lane.chat : [])));
     placed.push({ position: Math.min(...starts, Infinity), item: { type: "lanes", key: `${id}-lanes`, lanes, comparisons } });
   }
+  // What an answer was sent as is on the line of its question already.
+  const isAnswer = (message: MessageRow) => turn?.kind === "answer" && message.role === "user";
   const items = workInOrder(
-    messages.filter(message => message.subagent_id === null),
+    messages.filter(message => message.subagent_id === null && !isAnswer(message)),
     finished,
     placed
   );

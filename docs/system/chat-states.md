@@ -40,7 +40,7 @@ A turn is open exactly in `Running` and `Stopping`.
 
 A chat is **working** when it is starting, has a turn or an open request, has a busy scope, or has a subagent at work. A working chat can't be put to sleep.
 
-A step that changes what others need to know ends with a report. `chat.state` holds the part the interface reads: `idle`, `working`, `stopping`, `approval` or `question`. A chat that is asleep is `idle` too, because the next prompt wakes it.
+A step that changes what others need to know ends with a report. `chat.state` holds the part the interface reads: `idle`, `working`, `stopping`, `approval` or `question`. A chat that is asleep is `idle` too, because the next prompt wakes it, unless a question stands.
 
 The scope is the group of processes that the chat's agent started. It is busy while it holds a process that is neither the agent nor one of its MCP servers, such as a command left running in the background. The processes that are there when the agent first tells of a tool call count as its own, because a server may still be starting when the first turn begins.
 
@@ -64,7 +64,7 @@ When the task itself panics, the supervisor does the clean-up. It ends the chat'
 
 ## Prompts and turns
 
-A turn is one of two kinds. A `prompt` turn starts when a prompt is sent. A `late` turn starts when the agent works by itself, as when a background command it waited for has finished.
+A turn is one of three kinds. A `prompt` turn starts when a prompt is sent. An `answer` turn starts when the answer to a [question that stands](#requests) is sent. A `late` turn starts when the agent works by itself, as when a background command it waited for has finished.
 
 - A prompt goes to the end of the queue. The first one is sent when the chat is idle and the queue is not held. Its message is saved before it goes to the agent.
 - A turn that does not end well holds the queue, and so does an agent that stops. The prompts then wait until the user releases them. Prompts left in the queue by an earlier run of the helper wait too.
@@ -97,6 +97,19 @@ A request is an approval or a question.
 - A request while the chat is starting or stopping is answered as cancelled at once. While starting there is no turn, so it gets no row.
 - The first answer to a request wins. A second one is refused, and so is an answer of the wrong kind.
 - The end of a turn answers its open requests as cancelled.
+
+**A question that stands.** An agent can ask with a tool of its own, and then there is no request to reply to. Antigravity does. The question has a row like any other, with a null `request_id`, and it stands until it is closed:
+
+| Event                                      | The question        | Sent to the agent                             |
+| ------------------------------------------ | ------------------- | --------------------------------------------- |
+| The user answers it                        | Has the answer      | The answer in plain words, as the next prompt |
+| The user declines it                       | Closes as cancelled | Nothing                                       |
+| A prompt that the user typed goes out      | Closes as cancelled | That prompt                                   |
+| A cancel, of its turn or with no turn open | Closes as cancelled | Nothing                                       |
+
+- It outlives its turn, a sleep of the chat and a restart of the helper. `chat.state` is `question` all that time, also while the chat is asleep. It doesn't keep the chat awake.
+- The answer has a line for each question, such as `Which bed? South`. It goes before every prompt in the queue and is never held. An answer that comes while the turn still runs waits for its end, and `chat.queue` leaves it out.
+- The turn that the answer opens has the kind `answer`. Its message is in the record, and the interface shows it on the line of the question only.
 
 ## Cancel
 

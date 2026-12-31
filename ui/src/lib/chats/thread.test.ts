@@ -54,6 +54,12 @@ function outline(chatRows: ChatRows, hasOlder = false): string[] {
   return buildThread(chatRows, hasOlder).map(item => `${item.type} ${item.key}`);
 }
 
+test("the answer to a question is on the line of its question, and is not drawn again as a message", () => {
+  const turns = [turn("one", "first"), turn("two", "first", { kind: "answer" })];
+  const messages = [message("a", "one", 1), message("sent", "two", 2, { role: "user" }), message("b", "two", 3)];
+  expect(outline(rows({ segments: [segment("first", 0, "antigravity")], turns, messages }))).toEqual(["segment first", "reply a", "reply b"]);
+});
+
 describe("the segment line", () => {
   const segments = [segment("first", 0, "claude"), segment("second", 1, "claude"), segment("third", 2, "codex")];
   const turns = [turn("one", "first"), turn("two", "second"), turn("three", "third")];

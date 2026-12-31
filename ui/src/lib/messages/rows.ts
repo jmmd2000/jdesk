@@ -122,10 +122,13 @@ const outsideSessionRow = rowColumns.extend({
 });
 export type OutsideSessionRow = z.infer<typeof outsideSessionRow>;
 
-/** `kind` is `prompt` for a message, `late` for a turn the agent started by itself, and `note` for one that writes the chat's note. */
+/**
+ * `kind` is `prompt` for a message, `late` for a turn the agent started by itself, `answer` for one that a question's answer started, and
+ * `note` for one that writes the chat's note.
+ */
 const turnRow = rowColumns.extend({
   segment_id: z.string(),
-  kind: z.enum(["prompt", "late", "note"]),
+  kind: z.enum(["prompt", "late", "answer", "note"]),
   status: turnStatus,
   stalled: z.boolean(),
   error: z.string().nullable(),
