@@ -108,7 +108,11 @@ pub fn install(
         println!("Backups go to {folder}, which only your Windows account can open");
     }
     record.save(&places.record)?;
-    println!("The helper is running. See it with: JDESK_INSTANCE=daily jdesk status");
+    let program = places.program.display();
+    println!("The helper is running. To see how it is: JDESK_INSTANCE=daily {program} status");
+    println!(
+        "To open jdesk in a browser, use the address that this prints: JDESK_INSTANCE=daily {program} open"
+    );
     Ok(())
 }
 
