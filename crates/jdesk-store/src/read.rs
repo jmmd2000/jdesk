@@ -360,7 +360,8 @@ impl Reader {
     }
 
     /// The chat's newest turn that has ended, when the chat has not been summed up since. `None` too when jdesk has had
-    /// the chat summed up by itself for that turn before.
+    /// the chat summed up by itself for that turn before, and for a subagent in another agent, whose answer is in the chat
+    /// that started it.
     pub fn turn_to_sum_up(&mut self, chat_id: &str) -> Result<Option<String>, StoreError> {
         let snapshot = self.connection.transaction()?;
         let Some(turn_id) = last_ended_turn(&snapshot, chat_id)? else {
@@ -368,7 +369,8 @@ impl Reader {
         };
         let is_known: bool = snapshot.query_row(
             "SELECT EXISTS (SELECT 1 FROM summary WHERE chat_id = ?1 AND last_turn_id = ?2)
-               OR EXISTS (SELECT 1 FROM chat WHERE id = ?1 AND auto_summary_turn_id = ?2)",
+               OR EXISTS (SELECT 1 FROM chat WHERE id = ?1
+                            AND (auto_summary_turn_id = ?2 OR parent_chat_id IS NOT NULL))",
             [chat_id, turn_id.as_str()],
             |row| row.get(0),
         )?;
@@ -842,6 +844,12 @@ mod tests {
             turn_after(&[turn("asked", "s-2", 2), asked, ended("asked")]),
             None
         );
+
+        let next = [turn("next", "s-2", 3), ended("next")];
+        assert_eq!(turn_after(&next).as_deref(), Some("next"));
+        let started_by = json!({ "parent_chat_id": "two" });
+        let is_child = [chat("two", 1), patch(Table::Chat, "one", started_by)];
+        assert_eq!(turn_after(&is_child), None);
     }
 
     fn id(row: &Row) -> &str {

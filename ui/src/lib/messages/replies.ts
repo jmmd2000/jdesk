@@ -227,6 +227,7 @@ const settings = z.object({
   idle_minutes: z.number().nullable(),
   live_limit: z.number().nullable(),
   read_older_chats: z.boolean().nullable(),
+  subagents_in_other_agents: z.boolean().nullable(),
   keep_awake: z.boolean(),
   alerts: alertSettings,
 });

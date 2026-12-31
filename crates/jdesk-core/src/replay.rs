@@ -111,7 +111,7 @@ impl Replay {
             kind,
             agent: (self.new_agent)(kind),
             sent: SentRequests::default(),
-            state: ChatState::asleep(Vec::new()),
+            state: ChatState::asleep(Vec::new(), HoldReason::AgentStopped),
             limits: Limits {
                 stall: Duration::MAX,
                 long_running: Duration::MAX,
@@ -144,7 +144,7 @@ impl Replay {
                     run.sent = SentRequests::default();
                     run.state = ChatState {
                         standing_questions: std::mem::take(&mut run.state.standing_questions),
-                        ..ChatState::asleep(Vec::new())
+                        ..ChatState::asleep(Vec::new(), HoldReason::AgentStopped)
                     };
                     run.recorder.wake();
                 } else if let Some(after) = &own.after {
@@ -259,7 +259,7 @@ mod tests {
             };
             let mut traced = Traced {
                 replay: Replay::new("chat".to_string(), Box::new(new_agent)),
-                state: ChatState::asleep(Vec::new()),
+                state: ChatState::asleep(Vec::new(), HoldReason::AgentStopped),
                 next: 0,
             };
             traced.replay.start_segment("s", AgentKind::Claude);

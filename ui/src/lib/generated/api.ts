@@ -1,7 +1,7 @@
 // Generated from the Rust types by `pnpm types`. Do not edit.
 /* eslint-disable max-lines -- it has every type of the API */
 
-export const API_VERSION = 6;
+export const API_VERSION = 7;
 
 /** Each method's parameters and the `result` of its reply. */
 export interface Methods {
@@ -758,6 +758,8 @@ export type Settings = {
   /** Whether the PC stays awake while a chat works. */
   keep_awake: boolean;
   alerts: AlertSettings;
+  /** Whether a chat may start subagents in other agents. Null counts as yes. */
+  subagents_in_other_agents: boolean | null;
 };
 
 /** Which news of a chat becomes a Windows alert. */
@@ -1012,7 +1014,7 @@ export type Chat = {
   folder: string;
   /** The agent's title for the chat. */
   title: string | null;
-  /** The title the user typed. It wins over `title`. */
+  /** The title the user typed, or that the chat which started this one gave it. It wins over `title`. */
   title_by_user: string | null;
   origin: Origin;
   /** Set for a chat that another chat started. */
@@ -1072,7 +1074,7 @@ export type ChildOrigin = {
   /** The turn that started the chat. */
   parent_turn_id: string;
   prompt: string;
-  /** `running` also while the agent starts. */
+  /** `running` also while the chat waits for a place and while its agent starts. */
   status: TurnStatus;
   started_at: number;
   ended_at: number | null;
@@ -1100,7 +1102,7 @@ export type WaitingPrompt = { id: string; text: string; attachments: Array<Attac
 export type ChatStatus = "idle" | "working" | "stopping" | "approval" | "question";
 
 /** Why the waiting prompts are held. */
-export type HoldReason = "turn_failed" | "cancelled" | "start_failed" | "agent_stopped" | "open_elsewhere";
+export type HoldReason = "turn_failed" | "cancelled" | "start_failed" | "agent_stopped" | "open_elsewhere" | "no_place";
 
 export type Origin = "jdesk" | "outside";
 

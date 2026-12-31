@@ -9,6 +9,7 @@ use ts_rs::TS;
 
 use crate::change::Change;
 use crate::record::Agent;
+use crate::subagent_tools::SERVER_NAME;
 
 /// The field in a segment's `extra` with the state of each server that its agent told of.
 const STATES: &str = "server_states";
@@ -105,7 +106,7 @@ pub fn no_states() -> Change {
 }
 
 /// Joins the servers that the agent started with and the ones that the chat has called. Each call comes with the number of
-/// its turn.
+/// its turn. jdesk's own server is left out.
 pub fn chat_servers(
     started: &[StartedServer],
     segment_extra: &Map<String, Value>,
@@ -127,6 +128,9 @@ pub fn chat_servers(
         let known = servers.iter().position(|known| {
             known.name == call.server || name_in_tools(&known.name) == call.server
         });
+        if known.is_none() && call.server == SERVER_NAME {
+            continue;
+        }
         let place = known.unwrap_or_else(|| {
             servers.push(ChatServer {
                 name: call.server,
@@ -205,6 +209,7 @@ mod tests {
             (4, call("my_tides", "list")),
             // Another agent writes the same name in full.
             (2, call("my tides", "list")),
+            (3, call(SERVER_NAME, "start_subagent")),
         ];
         let servers = chat_servers(&started, &extra, calls);
         let tool = |name: &str, calls: u32| CalledTool {
@@ -221,6 +226,7 @@ mod tests {
             (servers[0].state, servers[1].state),
             (None, Some(ServerState::Failed))
         );
+        assert_eq!(servers.len(), 3);
         assert_eq!(
             (servers[2].name.as_str(), servers[2].origin),
             ("bells", None)

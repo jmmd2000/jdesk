@@ -20,6 +20,7 @@
   const quota = $derived(usageFigures.usage?.quota ?? []);
   const plans = $derived(listPlans(quota, clock.minute));
   const reportedAt = $derived(oldestReport(quota));
+  const children = $derived(chat ? helper.rows.childChats(chat.id) : []);
   const chatUsage = $derived(chat && usageFigures.chatID === chat.id ? usageFigures.usage?.chat : null);
 
   const usedAgents = $derived(
@@ -58,7 +59,9 @@
   <div class="container">
     {#if usageFigures.problem}<p role="alert">{usageFigures.problem}</p>{/if}
     <div class="parts">
-      {#if chat && chatUsage}<div class="chat"><ChatUsage title={chatTitle(chat)} usage={chatUsage} /></div>{/if}
+      {#if chat && chatUsage}<div class="chat">
+          <ChatUsage title={chatTitle(chat)} usage={chatUsage} childAgents={[...new Set(children.map(child => child.agent))].filter(agent => agent !== null).toSorted()} />
+        </div>{/if}
       <div class="plans">
         {#each plans as plan (plan.agent)}
           {@const isOpen = clicked[plan.agent] ?? usedAgents.includes(plan.agent)}

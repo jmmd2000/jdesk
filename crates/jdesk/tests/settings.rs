@@ -19,7 +19,7 @@ fn chosen(idle_minutes: Value, live_limit: Value) -> Value {
     json!({
         "new_chat": new_chat, "idle_minutes": idle_minutes, "live_limit": live_limit,
         "summaries": { "is_on": true, "model": { "agent": "claude", "model": "haiku" }, "is_automatic": false },
-        "backup": { "is_on": true }, "read_older_chats": false,
+        "backup": { "is_on": true }, "read_older_chats": false, "subagents_in_other_agents": false,
         "keep_awake": false, "alerts": alerts,
     })
 }

@@ -30,6 +30,8 @@ pub struct Settings {
     /// Whether the PC stays awake while a chat works.
     pub keep_awake: bool,
     pub alerts: AlertSettings,
+    /// Whether a chat may start subagents in other agents. Null counts as yes.
+    pub subagents_in_other_agents: Option<bool>,
 }
 
 impl Default for Settings {
@@ -41,6 +43,7 @@ impl Default for Settings {
             summaries: SummarySettings::default(),
             backup: BackupSettings::default(),
             read_older_chats: None,
+            subagents_in_other_agents: None,
             keep_awake: true,
             alerts: AlertSettings::default(),
         }
@@ -153,6 +156,10 @@ pub enum SettingsError {
 impl Settings {
     pub fn reads_older_chats(&self) -> bool {
         self.read_older_chats.unwrap_or(true)
+    }
+
+    pub fn allows_subagents_in_other_agents(&self) -> bool {
+        self.subagents_in_other_agents.unwrap_or(true)
     }
 
     pub fn check(&self) -> Result<(), SettingsError> {

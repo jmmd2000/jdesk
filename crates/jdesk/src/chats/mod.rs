@@ -3,6 +3,8 @@
 
 mod agents;
 mod beside;
+mod callers;
+mod children;
 mod error;
 mod handover;
 mod introducing;
@@ -39,10 +41,11 @@ use jdesk_core::record::{Agent, ChatStatus, HoldReason, Patch, Table};
 use jdesk_core::standing_question::{answer_prompt_id, answer_text};
 use jdesk_store::{ContentStore, DataFolder, ResumePoint};
 use serde_json::{Map, Value, json};
-use tokio::sync::{Mutex as AsyncMutex, mpsc, oneshot};
+use tokio::sync::{Mutex as AsyncMutex, Notify, mpsc, oneshot};
 use tokio::task::JoinHandle;
 use tokio::time::MissedTickBehavior;
 
+use self::callers::Callers;
 use self::offers::Asked;
 use self::outside::{Opened, Outside};
 use self::places::Places;
@@ -67,6 +70,7 @@ use crate::windows::Windows;
 use crate::writer::Writer;
 
 pub use self::agents::{Agents, InstalledAdapter};
+pub use self::children::ChildError;
 pub use self::error::ChatError;
 pub use self::handover::NewAgent;
 pub use self::outside::{Following, OutsideFolders};
@@ -102,6 +106,8 @@ pub struct Settings {
     pub agents: Agents,
     pub scopes: Scopes,
     pub servers: Arc<Servers>,
+    /// The address of jdesk's own MCP server.
+    pub own_server: String,
     pub live_limit: usize,
     pub idle: Duration,
     pub stall: Duration,
@@ -121,6 +127,10 @@ pub struct Services {
     agents: Agents,
     scopes: Scopes,
     servers: Arc<Servers>,
+    own_server: String,
+    callers: Callers,
+    /// Told when a turn of a chat has begun or ended, and when a chat reports something new.
+    chat_moved: Notify,
     stall: Duration,
     places: Arc<Places>,
     trust: Trust,
@@ -235,6 +245,8 @@ pub struct Chats {
     tasks: Tasks,
     /// Held while a chat is made, so that a start and its repeat can't both make one.
     starting: AsyncMutex<()>,
+    /// Held while a chat starts a subagent in another agent, and while those of a turn are cancelled.
+    starting_children: AsyncMutex<()>,
 }
 
 impl Chats {
@@ -262,6 +274,9 @@ impl Chats {
             agents: settings.agents,
             scopes: settings.scopes,
             servers: settings.servers,
+            own_server: settings.own_server,
+            callers: Callers::default(),
+            chat_moved: Notify::new(),
             stall: settings.stall,
             places: Arc::new(Places::new(
                 settings.live_limit,
@@ -280,6 +295,7 @@ impl Chats {
             idle: Mutex::new(settings.idle),
             tasks,
             starting: AsyncMutex::new(()),
+            starting_children: AsyncMutex::new(()),
         }
     }
 
@@ -613,6 +629,7 @@ impl Chats {
                 log.warn(&format!("could not delete the files of a chat: {error}"));
             }
         }
+        self.services.chat_moved.notify_waiters();
         Ok(())
     }
 
@@ -785,10 +802,23 @@ impl Chats {
             .await
     }
 
-    /// Cancels the turn, or the work left in the background when `turn_id` is `None`.
+    /// Cancels the turn with the subagents that it started in other agents, or the work left in the background when
+    /// `turn_id` is `None`.
     pub async fn cancel(&self, chat_id: &str, turn_id: Option<String>) -> Result<(), ChatError> {
-        let target = turn_id.map_or(CancelTarget::BackgroundWork, CancelTarget::Turn);
-        self.send_event(chat_id, Event::CancelAsked(target)).await
+        let target = turn_id
+            .clone()
+            .map_or(CancelTarget::BackgroundWork, CancelTarget::Turn);
+        self.send_event(chat_id, Event::CancelAsked(target)).await?;
+        // The turn itself is cancelled by now, whatever becomes of its subagents.
+        if let Some(turn_id) = turn_id
+            && let Err(error) = self.cancel_children(chat_id, turn_id).await
+        {
+            let log = &self.services.log;
+            log.error(&format!(
+                "could not cancel the subagents of a turn: {error}"
+            ));
+        }
+        Ok(())
     }
 
     /// Answers an approval or a question, which is a row of `table`. The first answer wins.
@@ -1016,6 +1046,7 @@ async fn watch(services: Arc<Services>, tasks: Tasks, chat_id: String, running: 
     lock(&tasks).remove(&chat_id);
     services.places.give_back(&chat_id);
     services.windows.tell(&chat_id, Alert::AgentStopped);
+    services.chat_moved.notify_waiters();
 }
 
 /// Marks what the chat was doing as cut short, and says why on the chat.
@@ -1139,6 +1170,7 @@ mod tests {
             },
             scopes: Scopes::new(Instance::Test, data.root()),
             servers: Arc::new(servers),
+            own_server: "http://127.0.0.1:1/mcp".to_string(),
             data,
             live_limit: 1,
             idle: Duration::from_secs(60),

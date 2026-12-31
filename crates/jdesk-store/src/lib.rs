@@ -6,6 +6,7 @@ mod backup_content;
 mod backup_folder;
 #[cfg(test)]
 mod backup_size;
+mod children;
 mod content;
 mod database;
 mod delete;

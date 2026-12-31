@@ -168,7 +168,7 @@ pub struct Chat {
     pub folder: String,
     /// The agent's title for the chat.
     pub title: Option<String>,
-    /// The title the user typed. It wins over `title`.
+    /// The title the user typed, or that the chat which started this one gave it. It wins over `title`.
     pub title_by_user: Option<String>,
     pub origin: Origin,
     /// Set for a chat that another chat started.
@@ -225,7 +225,7 @@ pub struct ChildOrigin {
     /// The turn that started the chat.
     pub parent_turn_id: String,
     pub prompt: String,
-    /// `running` also while the agent starts.
+    /// `running` also while the chat waits for a place and while its agent starts.
     pub status: TurnStatus,
     pub started_at: i64,
     pub ended_at: Option<i64>,
@@ -280,6 +280,8 @@ pub enum HoldReason {
     AgentStopped,
     /// The chat's session is open in another program, or nothing could tell whether it is.
     OpenElsewhere,
+    /// As many chats as may be awake are working. The helper sends the prompt of a subagent once there is a place.
+    NoPlace,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]

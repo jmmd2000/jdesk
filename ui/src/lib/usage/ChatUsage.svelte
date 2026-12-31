@@ -2,12 +2,16 @@
   import { agentNames } from "$lib/chats/labels";
   import AgentMark from "$lib/components/AgentMark.svelte";
   import type { ChatUsage } from "$lib/messages/replies";
+  import type { Agent } from "$lib/messages/rows";
   import Meter from "./Meter.svelte";
 
-  let { title, usage }: { title: string; usage: ChatUsage } = $props();
+  /** `childAgents` run the subagents whose tokens count for chats of their own. */
+  let { title, usage, childAgents }: { title: string; usage: ChatUsage; childAgents: Agent[] } = $props();
 
   const exact = new Intl.NumberFormat("en-IE");
   const short = new Intl.NumberFormat("en-IE", { notation: "compact", maximumSignificantDigits: 3 });
+
+  const names = new Intl.ListFormat("en-IE");
 
   const kinds = [
     { key: "input", label: "New" },
@@ -34,6 +38,7 @@
   {:else}
     <p>No figures yet</p>
   {/each}
+  {#if childAgents.length > 0}<p>Subagents in {names.format(childAgents.map(agent => agentNames[agent]))}</p>{/if}
 </section>
 
 <style>

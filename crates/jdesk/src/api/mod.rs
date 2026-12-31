@@ -8,6 +8,7 @@ mod content;
 mod headers;
 mod health;
 mod interface;
+mod mcp;
 mod servers;
 mod settings;
 mod sign_in;
@@ -80,6 +81,11 @@ pub fn address(port: u16) -> String {
     format!("http://{}:{port}", Ipv4Addr::LOCALHOST)
 }
 
+/// The address of jdesk's own MCP server.
+pub fn own_server_address(port: u16) -> String {
+    format!("{}{}", address(port), mcp::PATH)
+}
+
 /// Opens the port on this computer only. Port 0 takes any free one.
 pub async fn listen(port: u16) -> Result<TcpListener, HelperError> {
     TcpListener::bind((Ipv4Addr::LOCALHOST, port))
@@ -98,6 +104,8 @@ pub async fn serve(listener: TcpListener, api: Arc<Api>) {
         .route("/content/{hash}", get(content::serve))
         .fallback(interface::serve)
         .layer(middleware::from_fn_with_state(api.clone(), check_headers))
+        // Agents call it, and a program sends no `Origin`. It checks the other headers itself.
+        .route(mcp::PATH, post(mcp::answer))
         .with_state(api);
     serve_router(listener, router, log).await;
 }

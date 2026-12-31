@@ -20,19 +20,28 @@ pub enum Refused {
 /// `Host` must be the helper's own address. An `Origin` must be too, and the WebSocket and every write need one.
 /// The fetch-site header is how a browser says where a read came from. A program that is not a browser sends none.
 pub fn check(method: &Method, headers: &HeaderMap, port: u16) -> Result<(), Refused> {
+    check_source(headers, port)?;
+    let reads = matches!(*method, Method::GET | Method::HEAD | Method::OPTIONS);
+    let needs_origin = !reads || headers.contains_key(UPGRADE);
+    if needs_origin && !headers.contains_key(ORIGIN) {
+        return Err(Refused::NoOrigin);
+    }
+    Ok(())
+}
+
+/// The same checks for a route that programs call with a token of their own. They send no `Origin`, so a write needs none.
+pub fn check_source(headers: &HeaderMap, port: u16) -> Result<(), Refused> {
     let own_origin = address(port);
     let own_host = own_origin.trim_start_matches("http://");
     if !headers.get(HOST).is_some_and(|host| host == own_host) {
         return Err(Refused::Host);
     }
-
-    let reads = matches!(*method, Method::GET | Method::HEAD | Method::OPTIONS);
-    match headers.get(ORIGIN) {
-        Some(origin) if origin != own_origin.as_str() => return Err(Refused::Origin),
-        None if !reads || headers.contains_key(UPGRADE) => return Err(Refused::NoOrigin),
-        _ => {}
+    if headers
+        .get(ORIGIN)
+        .is_some_and(|origin| origin != own_origin.as_str())
+    {
+        return Err(Refused::Origin);
     }
-
     match headers.get(FETCH_SITE) {
         // `none` is an address the user typed or opened from outside a browser.
         Some(site) if site != "same-origin" && site != "none" => Err(Refused::Origin),

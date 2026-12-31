@@ -62,13 +62,17 @@ fn is_beside(session: &Value) -> bool {
     session["folder"].as_str().unwrap().contains("/empty/")
 }
 
-/// The servers that came with each session of a chat, oldest first.
+/// The servers of the user that came with each session of a chat, oldest first. jdesk's own one comes too.
 fn handed(home: &Path) -> Vec<Vec<Value>> {
     let of_chats = sessions(home)
         .into_iter()
         .filter(|session| !is_beside(session));
     of_chats
-        .map(|session| session["servers"].as_array().unwrap().clone())
+        .map(|session| {
+            let mut servers = session["servers"].as_array().unwrap().clone();
+            servers.retain(|server| server["name"] != "jdesk");
+            servers
+        })
         .collect()
 }
 
@@ -288,7 +292,7 @@ fn a_token_is_only_in_the_file_of_the_servers() {
     assert!(desk.trace_has(
         &id,
         "to_agent",
-        r#""mcpServers":[{"name":"notes"},{"name":"tides"}]"#
+        r#""mcpServers":[{"name":"notes"},{"name":"tides"},{"name":"jdesk"}]"#
     ));
 
     // A save that fails may be one with a token in it.

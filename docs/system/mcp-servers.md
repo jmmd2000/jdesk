@@ -16,6 +16,8 @@ flowchart TD
   session --> hidden["The trace gets their names only"]
 ```
 
+jdesk has a server of its own too, named `jdesk`, with which a chat starts [subagents in other agents](flows/cross-agent-subagents.md). It goes along with the servers that the agent lacks. It is not on the list, and no server on the list can have its name. When the agent's own config has a server of that name, Codex keeps its own one.
+
 A chat that is awake keeps the servers it started with. A change counts from the chat's next start.
 
 The sessions that belong to no chat, such as the one that asks an agent for its models, get no servers. Nothing there calls a tool.
@@ -71,6 +73,8 @@ A reply has names and counts only. No address, command, header or variable is in
 
 ## Marks and images
 
+jdesk's own server and the calls to it are left out.
+
 Each server has a mark: 7 by 7 squares with the right half a mirror of the left one, in one of eight colours. `serverMark.ts` makes both from the name alone, so a name always has the same mark. In the MCP panel a colour means that the chat has called the server, and grey that it has not.
 
 The user can give a server an image instead. It belongs to the name of the server, in the exact way it is written. So it is there for a server of any agent's own config, and again when a server that was removed comes back. A server that gets another name starts with the mark of that name.
@@ -106,4 +110,4 @@ A secret needs at least 8 characters, because a shorter one can't be told from o
 Two things are not covered:
 
 - A message arrives in pieces. A secret that an agent writes out in a message of its own, and that falls on the edge of two pieces, is not found. An agent gets to see one only when it opens a file that holds it.
-- An agent may keep what it is handed. Antigravity keeps the headers in its own database for the chat, as plain text.
+- An agent may keep what it is handed. Antigravity keeps the headers in its own database for the chat, as plain text. The token of jdesk's own server is there too, and is no use once the agent has ended.

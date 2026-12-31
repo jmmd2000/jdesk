@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 
 use crate::change::{Change, NewRequest, PromptEnd};
 use crate::chat::Event;
+use crate::child_mode::AgentMode;
 use crate::line::{RawLine, SentRequests};
 use crate::mcp_use::{ServerCall, StoredCall};
 use crate::options::OptionChoice;
@@ -69,6 +70,9 @@ pub trait Agent: Send + Sync {
 
     /// Whether a chat may run in this mode of the agent.
     fn offers_mode(&self, mode: &str) -> bool;
+
+    /// The agent's modes that have a shared name.
+    fn shared_modes(&self) -> &'static [AgentMode];
 
     /// Leaves the modes that a chat may run in, and adds the ones that the session does not list as modes.
     fn complete_modes(&self, modes: &mut Vec<OptionChoice>);
@@ -395,6 +399,10 @@ impl Agent for StandardAgent {
 
     fn offers_mode(&self, _mode: &str) -> bool {
         true
+    }
+
+    fn shared_modes(&self) -> &'static [AgentMode] {
+        &[]
     }
 
     fn complete_modes(&self, _modes: &mut Vec<OptionChoice>) {}

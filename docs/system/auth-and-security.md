@@ -21,6 +21,7 @@ jdesk has one user. A browser signs in with a start address from the command lin
 | An agent that asks for a start address by mistake          | The helper refuses a caller inside a chat's scope                                                            |
 | A page in the window that calls Windows                    | No page gets a command. See [The window](#the-window)                                                        |
 | A chat's text that ends up in a Windows command            | It goes to a fixed script as JSON on standard input. See [Alerts](alerts.md#alerts)                          |
+| A program that calls jdesk's own MCP server                | A token for each start of a chat's agent. See [below](#jdesks-own-mcp-server)                                |
 | A copy of the data folder                                  | The folder is private to its owner, and holds only hashes of the tokens of a sign-in                         |
 | A token of an MCP server that ends up in a chat's record   | It is hidden in every line first. See [MCP servers](mcp-servers.md#secrets)                                  |
 | A secret in a chat that is summed up                       | It is hidden in the text before the text goes to the summary model, when its shape or its name gives it away |
@@ -34,6 +35,7 @@ These guards don't stop a program that runs as the same user and means to get in
 | Start          | One use, within 5 minutes | A SHA-256 hash in memory. It ends when the helper stops          |
 | Session cookie | A year from the sign-in   | A SHA-256 hash in `sessions.json`, which only the owner can read |
 | Page secret    | As long as its cookie     | A SHA-256 hash beside the cookie's                               |
+| Agent          | As long as the agent runs | A SHA-256 hash in memory, with the ID of its chat                |
 
 Each is 32 random bytes, written as 64 hexadecimal digits. A second browser gets a cookie and a page secret of its own. To sign every browser out, stop the helper, delete `sessions.json` and start it again. A `sessions.json` that can't be read signs every browser out too, with a line in the log.
 
@@ -66,6 +68,19 @@ These run on every request, before anything else. A request that fails one gets 
 | `Host`           | Must be `127.0.0.1:<port>`                                                              |
 | `Origin`         | Must be `http://127.0.0.1:<port>` when it is there. The WebSocket and any write need it |
 | `Sec-Fetch-Site` | Must be `same-origin` or `none` when it is there                                        |
+
+`/mcp` has the same rules, except that a write needs no `Origin`. A program sends none.
+
+## jdesk's own MCP server
+
+`POST /mcp` lets the agent of a chat start [subagents in other agents](flows/cross-agent-subagents.md). It needs an `Authorization` header with the token that the agent got with its session. The cookie opens nothing there.
+
+- A token names one chat, so an agent can start and read only the subagents of its own chat.
+- It is made at each start of the agent and ends with it. A subagent gets none.
+- It is hidden in the trace and in all that the agent says, as the [secrets of the user's servers](mcp-servers.md#secrets) are.
+- A subagent never asks less than the chat that started it, and a folder has to be trusted for its agent.
+
+A command that the agent runs could find the token and call the server. It can then do what the agent itself can: start four subagents in a turn.
 
 ## Content policy
 

@@ -7,6 +7,7 @@
 //! it and the `_meta` of its session, as a line of JSON, `sessions.txt`, with a line for each session that is opened, and
 //! `servers.txt`, with the working folder and the MCP servers that came with each session, as a line of JSON.
 
+mod own_server;
 mod script;
 
 use std::collections::HashMap;
@@ -93,6 +94,8 @@ struct Heard {
     turns: usize,
     /// The `_meta` that came with the session.
     meta: Value,
+    /// The IDs of the subagents that it started in other agents.
+    started: Vec<String>,
 }
 
 impl Agent {
@@ -110,7 +113,7 @@ impl Agent {
         if let Some(code) = self.script.exit_at_start {
             std::process::exit(code);
         }
-        if matches!(method, "session/new" | "session/resume") {
+        if matches!(method, "session/new" | "session/resume" | "session/fork") {
             let session_id = params["sessionId"].as_str().unwrap_or_default();
             add_line("sessions.txt", format!("{method} {session_id}").trim());
             let servers = &params["mcpServers"];
@@ -475,6 +478,7 @@ impl Agent {
                 send_update(session_id, &update);
             }
             Step::TellServers => self.tell_servers(session_id),
+            Step::CallTool { tool, arguments } => self.call_tool(tool, arguments, session_id),
             Step::WriteArtefact { path, text } => write_artefact(path, text),
             Step::Wait(milliseconds) => thread::sleep(Duration::from_millis(*milliseconds)),
             Step::WaitForCancel => self.wait_for(|heard| heard.is_cancelled.then_some(())),
@@ -485,6 +489,26 @@ impl Agent {
             }
             Step::Exit(code) => std::process::exit(*code),
         }
+    }
+
+    fn call_tool(&self, tool: &str, arguments: &Value, session_id: &Value) {
+        let (mut servers, mut arguments) = (Value::Null, arguments.to_string());
+        self.heard(|heard| {
+            servers = heard.servers.clone();
+            for (index, id) in heard.started.iter().enumerate() {
+                arguments = arguments.replace(&format!("${}", index + 1), id);
+            }
+        });
+        let answer = own_server::call(&servers, tool, &arguments)
+            .unwrap_or_else(|error| format!("The call failed: {error}"));
+        if let Some((_, rest)) = answer.split_once("Its ID is ")
+            && let Some((id, _)) = rest.split_once('.')
+        {
+            self.heard(|heard| heard.started.push(id.to_string()));
+        }
+        let content = json!({ "type": "text", "text": answer });
+        let message = json!({ "sessionUpdate": "agent_message_chunk", "messageId": answer, "content": content });
+        send_update(session_id, &message);
     }
 
     fn tell_servers(&self, session_id: &Value) {

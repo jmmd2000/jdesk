@@ -180,6 +180,7 @@ pub async fn serve(config: Config) -> Result<(), HelperError> {
         agents,
         scopes: Scopes::new(config.instance, &config.data),
         servers: servers.clone(),
+        own_server: api::own_server_address(port),
         live_limit: limits.live_limit(&chosen),
         idle: limits.idle(&chosen),
         stall: config.stall,
