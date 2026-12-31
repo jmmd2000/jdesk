@@ -84,6 +84,15 @@ pub struct OpenRequest {
     pub standing_message: Option<String>,
 }
 
+/// What the session of a segment offered. A column that holds nothing is null.
+#[derive(Debug, Clone, PartialEq)]
+pub struct StoredOffer {
+    pub segment_id: String,
+    pub agent: Agent,
+    pub commands: Value,
+    pub options: Value,
+}
+
 /// A read-only connection to the database.
 ///
 /// Each read of rows sees one snapshot and gives its change number. A page's `limit` is at least 1.
@@ -436,19 +445,27 @@ impl Reader {
         })
     }
 
-    /// The slash commands of every segment that has some, just as they were stored, with the segment's ID and its agent.
-    pub fn stored_commands(&mut self) -> Result<Vec<(String, Agent, Value)>, StoreError> {
-        let mut query = self
-            .connection
-            .prepare("SELECT id, agent, commands FROM segment WHERE commands IS NOT NULL")?;
+    /// What each segment's session offered, just as it was stored, in the order of the writes.
+    pub fn stored_offers(&mut self) -> Result<Vec<StoredOffer>, StoreError> {
+        let mut query = self.connection.prepare(
+            "SELECT id, agent, coalesce(commands, 'null') AS commands, coalesce(options, 'null') AS options
+             FROM segment WHERE commands IS NOT NULL OR options IS NOT NULL ORDER BY change, id",
+        )?;
         let mut rows = query.query([])?;
         let mut found = Vec::new();
         while let Some(row) = rows.next()? {
             let agent = Value::String(row.get("agent")?);
             let agent = serde_json::from_value(agent).map_err(StoreError::BadRow)?;
-            let commands: String = row.get("commands")?;
-            let commands = serde_json::from_str(&commands).map_err(StoreError::BadRow)?;
-            found.push((row.get("id")?, agent, commands));
+            let read = |column: &str| -> Result<Value, StoreError> {
+                let text: String = row.get(column)?;
+                serde_json::from_str(&text).map_err(StoreError::BadRow)
+            };
+            found.push(StoredOffer {
+                segment_id: row.get("id")?,
+                agent,
+                commands: read("commands")?,
+                options: read("options")?,
+            });
         }
         Ok(found)
     }

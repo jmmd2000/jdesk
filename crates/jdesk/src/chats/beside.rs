@@ -19,10 +19,13 @@ pub struct SideSession {
 
 impl SideSession {
     /// Opens it in an empty folder, so that nothing there can run. When it fails, nothing of the agent is left.
+    /// `earlier` is a session to go on with, if the agent still has it. `meta` goes with a new one.
     pub async fn open(
         services: &Services,
         agent: Arc<dyn Agent>,
         place: &SidePlace,
+        earlier: Option<&str>,
+        meta: Option<Value>,
     ) -> Result<SideSession, AgentError> {
         let folder = services
             .data
@@ -34,7 +37,25 @@ impl SideSession {
         }
         let start = services.side_start(agent, &place.name, folder.clone());
         let agent = SideAgent::start(start).await?;
-        let params = json!({ "cwd": folder, "mcpServers": [] });
+        if let Some(id) = earlier {
+            let params = json!({ "sessionId": id, "cwd": folder, "mcpServers": [] });
+            match agent.ask_raw("session/resume", params).await {
+                Ok(Ok(opened)) => {
+                    let id = id.to_string();
+                    return Ok(SideSession { agent, id, opened });
+                }
+                // The agent no longer has it.
+                Ok(Err(_)) => {}
+                Err(error) => {
+                    agent.end(None).await?;
+                    return Err(error);
+                }
+            }
+        }
+        let mut params = json!({ "cwd": folder, "mcpServers": [] });
+        if let Some(meta) = meta {
+            params["_meta"] = meta;
+        }
         let opened = agent.ask("session/new", params, "to open a session").await;
         let id = opened
             .as_ref()

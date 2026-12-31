@@ -98,6 +98,8 @@ const configOptions: Record<Agent, ConfigOption[]> = {
       currentValue: "default",
       options: [
         { value: "default", name: "Default" },
+        { value: "accept-edits", name: "Accept edits" },
+        { value: "auto", name: "Auto" },
         { value: "plan", name: "Plan" },
       ],
     },

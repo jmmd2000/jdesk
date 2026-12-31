@@ -69,7 +69,33 @@ The name of the plan is kept in the `account` table and shown in `agents.list`. 
 
 ## Modes
 
-A chat can run only in a mode that the agent's `offers_mode` allows. The other modes are left out of the segment's `options`. A chat whose saved mode is not offered starts in the mode that asks first.
+A chat keeps its mode by the agent's own ID. The interface gives the modes of every agent the same names and the same order, in `modes.ts`:
+
+| Shared name  | Claude Code         | Codex                                       | Antigravity    |
+| ------------ | ------------------- | ------------------------------------------- | -------------- |
+| Ask first    | `default`           | `read-only`                                 | `default`      |
+| Accept edits | `acceptEdits`       | `workspace-write`                           | `accept-edits` |
+| Auto         | `auto`              | `agent`                                     | `auto`         |
+| Full access  | `bypassPermissions` | `agent-full-access`                         | None           |
+| Plan         | `plan`              | `plan`, which jdesk makes from two settings | `plan`         |
+
+- A new chat starts in the mode that asks first. So does a chat whose saved mode is not one that `offers_mode` knows, and a chat that was handed over.
+- `complete_modes` adds a mode that a session does not list as one. The helper also runs it over the stored lists when it starts, so a chat that sleeps offers every mode.
+- Codex plans with an option of its own, `collaboration_mode`. The mode `plan` is that option together with `read-only`, and `mode_setting` gives both requests. Any other mode turns planning off again.
+
+## Asking for the figures
+
+An agent tells how much of its plan is used as a turn runs in jdesk. What is used outside jdesk is only known by asking, so the helper asks too, in a session of its own that belongs to no chat and runs in an empty folder:
+
+| Agent       | What is sent                               | Session                                                                    |
+| ----------- | ------------------------------------------ | -------------------------------------------------------------------------- |
+| Claude Code | `quota/status`                             | A new one without the user's settings, so no hook or MCP server is started |
+| Codex       | `quota/status`                             | A new one                                                                  |
+| Antigravity | The prompt `/usage`, which costs no tokens | The same one each time, because Antigravity keeps every session it opens   |
+
+It asks when a client asks for `usage.get` and the figures are over 45 seconds old, which is once a minute while a Usage panel is open and in view. It also asks after a turn, when the figures are over 5 minutes old.
+
+The session takes a place among the chats that are awake. With no free place nothing is sent. Only one agent is asked at a time, and one whose answer was no use is left alone for 15 minutes. The old figures stay then.
 
 ## The user's own skills
 
@@ -170,25 +196,11 @@ Codex has no `/usage` command over ACP. The text would go to the model as a prom
 
 ### Modes
 
-A mode is offered only when it is known to ask before a write outside the chat's folder. That leaves `default`.
-
-| Mode           | Offered | Reason                                                           |
-| -------------- | ------- | ---------------------------------------------------------------- |
-| `default`      | Yes     | It asks before edits and commands                                |
-| `accept-edits` | No      | It also writes outside the folder with no question               |
-| `auto`         | No      | It lets edits through, and it is not known to stop at the folder |
-| `plan`         | No      | It is not known to ask                                           |
+`accept-edits` says that it covers the workspace. It also writes outside it with no question, and so does `auto`. The picker says so for both. Antigravity has no mode that never asks.
 
 ### Quota
 
-Antigravity tells of its plan only when it gets the prompt `/usage`, which costs no tokens. `quota_command` names it. The helper sends it in a session of its own that belongs to no chat, in an empty folder, and closes the session again. It does so:
-
-- after a turn of Antigravity, when the figures are over 5 minutes old
-- when a client asks `usage.get`, and there are no figures or they are over 15 minutes old
-
-The session takes a place among the chats that are awake. With no free place nothing is sent. Only one agent is asked at a time, and one that gives no answer is not asked again before the same time has passed. The old figures stay then.
-
-An agent with no `quota_command` is never asked. When the user sends the command in a chat, that reply is read too.
+Antigravity tells of its plan only when it gets the prompt `/usage`, which costs no tokens. `quota_command` names it. The helper [asks for the figures](#asking-for-the-figures) with it.
 
 `quota_from_text` reads the limits out of the reply. A limit there is what remains, and a meter holds what is used. Text with no limit that can be read gives nothing, so that the last known figures can stay.
 

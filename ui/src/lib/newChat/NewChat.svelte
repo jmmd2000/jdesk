@@ -2,6 +2,7 @@
   import { goto } from "$app/navigation";
   import { resolve } from "$app/paths";
   import { newestChat } from "$lib/chats/folders";
+  import { convertMode, modeOptions } from "$lib/chats/modes";
   import { agentNames } from "$lib/chats/labels";
   import type { PickedModel } from "$lib/chats/models";
   import { agentList } from "$lib/composer/agentList.svelte";
@@ -62,9 +63,9 @@
   function pickModel(model: PickedModel): void {
     if (model.agent !== agent) {
       dropQuestion();
-      // Each agent has effort levels and modes of its own.
+      // Each agent has effort levels of its own.
       pickedEffort = null;
-      pickedMode = null;
+      pickedMode = pickedMode === null ? null : convertMode(agent, pickedMode, model.agent);
     }
     picked = model;
   }
@@ -92,7 +93,7 @@
     {#snippet pickers()}
       <ModelPicker {agents} chosen={{ agent, model }} hasStarted={false} choose={pickModel} />
       <OptionPicker label="Effort" options={choice?.options.efforts ?? []} chosen={effort} suffix="effort" choose={value => (pickedEffort = value)} />
-      <OptionPicker label="Mode" options={choice?.options.modes ?? []} chosen={mode} choose={value => (pickedMode = value)} />
+      <OptionPicker label="Mode" options={modeOptions(agent, choice?.options.modes ?? [])} chosen={mode} choose={value => (pickedMode = value)} />
     {/snippet}
   </Composer>
 </div>

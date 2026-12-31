@@ -3,7 +3,7 @@
 //!
 //! The script is `fake-agent.json` in the working folder. With none there, it is the one in the folder that
 //! `FAKE_AGENT_HOME` names. With none there either, the agent knows no prompt. That folder also gets the file
-//! `prompts.txt`, with a line for each prompt that comes.
+//! `prompts.txt`, with a line for each prompt that comes, and `sessions.txt`, with one for each session that is opened.
 
 mod script;
 
@@ -100,6 +100,10 @@ impl Agent {
         if let Some(code) = self.script.exit_at_start {
             std::process::exit(code);
         }
+        if matches!(method, "session/new" | "session/resume") {
+            let session_id = params["sessionId"].as_str().unwrap_or_default();
+            add_line("sessions.txt", format!("{method} {session_id}").trim());
+        }
         match method {
             "initialize" => reply(
                 id,
@@ -155,6 +159,10 @@ impl Agent {
             "session/load" if self.script.sessions.is_some() => self.load_session(id, params),
             "session/fork" if self.script.sessions.is_some() => self.fork_session(id, params),
             "session/close" => reply(id, &json!({})),
+            "quota/status" => match &self.script.quota {
+                Some(quota) => reply(id, quota),
+                None => refuse(id, METHOD_NOT_FOUND, "Method not found"),
+            },
             "session/cancel" => self.heard(|heard| heard.is_cancelled = true),
             "session/prompt" => self.start_prompt(id.clone(), params),
             _ => refuse(id, METHOD_NOT_FOUND, "Method not found"),
@@ -277,6 +285,11 @@ impl Agent {
             ));
         }
         options.push(option("mode", "mode", &["free", "default", "plan"]));
+        options.push(option(
+            "collaboration_mode",
+            "collaboration_mode",
+            &["default", "plan"],
+        ));
         json!({ "configOptions": options })
     }
 
@@ -394,17 +407,20 @@ fn write_artefact(path: &str, text: &str) {
 
 /// Adds the first line of each text of a prompt to the file, for a test that looks at what was sent.
 fn note_prompts(params: &Value) {
+    for block in params["prompt"].as_array().into_iter().flatten() {
+        let first_line = block["text"].as_str().unwrap_or_default().lines().next();
+        add_line("prompts.txt", first_line.unwrap_or_default());
+    }
+}
+
+/// Adds a line to a file in the folder that `FAKE_AGENT_HOME` names.
+fn add_line(file: &str, line: &str) {
     let Some(home) = std::env::var_os("FAKE_AGENT_HOME") else {
         return;
     };
-    let file = Path::new(&home).join("prompts.txt");
-    let opened = fs::OpenOptions::new().create(true).append(true).open(file);
-    let Ok(mut file) = opened else {
-        return;
-    };
-    for block in params["prompt"].as_array().into_iter().flatten() {
-        let first_line = block["text"].as_str().unwrap_or_default().lines().next();
-        let _ = writeln!(file, "{}", first_line.unwrap_or_default());
+    let file = Path::new(&home).join(file);
+    if let Ok(mut file) = fs::OpenOptions::new().create(true).append(true).open(file) {
+        let _ = writeln!(file, "{line}");
     }
 }
 

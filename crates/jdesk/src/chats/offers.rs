@@ -91,7 +91,7 @@ async fn read_offer(
     agent: Arc<dyn AgentRules>,
     place: &SidePlace,
 ) -> Result<Offer, AgentError> {
-    let session = SideSession::open(services, Arc::clone(&agent), place).await?;
+    let session = SideSession::open(services, Arc::clone(&agent), place, None, None).await?;
     let commands = session
         .agent
         .wait_for_update("available_commands_update", COMMANDS_LIMIT)
@@ -100,7 +100,7 @@ async fn read_offer(
     session.end().await?;
 
     let mut options = session_options(&config);
-    options.modes.retain(|mode| agent.offers_mode(&mode.value));
+    agent.complete_modes(&mut options.modes);
     Ok(Offer {
         options,
         commands: commands

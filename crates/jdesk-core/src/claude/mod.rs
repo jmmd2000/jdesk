@@ -8,11 +8,14 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::{Mutex, PoisonError};
 
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::adapter::{Adapter, with_cursors};
-use crate::agent::{Account, Agent, AgentCommand, SignIn, SignInCall, StandardAgent, Translated};
+use crate::agent::{
+    Account, Agent, AgentCommand, ModeSetting, SignIn, SignInCall, StandardAgent, Translated,
+};
 use crate::line::{RawLine, SentRequests};
+use crate::options::OptionChoice;
 use crate::quota::MeterNews;
 use crate::record::Agent as AgentKind;
 use crate::trust::RunKind;
@@ -94,6 +97,16 @@ impl Agent for ClaudeAgent {
         self.standard.quota_command()
     }
 
+    fn answers_quota_status(&self) -> bool {
+        true
+    }
+
+    fn bare_session(&self) -> Option<Value> {
+        // No hook runs and no MCP server starts.
+        let options = json!({ "settingSources": [], "strictMcpConfig": true });
+        Some(json!({ "claudeCode": { "options": options } }))
+    }
+
     fn quota_from_text(&self, text: &str) -> Option<Vec<MeterNews>> {
         self.standard.quota_from_text(text)
     }
@@ -104,6 +117,14 @@ impl Agent for ClaudeAgent {
 
     fn offers_mode(&self, mode: &str) -> bool {
         self.standard.offers_mode(mode)
+    }
+
+    fn complete_modes(&self, modes: &mut Vec<OptionChoice>) {
+        self.standard.complete_modes(modes);
+    }
+
+    fn mode_setting<'a>(&'a self, mode: &'a str) -> ModeSetting<'a> {
+        self.standard.mode_setting(mode)
     }
 
     fn translate(&self, line: &RawLine, sent: &SentRequests) -> Translated {

@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
+use futures_util::FutureExt;
 use jdesk_core::agent::Agent;
 use jdesk_core::change::{Answer, Change, RecordWrite};
 use jdesk_core::chat::{
@@ -523,7 +524,15 @@ impl ChatTask {
             let _ = reply.send(Err(ChatError::NotOffered { option, value }));
             return;
         }
-        let answer = match connection.send_option(new.option, &new.value) {
+        let sent = match new.option {
+            OptionKind::Mode => connection
+                .send_mode(awake.agent.mode_setting(&new.value))
+                .map(|answer| Some(answer.boxed())),
+            OptionKind::Model | OptionKind::Effort => connection
+                .send_option(new.option, &new.value)
+                .map(|answer| answer.map(FutureExt::boxed)),
+        };
+        let answer = match sent {
             Ok(Some(answer)) => answer,
             Ok(None) => {
                 let NewOption {

@@ -26,11 +26,11 @@ use jdesk_core::api::{AgentChoice, ChatStartParams, FolderInspectReply, Handover
 use jdesk_core::change::{Answer, RecordWrite};
 use jdesk_core::chat::{CancelTarget, Event, Refused};
 use jdesk_core::note::note_text;
-use jdesk_core::options::{ChosenOptions, Offer, OptionKind, stored_commands};
+use jdesk_core::options::{ChosenOptions, Offer, OptionKind, SessionOptions, stored_commands};
 use jdesk_core::record::{Agent, ChatStatus, HoldReason, Patch, SegmentSource, Table};
 use jdesk_core::standing_question::{answer_prompt_id, answer_text};
 use jdesk_store::{ContentStore, DataFolder, ResumePoint};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 use tokio::sync::{Mutex as AsyncMutex, mpsc, oneshot};
 use tokio::task::JoinHandle;
 use tokio::time::MissedTickBehavior;
@@ -710,28 +710,32 @@ impl Chats {
         log.error("agents of an earlier run may still be there, and their chats can't start then");
     }
 
-    /// Goes over the slash commands that were stored, so a chat that sleeps also shows which are the user's own skills now.
-    /// An agent lists its commands again only when its session next opens.
-    pub async fn mark_stored_commands(&self) -> Result<(), HelperError> {
-        let read = self
-            .services
-            .readers
-            .read(|reader| reader.stored_commands());
+    /// Goes over the slash commands and the modes that were stored, so a chat that sleeps also shows which commands are
+    /// the user's own skills now, and every mode it can run in. An agent lists these again only when its session next opens.
+    pub async fn refresh_stored_offers(&self) -> Result<(), HelperError> {
+        let read = self.services.readers.read(|reader| reader.stored_offers());
         let home = self.services.environment.home();
-        let mut patches = Vec::new();
-        for (segment_id, kind, stored) in read.await? {
-            let mut commands = stored_commands(&stored);
-            if let Ok(agent) = self.services.agent(kind) {
+        for stored in read.await? {
+            let Ok(agent) = self.services.agent(stored.agent) else {
+                continue;
+            };
+            let mut fields = Map::new();
+            if !stored.commands.is_null() {
+                let mut commands = stored_commands(&stored.commands);
                 skills::mark(&mut commands, agent.as_ref(), home.as_deref());
+                insert_changed(&mut fields, "commands", json!(commands), &stored.commands);
             }
-            let commands = json!(commands);
-            if commands != stored {
-                let fields = json!({ "commands": commands });
-                patches.push(patch(Table::Segment, &segment_id, fields));
+            if let Ok(mut options) =
+                serde_json::from_value::<SessionOptions>(stored.options.clone())
+            {
+                agent.complete_modes(&mut options.modes);
+                insert_changed(&mut fields, "options", json!(options), &stored.options);
             }
-        }
-        if !patches.is_empty() {
-            self.services.writer.write(patches).await?;
+            // One write for each, so the segments keep their order.
+            if !fields.is_empty() {
+                let patch = patch(Table::Segment, &stored.segment_id, Value::Object(fields));
+                self.services.writer.write(vec![patch]).await?;
+            }
         }
         Ok(())
     }
@@ -872,6 +876,12 @@ fn patch(table: Table, id: &str, fields: Value) -> Patch {
         table,
         id: id.to_string(),
         fields,
+    }
+}
+
+fn insert_changed(fields: &mut Map<String, Value>, name: &str, value: Value, stored: &Value) {
+    if value != *stored {
+        fields.insert(name.to_string(), value);
     }
 }
 

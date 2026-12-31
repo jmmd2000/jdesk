@@ -1,7 +1,6 @@
 <script lang="ts">
   import { goto } from "$app/navigation";
-  import { laneSpan, laneStatus, type Lane, type LaneTone } from "$lib/chats/lanes";
-  import { clock } from "$lib/clock.svelte";
+  import { laneStatus, type Lane, type LaneTone } from "$lib/chats/lanes";
   import Button from "$lib/components/Button.svelte";
   import Segments from "$lib/components/Segments.svelte";
   import type { ChatRow, ChildChat, TurnRow } from "$lib/messages/rows";
@@ -25,8 +24,6 @@
 
   /** The subagents and child chats of one turn. */
   let { chat, turn, reply, lanes, comparisons, wantedLaneID, wantedCallID }: Props = $props();
-
-  const span = $derived(lanes.length > 1 ? laneSpan(lanes, clock.now) : undefined);
 
   /** A map with fewer pixels than this has to be scrolled sideways, so the list is shown. */
   const smallestMap = 560;
@@ -62,12 +59,12 @@
       {/if}
     </header>
   {/if}
-  {#if span && hasMap && laneView.current === "map"}
-    <LaneMap {chat} {turn} {reply} {lanes} {span} {wantedLaneID} {wantedCallID} />
+  {#if hasMap && laneView.current === "map"}
+    <LaneMap {chat} {turn} {reply} {lanes} {wantedLaneID} {wantedCallID} />
   {:else}
     <ul>
       {#each lanes as lane (lane.id)}
-        <li><LaneRow {lane} {span} isWanted={lane.id === wantedLaneID} wantedCallID={lane.id === wantedLaneID ? wantedCallID : undefined} /></li>
+        <li><LaneRow {lane} isWanted={lane.id === wantedLaneID} wantedCallID={lane.id === wantedLaneID ? wantedCallID : undefined} /></li>
       {/each}
     </ul>
   {/if}
