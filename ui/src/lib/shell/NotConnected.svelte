@@ -1,0 +1,47 @@
+<script lang="ts">
+  import Button from "$lib/components/Button.svelte";
+  import Notice from "$lib/components/Notice.svelte";
+  import { startCommand } from "./startCommand";
+
+  /** `isOutdated` means the helper was updated and this page was not. */
+  let { isOutdated }: { isOutdated: boolean } = $props();
+</script>
+
+<div>
+  {#if isOutdated}
+    <Notice title="jdesk was updated">
+      This page is from the version before.
+      {#snippet footer()}<Button onclick={() => location.reload()}>Reload</Button>{/snippet}
+    </Notice>
+  {:else}
+    <Notice title="Can't reach the helper">
+      Run this in PowerShell to start it.
+      <code>{startCommand}</code>
+    </Notice>
+  {/if}
+</div>
+
+<style>
+  div {
+    width: 100%;
+    max-width: 640px;
+    margin: auto;
+    padding: 0 24px 140px;
+
+    @media (width < 720px) {
+      padding: 0 16px 140px;
+    }
+  }
+
+  code {
+    display: block;
+    margin-top: 8px;
+    padding: 7px 10px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-small);
+    background: var(--background-subtle);
+    font: 500 13px var(--mono);
+    letter-spacing: 0;
+    color: var(--text);
+  }
+</style>

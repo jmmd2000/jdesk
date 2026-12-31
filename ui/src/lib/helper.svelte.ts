@@ -1,0 +1,29 @@
+import { createSubscriber } from "svelte/reactivity";
+import { HelperClient } from "$lib/data/helperClient";
+import { RowStore } from "$lib/data/rowStore";
+
+const store = new RowStore();
+const client = new HelperClient({
+  store,
+  createSocket: () => new WebSocket(new URL("/api", location.href)),
+  report: (problem, detail) => console.error(problem, detail),
+});
+
+const watchRows = createSubscriber(update => store.subscribe(update));
+const watchStatus = createSubscriber(update => client.subscribe(update));
+
+/** The helper's rows and the connection's state, for components. A component that reads one is drawn again when it changes. */
+export const helper = {
+  get status() {
+    watchStatus();
+    return client.status;
+  },
+  get rows(): RowStore {
+    watchRows();
+    return store;
+  },
+  start: () => client.start(),
+  stop: () => client.stop(),
+  openChat: (chatID: string) => client.openChat(chatID),
+  loadOlder: (chatID: string) => client.loadOlder(chatID),
+};

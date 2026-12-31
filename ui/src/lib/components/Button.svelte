@@ -1,0 +1,79 @@
+<script lang="ts">
+  import type { HTMLButtonAttributes } from "svelte/elements";
+
+  interface Props extends HTMLButtonAttributes {
+    /** A quiet button has no border until the pointer is on it. */
+    variant?: "plain" | "quiet";
+    /** As wide as it is high, for a button that holds one icon. */
+    isSquare?: boolean;
+  }
+
+  let { variant = "plain", isSquare = false, children, ...attributes }: Props = $props();
+</script>
+
+<button type="button" class={[variant, { square: isSquare }]} {...attributes}>{@render children?.()}</button>
+
+<style>
+  button {
+    flex: none;
+    height: 28px;
+    padding: 0 10px;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-small);
+    background: var(--background);
+    box-shadow: var(--shadow-small);
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 13px;
+    font-weight: 500;
+    white-space: nowrap;
+    transition:
+      background-color 120ms var(--ease),
+      border-color 120ms var(--ease),
+      transform 80ms var(--ease),
+      box-shadow 80ms var(--ease);
+
+    & :global(svg) {
+      color: var(--text-tertiary);
+    }
+
+    &:hover:enabled {
+      border-color: var(--text-tertiary);
+    }
+
+    &:active:enabled {
+      transform: translateY(1px);
+      box-shadow: none;
+    }
+
+    &.quiet {
+      border-color: transparent;
+      box-shadow: none;
+      background: none;
+      color: var(--text-secondary);
+
+      &:hover:enabled {
+        background: var(--fill);
+        color: var(--text);
+      }
+    }
+
+    &.square {
+      width: 28px;
+      padding: 0;
+      justify-content: center;
+    }
+
+    @media (width < 720px) {
+      height: 44px;
+      padding: 0 14px;
+      border-radius: var(--radius-medium);
+      font-size: 14px;
+
+      &.square {
+        width: 44px;
+      }
+    }
+  }
+</style>

@@ -1,5 +1,7 @@
-<svelte:head>
-  <title>jdesk</title>
-</svelte:head>
+<script lang="ts">
+  import EmptyMain from "$lib/shell/EmptyMain.svelte";
+  import TopBar from "$lib/shell/TopBar.svelte";
+</script>
 
-<h1>jdesk</h1>
+<TopBar title="Desk" />
+<EmptyMain />

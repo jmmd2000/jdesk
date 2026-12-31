@@ -1,0 +1,36 @@
+<script lang="ts">
+  import type { Snippet } from "svelte";
+  import Hills from "$lib/components/Hills.svelte";
+  import { docks } from "./docks.svelte";
+
+  /** The main area when no chat fills it: something in the middle, with the hills behind. */
+  let { children }: { children?: Snippet } = $props();
+</script>
+
+<div class="empty">
+  <div class="hills"><Hills left={docks.left.isOpen ? "var(--left-dock-width)" : "0px"} /></div>
+  <div class="content">{@render children?.()}</div>
+</div>
+
+<style>
+  .empty {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    display: grid;
+  }
+
+  .hills {
+    position: absolute;
+    inset: auto 0 0;
+    height: min(396px, 100%);
+    display: flex;
+    flex-direction: column;
+  }
+
+  .content {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+  }
+</style>

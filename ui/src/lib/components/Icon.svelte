@@ -1,0 +1,38 @@
+<script lang="ts" module>
+  const paths = {
+    plus: "M8 3.5v9M3.5 8h9",
+    search: "M11.25 7a4.25 4.25 0 1 1-8.5 0 4.25 4.25 0 0 1 8.5 0ZM13 13l-2.8-2.8",
+    right: "m6 4 4 4-4 4",
+    left: "m10 4-4 4 4 4",
+    down: "m4 6 4 4 4-4",
+    check: "m3.5 8.5 3 3 6-7",
+    terminal: "m3.5 5 3 3-3 3M8.5 11h4",
+    file: "M9.5 2h-5A1.5 1.5 0 0 0 3 3.5v9A1.5 1.5 0 0 0 4.5 14h7a1.5 1.5 0 0 0 1.5-1.5v-7zM9.5 2v3.5H13",
+    pen: "M10.5 3 13 5.5l-7 7-3 .5.5-3z",
+    collapse: "m5 2.5 3 3 3-3M5 13.5l3-3 3 3M2.5 8h11",
+    expand: "m5 5 3-3 3 3M5 11l3 3 3-3M2.5 8h11",
+    desk: "M3.5 2.5H6a1 1 0 0 1 1 1V6a1 1 0 0 1-1 1H3.5a1 1 0 0 1-1-1V3.5a1 1 0 0 1 1-1ZM10 2.5h2.5a1 1 0 0 1 1 1V6a1 1 0 0 1-1 1H10a1 1 0 0 1-1-1V3.5a1 1 0 0 1 1-1ZM3.5 9H6a1 1 0 0 1 1 1v2.5a1 1 0 0 1-1 1H3.5a1 1 0 0 1-1-1V10a1 1 0 0 1 1-1ZM10 9h2.5a1 1 0 0 1 1 1v2.5a1 1 0 0 1-1 1H10a1 1 0 0 1-1-1V10a1 1 0 0 1 1-1Z",
+    leftDock: "M4 3h8a1.5 1.5 0 0 1 1.5 1.5v7A1.5 1.5 0 0 1 12 13H4a1.5 1.5 0 0 1-1.5-1.5v-7A1.5 1.5 0 0 1 4 3ZM6.5 3v10",
+    rightDock: "M4 3h8a1.5 1.5 0 0 1 1.5 1.5v7A1.5 1.5 0 0 1 12 13H4a1.5 1.5 0 0 1-1.5-1.5v-7A1.5 1.5 0 0 1 4 3ZM9.5 3v10",
+    bottomDock: "M4 3h8a1.5 1.5 0 0 1 1.5 1.5v7A1.5 1.5 0 0 1 12 13H4a1.5 1.5 0 0 1-1.5-1.5v-7A1.5 1.5 0 0 1 4 3ZM2.5 9.5h11",
+  };
+
+  export type IconName = keyof typeof paths;
+</script>
+
+<script lang="ts">
+  let { name, size = 16 }: { name: IconName; size?: number } = $props();
+</script>
+
+<svg viewBox="0 0 16 16" width={size} height={size} aria-hidden="true"><path d={paths[name]} /></svg>
+
+<style>
+  svg {
+    flex: none;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+</style>

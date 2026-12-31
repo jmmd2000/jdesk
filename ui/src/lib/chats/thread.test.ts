@@ -1,0 +1,82 @@
+import { describe, expect, test } from "vitest";
+import type { ChatRows } from "$lib/data/rowStore";
+import type { Agent, MessageRow, SegmentRow, ToolCallRow, TurnRow } from "$lib/messages/rows";
+import { buildThread } from "./thread";
+
+function segment(id: string, position: number, agent: Agent, columns: Partial<SegmentRow> = {}): SegmentRow {
+  return { id, change: 1, chat_id: "chat", position, agent, hidden: false, started_at: 0, ...columns };
+}
+
+function turn(id: string, segmentID: string, columns: Partial<TurnRow> = {}): TurnRow {
+  return { id, change: 1, segment_id: segmentID, status: "ended", stalled: false, error: null, started_at: 0, ...columns };
+}
+
+function message(id: string, turnID: string, position: number, columns: Partial<MessageRow> = {}): MessageRow {
+  return { id, change: 1, turn_id: turnID, chat_id: "chat", position, role: "agent", subagent_id: null, text: id, final: true, ...columns };
+}
+
+function toolCall(id: string, turnID: string, position: number, columns: Partial<ToolCallRow> = {}): ToolCallRow {
+  return {
+    ...{ id, change: 1, turn_id: turnID, chat_id: "chat", position, subagent_id: null, kind: "read", title: id, status: "completed" },
+    ...{ locations: [], long_running: false, started_at: 0, ended_at: 1 },
+    ...columns,
+  };
+}
+
+function rows(parts: { segments: SegmentRow[]; turns: TurnRow[]; messages?: MessageRow[]; toolCalls?: ToolCallRow[] }): ChatRows {
+  return { segments: parts.segments, turns: new Map(parts.turns.map(row => [row.id, row])), messages: parts.messages ?? [], toolCalls: parts.toolCalls ?? [] };
+}
+
+function outline(chatRows: ChatRows, hasOlder = false): string[] {
+  return buildThread(chatRows, hasOlder).map(item => `${item.type} ${item.key}`);
+}
+
+describe("the segment line", () => {
+  const segments = [segment("first", 0, "claude"), segment("second", 1, "claude"), segment("third", 2, "codex")];
+  const turns = [turn("one", "first"), turn("two", "second"), turn("three", "third")];
+  const messages = [message("a", "one", 1), message("b", "two", 2), message("c", "three", 3)];
+
+  test("shows where the chat starts and where another agent takes over", () => {
+    expect(outline(rows({ segments, turns, messages }))).toEqual(["segment first", "reply a", "reply b", "segment third", "reply c"]);
+  });
+
+  test("waits at the top while the segment may start further up", () => {
+    expect(outline(rows({ segments, turns, messages: messages.slice(2) }), true)).toEqual(["reply c"]);
+  });
+
+  test("a hidden segment leaves out its turns and doesn't count as the agent before", () => {
+    const withHidden = [segments[0], segment("second", 1, "codex", { hidden: true }), segment("third", 2, "claude")];
+    expect(outline(rows({ segments: withHidden, turns, messages }))).toEqual(["segment first", "reply a", "reply c"]);
+  });
+});
+
+describe("a turn", () => {
+  const segments = [segment("only", 1, "codex")];
+
+  test("thoughts go under the reply that follows them, and thoughts with no reply yet stand alone", () => {
+    const messages = [message("t1", "one", 1, { role: "thought" }), message("t2", "one", 2, { role: "thought" }), message("a", "one", 3), message("t3", "one", 4, { role: "thought" })];
+    const items = buildThread(rows({ segments, turns: [turn("one", "only")], messages }), true);
+    expect(items).toEqual([
+      { type: "reply", key: "a", text: "a", thoughts: ["t1", "t2"] },
+      { type: "thoughts", key: "t3", thoughts: ["t3"] },
+    ]);
+  });
+
+  test("a call with no end is running only while its turn is", () => {
+    const toolCalls = [toolCall("done", "one", 1), toolCall("open", "one", 2, { ended_at: null })];
+    const live = rows({ segments, turns: [turn("one", "only", { status: "running" })], toolCalls });
+    const cut = rows({ segments, turns: [turn("one", "only", { status: "cut_short" })], toolCalls });
+    expect(outline(live, true)).toEqual(["tools one-tools", "runningTool open"]);
+    expect(outline(cut, true)).toEqual(["tools one-tools", "ending one-end"]);
+  });
+
+  test("a subagent's messages and calls are counted and not drawn", () => {
+    const messages = [message("a", "one", 1), message("inner", "one", 2, { subagent_id: "helper-1" })];
+    const toolCalls = [toolCall("x", "one", 3, { subagent_id: "helper-1" }), toolCall("y", "one", 4, { subagent_id: "helper-2" })];
+    const items = buildThread(rows({ segments, turns: [turn("one", "only")], messages, toolCalls }), true);
+    expect(items).toEqual([
+      { type: "reply", key: "a", text: "a", thoughts: [] },
+      { type: "tools", key: "one-tools", toolCalls: [], subagentCount: 2 },
+    ]);
+  });
+});
