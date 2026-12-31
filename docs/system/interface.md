@@ -66,13 +66,14 @@ sequenceDiagram
   end
   Interface->>Helper: chat.history for each open chat with no page
   loop while connected
-    Helper-->>Interface: changed, stream, gone, heartbeat
+    Helper-->>Interface: changed, stream, gone, behind, heartbeat
   end
 ```
 
 - `chats.list` brings archived chats too, and the sessions from outside jdesk that are not hidden.
 - A page holds 100 chats, 60 rows of a chat's history or 200 changes.
 - `layout.get` goes out beside `chats.list`. Later layouts arrive in `changed`, like any row. A layout that can't be read counts as none, so the chats still load.
+- `behind` means that the helper left messages out. The interface asks for `changes.since` the last change it holds. The messages that come meanwhile are held back and taken after it, as they are during the first load and after a lost connection.
 - With no `heartbeat` for 15 seconds the socket is closed and a new one is opened.
 - When a socket closes, a new one is tried at once. If that fails too, the interface says so and tries every 2 seconds.
 - With no chats held, the not-connected screen fills the main area and names the command that starts the helper. With chats held, they stay in view under a line that says the same.
@@ -499,6 +500,8 @@ Vite is told never to put a small file inside the stylesheet, because the policy
 | `wait`              | Runs until it is stopped                       |
 | `fail`              | Ends badly                                     |
 | None of these       | Replies and ends                               |
+
+While a message that starts with `Miss` is played, the fake helper leaves its messages out for two seconds and then sends `behind`.
 
 A slash command, or a message with files, gets a reply that names them. Sonnet 5.6 is offered by two agents. The chat with a script for a title also has a command and a file with one.
 

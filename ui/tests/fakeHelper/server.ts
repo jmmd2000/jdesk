@@ -24,6 +24,8 @@ import { readUsage } from "./usage.ts";
 // It is for tests and for looking at the interface. It checks no sign-in and is not part of the build.
 
 const heartbeatInterval = 5_000;
+/** Long enough for a turn to ask for something. */
+const gapLength = 2_000;
 
 /** Where `pnpm dev` serves the interface. */
 const developmentOrigins = ["http://localhost:48601", "http://127.0.0.1:48601"];
@@ -222,8 +224,19 @@ export function startFakeHelper(port: number): Server {
   const server = createServer((request, response) => void serve(request, response, artefactServer.origin));
   const sockets = new WebSocketServer({ server, path: "/api" });
   const send = (socket: WebSocket, message: object) => socket.send(JSON.stringify({ jsonrpc: "2.0", ...message }));
-  const broadcast = (method: string, params: object) => sockets.clients.forEach(socket => send(socket, { method, params }));
-  record.onSave = row => broadcast("changed", { rows: [row] });
+  let isLosing = false;
+  const broadcast = (method: string, params?: object) => {
+    if (!isLosing) sockets.clients.forEach(socket => send(socket, { method, params }));
+  };
+  /** The real helper leaves messages out for a page that reads too slowly. */
+  const loseMessages = () => {
+    isLosing = true;
+    setTimeout(() => {
+      isLosing = false;
+      broadcast("behind");
+    }, gapLength);
+  };
+  record.onSave = row => broadcast("changed", { change: row.row.change, rows: [row] });
   const turns = new FakeTurns(record, message => broadcast("stream", message));
 
   const outside = new FakeOutside(record, checkTrust);
@@ -245,6 +258,7 @@ export function startFakeHelper(port: number): Server {
   };
 
   async function answer({ id, method, params }: Request): Promise<object> {
+    if (method === "chat.prompt" && params.text?.startsWith("Miss")) loseMessages();
     try {
       const result = await (special[method]?.(params) ?? reads[method]?.(record, params) ?? act(record, turns, { id, method, params }));
       return { id, result };

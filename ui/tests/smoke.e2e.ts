@@ -84,6 +84,16 @@ test("a message is sent, its approval is answered with a key and the turn ends",
   expect(problems).toEqual([]);
 });
 
+test("an approval in the messages that the helper left out arrives after the gap", async ({ page }) => {
+  await page.goto(`/chat/${chatIDs.guide}`);
+  await page.getByLabel("Message").fill("Miss the command.");
+  await page.getByRole("button", { name: "Send" }).click();
+  await expect(page.locator(".prompt").last()).toHaveText("Miss the command.");
+  await clickAnswer(page.getByRole("region", { name: "Claude Code wants to run a command" }).getByRole("button", { name: "Allow", exact: true }));
+  await expect(page.getByRole("button", { name: "Stop" })).toBeHidden();
+  expect(problems).toEqual([]);
+});
+
 test("the keys of an approval are letters while a message is being written", async ({ page }) => {
   await page.goto(`/chat/${chatIDs.tideAlerts}`);
   const approval = page.getByRole("region", { name: "Codex wants to run a command" });

@@ -18,6 +18,11 @@ const retryDelay = 2_000;
 /** `outdated` means the helper speaks another version of the API, so the page has to be loaded again. */
 export type ConnectionStatus = "connecting" | "ready" | "unreachable" | "outdated";
 
+interface HeldMessage {
+  method: string;
+  params: unknown;
+}
+
 interface HelperClientOptions {
   store: RowStore;
   createSocket: () => WebSocket;
@@ -38,8 +43,11 @@ export class HelperClient {
   private hasChatList = false;
   /** Every change up to this number is in the store. */
   private syncedChange = 0;
-  /** While older changes are still being read, a newer one doesn't mean everything before it is in. */
+  /** While older changes are still being read, newer messages are held back, because a newer one doesn't mean everything before it is in. */
   private isSynchronising = false;
+  private heldMessages: HeldMessage[] = [];
+  /** The helper left messages out since the last catch-up started. */
+  private isBehind = false;
   private readonly openedChats = new Set<string>();
   /** The chats that each part is wanted of. */
   private readonly wantedParts: Record<ChatPart, Set<string>> = { changes: new Set(), artefacts: new Set(), subagents: new Set() };
@@ -161,6 +169,8 @@ export class HelperClient {
 
   private async synchronise(connection: RpcSocket): Promise<void> {
     this.isSynchronising = true;
+    this.heldMessages = [];
+    this.isBehind = false;
     try {
       const hello = await this.greet();
       if (!hello) return;
@@ -176,7 +186,9 @@ export class HelperClient {
         this.syncedChange = hello.change;
         await this.loadChatList();
         this.hasChatList = true;
+        if (this.isBehind) await this.catchUp();
       }
+      this.releaseMessages();
       this.failedAttempts = 0;
       this.setStatus("ready");
       this.loadWanted();
@@ -222,16 +234,43 @@ export class HelperClient {
     } while (after !== null);
   }
 
+  /** Reads every change after the last one held, and again when messages were left out meanwhile. */
   private async catchUp(): Promise<void> {
     let hasMore = true;
     while (hasMore) {
+      this.isBehind = false;
       const page = await this.request("changes.since", { change: this.syncedChange, limit: changesPerPage }, changesSinceReply);
       for (const chatID of page.gone) this.store.dropChat(chatID);
       this.store.apply(this.readRows(page.rows));
       if (page.gone.length > 0) await this.loadChatList();
       this.syncedChange = page.change;
-      hasMore = page.more;
+      hasMore = page.more || this.isBehind;
     }
+  }
+
+  /** The helper left messages out, so the changes in them are read before any newer one is applied. */
+  private async closeGap(): Promise<void> {
+    this.isBehind = true;
+    const { connection } = this;
+    if (this.isSynchronising || !connection) return;
+    this.isSynchronising = true;
+    try {
+      await this.catchUp();
+      this.releaseMessages();
+    } catch (error) {
+      if (!(error instanceof ConnectionLostError)) this.options.report("The missed changes could not be loaded", error);
+      connection.close();
+    } finally {
+      this.isSynchronising = false;
+    }
+  }
+
+  /** Takes the messages that were held back, in the order they came. */
+  private releaseMessages(): void {
+    this.isSynchronising = false;
+    const messages = this.heldMessages;
+    this.heldMessages = [];
+    for (const { method, params } of messages) this.receive(method, params);
   }
 
   /** Loads what was asked for and is not held, such as a chat opened while there was no connection. */
@@ -303,7 +342,14 @@ export class HelperClient {
   }
 
   private receive(method: string, params: unknown): void {
+    if (this.isSynchronising && ["changed", "stream", "gone"].includes(method)) {
+      this.heldMessages.push({ method, params });
+      return;
+    }
     switch (method) {
+      case "behind":
+        void this.closeGap();
+        return;
       case "heartbeat":
         this.lastHeartbeat = Date.now();
         return;
@@ -326,11 +372,9 @@ export class HelperClient {
 
   private receiveChanged(params: unknown): void {
     const changed = this.check("changed", changedMessage, params);
-    if (!changed) return;
-    const rows = this.readRows(changed.rows);
-    this.store.apply(rows);
-    if (this.isSynchronising) return;
-    this.syncedChange = Math.max(this.syncedChange, ...rows.map(row => row.row.change));
+    if (!changed || changed.change <= this.syncedChange) return;
+    this.store.apply(this.readRows(changed.rows));
+    this.syncedChange = changed.change;
   }
 
   /** A chat that was rebuilt comes back with the list. One that was deleted doesn't. */

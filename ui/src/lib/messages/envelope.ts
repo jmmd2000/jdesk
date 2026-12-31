@@ -11,6 +11,7 @@ const failure = z.object({
   /** `data.code` names the problem, such as `already_answered`. JSON-RPC keeps `code` for a number. */
   error: z.object({ code: z.number().int(), message: z.string(), data: z.object({ code: z.string() }).optional().catch(undefined) }),
 });
-const notification = z.object({ jsonrpc: version, method: z.string(), params: z.unknown() });
+/** `params` is left out of a message that has none, such as `behind`. */
+const notification = z.object({ jsonrpc: version, method: z.string(), params: z.unknown().optional() });
 
 export const envelope = z.union([failure, notification, result]);

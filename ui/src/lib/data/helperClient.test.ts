@@ -107,7 +107,7 @@ describe("a lost connection", () => {
 
   test("a new connection reads every change since the last one that arrived", async () => {
     const socket = await connectWithChat();
-    await socket.say({ method: "changed", params: { rows: [{ table: "message", row: { ...message, change: 12, text: "Once a week" } }] } });
+    await socket.say({ method: "changed", params: { change: 12, rows: [{ table: "message", row: { ...message, change: 12, text: "Once a week" } }] } });
     socket.close();
     const next = await connect(300);
     expect(next.requests.at(-1)).toMatchObject({ method: "changes.since", params: { change: 12 } });
@@ -122,7 +122,7 @@ describe("a lost connection", () => {
     const socket = await connectWithChat();
     socket.close();
     const second = await connect(300);
-    await second.say({ method: "changed", params: { rows: [{ table: "message", row: { ...message, change: 301 } }] } });
+    await second.say({ method: "changed", params: { change: 301, rows: [{ table: "message", row: { ...message, change: 301 } }] } });
     second.close();
     await vi.advanceTimersByTimeAsync(2_000);
     const third = await connect(301);
@@ -145,6 +145,45 @@ describe("a lost connection", () => {
     const next = await connect(3);
     expect(next.requests.at(-1)?.method).toBe("chats.list");
     expect(store.listChats()).toEqual([]);
+  });
+});
+
+describe("a gap in the messages", () => {
+  const changed = (change: number, text: string) => ({ method: "changed", params: { change, rows: [{ table: "message", row: { ...message, id: text, position: change, change, text } }] } });
+  const texts = () => store.chatRows("chat-1").messages.map(row => row.text);
+
+  test("the changes from before the gap are read first, and those that came meanwhile are kept", async () => {
+    const socket = await connectWithChat();
+    await socket.say(changed(11, "before"));
+    await socket.say({ method: "behind" });
+    expect(socket.requests.at(-1)).toMatchObject({ method: "changes.since", params: { change: 11 } });
+    await socket.say(changed(14, "after"));
+    expect(texts()).not.toContain("after");
+    await socket.answer("changes.since", { change: 13, rows: changed(13, "missed").params.rows, gone: [], more: false });
+    expect(texts()).toEqual(["Twice a week", "before", "missed", "after"]);
+    socket.close();
+    const next = await connect(14);
+    expect(next.requests.at(-1)).toMatchObject({ method: "changes.since", params: { change: 14 } });
+  });
+
+  test("a gap during a catch-up is caught up too", async () => {
+    const socket = await connectWithChat();
+    await socket.say({ method: "behind" });
+    await socket.say(changed(12, "early"));
+    await socket.say({ method: "behind" });
+    await socket.answer("changes.since", { change: 11, rows: [], gone: [], more: false });
+    expect(socket.requests.at(-1)).toMatchObject({ method: "changes.since", params: { change: 11 } });
+    await socket.answer("changes.since", { change: 20, rows: changed(15, "missed").params.rows, gone: [], more: false });
+    expect(texts()).toContain("missed");
+  });
+
+  test("a gap while the chats are loaded for the first time is caught up", async () => {
+    const socket = await connect();
+    await socket.say({ method: "behind" });
+    await socket.answer("chats.list", { change: 10, rows: [{ table: "chat", row: chat }], next: null });
+    expect(socket.requests.at(-1)).toMatchObject({ method: "changes.since", params: { change: 10 } });
+    await socket.answer("changes.since", { change: 12, rows: [], gone: [], more: false });
+    expect(client.status).toBe("ready");
   });
 });
 
@@ -203,6 +242,7 @@ test("a row that is not valid is reported and dropped, and the others are kept",
   await socket.say({
     method: "changed",
     params: {
+      change: 11,
       rows: [
         { table: "message", row: badRow },
         { table: "message", row: goodRow },
