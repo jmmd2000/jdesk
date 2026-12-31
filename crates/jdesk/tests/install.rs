@@ -14,6 +14,7 @@ use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -88,6 +89,23 @@ fn program() -> &'static Path {
     })
 }
 
+/// A port that no other test gets. Linux gives a program that asks for any port one from 32768 up, so a lower one is
+/// still free when the helper starts.
+fn free_port() -> u16 {
+    static TAKEN: AtomicU32 = AtomicU32::new(0);
+    const FIRST: u32 = 20_000;
+    const COUNT: u32 = 12_000;
+    // Another run of these tests at the same time starts elsewhere.
+    let start = std::process::id() * 100;
+    loop {
+        let place = (start + TAKEN.fetch_add(1, Ordering::Relaxed)) % COUNT;
+        let port = u16::try_from(FIRST + place).unwrap();
+        if TcpListener::bind(("127.0.0.1", port)).is_ok() {
+            return port;
+        }
+    }
+}
+
 struct Computer {
     root: tempfile::TempDir,
 }
@@ -102,14 +120,9 @@ impl Computer {
         }
         fs::create_dir_all(computer.path("drive_c/Users/Some One")).unwrap();
         // The daily ports are fixed, and these tests run side by side.
-        let free = ["port", "artefact_port"].map(|name| {
-            let free = TcpListener::bind("127.0.0.1:0").unwrap();
-            let port = free.local_addr().unwrap().port();
-            fs::write(computer.path(name), port.to_string()).unwrap();
-            free
-        });
-        // Both were held until now, so they differ.
-        drop(free);
+        for name in ["port", "artefact_port"] {
+            fs::write(computer.path(name), free_port().to_string()).unwrap();
+        }
         computer.build_interface("first build");
         computer.build_adapters("1.0.0");
         for (name, body) in [
