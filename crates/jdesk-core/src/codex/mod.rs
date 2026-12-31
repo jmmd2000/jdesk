@@ -6,7 +6,7 @@ mod servers;
 #[cfg(test)]
 mod tests;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
@@ -28,6 +28,7 @@ use crate::record::Agent as AgentKind;
 use crate::settings::SharedMode;
 use crate::setup::{GuardFiles, SetupFiles, guard_in_codex_rules};
 use crate::trust::{RunKind, runs_in_toml};
+use crate::user_server::{UserServer, user_servers_in_toml};
 use calls::Calls;
 use plan_mode::PlanMode;
 
@@ -286,6 +287,14 @@ impl Agent for CodexAgent {
 
     fn own_servers(&self, text: &str, _folders: &[String]) -> Option<Vec<OwnServer>> {
         own_servers_in_toml(text)
+    }
+
+    fn user_servers(
+        &self,
+        text: &str,
+        environment: &HashMap<String, String>,
+    ) -> Option<Vec<UserServer>> {
+        user_servers_in_toml(text, environment)
     }
 
     fn server_call(&self, call: &StoredCall) -> Option<ServerCall> {
