@@ -261,6 +261,8 @@ stateDiagram-v2
 
 While a turn runs and there is nothing to send, the box has one button, Stop. With text or a file in the box, Send is the main button and a quiet Stop is beside it. `PressGuard` takes no press for half a second after the main button changed, and none that started before that, so a click meant for one is never taken by the other.
 
+`ChatSender` sends every message of the user to a chat. It asks about the folder, puts the message into the turn or in the queue as the settings say. A message that is sent again keeps its ID, so the helper takes it once. `SendObstacles` shows what holds a message up: the question about the folder, or the notice that another program has the chat open.
+
 Stop asks the helper to cancel the turn on screen, by its ID, so a click that comes late can't stop the next turn. With no turn running it sends null, which stops what a turn left in the background. The chat shows "Stopping" until the turn has ended, then "Cancelled".
 
 ## Shortcuts
