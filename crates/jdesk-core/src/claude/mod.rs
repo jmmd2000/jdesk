@@ -12,7 +12,7 @@ use serde_json::Value;
 
 use crate::adapter::{adapter_command, reads_sessions, with_cursors};
 use crate::agent::{
-    Account, Agent, AgentCommand, SessionSettings, SignIn, StandardAgent, Translated,
+    Account, Agent, AgentCommand, SessionSettings, SignIn, SignInCall, StandardAgent, Translated,
 };
 use crate::line::{RawLine, SentRequests};
 use crate::quota::QuotaPool;
@@ -57,12 +57,24 @@ impl Agent for ClaudeAgent {
         self.standard.sign_in(status)
     }
 
+    fn sign_in_call(&self) -> Option<SignInCall> {
+        self.standard.sign_in_call()
+    }
+
     fn account(&self, line: &RawLine) -> Option<Account> {
         self.standard.account(line)
     }
 
     fn quota(&self, line: &RawLine) -> Option<Vec<QuotaPool>> {
         self.standard.quota(line)
+    }
+
+    fn quota_command(&self) -> Option<&str> {
+        self.standard.quota_command()
+    }
+
+    fn quota_from_text(&self, text: &str) -> Option<Vec<QuotaPool>> {
+        self.standard.quota_from_text(text)
     }
 
     fn ask_first_mode(&self) -> &str {

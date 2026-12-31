@@ -6,6 +6,7 @@ pub mod api;
 pub mod change;
 pub mod chat;
 pub mod claude;
+pub mod codex;
 pub mod line;
 pub mod quota;
 pub mod record;
