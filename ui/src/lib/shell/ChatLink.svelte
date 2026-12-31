@@ -61,8 +61,8 @@
     padding: 0 8px;
     border-radius: var(--radius-small);
     display: grid;
-    grid-template-columns: 10px minmax(0, 1fr) auto;
-    column-gap: 10px;
+    grid-template-columns: 14px minmax(0, 1fr) auto;
+    column-gap: 8px;
     align-items: center;
     font-size: 13.5px;
     text-decoration: none;

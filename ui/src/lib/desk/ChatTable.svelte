@@ -105,11 +105,6 @@
     max-width: 0;
   }
 
-  /* The marks of a stack start in front of the cell. A long title is cut by its link. */
-  td.chat {
-    overflow: visible;
-  }
-
   .project,
   .last {
     padding-inline: 16px;
