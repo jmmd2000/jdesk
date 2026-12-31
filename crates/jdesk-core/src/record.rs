@@ -133,6 +133,10 @@ pub struct Chat {
     pub seen_change: i64,
     /// Why the last start failed.
     pub last_error: Option<String>,
+    pub state: ChatStatus,
+    /// True while the waiting prompts stay in the queue until the user sends them.
+    pub queue_held: bool,
+    pub queue_held_reason: Option<HoldReason>,
     /// Goes up when the chat is rebuilt or deleted. A client then drops what it holds of the chat and asks
     /// for its history again.
     pub generation: i64,
@@ -140,6 +144,33 @@ pub struct Chat {
     pub last_activity_at: i64,
     pub change: i64,
     pub extra: Map<String, Value>,
+}
+
+/// What the chat does now. `approval` and `question` are a turn that waits for the user.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum ChatStatus {
+    /// It may also be asleep, with no agent running. The next prompt wakes it.
+    Idle,
+    Working,
+    /// A cancel is under way. A prompt that comes now waits, and is held once the turn has ended.
+    Stopping,
+    Approval,
+    Question,
+}
+
+/// Why the waiting prompts are held.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum HoldReason {
+    /// The turn before them failed.
+    TurnFailed,
+    /// The user cancelled the turn before them.
+    Cancelled,
+    /// The agent did not start. The chat's `last_error` says why.
+    StartFailed,
+    /// The agent stopped by itself, or the helper did.
+    AgentStopped,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]

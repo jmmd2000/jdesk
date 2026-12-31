@@ -15,7 +15,7 @@ use serde_json::Value;
 
 use crate::change::{Answer, Change, NewRequest, PromptEnd, RequestKind, ToolKey, Write};
 use crate::line::LinePlace;
-use crate::record::{CancelStep, TurnKind, TurnStatus};
+use crate::record::{CancelStep, ChatStatus, HoldReason, TurnKind, TurnStatus};
 
 pub use rules::step;
 
@@ -61,8 +61,8 @@ pub struct ChatState {
     pub open_requests: BTreeMap<String, OpenRequest>,
     /// The IDs of the prompts that wait to be sent, in order.
     pub queue: Vec<String>,
-    /// True when prompts were waiting as a turn ended badly or the agent stopped. They then wait for the user.
-    pub queue_held: bool,
+    /// Set when prompts were waiting as a turn ended badly or the agent stopped. They then wait for the user.
+    pub queue_held: Option<HoldReason>,
     /// True while the chat's scope holds a process that is neither the agent nor one of its MCP servers.
     pub scope_busy: bool,
     /// The tool calls that were still running when their turn ended.
@@ -80,7 +80,7 @@ impl ChatState {
             process: 0,
             turn: None,
             open_requests: BTreeMap::new(),
-            queue_held: !queue.is_empty(),
+            queue_held: (!queue.is_empty()).then_some(HoldReason::AgentStopped),
             queue,
             scope_busy: false,
             tools_left_running: BTreeSet::new(),
@@ -95,6 +95,30 @@ impl ChatState {
             || !self.open_requests.is_empty()
             || self.scope_busy
             || matches!(self.phase, Phase::Starting { .. })
+    }
+
+    fn report(&self) -> Report {
+        Report {
+            is_asleep: self.phase == Phase::Asleep,
+            is_working: self.is_working(),
+            status: self.status(),
+            queue_held: self.queue_held,
+        }
+    }
+
+    fn status(&self) -> ChatStatus {
+        let asks = |kind| self.open_requests.values().any(|open| open.kind == kind);
+        if matches!(self.phase, Phase::Stopping { .. }) {
+            ChatStatus::Stopping
+        } else if asks(RequestKind::Approval) {
+            ChatStatus::Approval
+        } else if asks(RequestKind::Question) {
+            ChatStatus::Question
+        } else if self.is_working() {
+            ChatStatus::Working
+        } else {
+            ChatStatus::Idle
+        }
     }
 }
 
@@ -258,11 +282,17 @@ pub enum Effect {
     },
     Write(Write),
     Alert(Alert),
-    /// The phase changed, or whether the chat is working did.
-    ReportWorking {
-        phase: Phase,
-        working: bool,
-    },
+    /// Comes last in a step that changed something in the report.
+    Report(Report),
+}
+
+/// What the rest of the helper and the chat's row need to know of its state.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Report {
+    pub is_asleep: bool,
+    pub is_working: bool,
+    pub status: ChatStatus,
+    pub queue_held: Option<HoldReason>,
 }
 
 /// News for the user, who may not have the chat open.

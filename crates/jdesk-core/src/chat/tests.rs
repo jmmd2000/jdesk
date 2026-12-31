@@ -1,5 +1,3 @@
-use std::mem::discriminant;
-
 use proptest::prelude::*;
 use serde_json::json;
 
@@ -7,7 +5,7 @@ use super::*;
 use crate::change::{
     MessagePiece, SubagentChange, ToolCallChange, ToolKey, TurnClose, UsageChange,
 };
-use crate::record::{Role, Table};
+use crate::record::{ChatStatus, HoldReason, Role, Table};
 
 const LIMITS: Limits = Limits {
     stall: Duration::from_secs(300),
@@ -123,7 +121,7 @@ fn with_request(mut state: ChatState) -> ChatState {
 
 fn with_queue(mut state: ChatState, held: bool) -> ChatState {
     state.queue = vec!["next".to_string(), "after".to_string()];
-    state.queue_held = held;
+    state.queue_held = held.then_some(HoldReason::TurnFailed);
     state
 }
 
@@ -247,8 +245,7 @@ fn changes(step: &Step) -> Vec<Change> {
 
 /// The effects other than writes and reports.
 fn actions(step: &Step) -> Vec<Effect> {
-    let is_action =
-        |effect: &&Effect| !matches!(effect, Effect::Write(_) | Effect::ReportWorking { .. });
+    let is_action = |effect: &&Effect| !matches!(effect, Effect::Write(_) | Effect::Report(_));
     step.effects.iter().filter(is_action).cloned().collect()
 }
 
@@ -346,11 +343,8 @@ fn agent_ready() {
 fn agent_ready_with_nothing_to_send() {
     let step = take(&starting(), Event::AgentReady { process: PROCESS }, 1);
     assert_eq!(step.state.phase, Phase::Idle);
-    let report = Effect::ReportWorking {
-        phase: Phase::Idle,
-        working: false,
-    };
-    assert_eq!(step.effects.last(), Some(&report));
+    assert_eq!(step.effects, [Effect::Report(step.state.report())]);
+    assert!(!step.state.is_working());
 }
 
 #[test]
@@ -361,7 +355,7 @@ fn agent_failed() {
     };
     let step = take(&with_queue(starting(), false), event, 1);
     assert_cleaned_up(&step);
-    assert!(step.state.queue_held);
+    assert_eq!(step.state.queue_held, Some(HoldReason::StartFailed));
     let reason = Change::LastError(Some("No such program.".to_string()));
     assert!(changes(&step).contains(&reason));
     assert!(actions(&step).contains(&Effect::Alert(Alert::StartFailed)));
@@ -399,7 +393,7 @@ fn agent_exited() {
     let state = with_request(with_tool(with_queue(running(), false), "tool"));
     let step = take(&state, exited.clone(), 1);
     assert_cleaned_up(&step);
-    assert!(step.state.queue_held);
+    assert_eq!(step.state.queue_held, Some(HoldReason::AgentStopped));
     assert_eq!(step.state.queue.len(), 2);
     assert!(actions(&step).contains(&Effect::Alert(Alert::AgentStopped)));
 
@@ -486,7 +480,7 @@ fn prompt_submitted() {
 #[test]
 fn queue_released() {
     let step = take(&with_queue(idle(), true), Event::QueueReleased, 1);
-    assert!(!step.state.queue_held);
+    assert_eq!(step.state.queue_held, None);
     assert_eq!(step.state.turn.as_ref().unwrap().id, "next");
     assert_eq!(step.state.queue, ["after"]);
 }
@@ -498,7 +492,7 @@ fn prompt_removed() {
     };
     let step = take(&with_queue(idle(), true), removed("next"), 1);
     assert_eq!(step.state.queue, ["after"]);
-    assert!(step.state.queue_held);
+    assert_eq!(step.state.queue_held, Some(HoldReason::TurnFailed));
     let written = Change::PromptRemoved {
         prompt_id: "next".to_string(),
     };
@@ -506,7 +500,7 @@ fn prompt_removed() {
 
     // With nothing left to hold, the next prompt goes out as usual.
     let step = take(&step.state, removed("after"), 2);
-    assert!(!step.state.queue_held);
+    assert_eq!(step.state.queue_held, None);
     assert_eq!(
         refused(&step.state, removed("after")),
         Refused::PromptNotQueued
@@ -677,7 +671,7 @@ fn turn_ended_with_any_other_stop_reason() {
         let state = with_queue(running(), false);
         let step = take(&state, prompt_ended(stop_reason, error), 1);
         assert_eq!(step.state.phase, Phase::Idle);
-        assert!(step.state.queue_held);
+        assert_eq!(step.state.queue_held, Some(HoldReason::TurnFailed));
         let close = closed(&step);
         assert_eq!(close.status, TurnStatus::Failed);
         assert_eq!(close.stop_reason.as_deref(), stop_reason);
@@ -750,7 +744,7 @@ fn turn_ended_while_stopping() {
     ] {
         let step = take(&with_queue(state, false), event, 1);
         assert_eq!(step.state.phase, Phase::Idle);
-        assert!(step.state.queue_held);
+        assert_eq!(step.state.queue_held, Some(HoldReason::Cancelled));
         assert_eq!(closed(&step).status, TurnStatus::Cancelled);
         assert_eq!(closed(&step).cancel_step, Some(CancelStep::CancelSent));
         assert_eq!(actions(&step), []);
@@ -764,6 +758,26 @@ fn a_cancelled_turn_leaves_no_tool_call_running() {
     let step = take(&state, prompt_ended(Some("cancelled"), None), 1);
     assert!(step.state.tools_left_running.is_empty());
     assert!(changes(&step).contains(&Change::ToolCallCancelled(key("tool"))));
+}
+
+/// The chat's row tells the interface what a prompt waits for, from the moment it is typed.
+#[test]
+fn a_prompt_that_comes_during_a_cancel_waits_with_a_reason() {
+    let cancelled = take(&running(), cancel_turn("turn"), 1).state;
+    let submitted = Event::PromptSubmitted {
+        prompt_id: "new".to_string(),
+    };
+    let waiting = take(&cancelled, submitted, 2).state;
+    assert_eq!(waiting.report().status, ChatStatus::Stopping);
+    let ended = take(&waiting, prompt_ended(Some("cancelled"), None), 3);
+    assert_eq!(ended.state.queue, ["new"]);
+    let report = Report {
+        is_asleep: false,
+        is_working: false,
+        status: ChatStatus::Idle,
+        queue_held: Some(HoldReason::Cancelled),
+    };
+    assert_eq!(ended.effects.last(), Some(&Effect::Report(report)));
 }
 
 // Requests
@@ -865,11 +879,7 @@ fn scope_becomes_busy_and_stops() {
     };
     let step = take(&idle(), busy(true), 1);
     assert!(step.state.is_working());
-    let report = Effect::ReportWorking {
-        phase: Phase::Idle,
-        working: true,
-    };
-    assert_eq!(step.effects, [report]);
+    assert_eq!(step.effects, [Effect::Report(step.state.report())]);
 
     let mut state = step.state;
     state.tools_left_running.insert(key("background"));
@@ -1233,14 +1243,13 @@ proptest! {
                 prop_assert!(!after.is_working());
                 prop_assert!(after.tools_left_running.is_empty());
             }
-            prop_assert!(!after.queue_held || !after.queue.is_empty());
+            prop_assert!(after.queue_held.is_none() || !after.queue.is_empty());
             if after.phase == Phase::Idle {
-                prop_assert!(after.queue.is_empty() || after.queue_held);
+                prop_assert!(after.queue.is_empty() || after.queue_held.is_some());
             }
 
-            let reported = step.effects.iter().any(|effect| matches!(effect, Effect::ReportWorking { .. }));
-            let changed = discriminant(&after.phase) != discriminant(&state.phase) || after.is_working() != state.is_working();
-            prop_assert_eq!(reported, changed);
+            let reported = step.effects.iter().any(|effect| matches!(effect, Effect::Report(_)));
+            prop_assert_eq!(reported, after.report() != state.report());
             state = step.state;
         }
     }

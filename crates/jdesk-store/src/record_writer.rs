@@ -7,7 +7,7 @@ use std::sync::Arc;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use jdesk_core::change::{Image, RecordWrite, WholeDiff};
-use jdesk_core::record::{FileDiff, Patch, Row, Table};
+use jdesk_core::record::{ChatStatus, FileDiff, HoldReason, Patch, Row, Table};
 use rusqlite::OptionalExtension;
 use serde_json::{Map, Value, json};
 
@@ -114,8 +114,10 @@ impl RecordWriter {
         database: &mut Database,
         at: i64,
     ) -> Result<Vec<Written>, StoreError> {
+        let mut patches = self.cut_short_patches(database, None, at)?;
+        patches.extend(asleep_patches(database)?);
         let mut pending = Pending {
-            patches: self.cut_short_patches(database, None, at)?,
+            patches,
             ..Pending::default()
         };
         let written = pending.save(database)?;
@@ -308,6 +310,31 @@ impl RecordWriter {
         }
         Ok(patches)
     }
+}
+
+/// The patches that make each chat's row say that its agent has stopped.
+fn asleep_patches(database: &Database) -> Result<Vec<Patch>, StoreError> {
+    let chats = database
+        .connection
+        .prepare(
+            "SELECT id, queue_held_reason, EXISTS (
+               SELECT 1 FROM queued_prompt WHERE chat_id = chat.id AND removed_at IS NULL
+             ) AS has_queue
+             FROM chat WHERE state != 'idle' OR (has_queue AND NOT queue_held)",
+        )?
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
+        .collect::<Result<Vec<(String, Option<String>, bool)>, rusqlite::Error>>()?;
+    let mut patches = Vec::new();
+    for (id, reason, has_queue) in chats {
+        let mut fields = Map::from_iter([("state".to_string(), json!(ChatStatus::Idle))]);
+        if has_queue {
+            let reason = reason.map_or(json!(HoldReason::AgentStopped), Value::from);
+            fields.insert("queue_held".to_string(), json!(true));
+            fields.insert("queue_held_reason".to_string(), reason);
+        }
+        patches.push(patch(Table::Chat, id, fields));
+    }
+    Ok(patches)
 }
 
 impl Pending {
@@ -548,6 +575,40 @@ mod tests {
             [(TurnStatus::CutShort, false), (TurnStatus::Running, false)]
         );
         assert_eq!(store.tool_call().ended_at, Some(9));
+    }
+
+    #[test]
+    fn a_new_run_of_the_helper_finds_every_chat_idle_with_its_prompts_held() {
+        let mut store = store(&[
+            queued_prompt("p", "one", 1),
+            chat("two", 1),
+            chat("three", 1),
+        ]);
+        for id in ["one", "two"] {
+            let fields = Map::from_iter([("state".to_string(), json!("working"))]);
+            let row = patch(Table::Chat, id.to_string(), fields);
+            store.database.write(&[row]).unwrap();
+        }
+        let written = store.writer.cut_short_all(&mut store.database, 9).unwrap();
+        // The third chat's row was right already.
+        assert_eq!(written[0].rows.len(), 2);
+        let chats: Vec<(ChatStatus, Option<HoldReason>)> = store
+            .rows(Table::Chat)
+            .iter()
+            .map(|row| match row {
+                Row::Chat(chat) => (chat.state, chat.queue_held_reason),
+                other => panic!("not a chat: {other:?}"),
+            })
+            .collect();
+        let held = Some(HoldReason::AgentStopped);
+        assert_eq!(
+            chats,
+            [
+                (ChatStatus::Idle, held),
+                (ChatStatus::Idle, None),
+                (ChatStatus::Idle, None)
+            ]
+        );
     }
 
     #[test]

@@ -245,6 +245,12 @@ export type Chat = {
    * Why the last start failed.
    */
   last_error: string | null;
+  state: ChatStatus;
+  /**
+   * True while the waiting prompts stay in the queue until the user sends them.
+   */
+  queue_held: boolean;
+  queue_held_reason: HoldReason | null;
   /**
    * Goes up when the chat is rebuilt or deleted. A client then drops what it holds of the chat and asks
    * for its history again.
@@ -255,6 +261,16 @@ export type Chat = {
   change: number;
   extra: { [key in string]: JsonValue };
 };
+
+/**
+ * What the chat does now. `approval` and `question` are a turn that waits for the user.
+ */
+export type ChatStatus = "idle" | "working" | "stopping" | "approval" | "question";
+
+/**
+ * Why the waiting prompts are held.
+ */
+export type HoldReason = "turn_failed" | "cancelled" | "start_failed" | "agent_stopped";
 
 export type Origin = "jdesk" | "outside";
 

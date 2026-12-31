@@ -1,5 +1,4 @@
 use std::collections::BTreeMap;
-use std::mem::discriminant;
 use std::time::Duration;
 
 use super::{
@@ -10,7 +9,7 @@ use crate::change::{
     Answer, Change, NewRequest, PromptEnd, ToolCallChange, TurnClose, UsageChange, Write,
 };
 use crate::line::LinePlace;
-use crate::record::{CancelStep, Table, TurnKind, TurnStatus};
+use crate::record::{CancelStep, HoldReason, Table, TurnKind, TurnStatus};
 
 const START_LIMIT: Duration = Duration::from_secs(60);
 const CANCEL_LIMIT: Duration = Duration::from_secs(10);
@@ -45,11 +44,9 @@ pub fn step(
     };
     chat.take(event)?;
 
-    let phase_changed = discriminant(&chat.state.phase) != discriminant(&state.phase);
-    let working = chat.state.is_working();
-    if phase_changed || working != state.is_working() {
-        let phase = chat.state.phase.clone();
-        chat.effects.push(Effect::ReportWorking { phase, working });
+    let report = chat.state.report();
+    if report != state.report() {
+        chat.effects.push(Effect::Report(report));
     }
     Ok(Step {
         state: chat.state,
@@ -84,7 +81,7 @@ impl Chat<'_> {
                 self.send_next_prompt();
             }
             Event::QueueReleased => {
-                self.state.queue_held = false;
+                self.state.queue_held = None;
                 self.send_next_prompt();
             }
             Event::PromptRemoved { prompt_id } => self.prompt_removed(prompt_id)?,
@@ -121,7 +118,7 @@ impl Chat<'_> {
     }
 
     fn agent_failed(&mut self, reason: String) {
-        self.clean_up();
+        self.clean_up(HoldReason::StartFailed);
         self.write(None, vec![Change::LastError(Some(reason))]);
         self.effects.push(Effect::Alert(Alert::StartFailed));
     }
@@ -135,9 +132,9 @@ impl Chat<'_> {
                 };
                 self.agent_failed(reason);
             }
-            Phase::Stopping { .. } => self.clean_up(),
+            Phase::Stopping { .. } => self.clean_up(HoldReason::Cancelled),
             _ => {
-                self.clean_up();
+                self.clean_up(HoldReason::AgentStopped);
                 self.effects.push(Effect::Alert(Alert::AgentStopped));
             }
         }
@@ -149,12 +146,13 @@ impl Chat<'_> {
         }
         self.effects.push(Effect::CloseSession);
         self.effects.push(Effect::CloseInput);
-        self.clean_up();
+        self.clean_up(HoldReason::AgentStopped);
         Ok(())
     }
 
     /// Leaves the chat asleep, with nothing marked as running and nothing left in its scope.
-    fn clean_up(&mut self) {
+    /// `reason` is why the waiting prompts are held, if there are any.
+    fn clean_up(&mut self, reason: HoldReason) {
         if let Phase::Stopping { step, .. } = self.state.phase {
             // Written first, because the cut-short mark leaves alone a turn that has ended.
             let close = TurnClose {
@@ -177,14 +175,15 @@ impl Chat<'_> {
         self.state.scope_busy = false;
         self.state.last_tick = None;
         self.state.phase = Phase::Asleep;
-        self.hold_queue();
+        self.hold_queue(reason);
     }
 
     // Prompts and turns
 
-    fn hold_queue(&mut self) {
+    /// A queue that is held already keeps its first reason.
+    fn hold_queue(&mut self, reason: HoldReason) {
         if !self.state.queue.is_empty() {
-            self.state.queue_held = true;
+            self.state.queue_held.get_or_insert(reason);
         }
     }
 
@@ -194,7 +193,7 @@ impl Chat<'_> {
         }
         self.state.queue.retain(|queued| *queued != prompt_id);
         if self.state.queue.is_empty() {
-            self.state.queue_held = false;
+            self.state.queue_held = None;
         }
         self.write(None, vec![Change::PromptRemoved { prompt_id }]);
         Ok(())
@@ -203,7 +202,7 @@ impl Chat<'_> {
     /// Sends the first waiting prompt, if the chat is free to.
     fn send_next_prompt(&mut self) {
         let is_free = self.state.phase == Phase::Idle
-            && !self.state.queue_held
+            && self.state.queue_held.is_none()
             && self.state.open_requests.is_empty();
         if !is_free || self.state.queue.is_empty() {
             return;
@@ -243,8 +242,10 @@ impl Chat<'_> {
 
         self.state.turn = None;
         self.state.phase = Phase::Idle;
-        if status != TurnStatus::Ended {
-            self.hold_queue();
+        match status {
+            TurnStatus::Ended => {}
+            TurnStatus::Cancelled => self.hold_queue(HoldReason::Cancelled),
+            _ => self.hold_queue(HoldReason::TurnFailed),
         }
         self.send_next_prompt();
     }
@@ -509,7 +510,7 @@ impl Chat<'_> {
                 Ok(())
             }
             (Phase::Idle, CancelTarget::BackgroundWork) if self.state.scope_busy => {
-                self.clean_up();
+                self.clean_up(HoldReason::Cancelled);
                 Ok(())
             }
             _ => Err(Refused::NothingToCancel),
@@ -556,7 +557,7 @@ impl Chat<'_> {
             Phase::Stopping {
                 step: CancelStep::InputClosed,
                 since,
-            } if self.has_passed(CLOSED_INPUT_LIMIT, since) => self.clean_up(),
+            } if self.has_passed(CLOSED_INPUT_LIMIT, since) => self.clean_up(HoldReason::Cancelled),
             Phase::Running => self.tick_turn(),
             _ => {}
         }

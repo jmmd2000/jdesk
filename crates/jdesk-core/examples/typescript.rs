@@ -44,6 +44,8 @@ fn main() {
 
     print_type::<Row>(&config);
     print_type::<Chat>(&config);
+    print_type::<ChatStatus>(&config);
+    print_type::<HoldReason>(&config);
     print_type::<Origin>(&config);
     print_type::<Segment>(&config);
     print_type::<Agent>(&config);

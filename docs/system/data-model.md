@@ -75,6 +75,8 @@ Fixed sets of values, such as a turn's `status`, are checked when a row is writt
 
 A text inside `extra` is cut after 4 KB, and its full length follows. The trace has the whole of it.
 
+`chat.state`, `chat.queue_held` and `chat.queue_held_reason` are explained in [Chat states](chat-states.md).
+
 `chat.project_id` has no foreign key, because there is no table of projects yet.
 
 ## Writes
@@ -159,3 +161,4 @@ A page is cut at a position or at a change number, never between two rows that s
 | `0002_record.sql`          | The nine tables of the record                                                |
 | `0003_content.sql`         | `content`, `queued_prompt`, `message.text_bytes` and `tool_call.attachments` |
 | `0004_removed_prompts.sql` | `queued_prompt.removed_at`                                                   |
+| `0005_chat_state.sql`      | `chat.state`, `chat.queue_held` and `chat.queue_held_reason`                 |
