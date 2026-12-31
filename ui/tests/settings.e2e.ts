@@ -1,5 +1,6 @@
 import { expect, type Page } from "@playwright/test";
 import { chatIDs } from "./fakeHelper/chats";
+import { drawTideChart } from "./fakeHelper/pictures";
 import { expectNoSidewaysScroll, test, watchProblems } from "./page";
 
 let problems: string[];
@@ -79,6 +80,33 @@ test("the MCP panel tells of the servers of the open chat and leads to the list 
   await page.goto(`/chat/${chatIDs.tideAlerts}`);
   await panel.getByRole("button", { name: "Settings" }).click();
   await expect(page.getByRole("region", { name: "MCP servers" })).toBeInViewport();
+  expect(problems).toEqual([]);
+});
+
+test("a server gets an image of the user's own, also one from an agent's config, and its mark back", async ({ page }) => {
+  await openSettings(page);
+  const servers = page.getByRole("region", { name: "MCP servers" });
+  const choose = async (name: string, buffer: Buffer) => {
+    const [chooser] = await Promise.all([page.waitForEvent("filechooser"), servers.getByRole("button", { name: "Choose image" }).click()]);
+    await chooser.setFiles({ name, mimeType: "image/png", buffer });
+  };
+  await servers.getByRole("button", { name: "Image of weather" }).click();
+  await choose("weather.png", Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>'));
+  await expect(servers.getByRole("alert")).toHaveText("Not a PNG, JPEG, WebP or GIF image.");
+  await choose("weather.png", drawTideChart([31, 78, 95]));
+  // One in the row and one beside the buttons.
+  const images = servers.locator("img");
+  await expect(images).toHaveCount(2);
+  await expect(servers.getByRole("alert")).toHaveCount(0);
+  const size = () => images.first().evaluate((image: HTMLImageElement) => image.decode().then(() => [image.naturalWidth, image.naturalHeight]));
+  expect(await size()).toEqual([128, 128]);
+  await expectNoSidewaysScroll(page);
+
+  await page.reload();
+  await expect(images).toHaveCount(1);
+  await servers.getByRole("button", { name: "Image of weather" }).click();
+  await servers.getByRole("button", { name: "Use the mark" }).click();
+  await expect(images).toHaveCount(0);
   expect(problems).toEqual([]);
 });
 

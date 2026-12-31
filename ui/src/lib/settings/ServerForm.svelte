@@ -4,6 +4,7 @@
   import Segments from "$lib/components/Segments.svelte";
   import { describeProblem } from "$lib/data/problems";
   import { helper } from "$lib/helper.svelte";
+  import ServerImageField from "./ServerImageField.svelte";
   import { toServer, type ServerDraft } from "./serverDraft";
   import ValueFields from "./ValueFields.svelte";
 
@@ -44,6 +45,7 @@
 </script>
 
 <form aria-label={isNew ? "New server" : `Edit ${start.name}`} onsubmit={save}>
+  {#if !isNew && helper.offers("serverImages")}<ServerImageField server={start.name} />{/if}
   <div class="pair">
     <label
       >Name<input
