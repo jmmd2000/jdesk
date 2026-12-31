@@ -121,7 +121,7 @@ Reads run on blocking threads, at most four at a time. The rest of the helper ru
 
 ## What starts the helper
 
-A WSL service runs only while its distro runs, and Windows starts no distro at sign-in. A task in Windows Task Scheduler does it.
+A WSL service runs only while its distro runs, and Windows starts no distro at sign-in. A task in Windows Task Scheduler does it. The task runs `packaging/windows/start-wsl.js`, which has no window.
 
 ```mermaid
 sequenceDiagram

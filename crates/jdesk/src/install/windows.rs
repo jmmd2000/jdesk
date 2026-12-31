@@ -1,4 +1,4 @@
-//! Runs the PowerShell scripts that change the Windows side.
+//! Runs the scripts that change the Windows side.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -20,8 +20,8 @@ const COMPARE_DISKS: &str = "compare-disks.ps1";
 /// Every script, built into the program so the uninstaller works without the repo.
 const SCRIPTS: [(&str, &str); 5] = [
     (
-        "start-wsl.ps1",
-        include_str!("../../../../packaging/windows/start-wsl.ps1"),
+        "start-wsl.js",
+        include_str!("../../../../packaging/windows/start-wsl.js"),
     ),
     (
         REGISTER_START_TASK,

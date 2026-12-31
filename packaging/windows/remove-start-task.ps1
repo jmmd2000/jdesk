@@ -12,7 +12,7 @@ if ($existing) {
 }
 
 $folder = Join-Path $env:LOCALAPPDATA 'jdesk'
-foreach ($name in 'start-wsl.ps1', 'start-wsl.log') {
+foreach ($name in 'start-wsl.js', 'start-wsl.log') {
     $file = Join-Path $folder $name
     if (Test-Path -LiteralPath $file) {
         Remove-Item -LiteralPath $file

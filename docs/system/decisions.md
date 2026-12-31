@@ -77,6 +77,17 @@ The task starts WSL at sign-in and keeps it running. `jdesk hold`, inside that s
 
 Turned down: enabling the service so systemd starts it at boot. It would start before the session's variables are known, and the agents could not run Windows programs.
 
+## A script with no window keeps WSL running
+
+The Windows task runs `start-wsl.js` with `wscript.exe`, which comes with Windows and has no window. The script starts `wsl.exe` with the documented window style 0, "hidden". Windows then opens no terminal app for it.
+
+Turned down:
+
+- PowerShell with `-WindowStyle Hidden`. Its window opens before PowerShell can hide it, and stays in the taskbar when Windows Terminal is the default. Closing it would end the task.
+- `conhost.exe --headless`. Microsoft does not document it, and security tools flag it.
+- A task that runs whether or not the user is signed in. It runs outside the user's desktop, so an agent could not open a Windows program there.
+- VBScript, which Microsoft is taking out of Windows.
+
 ## The installer is part of the program
 
 `jdesk install` edits `.wslconfig`, keeps a record and reverses its own changes. Rust gives those steps types, lints and tests like the rest of the helper.
