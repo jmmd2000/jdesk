@@ -12,7 +12,7 @@ test\:unit:
 test\:integration:
 	pnpm test:integration
 
-# BACKUP is a folder on a Windows drive: make install BACKUP='D:\jdesk backup'
+# BACKUP is a folder on another physical disk, as a Windows path: make install BACKUP='X:\jdesk backup'
 # Make reads a `$` in the path as the start of a variable. `value` gives the text as it was typed.
 install: override export BACKUP := $(value BACKUP)
 install:

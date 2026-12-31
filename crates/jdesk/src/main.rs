@@ -57,7 +57,7 @@ enum Command {
     Hold,
     /// Installs this program as the daily copy. Use `make install`
     Install {
-        /// A folder on a Windows drive for the daily backup, such as 'D:\jdesk backup'
+        /// A folder on another physical disk for the daily backup, as a Windows path such as 'X:\jdesk backup'
         #[arg(long)]
         backup: Option<String>,
         /// The folder of the built interface

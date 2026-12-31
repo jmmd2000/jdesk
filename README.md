@@ -32,10 +32,10 @@ pnpm build
 
 ## Installing
 
-`make install` builds jdesk and installs the daily copy. It adds a user service, a Windows task and one WSL setting. Run it in a WSL terminal, and name a backup folder on a Windows drive:
+`make install` builds jdesk and installs the daily copy. It adds a user service, a Windows task and one WSL setting. Run it in a WSL terminal, and name a backup folder on another physical disk from the one that holds WSL. Put that disk's drive letter in place of `X`:
 
 ```bash
-make install BACKUP='D:\jdesk backup'
+make install BACKUP='X:\jdesk backup'
 ```
 
 `make uninstall` reverses it and keeps the data. [Operations](docs/system/operations.md#installing) lists every change to the PC.

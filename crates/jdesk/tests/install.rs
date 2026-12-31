@@ -51,10 +51,11 @@ case "$1" in
 esac
 "#;
 
-/// Answers the question about the profile folder. Registering the task runs `jdesk hold`, as the task would.
+/// Answers the question about the profile folder, and the one about disks from the file `disks`. Registering the task runs `jdesk hold`, as the task would.
 const POWERSHELL: &str = r#"
 case "$*" in
   *UserProfile*) printf '%s\n' 'C:\Users\Some One' ;;
+  *compare-disks.ps1*) if [ -f "$ROOT/disks" ]; then /usr/bin/cat "$ROOT/disks"; else exit 1; fi ;;
   *register-start-task.ps1*)
     if [ -f "$ROOT/refuse_task" ]; then echo 'Access is denied.' >&2; exit 1; fi
     WSL_INTEROP=/run/WSL/1_interop "$HOME/.local/bin/jdesk" hold > /dev/null 2>&1 &
@@ -419,6 +420,24 @@ fn a_folder_with_daily_copies_is_accepted() {
     fs::create_dir(computer.path("drive_d/jdesk backup")).unwrap();
     fs::write(computer.path("drive_d/jdesk backup/2026-12-30.sqlite"), "").unwrap();
     computer.install();
+}
+
+#[test]
+fn warns_only_when_the_backup_folder_is_known_to_share_the_disk_of_wsl() {
+    let computer = Computer::new();
+    let warns = || {
+        let output = computer.try_install(&["--backup", r"D:\jdesk backup"]);
+        assert!(output.status.success(), "{}", error_text(&output));
+        String::from_utf8_lossy(&output.stdout).contains("same physical disk")
+    };
+
+    assert!(!warns(), "Windows could not tell");
+    fs::write(computer.path("disks"), "different\n").unwrap();
+    assert!(!warns());
+    fs::write(computer.path("disks"), "same\n").unwrap();
+    assert!(warns());
+    let question = r"compare-disks.ps1 -Distribution Some Distro -Folder D:\jdesk backup";
+    assert!(computer.text("calls").contains(question));
 }
 
 #[test]

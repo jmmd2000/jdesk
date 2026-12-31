@@ -58,6 +58,11 @@ pub fn install(
     let scripts = Scripts::write_to(places.support.join("windows"))?;
     if let Some(backup) = backup {
         set_backup_folder(&backup, &scripts, &places, &mut record)?;
+        if backup.shares_a_disk_with(&distribution, &scripts) {
+            println!(
+                "Warning: the backup folder is on the same physical disk as WSL, so one disk failure would take both. To move it, run make install with a folder on another disk"
+            );
+        }
     }
     turn_idle_shutdown_off(&places, &mut record)?;
     start_windows_task(&scripts, &distribution, &places)?;
