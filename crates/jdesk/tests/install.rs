@@ -14,6 +14,7 @@ use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -30,8 +31,16 @@ stop_helper() {
   fi
 }
 case "$2" in
+  list-units)
+    echo 'init.scope   loaded active running System and Service Manager'
+    echo 'dbus.service loaded active running D-Bus User Message Bus'
+    if [ -f "$ROOT/helper.pid" ]; then echo 'jdesk.service loaded active running jdesk helper'; fi
+    if [ -f "$ROOT/units" ]; then /usr/bin/cat "$ROOT/units"; fi
+    ;;
   stop) stop_helper ;;
-  restart)
+  show-environment) [ -f "$ROOT/linger" ] || [ ! -f "$ROOT/no_systemd" ] || exit 1 ;;
+  start|restart)
+    if [ "$2" = start ] && [ -f "$ROOT/helper.pid" ]; then exit; fi
     stop_helper
     JDESK_INSTANCE=daily JDESK_PORT=$(/usr/bin/cat "$ROOT/port") \
       JDESK_ARTEFACT_PORT=$(/usr/bin/cat "$ROOT/artefact_port") SHELL=/usr/bin/false PATH=/usr/bin:/bin \
@@ -41,10 +50,17 @@ case "$2" in
 esac
 "#;
 
+/// Knows a user only while they are logged in or linger is on, as the real one does. The file `sessions` has the sessions.
 const LOGINCTL: &str = r#"
+case "$*" in
+  show-user*Sessions*) if [ -f "$ROOT/sessions" ]; then /usr/bin/cat "$ROOT/sessions"; fi; exit ;;
+esac
 case "$1" in
-  show-user) if [ -f "$ROOT/linger" ]; then echo yes; else echo no; fi ;;
-  enable-linger) : > "$ROOT/linger" ;;
+  show-user) if [ -f "$ROOT/linger" ]; then echo yes; else echo 'User ID 1000 is not logged in or lingering' >&2; exit 1; fi ;;
+  enable-linger)
+    if [ -f "$ROOT/refuse_linger" ]; then echo 'Could not enable linger: Access denied' >&2; exit 1; fi
+    : > "$ROOT/linger"
+    ;;
   disable-linger) /usr/bin/rm "$ROOT/linger" ;;
 esac
 "#;
@@ -57,19 +73,29 @@ case "$1" in
 esac
 "#;
 
-/// Answers the question about the profile folder, and the one about disks from the file `disks`.
-/// The task's log is in use until the session file is gone. Registering the task runs `jdesk hold`, as the task would.
+/// Answers the question about disks from the file `disks`. The file `task` stands for the start task. Its log is in use
+/// until the session is gone from the session file. Registering the task runs `jdesk hold`, as the task would, unless the
+/// file `task_error` has what goes wrong.
 const POWERSHELL: &str = r#"
 case "$*" in
-  *UserProfile*) printf '%s\n' 'C:\Users\Some One' ;;
+  *LocalApplicationData*) printf '%s\n' 'C:\Users\Some One\AppData\Local' ;;
   *create-backup-folder.ps1*) for last in "$@"; do :; done; /usr/bin/mkdir -p "$(wslpath -u "$last")" ;;
-  *remove-task-files.ps1*) if [ -f "$XDG_RUNTIME_DIR/jdesk/windows.env" ]; then echo 'The log is in use.' >&2; exit 1; fi ;;
+  *remove-task-files.ps1*) if /usr/bin/grep -q WSL_INTEROP "$XDG_RUNTIME_DIR/jdesk/windows.env" 2> /dev/null; then echo 'The log is in use.' >&2; exit 1; fi ;;
   *compare-disks.ps1*) if [ -f "$ROOT/disks" ]; then /usr/bin/cat "$ROOT/disks"; else exit 1; fi ;;
   *register-start-task.ps1*)
     if [ -f "$ROOT/refuse_task" ]; then echo 'Access is denied.' >&2; exit 1; fi
-    WSL_INTEROP=/run/WSL/1_interop "$HOME/.local/bin/jdesk" hold > /dev/null 2>&1 &
+    : > "$ROOT/task"
+    if [ -f "$ROOT/task_error" ]; then
+      log="$ROOT/drive_c/Users/Some One/AppData/Local/jdesk/start-wsl.log"
+      /usr/bin/mkdir -p "$(/usr/bin/dirname "$log")"
+      /usr/bin/cat "$ROOT/task_error" >> "$log"
+      exit
+    fi
+    WSL_INTEROP=$ROOT/task "$HOME/.local/bin/jdesk" hold > /dev/null 2>&1 &
     echo $! >> "$ROOT/hold.pids"
     ;;
+  *remove-start-task.ps1*) /usr/bin/rm -f "$ROOT/task" ;;
+  *read-start-task.ps1*) if [ -f "$ROOT/task" ]; then echo Running; fi ;;
 esac
 "#;
 
@@ -88,6 +114,23 @@ fn program() -> &'static Path {
     })
 }
 
+/// A port that no other test gets. Linux gives a program that asks for any port one from 32768 up, so a lower one is
+/// still free when the helper starts.
+fn free_port() -> u16 {
+    static TAKEN: AtomicU32 = AtomicU32::new(0);
+    const FIRST: u32 = 20_000;
+    const COUNT: u32 = 12_000;
+    // Another run of these tests at the same time starts elsewhere.
+    let start = std::process::id() * 100;
+    loop {
+        let place = (start + TAKEN.fetch_add(1, Ordering::Relaxed)) % COUNT;
+        let port = u16::try_from(FIRST + place).unwrap();
+        if TcpListener::bind(("127.0.0.1", port)).is_ok() {
+            return port;
+        }
+    }
+}
+
 struct Computer {
     root: tempfile::TempDir,
 }
@@ -102,14 +145,9 @@ impl Computer {
         }
         fs::create_dir_all(computer.path("drive_c/Users/Some One")).unwrap();
         // The daily ports are fixed, and these tests run side by side.
-        let free = ["port", "artefact_port"].map(|name| {
-            let free = TcpListener::bind("127.0.0.1:0").unwrap();
-            let port = free.local_addr().unwrap().port();
-            fs::write(computer.path(name), port.to_string()).unwrap();
-            free
-        });
-        // Both were held until now, so they differ.
-        drop(free);
+        for name in ["port", "artefact_port"] {
+            fs::write(computer.path(name), free_port().to_string()).unwrap();
+        }
         computer.build_interface("first build");
         computer.build_adapters("1.0.0");
         for (name, body) in [
@@ -171,7 +209,12 @@ impl Computer {
     }
 
     fn jdesk(&self, arguments: &[&str]) -> Output {
-        Command::new(program())
+        self.command(arguments).output().unwrap()
+    }
+
+    fn command(&self, arguments: &[&str]) -> Command {
+        let mut command = Command::new(program());
+        command
             .args(arguments)
             .env_clear()
             .env("ROOT", self.root.path())
@@ -179,9 +222,8 @@ impl Computer {
             .env("XDG_RUNTIME_DIR", self.path("runtime"))
             .env("PATH", self.path("commands"))
             .env("USER", "someone")
-            .env("WSL_DISTRO_NAME", "Some Distro")
-            .output()
-            .unwrap()
+            .env("WSL_DISTRO_NAME", "Some-Distro");
+        command
     }
 
     fn status(&self) -> String {
@@ -193,6 +235,15 @@ impl Computer {
             .env("PATH", self.path("commands"));
         let output = command.output().unwrap();
         String::from_utf8_lossy(&output.stdout).into_owned()
+    }
+
+    /// The names of the copies of the database that an install has made.
+    fn update_copies(&self) -> Vec<String> {
+        let Ok(entries) = fs::read_dir(self.path(DATA).join("backups/before-change")) else {
+            return Vec::new();
+        };
+        let names = entries.map(|entry| entry.unwrap().file_name().into_string().unwrap());
+        names.filter(|name| name.contains("update")).collect()
     }
 
     fn install(&self) {
@@ -243,6 +294,10 @@ fn write_program(path: &Path, text: impl AsRef<[u8]>) {
     fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
 }
 
+fn printed(output: &Output) -> String {
+    String::from_utf8_lossy(&output.stdout).into_owned()
+}
+
 fn error_text(output: &Output) -> String {
     String::from_utf8_lossy(&output.stderr).into_owned()
 }
@@ -255,13 +310,14 @@ const INTERFACE: &str = "home/.local/lib/jdesk/interface";
 const PREVIOUS_INTERFACE: &str = "home/.local/lib/jdesk/interface.previous";
 
 #[test]
-fn a_first_install_sets_up_both_sides_and_uninstall_reverses_it() {
+fn an_install_with_a_backup_folder_works_and_uninstall_reverses_it() {
     let computer = Computer::new();
     fs::write(computer.path(WSL_CONFIG), "[wsl2]\r\nmemory=8GB").unwrap();
     let before = computer.snapshot();
 
     computer.install();
 
+    assert_eq!(computer.text(WSL_CONFIG), "[wsl2]\r\nmemory=8GB");
     assert!(computer.path("linger").exists());
     assert!(
         computer
@@ -291,25 +347,20 @@ fn a_first_install_sets_up_both_sides_and_uninstall_reverses_it() {
             .contains(&format!("Backup folder  {}\n", backup_folder.display()))
     );
     let session = computer.text("runtime/jdesk/windows.env");
-    assert!(session.contains("WSL_INTEROP=\"/run/WSL/1_interop\"\n"));
+    // No session is held, so none is named.
+    assert!(!session.contains("WSL_INTEROP"));
     assert!(session.contains("PATH="));
-    let config = computer.text(WSL_CONFIG);
-    assert!(config.contains("vmIdleTimeout=-1\r\nmemory=8GB"));
-    assert_eq!(
-        computer.text(&format!("{WSL_CONFIG}.before-jdesk")),
-        "[wsl2]\r\nmemory=8GB"
-    );
+    assert!(session.contains("WSL_DISTRO_NAME=\"Some-Distro\"\n"));
     let calls = computer.text("calls");
-    assert!(calls.contains("-TaskName jdesk helper -Distribution Some Distro -Program"));
     assert!(calls.contains(r"create-backup-folder.ps1 -Folder D:\jdesk backup"));
-    assert!(calls.contains("register-alerts.ps1 -AppID dev.jdesk.helper"));
+    assert!(!calls.contains("register-"));
 
     let output = computer.jdesk(&["uninstall"]);
     assert!(output.status.success(), "{}", error_text(&output));
 
     let calls = computer.text("calls");
     assert!(calls.contains("remove-start-task.ps1 -TaskName jdesk helper"));
-    assert!(calls.contains("remove-alerts.ps1 -AppID dev.jdesk.helper"));
+    assert!(calls.contains("remove-alerts.ps1"));
     assert!(calls.contains("remove-task-files.ps1"));
     assert!(calls.contains("systemctl --user stop jdesk.service"));
     assert!(!computer.path("linger").exists());
@@ -319,35 +370,180 @@ fn a_first_install_sets_up_both_sides_and_uninstall_reverses_it() {
 }
 
 #[test]
-fn uninstall_leaves_linger_and_the_wsl_setting_when_they_were_already_on() {
+fn an_install_with_no_backup_folder_leaves_windows_alone() {
     let computer = Computer::new();
-    fs::write(computer.path("linger"), "").unwrap();
-    fs::write(computer.path(WSL_CONFIG), "[wsl2]\nvmIdleTimeout=-1\n").unwrap();
+    let output = computer.try_install(&[]);
+    assert!(output.status.success(), "{}", error_text(&output));
+    assert!(!computer.text("calls").contains("powershell.exe"));
+    let windows = |files: Vec<(PathBuf, Vec<u8>)>| {
+        let is_there = |path: &PathBuf| path.starts_with(computer.path("drive_c"));
+        files.into_iter().filter(|(path, _)| is_there(path)).count()
+    };
+    assert_eq!(windows(computer.snapshot()), 0);
 
-    computer.install();
     assert!(computer.jdesk(&["uninstall"]).status.success());
-
-    assert!(!computer.text("calls").contains("able-linger"));
-    assert!(computer.path("linger").exists());
-    assert_eq!(computer.text(WSL_CONFIG), "[wsl2]\nvmIdleTimeout=-1\n");
+    assert_eq!(computer.snapshot(), Vec::new());
 }
 
 #[test]
-fn a_second_edit_of_the_wsl_config_keeps_the_copy_from_before_the_first() {
+fn the_background_goes_on_and_off_while_the_helper_runs() {
     let computer = Computer::new();
-    let kept_copy = format!("{WSL_CONFIG}.before-jdesk");
-    fs::write(computer.path(WSL_CONFIG), "[wsl2]\nmemory=8GB\n").unwrap();
     computer.install();
-    // The user has taken jdesk's line out and changed another.
-    fs::write(computer.path(WSL_CONFIG), "[wsl2]\nmemory=12GB\n").unwrap();
+    let helper = computer.text("helper.pid");
+    let session = || computer.text("runtime/jdesk/windows.env");
+
+    let output = computer.jdesk(&["background", "on"]);
+    assert!(output.status.success(), "{}", error_text(&output));
+    let start = "-TaskName jdesk helper -Distribution Some-Distro -Program";
+    assert!(computer.text("calls").contains(start));
+    assert!(session().contains("WSL_INTEROP="));
+
+    // An update leaves it on.
+    computer.install();
+    assert!(session().contains("WSL_INTEROP="));
+    assert_eq!(computer.text("calls").matches(start).count(), 2);
+
+    let output = computer.jdesk(&["background", "off"]);
+    assert!(output.status.success(), "{}", error_text(&output));
+    assert!(!computer.path("task").exists());
+    assert!(!session().contains("WSL_INTEROP="));
+    assert!(session().contains("PATH="));
+    assert!(computer.path("linger").exists());
+    let still = computer.text("helper.pid");
+    assert_ne!(still, helper, "the update started it again");
+    assert!(Path::new("/proc").join(still.trim()).exists());
 
     computer.install();
+    assert_eq!(computer.text("calls").matches(start).count(), 2);
+}
 
-    assert!(computer.text(WSL_CONFIG).contains("vmIdleTimeout=-1"));
-    assert_eq!(computer.text(&kept_copy), "[wsl2]\nmemory=8GB\n");
+#[test]
+fn a_background_that_fails_says_what_the_task_said() {
+    let computer = Computer::new();
+    computer.install();
+    let log = "2027-01-31 09:30:00 starting Some-Distro\nNo such distro.\n2027-01-31 09:30:01 Some-Distro stopped with exit code -1\n";
+    fs::write(computer.path("task_error"), log).unwrap();
+    let output = computer.jdesk(&["background", "on"]);
+    assert!(output.status.success(), "{}", error_text(&output));
+    assert!(printed(&output).contains("yet: No such distro.\n"));
+
     assert!(computer.jdesk(&["uninstall"]).status.success());
+    assert!(!computer.path("task").exists());
+}
+
+/// Makes the install look like one of a version that always set up the task and turned off WSL's idle shutdown.
+fn make_older(computer: &Computer, before: &str, edited: &str) {
+    let config = computer.path(WSL_CONFIG);
+    let copy = computer.path(&format!("{WSL_CONFIG}.before-jdesk"));
+    fs::write(&copy, before).unwrap();
+    fs::write(&config, edited).unwrap();
+    assert!(computer.jdesk(&["background", "on"]).status.success());
+
+    let file = computer.path("home/.local/lib/jdesk/install.json");
+    let mut record: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+    let fields = record.as_object_mut().unwrap();
+    fields.remove("in_background");
+    fields.remove("distribution");
+    let change = json!({ "inserted": "vmIdleTimeout=-1\n", "replaced": "" });
+    let edit = json!({ "file": config, "copy": copy, "change": change });
+    fields.insert("wsl_config".to_string(), edit);
+    fs::write(&file, record.to_string()).unwrap();
+}
+
+#[test]
+fn an_update_from_an_older_install_gives_the_wsl_setting_back_and_keeps_the_task() {
+    let computer = Computer::new();
+    computer.install();
+    let edited = "[wsl2]\nvmIdleTimeout=-1\nmemory=12GB\n";
+    make_older(&computer, "[wsl2]\nmemory=8GB\n", edited);
+
+    computer.install();
+    // Another line has changed since, so that stays, and so does the copy from before.
     assert_eq!(computer.text(WSL_CONFIG), "[wsl2]\nmemory=12GB\n");
-    assert_eq!(computer.text(&kept_copy), "[wsl2]\nmemory=8GB\n");
+    let copy = format!("{WSL_CONFIG}.before-jdesk");
+    assert_eq!(computer.text(&copy), "[wsl2]\nmemory=8GB\n");
+    assert!(computer.path("task").exists());
+    assert!(computer.path("linger").exists());
+    assert!(!computer.text("calls").contains("alerts.ps1"));
+}
+
+#[test]
+fn uninstall_reverses_an_older_install() {
+    let computer = Computer::new();
+    let before = "[wsl2]\nmemory=8GB\n";
+    fs::write(computer.path(WSL_CONFIG), before).unwrap();
+    let files = computer.snapshot();
+    computer.install();
+    make_older(&computer, before, "[wsl2]\nvmIdleTimeout=-1\nmemory=8GB\n");
+
+    let output = computer.jdesk(&["uninstall"]);
+    assert!(output.status.success(), "{}", error_text(&output));
+    assert!(!computer.path("task").exists());
+    assert!(!computer.path("linger").exists());
+    assert_eq!(computer.snapshot(), files);
+}
+
+#[test]
+fn a_refused_linger_is_a_warning_unless_the_users_systemd_needs_it() {
+    let computer = Computer::new();
+    fs::write(computer.path("refuse_linger"), "").unwrap();
+    let output = computer.try_install(&[]);
+    assert!(output.status.success(), "{}", error_text(&output));
+    assert!(printed(&output).contains("Warning: linger is off"));
+
+    fs::write(computer.path("no_systemd"), "").unwrap();
+    let output = computer.try_install(&[]);
+    assert!(!output.status.success());
+    assert!(error_text(&output).contains("wsl --shutdown"));
+
+    // Linger starts the user's systemd.
+    fs::remove_file(computer.path("refuse_linger")).unwrap();
+    let output = computer.try_install(&[]);
+    assert!(output.status.success(), "{}", error_text(&output));
+}
+
+#[test]
+fn open_starts_a_helper_that_does_not_run() {
+    let computer = Computer::new();
+    computer.install();
+    let stop = "systemctl --user stop jdesk.service";
+    let stopped = Command::new("/bin/sh")
+        .args(["-c", stop])
+        .env("ROOT", computer.root.path())
+        .env("PATH", computer.path("commands"))
+        .status();
+    assert!(stopped.unwrap().success());
+    fs::remove_file(computer.path("runtime/jdesk/windows.env")).unwrap();
+
+    let output = computer
+        .command(&["open"])
+        .env("JDESK_INSTANCE", "daily")
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{}", error_text(&output));
+    let port = computer.text("port");
+    let start = format!("http://127.0.0.1:{port}/start?token=");
+    assert!(printed(&output).starts_with(&start));
+    assert!(computer.text("runtime/jdesk/windows.env").contains("PATH="));
+}
+
+#[test]
+fn uninstall_leaves_linger_on_while_it_would_stop_something_else() {
+    let computer = Computer::new();
+    let unit = "music.service loaded active running A player\n";
+    fs::write(computer.path("units"), unit).unwrap();
+    computer.install();
+    let output = computer.jdesk(&["uninstall"]);
+    assert!(output.status.success(), "{}", error_text(&output));
+    assert!(computer.path("linger").exists());
+    assert!(String::from_utf8_lossy(&output.stdout).contains("would stop: music.service\n"));
+
+    // A session keeps the user's systemd up.
+    fs::remove_file(computer.path("linger")).unwrap();
+    fs::write(computer.path("sessions"), "c1\n").unwrap();
+    computer.install();
+    assert!(computer.jdesk(&["uninstall"]).status.success());
+    assert!(!computer.path("linger").exists());
 }
 
 #[test]
@@ -382,6 +578,30 @@ fn a_second_install_keeps_the_previous_copy_and_what_the_first_one_recorded() {
     assert!(computer.jdesk(&["uninstall"]).status.success());
     assert!(!computer.path("linger").exists());
     assert!(!computer.path(WSL_CONFIG).exists());
+}
+
+#[test]
+fn an_update_deletes_the_copies_of_the_agents_once_the_new_helper_runs() {
+    let computer = Computer::new();
+    let engine = "node_modules/@openai/codex-linux-x64";
+    fs::create_dir_all(computer.path("adapters").join(engine)).unwrap();
+    computer.install();
+    fs::remove_dir_all(computer.path("adapters")).unwrap();
+    computer.build_adapters("1.1.0");
+    let previous = computer.path("home/.local/lib/jdesk/adapters.previous");
+
+    // The way back needs them until then.
+    let database = computer.path(DATA).join("jdesk.sqlite");
+    fs::rename(&database, computer.path("kept.sqlite")).unwrap();
+    fs::create_dir(&database).unwrap();
+    assert!(!computer.try_install(&["--wait", "1"]).status.success());
+    assert!(previous.join(engine).exists());
+
+    fs::remove_dir(&database).unwrap();
+    fs::rename(computer.path("kept.sqlite"), &database).unwrap();
+    computer.install();
+    assert!(!previous.exists());
+    assert_eq!(computer.adapter_version("adapters"), "1.1.0");
 }
 
 #[test]
@@ -435,6 +655,26 @@ fn a_failed_start_prints_the_way_back_and_a_retry_keeps_it() {
     assert!(fs::read(computer.path(PREVIOUS)).unwrap() == working_program);
     let previous_page = format!("{PREVIOUS_INTERFACE}/index.html");
     assert_eq!(computer.text(&previous_page), "first build");
+}
+
+#[test]
+fn an_update_copies_the_database_first_and_a_retry_leaves_that_copy() {
+    let computer = Computer::new();
+    computer.install();
+    assert_eq!(computer.update_copies(), Vec::<String>::new());
+    computer.install();
+    assert_eq!(computer.update_copies(), ["000001-update.sqlite"]);
+
+    // The helper refuses a database from a newer version.
+    let database = rusqlite::Connection::open(computer.path(DATA).join("jdesk.sqlite")).unwrap();
+    database.pragma_update(None, "user_version", 999).unwrap();
+    drop(database);
+    for _ in 0..3 {
+        assert!(!computer.try_install(&["--wait", "1"]).status.success());
+    }
+    let mut copies = computer.update_copies();
+    copies.sort();
+    assert_eq!(copies, ["000001-update.sqlite", "000002-update.sqlite"]);
 }
 
 #[test]
@@ -572,7 +812,7 @@ fn warns_only_when_the_backup_folder_is_known_to_share_the_disk_of_wsl() {
     assert!(!warns());
     fs::write(computer.path("disks"), "same\n").unwrap();
     assert!(warns());
-    let question = r"compare-disks.ps1 -Distribution Some Distro -Folder D:\jdesk backup";
+    let question = r"compare-disks.ps1 -Distribution Some-Distro -Folder D:\jdesk backup";
     assert!(computer.text("calls").contains(question));
 }
 
@@ -588,11 +828,25 @@ fn an_install_with_no_built_interface_changes_nothing() {
 }
 
 #[test]
-fn an_install_that_stops_half_way_can_be_undone() {
+fn a_distro_whose_name_needs_quotes_gets_no_task() {
+    let computer = Computer::new();
+    computer.install();
+    let output = computer
+        .command(&["background", "on"])
+        .env("WSL_DISTRO_NAME", "Some & Distro")
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    assert!(error_text(&output).contains("WSL_DISTRO_NAME is \"Some & Distro\""));
+    assert!(!computer.text("calls").contains("register-start-task.ps1"));
+}
+
+#[test]
+fn a_background_that_stops_half_way_can_be_undone() {
     let computer = Computer::new();
     fs::write(computer.path("refuse_task"), "").unwrap();
-
-    let output = computer.try_install(&[]);
+    computer.install();
+    let output = computer.jdesk(&["background", "on"]);
     assert!(!output.status.success());
     assert!(error_text(&output).contains("Access is denied."));
 

@@ -101,7 +101,7 @@ flowchart TD
 
 | Agent       | How the helper tells that the session is open elsewhere                                                                                                                                                                 |
 | ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Claude      | `claude agents --json` lists the open sessions, with the ID of the process of each. It needs `claude` on the login shell's `PATH`                                                                                       |
+| Claude      | `claude agents --json` lists the open sessions, with the ID of the process of each. It needs the [installed](../agents.md#the-users-own-programs) `claude`                                                              |
 | Codex       | Codex refuses to resume a session that another program has open. The agent beside the chats resumes it for a moment. Once the chat's own agent has the session, it keeps the others out                                 |
 | Antigravity | Nothing lists the open sessions. A process of `agy` counts when its working folder is that of the session or can't be read, when its arguments name the session, and when it is a server that can have any session open |
 

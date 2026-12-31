@@ -24,21 +24,25 @@ windows_folder() {
 repo=$(cd "$(dirname "$0")/.." && pwd)
 cargo="$(windows_folder UserProfile)/.cargo/bin/cargo.exe"
 [ -x "$cargo" ] || fail "Rust is not installed in Windows. See docs/system/operations.md."
-folder="$(windows_folder LocalApplicationData)/jdesk-window-build"
+build_folder="$(windows_folder LocalApplicationData)/jdesk-window-build"
+folder="$build_folder/desktop"
 
 copy_sources() {
   mkdir -p "$folder"
   # Compares the contents, because a changed file can have the same size and time. It then gets the time of the copy,
   # so that cargo builds it again.
+  # The window takes its version from this file, in the folder above its own.
+  cp "$repo/package.json" "$build_folder/"
   rsync --recursive --checksum --delete --exclude /target --exclude /gen "$repo/desktop/" "$folder/"
   cd "$folder"
 }
 
 build() {
+  (cd "$repo" && node scripts/writeNotices.mjs window desktop/notices)
   copy_sources
   "$cargo" tauri --version > /dev/null 2>&1 || fail "The Tauri command line is not installed in Windows. See docs/system/operations.md."
   rm -rf target/release/bundle/nsis
-  "$cargo" tauri build --bundles nsis -- --locked
+  "$cargo" tauri build --bundles nsis --config tauri.bundle.json -- --locked
   installer=$(find "$folder/target/release/bundle/nsis" -name '*-setup.exe')
   [ -f "$installer" ] || fail "The build made no installer."
 }

@@ -94,7 +94,7 @@ pub async fn ask(services: &Arc<Services>, chat_id: &str) -> Result<(), ChatErro
     if !settings.is_on {
         return Err(ChatError::SummariesOff);
     }
-    services.agent(settings.model.agent)?;
+    services.agent(settings.model.agent).await?;
     let id = chat_id.to_string();
     let read = services
         .readers
@@ -360,7 +360,7 @@ pub async fn update_project(services: &Arc<Services>, project_id: &str) -> Resul
     if !settings.is_on {
         return Err(ChatError::SummariesOff);
     }
-    services.agent(settings.model.agent)?;
+    services.agent(settings.model.agent).await?;
     let chats = project_chats(services, project_id).await?;
     if chats.is_empty() {
         return Err(ChatError::NothingSaid);

@@ -35,7 +35,7 @@ mod usage;
 mod write;
 
 pub use artefacts::{FoundFile, NewIDs};
-pub use backup::{DailyBackup, is_daily_copy, run_daily_backup};
+pub use backup::{DailyBackup, copy_before_update, is_daily_copy, run_daily_backup};
 pub use backup_content::is_backup_content;
 pub use content::ContentStore;
 pub use database::{Database, MetaKey};

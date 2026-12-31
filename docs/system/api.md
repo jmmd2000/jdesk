@@ -86,6 +86,8 @@ The first message must be `hello`. After an error to it, the helper closes the s
 | `backup.setFolder`      | `folder`                                                                                                    | `old_folder`                                                      |
 | `backup.run`            | None                                                                                                        | Nothing                                                           |
 | `backup.access`         | None                                                                                                        | `others`                                                          |
+| `background.get`        | None                                                                                                        | `is_on`, `problem`                                                |
+| `background.set`        | `is_on`                                                                                                     | `is_on`, `problem`                                                |
 | `screen.set`            | `chat_id` or null                                                                                           | Nothing                                                           |
 | `agents.check`          | `agent`                                                                                                     | Nothing                                                           |
 | `setup.get`             | Nothing                                                                                                     | `agents`                                                          |
@@ -144,9 +146,9 @@ A method with nothing to tell replies with `{}`. What it did comes in `changed`.
 
 ### Agents and their options
 
-`agents.list` gives all three agents. `is_available` is false for one that can't be started on this PC. `plan` is the name of the plan its account is on, such as `Claude Pro`, and null until the agent has told of it. `options` and `commands` are what the agent offered in its last session. `model` and `effort` are those of that session, and null when its chat has been handed over since. `mode` is the one in which the agent asks before it acts.
+`agents.list` gives all three agents. `is_available` is false for one that can't be started on this PC, and `problem` then has the [reason](agents.md#the-users-own-programs), with the command that installs or updates it. `plan` is the name of the plan its account is on, such as `Claude Pro`, and null until the agent has told of it. `options` and `commands` are what the agent offered in its last session. `model` and `effort` are those of that session, and null when its chat has been handed over since. `mode` is the one in which the agent asks before it acts.
 
-`version` is that of the agent itself, and not of its adapter. `is_signed_in` tells whether its stored sign-in worked when it was last used, and is null before that. `sign_in_command` is what signs it in. **`agents.check`** has one agent open a session with no prompt, after which `agents.list` has a new `is_signed_in`. It needs a free place among the chats that are awake.
+`version` is that of the agent itself, and not of its adapter. `tested_version` is the one that jdesk was tested with, and null unless the installed one is newer. `is_signed_in` tells whether its stored sign-in worked when it was last used, and is null before that. `sign_in_command` is what signs it in. **`agents.check`** has one agent open a session with no prompt, after which `agents.list` has a new `is_signed_in`. It needs a free place among the chats that are awake. For an agent that is missing, it looks for the program again first.
 
 An agent that has had no chat, or whose sign-in has not been used yet, is asked once: the helper opens a session in an empty folder, keeps what it offers and closes it, with no prompt sent. `agents.list` starts that in the background and answers with empty lists meanwhile. `agents_changed` tells every client when there is more. The session takes a place among the [chats that are awake](architecture.md#chats-that-are-awake) and waits for the next `agents.list` when none is free. An agent that fails to answer is asked again only after the helper's next start.
 
@@ -187,6 +189,7 @@ What the user has chosen for every window.
 - **`backup.setFolder`** has the backups go to another folder, once it has passed the checks. `folder` is a Linux path or a Windows one, and null is the one inside the data folder. A folder that can't be used gets `backup_folder_refused`, with the reason in words.
 - **`backup.run`** makes a backup, also with the daily one off. The reply comes at once. `is_running` in `settings.get` says how it goes, and `settings_changed` that it has started or ended.
 - **`backup.access`** gives the other Windows accounts that can open the folder. It is null when that can't be told.
+- **`background.get`** tells whether Windows has the task that keeps jdesk running. `problem` says why the task holds no session. **`background.set`** adds the task or takes it away, which can take half a minute, and gives the same reply. Only the installed copy lists the two methods in `hello`. A failure gets `background_failed`, with the reason in words.
 
 ### MCP servers
 
@@ -278,38 +281,40 @@ In `changes.since`, the client takes every page first, and then does this once f
 
 An error has a JSON-RPC number, a message in words and a stable `data.code`.
 
-| `data.code`             | Number | Meaning                                                                     |
-| ----------------------- | ------ | --------------------------------------------------------------------------- |
-| `bad_request`           | -32600 | Not a JSON-RPC request                                                      |
-| `unknown_method`        | -32601 | No such method                                                              |
-| `bad_params`            | -32602 | A parameter is missing, unknown or out of range                             |
-| `internal`              | -32603 | The helper failed. Its log has the reason                                   |
-| `hello_first`           | -32000 | The first message was not `hello`. The socket closes                        |
-| `wrong_version`         | -32000 | The API versions differ. The text names both. It closes                     |
-| `not_signed_in`         | -32000 | The page secret is missing or wrong. It closes, and the user signs in again |
-| `unknown_chat`          | -32000 | No such chat                                                                |
-| `unknown_request`       | -32000 | No such approval or question                                                |
-| `agent_unavailable`     | -32000 | The agent can't be started on this PC                                       |
-| `option_refused`        | -32000 | The agent did not take the model, the effort level or the mode              |
-| `agent_failed`          | -32000 | The agent did not do what `agents.check` asked. The message has the reason  |
-| `folder_missing`        | -32000 | No such folder                                                              |
-| `folder_not_trusted`    | -32000 | The folder would make the agent run something that has not been allowed     |
-| `folder_changed`        | -32000 | The folder's list is not the one that was shown                             |
-| `content_missing`       | -32000 | An attachment or the content of an artefact is not in the store             |
-| `unknown_artefact`      | -32000 | No such artefact, or no such version of it                                  |
-| `live_limit`            | -32000 | As many chats as may be awake are working                                   |
-| `low_memory`            | -32000 | Too little memory is free to start an agent                                 |
-| `not_running`           | -32000 | The work to cancel has ended                                                |
-| `already_answered`      | -32000 | The request has an answer, or its turn has ended                            |
-| `not_queued`            | -32000 | The prompt has left the queue                                               |
-| `preview_changed`       | -32000 | The text of the handover is not the one that was shown                      |
-| `turn_running`          | -32000 | The chat works or waits for an answer                                       |
-| `summaries_off`         | -32000 | Summaries are off in the settings                                           |
-| `backup_folder_refused` | -32000 | The folder can't take the backups. The message says why                     |
-| `nothing_said`          | -32000 | The chat has no message, so there is nothing to sum up                      |
-| `session_gone`          | -32000 | The agent no longer has the session from outside                            |
-| `open_elsewhere`        | -32000 | Another program has the chat's session open, or nothing could tell          |
-| `read_only`             | -32000 | The chat is archived, so it takes no prompt                                 |
+| `data.code`             | Number | Meaning                                                                           |
+| ----------------------- | ------ | --------------------------------------------------------------------------------- |
+| `bad_request`           | -32600 | Not a JSON-RPC request                                                            |
+| `unknown_method`        | -32601 | No such method                                                                    |
+| `bad_params`            | -32602 | A parameter is missing, unknown or out of range                                   |
+| `internal`              | -32603 | The helper failed. Its log has the reason                                         |
+| `hello_first`           | -32000 | The first message was not `hello`. The socket closes                              |
+| `wrong_version`         | -32000 | The API versions differ. The text names both. It closes                           |
+| `not_signed_in`         | -32000 | The page secret is missing or wrong. It closes, and the user signs in again       |
+| `unknown_chat`          | -32000 | No such chat                                                                      |
+| `unknown_request`       | -32000 | No such approval or question                                                      |
+| `agent_unavailable`     | -32000 | The agent is not installed on this PC                                             |
+| `agent_not_ready`       | -32000 | The agent is installed and can't be started as it is. The message says what to do |
+| `option_refused`        | -32000 | The agent did not take the model, the effort level or the mode                    |
+| `agent_failed`          | -32000 | The agent did not do what `agents.check` asked. The message has the reason        |
+| `folder_missing`        | -32000 | No such folder                                                                    |
+| `folder_not_trusted`    | -32000 | The folder would make the agent run something that has not been allowed           |
+| `folder_changed`        | -32000 | The folder's list is not the one that was shown                                   |
+| `content_missing`       | -32000 | An attachment or the content of an artefact is not in the store                   |
+| `unknown_artefact`      | -32000 | No such artefact, or no such version of it                                        |
+| `live_limit`            | -32000 | As many chats as may be awake are working                                         |
+| `low_memory`            | -32000 | Too little memory is free to start an agent                                       |
+| `not_running`           | -32000 | The work to cancel has ended                                                      |
+| `already_answered`      | -32000 | The request has an answer, or its turn has ended                                  |
+| `not_queued`            | -32000 | The prompt has left the queue                                                     |
+| `preview_changed`       | -32000 | The text of the handover is not the one that was shown                            |
+| `turn_running`          | -32000 | The chat works or waits for an answer                                             |
+| `summaries_off`         | -32000 | Summaries are off in the settings                                                 |
+| `backup_folder_refused` | -32000 | The folder can't take the backups. The message says why                           |
+| `background_failed`     | -32000 | Windows did not add, take away or show the task. The message says why             |
+| `nothing_said`          | -32000 | The chat has no message, so there is nothing to sum up                            |
+| `session_gone`          | -32000 | The agent no longer has the session from outside                                  |
+| `open_elsewhere`        | -32000 | Another program has the chat's session open, or nothing could tell                |
+| `read_only`             | -32000 | The chat is archived, so it takes no prompt                                       |
 
 ## Types
 

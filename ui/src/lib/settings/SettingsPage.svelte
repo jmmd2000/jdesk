@@ -11,6 +11,7 @@
   import { themeChoice, type Theme } from "$lib/theme.svelte";
   import AgentsSection from "./AgentsSection.svelte";
   import AlertsSection from "./AlertsSection.svelte";
+  import BackgroundRow from "./BackgroundRow.svelte";
   import BackupsSection from "./BackupsSection.svelte";
   import LimitField from "./LimitField.svelte";
   import NewChatSection from "./NewChatSection.svelte";
@@ -71,10 +72,12 @@
         <SettingRow label="Keep the PC awake"
           ><Switch label="Keep the PC awake" isOn={saved.settings.keep_awake} toggle={() => void helperSettings.change({ keep_awake: !saved.settings.keep_awake })} /></SettingRow
         >
+        {#if helper.offers("background")}<BackgroundRow />{/if}
       </SettingsSection>
       <SummariesSection chosen={saved.settings.summaries} />
       <BackupsSection chosen={saved.settings.backup} backup={saved.backup} />
       {#if !screen.isPhone}<SettingsSection title="Shortcuts"><ShortcutList /></SettingsSection>{/if}
+      <SettingsSection title="About"><SettingRow label="Version">{helper.version}</SettingRow></SettingsSection>
     {/if}
   </div>
 </div>

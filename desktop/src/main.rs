@@ -7,7 +7,8 @@ use std::sync::{Mutex, PoisonError};
 use std::thread;
 
 use jdesk_window::{
-    Destination, Place, Problem, Windows, connect, destination, is_interface, waiting_count,
+    Destination, Place, Problem, Session, Windows, connect, destination, is_interface,
+    waiting_count,
 };
 use tauri::image::Image;
 use tauri::webview::NewWindowResponse;
@@ -39,6 +40,8 @@ struct Helper {
     port: Mutex<Option<u16>>,
     /// The page to open once the window is signed in.
     place: Mutex<Option<Place>>,
+    /// Keeps WSL running while the window is open.
+    session: Mutex<Option<Session>>,
     is_connecting: AtomicBool,
 }
 
@@ -53,6 +56,18 @@ impl Helper {
 
     fn set_place(&self, place: Place) {
         *self.place.lock().unwrap_or_else(PoisonError::into_inner) = Some(place);
+    }
+
+    /// Opens a WSL session unless one is open. A failure shows when the helper is looked for.
+    fn hold_session(&self) {
+        let mut session = self.session.lock().unwrap_or_else(PoisonError::into_inner);
+        if session.as_mut().is_some_and(Session::is_open) {
+            return;
+        }
+        match Session::open() {
+            Ok(opened) => *session = Some(opened),
+            Err(error) => eprintln!("could not keep WSL running: {error}"),
+        }
     }
 
     fn take_place(&self) -> Option<Place> {
@@ -217,6 +232,7 @@ fn show_helper(app: &AppHandle) -> tauri::Result<()> {
     let Some(window) = app.get_webview_window(WINDOW) else {
         return Ok(());
     };
+    app.state::<Helper>().hold_session();
     match connect(&Windows) {
         Ok(address) => {
             app.state::<Helper>().set_port(address.port());

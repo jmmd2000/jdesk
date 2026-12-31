@@ -56,7 +56,7 @@ flowchart TD
   look --> ready[Ready]
 ```
 
-Each step stops the helper with a clear message when it fails, except the login shell: if the shell does not answer in 20 seconds, the helper uses the last environment it read.
+Each step stops the helper with a clear message when it fails, except the login shell: if the shell does not answer in 20 seconds, the helper uses the last environment it read. The shell is read again while an [agent is missing](agents.md#the-users-own-programs).
 
 Once ready, the helper wakes every hour. It deletes content files that no row names, makes a backup if none was made today, and checks the whole database if a week has passed since the last check. A failure in either is logged and shown by `jdesk status`, and the helper keeps running.
 
@@ -132,6 +132,7 @@ An agent that works beside the chats, such as one that is asked for its models o
 | Module in `jdesk` | Job                                                                                                                                                                                                              |
 | ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `config`          | Reads and checks the settings                                                                                                                                                                                    |
+| `login_shell`     | Keeps the login shell's environment, and reads it again to find what was installed since                                                                                                                         |
 | `environment`     | Asks the login shell for its environment, between two markers, and finds programs on its `PATH`                                                                                                                  |
 | `limits`          | When a chat sleeps and how many may be awake, from the environment and the user's settings                                                                                                                       |
 | `lock`            | The lock that keeps one helper to a data folder                                                                                                                                                                  |
@@ -164,7 +165,7 @@ An agent that works beside the chats, such as one that is asked for its models o
 | `backup_folder`   | Checks a folder that the user names for the backups, and makes it                                                                                                                                                |
 | `backup_access`   | Reads who can open a backup folder on a Windows drive                                                                                                                                                            |
 | `hold`            | Passes a WSL session's variables to the service, starts it and keeps the session open                                                                                                                            |
-| `install`         | `jdesk install` and `jdesk uninstall`, with the record of what was changed                                                                                                                                       |
+| `install`         | `jdesk install`, `jdesk background` and `jdesk uninstall`, with the record of what was changed                                                                                                                   |
 
 | Module in `jdesk-core` | Job                                                                                           |
 | ---------------------- | --------------------------------------------------------------------------------------------- |
@@ -224,7 +225,10 @@ An agent that works beside the chats, such as one that is asked for its models o
 
 ## What starts the helper
 
-A WSL service runs only while its distro runs, and Windows starts no distro at sign-in. A task in Windows Task Scheduler does it. The task runs `packaging/windows/start-wsl.js`, which has no window.
+A WSL service runs only while its distro runs, and a distro runs only while it has a session. The helper is started by the first of these:
+
+- `jdesk open`, from a terminal or from [the window](window.md), when the helper doesn't run.
+- A task in Windows Task Scheduler at sign-in, when the user has turned the [background](operations.md#running-in-the-background) on. The task runs `packaging/windows/start-wsl.js`, which has no window.
 
 ```mermaid
 sequenceDiagram
@@ -241,13 +245,13 @@ sequenceDiagram
   Task->>Task: wait 10 seconds, then start again
 ```
 
-`windows.env` holds three variables that WSL gives to a session and not to a service. `WSL_INTEROP` and `WSL_DISTRO_NAME` let a Linux program start a Windows one, and `PATH` holds the Windows folders. The helper's login shell adds its own folders to that `PATH`.
+`windows.env` holds variables that WSL gives to a session and not to a service. `WSL_INTEROP` names the task's session, through which a Linux program starts a Windows one. Without the task it is left out, and WSL then uses the distro's own way. `WSL_DISTRO_NAME` tells a program that it is in WSL, and `PATH` holds the Windows folders. `jdesk open` writes the last two. The helper's login shell adds its own folders to that `PATH`.
 
 A new session, such as after a sign-out, writes the file again while the helper runs. systemd reads it only when the helper starts, so the helper reads it again at the start of each agent.
 
 The unit has no `[Install]` section, so systemd does not start the helper at boot. A helper started at boot would run before `windows.env` exists.
 
-`jdesk hold` ends when a newer session has replaced `windows.env`, or when the uninstaller has removed it.
+`jdesk hold` ends when a newer session has replaced `windows.env`, or when the background has been turned off.
 
 systemd restarts the helper after a crash. The wait grows from 2 seconds to 5 minutes.
 

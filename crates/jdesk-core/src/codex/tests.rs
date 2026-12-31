@@ -13,7 +13,7 @@ const MAIN: &str = "main-thread";
 const CHILD: &str = "main-thread:subagent:child-thread";
 
 fn agent() -> CodexAgent {
-    CodexAgent::new(command(Path::new("/opt/adapters")))
+    CodexAgent::new(command(Path::new("/opt/adapters"), Path::new("/opt/codex")))
 }
 
 // Lines

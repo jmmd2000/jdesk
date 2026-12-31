@@ -1,0 +1,39 @@
+#!/bin/bash
+# Builds the archive of a release for Linux x64, with its checksum, in build/release.
+#
+# The program runs on Linux with the libc it was built with, or a newer one. So this runs on Ubuntu 22.04, and fails
+# where the libc is newer.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+newest_libc=2.35
+release=build/release
+folder=$release/jdesk
+archive=jdesk-linux-x64.tar.gz
+
+rm -rf "$release"
+mkdir -p "$folder"
+
+pnpm build
+strip -o "$folder/jdesk" target/release/jdesk
+needed_libc=$(objdump -T "$folder/jdesk" | grep -o 'GLIBC_[0-9.]*' | cut -d_ -f2 | sort -V | tail -n 1)
+if [ "$(printf '%s\n' "$needed_libc" "$newest_libc" | sort -V | tail -n 1)" != "$newest_libc" ]; then
+  echo "The program needs libc $needed_libc, and a release may need $newest_libc at most. Build it on Ubuntu 22.04." >&2
+  exit 1
+fi
+
+cp -r ui/build "$folder/interface"
+cp packaging/release/install LICENSE "$folder/"
+node scripts/writeNotices.mjs helper "$folder"
+# Only the list of the adapters goes in, with the version and the checksum of every package under them. pnpm refuses the
+# list without the setting that it was made with.
+pnpm --filter jdesk-adapters --config.inject-workspace-packages=true --lockfile-only deploy --prod "$folder/adapters"
+echo "{ \"ignoredOptionalDependencies\": $(pnpm config get --json ignoredOptionalDependencies) }" > "$folder/adapters/pnpm-workspace.yaml"
+node --print 'require("./package.json").packageManager' > "$folder/adapters/package-manager"
+
+tar --create --gzip --owner=0 --group=0 --file "$release/$archive" --directory "$release" jdesk
+for notices in THIRD-PARTY-NOTICES.txt RUST-LIBRARY-NOTICES.html; do
+  tar --list --file "$release/$archive" "jdesk/$notices" > /dev/null
+done
+(cd "$release" && sha256sum "$archive" > "$archive.sha256")
+echo "The archive: $release/$archive, for libc $needed_libc or newer"

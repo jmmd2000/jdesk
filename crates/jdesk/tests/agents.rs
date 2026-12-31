@@ -10,8 +10,10 @@ mod browser;
 mod common;
 
 use std::fs;
+use std::path::Path;
+use std::time::Duration;
 
-use agent::{Desk, ends, says};
+use agent::{Desk, ends, fake_agent, says, with_program};
 use browser::Helper;
 use serde_json::{Value, json};
 
@@ -157,10 +159,94 @@ fn a_helper_with_no_adapters_starts_and_says_which_agents_are_missing() {
     let agents = client.result("agents.list", json!({}));
     for agent in agents["agents"].as_array().unwrap() {
         assert_eq!(agent["is_available"], false);
+        assert_eq!(agent["problem"]["kind"], "not_installed");
     }
     let folder = helper.parent.path();
     let params = json!({ "folder": folder, "agent": "claude", "text": "Hello" });
     let refused = client.ask("chat.start", params);
     assert_eq!(refused["error"]["data"]["code"], "agent_unavailable");
     helper.stop();
+}
+
+/// Puts a `claude` of this version in a folder.
+fn install_claude(folder: &Path, version: &str) {
+    with_program(folder, "claude", &format!("echo '{version} (Claude Code)'"));
+}
+
+/// Puts made-up adapters in a folder. The one for Claude takes 2.1.10 and newer, and was made for 2.1.20.
+fn install_adapters(folder: &Path) {
+    let packages = folder.join("node_modules");
+    let adapter = packages.join("@agentclientprotocol/claude-agent-acp");
+    let engine = packages.join("@anthropic-ai/claude-agent-sdk");
+    fs::create_dir_all(adapter.join("dist")).unwrap();
+    fs::create_dir_all(&engine).unwrap();
+    fs::write(adapter.join("dist/index.js"), "").unwrap();
+    let manifest = json!({ "version": "1.0.0", "minimumClaudeCodeVersion": "2.1.10" });
+    fs::write(adapter.join("package.json"), manifest.to_string()).unwrap();
+    let manifest = json!({ "version": "0.1.0", "claudeCodeVersion": "2.1.20" });
+    fs::write(engine.join("package.json"), manifest.to_string()).unwrap();
+}
+
+#[test]
+fn an_agent_that_is_installed_or_updated_later_runs_with_no_restart() {
+    let parent = tempfile::tempdir().unwrap();
+    let folder = |name: &str| {
+        let folder = parent.path().join(name);
+        fs::create_dir_all(&folder).unwrap();
+        folder
+    };
+    let (programs, later, adapters) = (folder("programs"), folder("later"), folder("adapters"));
+    install_adapters(&adapters);
+    // Node stands in for the adapter too, and writes which Claude it was told to run.
+    let ran = parent.path().join("ran");
+    let node = format!(
+        "echo \"$CLAUDE_CODE_EXECUTABLE\" > '{}'\nexec '{}' claude",
+        ran.display(),
+        fake_agent()
+    );
+    let mut settings = with_program(&programs, "node", &node);
+    // The login shell has the second folder on its `PATH` once `path` names it.
+    let path = parent.path().join("path");
+    fs::write(&path, "").unwrap();
+    let shell = format!(
+        "PATH={}:/usr/bin:/bin$(cat '{}')\nexport PATH\neval \"$2\"",
+        programs.display(),
+        path.display()
+    );
+    with_program(&programs, "login", &shell);
+    settings.retain(|(name, _)| *name != "SHELL");
+    settings.push(("SHELL", programs.join("login").display().to_string()));
+    settings.push(("HOME", folder("home").display().to_string()));
+    settings.push(("JDESK_ADAPTERS", adapters.display().to_string()));
+    let mut desk = Desk::open_as_set(settings, Duration::from_secs(30));
+    let claude = |desk: &mut Desk| {
+        let reply = desk.client.result("agents.list", json!({}));
+        reply["agents"][0].clone()
+    };
+    assert_eq!(claude(&mut desk)["problem"]["kind"], "not_installed");
+
+    install_claude(&later, "2.1.9");
+    fs::write(&path, format!(":{}", later.display())).unwrap();
+    desk.client
+        .result("agents.check", json!({ "agent": "claude" }));
+    let listed = claude(&mut desk);
+    assert_eq!(listed["version"], "2.1.9");
+    assert_eq!(listed["problem"]["needed_version"], "2.1.10");
+    let work = desk.folder("work", &json!({ "prompts": two_prompts() }));
+    let params = json!({ "folder": work, "agent": "claude", "text": "First" });
+    let refused = desk.client.ask("chat.start", params.clone());
+    assert_eq!(refused["error"]["data"]["code"], "agent_not_ready");
+    assert!(!ran.exists());
+
+    install_claude(&later, "2.1.21");
+    let listed = claude(&mut desk);
+    assert_eq!(listed["problem"], Value::Null);
+    assert_eq!(listed["tested_version"], "2.1.20");
+    let started = desk.client.result("chat.start", params);
+    let id = started["chat_id"].as_str().unwrap();
+    desk.wait_for_state(id, "idle");
+    let program = later.join("claude").display().to_string();
+    assert_eq!(fs::read_to_string(&ran).unwrap().trim(), program);
+    assert_eq!(desk.rows(id, "segment")[0]["engine_version"], "2.1.21");
+    desk.close();
 }

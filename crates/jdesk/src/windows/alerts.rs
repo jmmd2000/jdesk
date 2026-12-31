@@ -175,6 +175,8 @@ mod tests {
         for script in [
             SHOW_ALERT,
             include_str!("../../../../packaging/windows/keep-awake.ps1"),
+            include_str!("../../../../packaging/windows/register-alerts.ps1"),
+            include_str!("../../../../packaging/windows/remove-alerts.ps1"),
         ] {
             assert!(!script.contains('"'));
         }

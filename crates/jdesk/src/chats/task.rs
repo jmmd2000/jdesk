@@ -171,6 +171,8 @@ pub struct ChatTask {
 /// What a chat has only while its agent runs.
 struct Awake {
     agent: Arc<dyn Agent>,
+    /// The version of the agent that its adapter runs.
+    engine_version: Option<String>,
     lines: Arc<LineLog>,
     start: ResumePoint,
     /// Where the agent may put files for the user to look at.
@@ -512,7 +514,12 @@ impl ChatTask {
         if preview.preview_id != preview_id {
             return Err(ChatError::PreviewChanged);
         }
-        let mode = self.services.agent(to.agent)?.ask_first_mode().to_string();
+        let mode = self
+            .services
+            .agent(to.agent)
+            .await?
+            .ask_first_mode()
+            .to_string();
         self.rest().await?;
 
         let now = clock::now_milliseconds();
@@ -592,7 +599,7 @@ impl ChatTask {
         if chat.archived_at.is_some() {
             return Err(ChatError::Archived);
         }
-        let agent = self.services.agent(segment.agent)?;
+        let agent = self.services.agent(segment.agent).await?;
         let folder = Path::new(&chat.folder);
         if !self.services.trust.allows(agent, folder).await? {
             return Err(ChatError::FolderNotTrusted);
@@ -680,7 +687,7 @@ impl ChatTask {
             return Ok(());
         };
         let keeps_others_out =
-            self.services.agent(session.agent)?.open_check() == OpenCheck::Resume;
+            self.services.agent(session.agent).await?.open_check() == OpenCheck::Resume;
         if keeps_others_out && self.awake.is_some() {
             return Ok(());
         }
@@ -961,7 +968,7 @@ impl ChatTask {
     /// Gets what the agent's lines need ready, and gives what to start the agent with.
     async fn open_segment(&mut self) -> Result<StartOptions, ChatError> {
         let resume = self.resume_point().await?;
-        let agent = self.services.agent(resume.segment.agent)?;
+        let agent = self.services.agent(resume.segment.agent).await?;
         if !Path::new(&resume.chat.folder).is_dir() {
             let folder = resume.chat.folder.clone().into();
             return Err(ChatError::FolderMissing(folder));
@@ -1000,6 +1007,8 @@ impl ChatTask {
         let fields = json!({ "servers": &started });
         self.write_row(Table::Segment, &resume.segment.id, fields)
             .await?;
+        let installed = self.services.installed(agent.kind()).await;
+        let engine_version = installed.and_then(|installed| installed.version);
         let mut options = start_options(&resume.chat, agent.as_ref());
         options.is_shared = self.shared().await?.is_some();
         self.recorder = recorder(&resume);
@@ -1007,6 +1016,7 @@ impl ChatTask {
         let introducing = Introducing::new(introduction(&artefacts), known);
         self.awake = Some(Awake {
             agent,
+            engine_version: engine_version.map(|version| version.to_string()),
             lines: Arc::new(LineLog::new(resume.segment.id.clone(), trace, secrets)),
             is_trace_whole: resume.chat.trace_whole,
             quota_reply: QuotaReply::default(),
@@ -1039,7 +1049,7 @@ impl ChatTask {
             return;
         };
         let services = &self.services;
-        let mut environment = services.environment.for_agent(&services.session_file);
+        let mut environment = services.environment().for_agent(&services.session_file);
         environment.insert(
             ARTEFACTS_VARIABLE.to_string(),
             awake.artefacts.display().to_string(),
@@ -1054,11 +1064,11 @@ impl ChatTask {
             introduction_hash: hash_of(awake.introducing.text()),
             servers: awake.servers.clone(),
             started: awake.started.clone(),
-            home: services.environment.home(),
+            home: services.environment().home(),
             scope: services.scopes.name(&self.id, process),
             options,
             segment: awake.start.segment.clone(),
-            engine_version: services.agents.engine_version(awake.agent.kind()),
+            engine_version: awake.engine_version.clone(),
             lines: Arc::clone(&awake.lines),
             data: services.data.clone(),
             writer: services.writer.clone(),

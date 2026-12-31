@@ -1,8 +1,13 @@
-//! `jdesk install`: puts the daily copy in place, on the Linux side and the Windows side.
+//! `jdesk install`: puts the daily copy in place. It changes Windows only for a backup folder there, and for what an
+//! older install or the user has turned on.
 //!
 //! Each change is written to the record before it is made, so an install that stops half way can be undone.
 
+pub mod background;
+mod changes;
 pub mod files;
+mod linger;
+mod old_agents;
 mod places;
 mod record;
 mod uninstall;
@@ -10,26 +15,27 @@ mod wsl_config;
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
-use self::places::Places;
-use self::record::{Record, WslConfigEdit};
+use self::background::{Background, Switch, check_distribution, wait_until};
+pub use self::places::Places;
+pub use self::record::Record;
 use crate::api::PAGE;
 use crate::command;
 use crate::config::{BACKUP_VARIABLE, ConfigError};
 use crate::control::{self, Request};
 use crate::environment_file;
 use crate::error::HelperError;
-use crate::hold::SERVICE;
+use crate::hold::{self, SERVICE};
 use crate::status::Status;
-use crate::windows::{self, BackupFolder, Scripts};
+use crate::windows::{BackupFolder, Scripts};
 
+use self::uninstall::restore_wsl_config;
 pub use self::uninstall::uninstall;
 
+/// The user's systemd starts a moment after linger is turned on.
+const SYSTEMD_LIMIT: Duration = Duration::from_secs(10);
 const UNIT: &str = include_str!("../../../../packaging/systemd/jdesk.service");
-const SESSION_LIMIT: Duration = Duration::from_secs(30);
-const LOOK_EVERY: Duration = Duration::from_millis(200);
 
 /// The folders that go with the program.
 pub struct Built {
@@ -47,6 +53,11 @@ pub fn install(
     let places = Places::read(|name| std::env::var(name).ok())?;
     let distribution = std::env::var("WSL_DISTRO_NAME")
         .map_err(|_| HelperError::Config(ConfigError::Missing("WSL_DISTRO_NAME")))?;
+    let earlier = Record::load(&places.record)?;
+    let in_background = earlier.as_ref().is_some_and(|record| record.in_background);
+    if in_background {
+        check_distribution(distribution.clone())?;
+    }
     let backup = backup.map(BackupFolder::check).transpose()?;
     if !built.interface.join(PAGE).exists() {
         return Err(HelperError::NoInterface(built.interface.clone()));
@@ -55,13 +66,31 @@ pub fn install(
         return Err(HelperError::NoAdapters(built.adapters.clone()));
     }
     refuse_while_chats_work(&places.data)?;
-    let mut record = Record::load(&places.record)?.unwrap_or_default();
+    println!(
+        "{}",
+        changes::list(&places, earlier.as_ref(), backup.as_ref())
+    );
+    // A program that did not start may have changed the database, so the copy from before it has to stay.
+    let has_failed = earlier
+        .as_ref()
+        .is_some_and(|record| !record.last_start_worked);
+    if !has_failed && let Some(copy) = jdesk_store::copy_before_update(&places.data)? {
+        println!("Copied the database to {}", copy.display());
+    }
+    let mut record = earlier.unwrap_or_default();
+    record.distribution = Some(distribution.clone());
+    // It also starts the user's systemd when WSL has not.
+    if let Err(error) = linger::turn_on(&places, &mut record) {
+        println!("Warning: linger is off, so jdesk may not start after a restart of WSL: {error}");
+    }
+    if !wait_until(SYSTEMD_LIMIT, || hold::need_user_systemd().is_ok()) {
+        return Err(HelperError::NoUserSystemd);
+    }
 
     place_program(built, &places, &mut record)?;
     files::write(&places.unit, UNIT)?;
     command::run("systemctl", &["--user", "daemon-reload"])?;
     println!("Placed {}", places.program.display());
-    turn_linger_on(&places, &mut record)?;
 
     let scripts = Scripts::write_to(places.support.join("windows"))?;
     // A line of an earlier install would keep the settings from changing the folder.
@@ -71,14 +100,24 @@ pub fn install(
         remove_backup_setting(&places)?;
         if backup.shares_a_disk_with(&distribution, &scripts) {
             println!(
-                "Warning: the backup folder is on the same physical disk as WSL, so one disk failure would take both. To move it, run make install with a folder on another disk"
+                "Warning: the backup folder is on the same physical disk as WSL, so one disk failure would take both. To move it, install again with a folder on another disk"
             );
         }
     }
-    turn_idle_shutdown_off(&places, &mut record)?;
-    start_windows_task(&scripts, &distribution, &places)?;
-    scripts.register_alerts()?;
+    if let Some(edit) = record.wsl_config.take() {
+        restore_wsl_config(&edit)?;
+        record.save(&places.record)?;
+    }
+    if in_background {
+        let switch = Switch {
+            places: &places,
+            scripts: &scripts,
+        };
+        report(&switch.turn_on(&mut record)?);
+    }
 
+    // It writes what the service has to know of WSL, and starts nothing new when the helper runs.
+    hold::start_helper()?;
     command::run("systemctl", &["--user", "restart", SERVICE])?;
     if !answers_within(&places.data, start_limit) {
         // The previous program may know no other way to the folder.
@@ -91,6 +130,7 @@ pub fn install(
         });
     }
     record.last_start_worked = true;
+    old_agents::remove(&places)?;
     if let Some(backup) = backup {
         record.backup_set = false;
         let folder = backup.linux.display().to_string();
@@ -98,8 +138,24 @@ pub fn install(
         println!("Backups go to {folder}, which only your Windows account can open");
     }
     record.save(&places.record)?;
-    println!("The helper is running. See it with: JDESK_INSTANCE=daily jdesk status");
+    let program = places.program.display();
+    println!("The helper is running. To see how it is: JDESK_INSTANCE=daily {program} status");
+    println!(
+        "To open jdesk in a browser, use the address that this prints: JDESK_INSTANCE=daily {program} open"
+    );
     Ok(())
+}
+
+/// Says what came of turning the background on.
+pub fn report(background: &Background) {
+    match background {
+        Background::On => println!("jdesk keeps running in the background"),
+        Background::Off => println!("jdesk doesn't run in the background"),
+        Background::Failing(error) => {
+            println!("Warning: jdesk doesn't keep running in the background yet: {error}");
+            println!(r"The log of the Windows task is %LOCALAPPDATA%\jdesk\start-wsl.log");
+        }
+    }
 }
 
 /// The restart at the end ends every agent. A helper that gives no answer has no chats to lose.
@@ -165,23 +221,6 @@ fn place_program(built: &Built, places: &Places, record: &mut Record) -> Result<
     Ok(())
 }
 
-/// Linger lets the user's services run when no terminal is open.
-fn turn_linger_on(places: &Places, record: &mut Record) -> Result<(), HelperError> {
-    let user = user_name()?;
-    let linger = command::run(
-        "loginctl",
-        &["show-user", &user, "--property=Linger", "--value"],
-    )?;
-    if linger == "yes" {
-        return Ok(());
-    }
-    record.linger_turned_on = true;
-    record.save(&places.record)?;
-    command::run("loginctl", &["enable-linger", &user])?;
-    println!("Turned linger on for {user}");
-    Ok(())
-}
-
 fn user_name() -> Result<String, HelperError> {
     std::env::var("USER").map_err(|_| HelperError::Config(ConfigError::Missing("USER")))
 }
@@ -196,85 +235,19 @@ fn remove_backup_setting(places: &Places) -> Result<(), HelperError> {
     files::write(&places.settings, &settings)
 }
 
-fn turn_idle_shutdown_off(places: &Places, record: &mut Record) -> Result<(), HelperError> {
-    let file = windows::wsl_config_file()?;
-    let original = files::read_if_present(&file)?;
-    let text = original.as_deref().unwrap_or_default();
-    let Some((edited, change)) = wsl_config::turn_idle_shutdown_off(text) else {
-        return Ok(());
-    };
-
-    // After an earlier edit, the kept copy has the only text from before jdesk.
-    let kept = record
-        .wsl_config
-        .take()
-        .and_then(|edit| edit.copy)
-        .filter(|copy| copy.exists());
-    let copy = match original {
-        _ if kept.is_some() => kept,
-        Some(_) => {
-            let copy = file.with_file_name(".wslconfig.before-jdesk");
-            fs::copy(&file, &copy).map_err(HelperError::io("copy to", &copy))?;
-            Some(copy)
-        }
-        None => None,
-    };
-    record.wsl_config = Some(WslConfigEdit {
-        file: file.clone(),
-        copy,
-        change,
-    });
-    record.save(&places.record)?;
-    files::replace(&file, &edited)?;
-    println!(
-        "Turned WSL's idle shutdown off in {}. It takes effect when WSL next starts",
-        file.display()
-    );
-    Ok(())
-}
-
-/// Registers and starts the Windows task, then waits for its session to write the file the service reads.
-fn start_windows_task(
-    scripts: &Scripts,
-    distribution: &str,
-    places: &Places,
-) -> Result<(), HelperError> {
-    // A file from an earlier session would look like the new one.
-    files::remove_if_present(&places.session_file)?;
-    scripts.register_start_task(distribution, &places.program)?;
-    println!("Registered the Windows task \"{}\"", windows::TASK_NAME);
-
-    if !wait_until(SESSION_LIMIT, || places.session_file.exists()) {
-        println!(
-            "Warning: the Windows task has not opened its WSL session yet. Until it does, agents can't start Windows programs, and WSL may stop when the last terminal closes. The helper needs no restart once it has."
-        );
-        println!(r"Its log is %LOCALAPPDATA%\jdesk\start-wsl.log");
-    }
-    Ok(())
-}
-
 fn answers_within(data: &Path, limit: Duration) -> bool {
     wait_until(limit, || {
         control::ask::<Status>(data, &Request::Status).is_ok()
     })
 }
 
-fn wait_until(limit: Duration, is_ready: impl Fn() -> bool) -> bool {
-    let deadline = Instant::now() + limit;
-    while !is_ready() {
-        if Instant::now() >= deadline {
-            return false;
-        }
-        thread::sleep(LOOK_EVERY);
-    }
-    true
-}
-
 /// What to run after a failed start.
 fn way_back(places: &Places) -> String {
     if !places.previous_program.exists() {
-        return "There is no previous program to go back to. To remove this one: make uninstall"
-            .to_string();
+        return format!(
+            "There is no previous program to go back to. To remove this one: '{}' uninstall",
+            places.program.display()
+        );
     }
     let mut steps = vec![format!(
         "mv '{}' '{}'",

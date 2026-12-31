@@ -6,7 +6,7 @@ const option = (value: string) => ({ value, name: value });
 
 function agent(name: AgentChoice["agent"], modes: string[], isAvailable = true): AgentChoice {
   return {
-    ...{ agent: name, is_available: isAvailable, plan: null, version: null, is_signed_in: true, sign_in_command: null },
+    ...{ agent: name, is_available: isAvailable, problem: null, plan: null, version: null, tested_version: null, is_signed_in: true, sign_in_command: null },
     ...{ options: { models: [option("small"), option("large")], efforts: [option("low"), option("high")], modes: modes.map(option) }, commands: [] },
     ...{ model: "small", effort: "low", mode: modes[0] },
   };

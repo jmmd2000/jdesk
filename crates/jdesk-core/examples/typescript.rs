@@ -76,6 +76,8 @@ fn main() {
     print_method::<BackupSetFolderParams>(&config);
     print_method::<BackupRunParams>(&config);
     print_method::<BackupAccessParams>(&config);
+    print_method::<BackgroundGetParams>(&config);
+    print_method::<BackgroundSetParams>(&config);
     print_method::<ScreenSetParams>(&config);
     print_method::<AgentsCheckParams>(&config);
     print_method::<SetupGetParams>(&config);
@@ -114,6 +116,7 @@ fn main() {
     print_type::<Done>(&config);
     print_type::<AgentsListParams>(&config);
     print_type::<AgentsListReply>(&config);
+    print_type::<AgentProblem>(&config);
     print_type::<AgentChoice>(&config);
     print_type::<FolderInspectParams>(&config);
     print_type::<FolderInspectReply>(&config);
@@ -193,6 +196,9 @@ fn main() {
     print_type::<BackupRunParams>(&config);
     print_type::<BackupAccessParams>(&config);
     print_type::<BackupAccessReply>(&config);
+    print_type::<BackgroundGetParams>(&config);
+    print_type::<BackgroundReply>(&config);
+    print_type::<BackgroundSetParams>(&config);
     print_type::<ChosenModel>(&config);
     print_type::<SharedMode>(&config);
     print_type::<ScreenSetParams>(&config);

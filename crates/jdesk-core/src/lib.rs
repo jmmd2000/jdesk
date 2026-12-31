@@ -38,3 +38,4 @@ pub mod summary;
 mod testing;
 pub mod translate;
 pub mod trust;
+pub mod version;

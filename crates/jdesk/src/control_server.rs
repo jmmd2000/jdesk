@@ -16,7 +16,7 @@ use crate::config::Instance;
 use crate::control::{Reply, Request};
 use crate::error::HelperError;
 use crate::scope;
-use crate::status::{Found, Program, Status};
+use crate::status::{Found, Status};
 
 /// What the answers are made from.
 pub struct ControlServer {
@@ -24,7 +24,6 @@ pub struct ControlServer {
     pub instance: Instance,
     pub folder: DataFolder,
     pub backups: Arc<Backups>,
-    pub programs: Vec<Program>,
     pub adapters: Vec<InstalledAdapter>,
 }
 
@@ -89,7 +88,7 @@ impl ControlServer {
         let address = api::address(self.api.port);
         let folder = self.folder.clone();
         let backups = self.backups.clone();
-        let programs = self.programs.clone();
+        let programs = self.api.chats.programs().await;
         let adapters = self.adapters.clone();
         let awake = self.api.chats.awake();
         let alerts_problem = self.api.windows.alerts_problem();

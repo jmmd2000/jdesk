@@ -23,7 +23,7 @@ pub async fn health(State(api): State<Arc<Api>>) -> Response {
     };
     let body = json!({
         "status": status,
-        "version": env!("CARGO_PKG_VERSION"),
+        "version": env!("JDESK_VERSION"),
         "gitSHA": env!("JDESK_GIT_SHA"),
         "builtAt": env!("JDESK_BUILT_AT"),
     });

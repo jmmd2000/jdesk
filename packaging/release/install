@@ -1,0 +1,48 @@
+#!/bin/sh
+# Installs this release of jdesk, or puts it in the place of an older one. Run it in a WSL terminal:
+#
+#   jdesk/install --backup 'X:\jdesk backup'
+#
+# It fetches the adapters of Claude and Codex from npm, unless they are installed already, then runs `jdesk install`.
+set -e
+
+fail() {
+  echo "$1" >&2
+  exit 1
+}
+
+here=$(cd "$(dirname "$0")" && pwd)
+
+[ "$(uname -m)" = x86_64 ] || fail "This release is for an x64 PC."
+[ -n "$WSL_DISTRO_NAME" ] || fail "Run this in a WSL terminal."
+command -v node > /dev/null || fail "Install Node in WSL first, 22.13 or newer."
+node -e 'const [major, minor] = process.versions.node.split(".").map(Number); process.exit(major > 22 || (major === 22 && minor >= 13) ? 0 : 1)' \
+  || fail "Node $(node --version) is too old. Install 22.13 or newer in WSL."
+systemctl --user show-environment > /dev/null 2>&1 \
+  || fail "systemd does not answer for your user. Turn it on in WSL, or open a new WSL terminal if it is on: https://learn.microsoft.com/windows/wsl/systemd"
+
+# Bash says so with 126. Some other shells would read the Windows program as a script.
+started=0
+bash -c 'powershell.exe -NoProfile -NonInteractive -Command exit' < /dev/null > /dev/null 2>&1 || started=$?
+[ "$started" -ne 126 ] \
+  || fail "WSL can't start Windows programs at the moment. Run \`wsl --shutdown\` in PowerShell, which closes everything in WSL. Then open WSL and run this again."
+
+installed="$HOME/.local/lib/jdesk/adapters"
+if [ -d "$installed/node_modules" ] && cmp -s "$here/adapters/pnpm-lock.yaml" "$installed/pnpm-lock.yaml"; then
+  echo "The adapters of Claude and Codex are installed already."
+  exec "$here/jdesk" install --interface "$here/interface" --adapters "$installed" "$@"
+fi
+
+mkdir -p "$HOME/.cache"
+work=$(mktemp -d "$HOME/.cache/jdesk-install.XXXXXX")
+trap 'rm -rf "$work"' EXIT
+trap 'exit 1' INT TERM
+
+echo "Fetching the adapters of Claude and Codex from npm. They take about 100 MB."
+cp -r "$here/adapters" "$work/adapters"
+# Everything that npm and pnpm keep for a next time goes in the folder that is deleted at the end.
+export npm_config_update_notifier=false npm_config_cache="$work/npm" XDG_CACHE_HOME="$work/cache" XDG_STATE_HOME="$work/state"
+npx --yes "$(cat "$here/adapters/package-manager")" --dir "$work/adapters" install \
+  --prod --frozen-lockfile --config.update-notifier=false --config.node-linker=hoisted --store-dir "$work/store"
+
+"$here/jdesk" install --interface "$here/interface" --adapters "$work/adapters" "$@"

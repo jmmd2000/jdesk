@@ -162,7 +162,7 @@ async fn list_all(services: &Arc<Services>, urgency: Urgency) -> Vec<Agent> {
     services.outside.note_list();
     let mut failed = Vec::new();
     for kind in Agent::ALL {
-        if services.agent(kind).is_err() {
+        if services.agent(kind).await.is_err() {
             continue;
         }
         if let Err(error) = list::list(services, kind, urgency).await {

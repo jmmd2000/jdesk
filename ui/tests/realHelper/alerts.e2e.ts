@@ -5,6 +5,8 @@ import { ends, says } from "./script";
 const script = { prompts: { Hello: [says("Hello."), ends()] } };
 
 test("an alert comes for a chat once the user no longer looks at it", async ({ page, helper }) => {
+  await page.goto("/settings");
+  await page.getByRole("switch", { name: "Finished" }).click();
   await startChat(page, helper.makeFolder("notes", script), "Hello");
   await expectIdle(page);
   // Longer than the helper gathers news for one alert.

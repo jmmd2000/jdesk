@@ -1,10 +1,18 @@
-//! Puts the commit and the time of the build into the program, for the health route.
+//! Puts the version, the commit and the time of the build into the program.
 
+use std::fs;
 use std::process::Command;
 
+use serde_json::Value;
 use time::OffsetDateTime;
 
+/// The one file that says the version of jdesk.
+const MANIFEST: &str = "../../package.json";
+
 fn main() {
+    println!("cargo:rustc-env=JDESK_VERSION={}", version());
+    println!("cargo:rerun-if-changed={MANIFEST}");
+
     let commit = git(&["rev-parse", "--short", "HEAD"]).unwrap_or_else(|| "unknown".to_string());
     println!("cargo:rustc-env=JDESK_GIT_SHA={commit}");
 
@@ -27,6 +35,13 @@ fn main() {
     ]) {
         println!("cargo:rerun-if-changed={log}");
     }
+}
+
+fn version() -> String {
+    let text = fs::read_to_string(MANIFEST).expect("package.json can be read");
+    let manifest: Value = serde_json::from_str(&text).expect("package.json is JSON");
+    let version = manifest["version"].as_str();
+    version.expect("package.json has a version").to_string()
 }
 
 fn git(arguments: &[&str]) -> Option<String> {

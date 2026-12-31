@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use crate::config::{ConfigError, INSTALLED_ADAPTERS, INSTALLED_INTERFACE};
 use crate::hold;
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Places {
     /// The program the service runs.
     pub program: PathBuf,

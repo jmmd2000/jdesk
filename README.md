@@ -2,7 +2,7 @@
 
 jdesk is a desktop app for chatting with Claude Code, Codex and Antigravity from one window. Each agent runs through the Agent Client Protocol (ACP), signed in with its own subscription. It is built for one person on Windows with WSL.
 
-The build is under way. The parts under In progress are not ready to use yet.
+What has not been tried on a PC yet is under [In progress](#in-progress).
 
 ## Features
 
@@ -19,7 +19,8 @@ The build is under way. The parts under In progress are not ready to use yet.
 - **Desk:** every chat in one table, with the ones that wait for an answer first.
 - **Archive:** a chat is kept until it is archived or deleted by hand.
 - **Private address:** the interface opens only on this PC, after a sign-in with a one-time address from `jdesk open`.
-- **Alerts:** a Windows alert when a chat needs an answer, finishes, fails or stalls, unless it is on screen.
+- **Alerts:** a Windows alert when a chat needs an answer, finishes, fails or stalls, unless it is on screen. They are off until you turn them on.
+- **Background:** one switch keeps jdesk running with no window open, from the Windows sign-in on. It is off until you turn it on.
 - **Awake:** the PC doesn't go to sleep by itself while a chat works.
 - **Window:** a Windows program that finds the helper, signs in and shows jdesk in a window of its own, with the number of chats that wait on its taskbar icon.
 - **MCP servers:** one list, added once, that every agent gets. No agent's own config is changed. A panel shows the servers of a chat, how often it has called each tool and in which turns. A server can have an image of your own.
@@ -33,7 +34,8 @@ The build is under way. The parts under In progress are not ready to use yet.
 
 ## In progress
 
-- **Starts at sign-in:** a Windows task starts WSL and the helper, with no terminal open. `make install` sets it up, and it has not been tried through a restart of Windows yet.
+- **Background:** with the switch on, a Windows task starts WSL and the helper at sign-in, with no terminal open. It has not been tried through a restart of Windows yet.
+- **Window's installer:** it is built, and has not been run in Windows yet.
 
 ## Stack
 
@@ -43,7 +45,63 @@ The build is under way. The parts under In progress are not ready to use yet.
 - Packages: pnpm for the interface and the repo's tools.
 - Hooks: Husky with lint-staged, rustfmt, Clippy, Prettier and ESLint.
 
-## Getting started
+## Installing
+
+You need:
+
+- Windows 11 on an x64 PC, with WSL 2 and [systemd turned on](https://learn.microsoft.com/windows/wsl/systemd) in it. The Linux in WSL has to be as new as Ubuntu 22.04.
+- Node 22.13 or newer, inside WSL.
+- At least one of Claude Code, Codex and Antigravity, inside WSL and signed in. jdesk runs the one that you installed. [Getting started](docs/getting-started.md#requirements) has the links.
+- About 600 MB of free disk space, for an install and for each update.
+
+### The helper, in WSL
+
+Download the [latest release](https://github.com/jmmd2000/jdesk/releases/latest) in a WSL terminal and check it:
+
+```bash
+cd "$(mktemp -d)"
+curl -fL --remote-name-all https://github.com/jmmd2000/jdesk/releases/latest/download/jdesk-linux-x64.tar.gz{,.sha256}
+sha256sum -c jdesk-linux-x64.tar.gz.sha256 && tar -xzf jdesk-linux-x64.tar.gz
+```
+
+Then install it. Name a backup folder on another physical disk from the one that holds WSL, and put that disk's drive letter in place of `X`:
+
+```bash
+jdesk/install --backup 'X:\jdesk backup'
+```
+
+- It fetches the adapters of Claude and Codex from npm, at the versions that the release was tested with. That downloads about 30 MB and takes about 100 MB on disk. An install with the same adapters doesn't fetch them again.
+- It prints what it changes on the PC, then changes it: a user service, and linger, which starts your services when WSL starts. In Windows it only makes the backup folder. [Operations](docs/system/operations.md#changes-to-the-pc) lists every change.
+- Chats run while the jdesk window or a WSL terminal is open. For chats that go on without them, turn on "Keep jdesk running in the background" on the Settings page.
+- Without `--backup`, the backups stay on the same disk as the chats. The Settings page can change the folder later.
+
+### The window, in Windows
+
+Download `jdesk-window-x64-setup.exe` from the [latest release](https://github.com/jmmd2000/jdesk/releases/latest) and run it.
+
+The installer is not signed, so Windows warns about it. The browser may say that the file isn't commonly downloaded: choose to keep it. At "Windows protected your PC", click "More info", then "Run anyway". When Smart App Control is on, Windows blocks the installer with no way past it. Use jdesk in a browser then.
+
+### Updating
+
+Do the same steps with the newer release. The chats stay, and the database is copied before anything else changes. The install refuses while a chat is working.
+
+### Uninstalling
+
+```bash
+~/.local/bin/jdesk uninstall
+```
+
+This reverses the changes and keeps the chats and the backups. Remove the window in Windows, under Settings, Apps, Installed apps.
+
+## Opening
+
+Open jdesk from the Start menu. Without the window, print a start address, then open it in a browser on the same PC:
+
+```bash
+JDESK_INSTANCE=daily ~/.local/bin/jdesk open
+```
+
+## Building
 
 You need Rust 1.97, Node 26 and pnpm 11.
 
@@ -57,25 +115,13 @@ pnpm build
 
 To use the interface with the real helper and a fake agent, run `pnpm test-helper` and open the start address it prints. To look at it with made-up chats, run `pnpm fake-helper` in one terminal and `pnpm dev` in another, then open `http://localhost:48601/start?token=fake`.
 
-## Installing
-
-`make install` builds jdesk and installs the daily copy. It adds a user service, a Windows task and one WSL setting. Run it in a WSL terminal, and name a backup folder on another physical disk from the one that holds WSL. Put that disk's drive letter in place of `X`:
+`make install` builds the helper and installs it, with the same installer as a release:
 
 ```bash
 make install BACKUP='X:\jdesk backup'
 ```
 
-Add `WINDOW=yes` to install the Windows window too. It needs Rust and Tauri's command line in Windows. [Operations](docs/system/operations.md#the-window) has the steps.
-
-`make uninstall` reverses it and keeps the data. [Operations](docs/system/operations.md#installing) lists every change to the PC.
-
-## Opening
-
-Open jdesk from the Start menu. Without the window, print a start address, then open it in a browser on the same PC:
-
-```bash
-JDESK_INSTANCE=daily jdesk open
-```
+Add `WINDOW=yes` to build and install the window too. It needs Rust and Tauri's command line in Windows. [Operations](docs/system/operations.md#the-window) has the steps. `make uninstall` reverses the install.
 
 ## Commands
 
@@ -84,6 +130,7 @@ Run these from the repo root. `make <name>` runs the same command. `make install
 | Command                 | Purpose                                                                  |
 | ----------------------- | ------------------------------------------------------------------------ |
 | `pnpm build`            | Builds the helper and the interface                                      |
+| `pnpm build:release`    | Builds the archive of a release, on Ubuntu 22.04                         |
 | `pnpm build:window`     | Builds the installer of the Windows window                               |
 | `pnpm dev`              | Starts the interface's development server                                |
 | `pnpm fake-helper`      | Starts a stand-in for the helper with made-up chats                      |
@@ -104,9 +151,14 @@ Run these from the repo root. `make <name>` runs the same command. `make install
 
 ## Deployment
 
-jdesk is not deployed anywhere. `make install` installs it on the PC it is built on.
+jdesk is not deployed anywhere. A tag such as `v1.2.3` has GitHub Actions check it, build it and make a draft release. [Operations](docs/system/operations.md#making-a-release) has the steps.
+
+## Third-party licences
+
+Each release has the licences of the libraries in it, in `THIRD-PARTY-NOTICES.txt`.
 
 ## Docs
 
+- [Changelog](CHANGELOG.md): what each release adds and changes.
 - [Getting started](docs/getting-started.md): trying jdesk, and sharing skills, instructions and MCP servers between the agents. You can give it to an agent.
 - [System docs](docs/system/index.md): how it works, for people and agents.

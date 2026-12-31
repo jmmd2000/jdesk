@@ -15,7 +15,7 @@ The helper reads its settings from the environment once, when it starts. A missi
 | `JDESK_PORT`            | No                    | The port on `127.0.0.1`. See the table of instances for the defaults                                                                                                                                                                                                                            |
 | `JDESK_ARTEFACT_PORT`   | No                    | The port on `127.0.0.1` that shows the pages agents make. See the table of instances for the defaults                                                                                                                                                                                           |
 | `JDESK_INTERFACE`       | No                    | The folder of the built interface, as an absolute path. The daily instance uses `~/.local/lib/jdesk/interface`. The others serve no interface when it is not set                                                                                                                                |
-| `JDESK_ADAPTERS`        | No                    | The folder whose `node_modules` holds the adapters of Claude and Codex, as an absolute path. The daily instance uses `~/.local/lib/jdesk/adapters`. The others have neither agent when it is not set                                                                                            |
+| `JDESK_ADAPTERS`        | No                    | The folder whose `node_modules` holds the adapters of Claude and Codex, as an absolute path. The daily instance uses `~/.local/lib/jdesk/adapters`. The others can start neither agent when it is not set                                                                                       |
 | `JDESK_SCRATCH`         | No                    | The folder where the tests against a real agent run their chats, as an absolute path. `~/.local/share/jdesk-scratch` when it is not set. The daily instance leaves the chats of that folder out of its chat list, and the development instance lists the chats from outside of that folder only |
 | `JDESK_LIVE_LIMIT`      | No                    | The most chats that may have an agent running at once. It wins over the Settings page, which has 3 until it is changed                                                                                                                                                                          |
 | `JDESK_IDLE_MINUTES`    | No                    | How long a chat does nothing before its agent is stopped. The next prompt starts it again. A fraction works. It wins over the Settings page, which has 20 until it is changed                                                                                                                   |
@@ -33,10 +33,10 @@ An agent is started without any of these variables. It gets one of its own, `JDE
 
 The service sets `JDESK_INSTANCE=daily` and reads two files. Neither has to exist.
 
-| File                                 | Written by                                        | Holds                                       |
-| ------------------------------------ | ------------------------------------------------- | ------------------------------------------- |
-| `~/.config/jdesk/service.env`        | You. `make install` only takes `JDESK_BACKUP` out | Any of the settings above                   |
-| `$XDG_RUNTIME_DIR/jdesk/windows.env` | `jdesk hold`, at each start of the Windows task   | `WSL_INTEROP`, `WSL_DISTRO_NAME` and `PATH` |
+| File                                 | Written by                                                                  | Holds                                                         |
+| ------------------------------------ | --------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| `~/.config/jdesk/service.env`        | You. The install only takes `JDESK_BACKUP` out                              | Any of the settings above                                     |
+| `$XDG_RUNTIME_DIR/jdesk/windows.env` | `jdesk hold` at each start of the Windows task, or `jdesk open` without one | `WSL_DISTRO_NAME` and `PATH`, and `WSL_INTEROP` from the task |
 
 After a change to `service.env`, run `systemctl --user restart jdesk.service`.
 
@@ -69,7 +69,7 @@ Only its owner can read the folder.
 | `spool/`                 | Long messages still being written, and content files half written                                    |
 | `empty/`                 | The working folders of the sessions that belong to no chat. Each is made again for its next session  |
 | `trace/`                 | The raw lines of each chat                                                                           |
-| `backups/before-change/` | A copy of the database from before each migration and each rebuild. The last three stay              |
+| `backups/before-change/` | A copy of the database from before each update, migration and rebuild. The last three stay           |
 | `backups/daily/`         | The daily copies, when no other folder is set                                                        |
 | `logs/helper.log`        | The helper's log, and `helper.log.1` before it. 5 MB each at most                                    |
 | `crashes/`               | One small JSON file for each crash                                                                   |

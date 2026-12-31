@@ -91,7 +91,7 @@ impl Chats {
         let own = self.stored(parent_id).await?.segment.agent;
         let mut offered = Vec::new();
         for agent in Agent::ALL {
-            if agent == own || self.services.agent(agent).is_err() {
+            if agent == own || self.services.agent(agent).await.is_err() {
                 continue;
             }
             let offer = self.services.offer(agent).await?.unwrap_or_default();
@@ -184,7 +184,7 @@ impl Chats {
             return Err(ChildError::TooMany);
         }
         Ok(Parent {
-            agent: self.services.agent(resume.segment.agent)?,
+            agent: self.services.agent(resume.segment.agent).await?,
             resume,
             turn_id,
         })
@@ -203,6 +203,7 @@ impl Chats {
         let agent = self
             .services
             .agent(kind)
+            .await
             .map_err(|_| ChildError::Unavailable(kind))?;
         if let (Some(model), Some(offer)) = (&wanted.model, self.services.offer(kind).await?) {
             let models = offer.options.choices(OptionKind::Model);

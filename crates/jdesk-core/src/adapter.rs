@@ -10,12 +10,19 @@ use crate::agent::AgentCommand;
 /// The program that runs an adapter.
 pub const RUNTIME: &str = "node";
 
-/// An adapter, by the names of its npm packages.
+/// An adapter, and how it runs the agent that the user installed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Adapter {
+    /// The name of its npm package.
     pub package: &'static str,
-    /// The package with the engine that the adapter carries.
+    /// The npm package that names the version of the agent the adapter was made for.
     pub engine: &'static str,
+    /// The variable with the path of the agent's program.
+    pub program_variable: &'static str,
+    /// The field of the adapter's `package.json` with the oldest version of the agent it takes.
+    pub needed_version_field: &'static str,
+    /// What updates the agent, to run in a terminal.
+    pub update_command: &'static str,
 }
 
 impl Adapter {
@@ -29,7 +36,15 @@ impl Adapter {
         self.folder(adapters).join("dist/index.js")
     }
 
-    pub fn command(&self, adapters: &Path, environment: BTreeMap<String, String>) -> AgentCommand {
+    /// `agent` is the program of the agent that the adapter runs.
+    pub fn command(
+        &self,
+        adapters: &Path,
+        agent: &Path,
+        mut environment: BTreeMap<String, String>,
+    ) -> AgentCommand {
+        let variable = self.program_variable.to_string();
+        environment.insert(variable, agent.display().to_string());
         AgentCommand {
             program: RUNTIME.to_string(),
             arguments: vec![self.program(adapters).display().to_string()],

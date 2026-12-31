@@ -8,6 +8,7 @@ mod children;
 mod error;
 mod handover;
 mod introducing;
+mod look_again;
 mod offers;
 mod outside;
 mod places;
@@ -18,6 +19,7 @@ mod rebuild;
 mod summaries;
 mod task;
 mod text_writer;
+mod versions;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -26,6 +28,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use futures_util::future::join_all;
+use jdesk_core::adapter::RUNTIME;
 use jdesk_core::agent::{Agent as AgentRules, AgentCommand};
 use jdesk_core::api::ChatServersReply;
 use jdesk_core::api::{
@@ -45,6 +48,7 @@ use tokio::sync::{Mutex as AsyncMutex, Notify, mpsc, oneshot};
 use tokio::task::JoinHandle;
 use tokio::time::MissedTickBehavior;
 
+use self::agents::FoundAgent;
 use self::callers::Callers;
 use self::offers::Asked;
 use self::outside::{Opened, Outside};
@@ -58,6 +62,7 @@ use crate::clock;
 use crate::environment::Environment;
 use crate::error::HelperError;
 use crate::log::Log;
+use crate::login_shell::LoginShell;
 use crate::projects;
 use crate::random;
 use crate::readers::Readers;
@@ -65,6 +70,7 @@ use crate::scope::Scopes;
 use crate::servers::Servers;
 use crate::setup;
 use crate::skills;
+use crate::status::Program;
 use crate::trust::{Inspection, Trust};
 use crate::windows::Windows;
 use crate::writer::Writer;
@@ -100,7 +106,7 @@ pub struct Settings {
     pub log: Arc<Log>,
     pub data: DataFolder,
     pub contents: Arc<ContentStore>,
-    pub environment: Environment,
+    pub login_shell: LoginShell,
     /// The file with the variables of the open WSL session.
     pub session_file: PathBuf,
     pub agents: Agents,
@@ -122,7 +128,7 @@ pub struct Services {
     log: Arc<Log>,
     data: DataFolder,
     contents: Arc<ContentStore>,
-    environment: Environment,
+    login_shell: LoginShell,
     session_file: PathBuf,
     agents: Agents,
     scopes: Scopes,
@@ -152,9 +158,22 @@ impl Services {
             .await
     }
 
-    fn agent(&self, kind: Agent) -> Result<Arc<dyn AgentRules>, ChatError> {
-        let agent = self.agents.find(kind, &self.environment);
-        agent.ok_or(ChatError::AgentUnavailable(kind))
+    fn environment(&self) -> Arc<Environment> {
+        self.login_shell.environment()
+    }
+
+    async fn agent(&self, kind: Agent) -> Result<Arc<dyn AgentRules>, ChatError> {
+        let environment = self.environment();
+        let agent = self.agents.find(kind, &environment, &self.session_file);
+        let agent = agent.await;
+        agent.map_err(|problem| ChatError::AgentUnavailable(kind, problem))
+    }
+
+    /// The agent's program on this PC, also when jdesk can't use it.
+    async fn installed(&self, kind: Agent) -> Option<FoundAgent> {
+        let environment = self.environment();
+        let found = self.agents.look_for(kind, &environment, &self.session_file);
+        found.await
     }
 
     /// What the agent offered in its last session, or when it was asked with no chat. `None` before either.
@@ -183,10 +202,10 @@ impl Services {
         }))
     }
 
-    /// The version of the agent's engine. An agent with no adapter tells its version when a chat starts.
-    async fn version(&self, kind: Agent) -> Result<Option<String>, HelperError> {
-        if let Some(version) = self.agents.version(kind) {
-            return Ok(Some(version));
+    /// The version that an agent with no adapter told when its last chat started.
+    async fn told_version(&self, kind: Agent) -> Result<Option<String>, HelperError> {
+        if !agents::tells_version_itself(kind) {
+            return Ok(None);
         }
         let read = self.readers.read(move |reader| reader.last_session(kind));
         let last = read.await?;
@@ -202,7 +221,7 @@ impl Services {
         if chat.chat.archived_at.is_some() {
             return Err(ChatError::Archived);
         }
-        self.agent(to.agent)?;
+        self.agent(to.agent).await?;
         let (Some(model), Some(offer)) = (&to.model, self.offer(to.agent).await?) else {
             return Ok(());
         };
@@ -228,7 +247,7 @@ impl Services {
         SideStart {
             agent,
             command,
-            environment: self.environment.for_agent(&self.session_file),
+            environment: self.environment().for_agent(&self.session_file),
             folder,
             scope: self.scopes.name(name, number),
         }
@@ -260,7 +279,7 @@ impl Chats {
         let trust = Trust::new(
             Arc::clone(&settings.readers),
             settings.writer.clone(),
-            settings.environment.home(),
+            settings.login_shell.environment().home(),
         );
         let services = Services {
             trust,
@@ -269,7 +288,7 @@ impl Chats {
             log: settings.log,
             data: settings.data,
             contents: settings.contents,
-            environment: settings.environment,
+            login_shell: settings.login_shell,
             session_file: settings.session_file,
             agents: settings.agents,
             scopes: settings.scopes,
@@ -336,7 +355,7 @@ impl Chats {
 
     /// The full path of a folder that a client named.
     pub fn folder(&self, path: &str) -> Result<PathBuf, ChatError> {
-        let expanded = self.services.environment.expand_home(path);
+        let expanded = self.services.environment().expand_home(path);
         if !expanded.is_absolute() || !expanded.is_dir() {
             return Err(ChatError::FolderMissing(expanded));
         }
@@ -351,7 +370,7 @@ impl Chats {
         agent: Agent,
     ) -> Result<FolderInspectReply, ChatError> {
         let folder = self.folder(folder)?;
-        let agent = self.services.agent(agent)?;
+        let agent = self.services.agent(agent).await?;
         let Inspection { runs, listed } = self.services.trust.inspect(agent, &folder).await?;
         Ok(FolderInspectReply {
             folder: folder.display().to_string(),
@@ -368,7 +387,7 @@ impl Chats {
         listed: &str,
     ) -> Result<(), ChatError> {
         let folder = self.folder(folder)?;
-        let agent = self.services.agent(agent)?;
+        let agent = self.services.agent(agent).await?;
         if !self.services.trust.allow(agent, &folder, listed).await? {
             return Err(ChatError::FolderChanged);
         }
@@ -390,7 +409,7 @@ impl Chats {
         }
 
         let folder = self.folder(&params.folder)?;
-        let agent = self.services.agent(params.agent)?;
+        let agent = self.services.agent(params.agent).await?;
         if !self.services.trust.allows(agent, &folder).await? {
             return Err(ChatError::FolderNotTrusted);
         }
@@ -489,7 +508,7 @@ impl Chats {
     /// What a Windows program is started with, by way of the WSL session that is open now.
     pub fn windows_environment(&self) -> HashMap<String, String> {
         let services = &self.services;
-        services.environment.for_agent(&services.session_file)
+        services.environment().for_agent(&services.session_file)
     }
 
     /// The MCP servers of a chat. `None` when there is no such chat.
@@ -735,13 +754,25 @@ impl Chats {
     pub async fn agents(&self) -> Result<Vec<AgentChoice>, HelperError> {
         let mut choices = Vec::new();
         let mut unknown = Vec::new();
+        let mut missing = Vec::new();
         for kind in Agent::ALL {
             let offer = self.services.offer(kind).await?;
             let readers = &self.services.readers;
             let account =
                 readers.read(move |reader| Ok((reader.plan(kind)?, reader.is_signed_in(kind)?)));
             let (plan, is_signed_in) = account.await?;
-            let agent = self.services.agent(kind).ok();
+            let (agent, problem) = match self.services.agent(kind).await {
+                Ok(agent) => (Some(agent), None),
+                Err(ChatError::AgentUnavailable(_, problem)) => (None, Some(problem)),
+                Err(_) => (None, None),
+            };
+            if problem.as_ref().is_some_and(look_again::may_help) {
+                missing.push(kind);
+            }
+            let installed = self.services.installed(kind).await;
+            let version = installed.and_then(|installed| installed.version);
+            let tested = self.services.agents.tested_version(kind);
+            let tested = tested.filter(|tested| version.is_some_and(|version| version > *tested));
             if (offer.is_none() || is_signed_in.is_none()) && agent.is_some() {
                 unknown.push(kind);
             }
@@ -749,8 +780,13 @@ impl Chats {
             let mut choice = AgentChoice {
                 agent: kind,
                 is_available: agent.is_some(),
+                problem,
                 plan,
-                version: self.services.version(kind).await?,
+                version: match version {
+                    Some(version) => Some(version.to_string()),
+                    None => self.services.told_version(kind).await?,
+                },
+                tested_version: tested.map(|version| version.to_string()),
                 is_signed_in,
                 sign_in_command: agent
                     .as_ref()
@@ -759,16 +795,45 @@ impl Chats {
                 commands: offered.commands,
                 model: offered.chosen.model,
                 effort: offered.chosen.effort,
-                mode: agent.map(|agent| agent.ask_first_mode().to_string()),
+                mode: agent
+                    .as_ref()
+                    .map(|agent| agent.ask_first_mode().to_string()),
             };
-            if let Ok(agent) = self.services.agent(kind) {
-                let home = self.services.environment.home();
+            if let Some(agent) = agent {
+                let home = self.services.environment().home();
                 skills::mark(&mut choice.commands, agent.as_ref(), home.as_deref());
             }
             choices.push(choice);
         }
         offers::ask_in_background(&self.services, unknown);
+        look_again::in_background(&self.services, missing);
         Ok(choices)
+    }
+
+    /// `node` and the programs of the agents, for `jdesk status`.
+    pub async fn programs(&self) -> Vec<Program> {
+        let node = self.services.environment().find_program(RUNTIME);
+        let mut programs = vec![Program {
+            name: RUNTIME.to_string(),
+            path: node.map(|path| path.display().to_string()),
+            ..Program::default()
+        }];
+        for kind in Agent::ALL {
+            let mut program = Program {
+                name: agents::program_of(kind).to_string(),
+                is_agent: true,
+                ..Program::default()
+            };
+            if let Some(installed) = self.services.installed(kind).await {
+                program.path = Some(installed.path.display().to_string());
+                program.version = installed.version.map(|version| version.to_string());
+                let problem = installed.problem;
+                let error = problem.map(|problem| ChatError::AgentUnavailable(kind, problem));
+                program.problem = error.map(|error| error.to_string());
+            }
+            programs.push(program);
+        }
+        programs
     }
 
     /// Has the agent open a session with no prompt, which tells whether it is signed in.
@@ -778,13 +843,13 @@ impl Chats {
 
     /// What the user has set up in each agent that is installed.
     pub async fn setup(&self) -> Result<Vec<AgentSetup>, HelperError> {
-        let Some(home) = self.services.environment.home() else {
+        let Some(home) = self.services.environment().home() else {
             return Ok(Vec::new());
         };
-        let agents = Agent::ALL
-            .into_iter()
-            .filter_map(|kind| self.services.agent(kind).ok())
-            .collect();
+        let mut agents = Vec::new();
+        for kind in Agent::ALL {
+            agents.extend(self.services.agent(kind).await.ok());
+        }
         let log = Arc::clone(&self.services.log);
         let listed = self.services.servers.list().await.unwrap_or_else(|error| {
             log.warn(&format!(
@@ -925,9 +990,9 @@ impl Chats {
     /// the user's own skills now, and every mode it can run in. An agent lists these again only when its session next opens.
     pub async fn refresh_stored_offers(&self) -> Result<(), HelperError> {
         let read = self.services.readers.read(|reader| reader.stored_offers());
-        let home = self.services.environment.home();
+        let home = self.services.environment().home();
         for stored in read.await? {
-            let Ok(agent) = self.services.agent(stored.agent) else {
+            let Ok(agent) = self.services.agent(stored.agent).await else {
                 continue;
             };
             let mut fields = Map::new();
@@ -1105,7 +1170,6 @@ mod tests {
 
     use super::*;
     use crate::config::Instance;
-    use crate::environment;
     use crate::windows::{Links, PowerShell};
 
     /// A supervisor with one saved chat that has a turn open and a prompt waiting.
@@ -1140,14 +1204,14 @@ mod tests {
         let record = RecordWriter::new(contents.clone());
         let (writer, _) = Writer::start(database, record, contents.clone(), log.clone());
         let no_shell = Path::new("/usr/bin/false");
-        let limit = Duration::from_secs(5);
-        let (environment, _) = environment::read(no_shell, limit, &parent.join("none")).await;
+        let (login_shell, _) = LoginShell::open(no_shell.into(), parent.join("none")).await;
+        let environment = login_shell.environment();
         let servers = Servers::new(&data, None, writer.clone(), log.clone());
         let readers = Arc::new(Readers::new(data.clone()));
         let power_shell = PowerShell::new(
             Instance::Test,
             None,
-            environment.clone(),
+            environment.as_ref().clone(),
             parent.join("none"),
         );
         let (windows, _) = Windows::new(
@@ -1155,6 +1219,7 @@ mod tests {
             Arc::clone(&log),
             power_shell,
             Links::new(Instance::Test, String::new()),
+            Instance::Test,
             jdesk_core::settings::Settings::default(),
         );
         Chats::new(Settings {
@@ -1162,12 +1227,9 @@ mod tests {
             writer,
             log,
             contents,
-            environment,
+            login_shell,
             session_file: parent.join("none"),
-            agents: Agents {
-                adapters: None,
-                fake: None,
-            },
+            agents: Agents::new(None, None),
             scopes: Scopes::new(Instance::Test, data.root()),
             servers: Arc::new(servers),
             own_server: "http://127.0.0.1:1/mcp".to_string(),
