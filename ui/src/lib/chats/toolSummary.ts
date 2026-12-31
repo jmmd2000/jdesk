@@ -1,4 +1,5 @@
 import type { ToolCallRow } from "$lib/messages/rows";
+import type { ArtefactWrite, ArtefactWrites } from "./artefactWrites";
 
 function count(number: number, noun: string): string {
   return `${number} ${noun}${number === 1 ? "" : "s"}`;
@@ -21,12 +22,33 @@ const kinds: { kind: string; describe: (toolCalls: ToolCallRow[]) => string }[] 
   { kind: "move", describe: calls => `moved ${count(countFiles(calls), "file")}` },
 ];
 
-/** What a turn's tool calls did, one phrase for each kind, such as "Read 3 files" and "ran 1 command". */
-export function summariseToolCalls(toolCalls: ToolCallRow[]): string[] {
+function countArtefacts(artefactIDs: Set<string>): string {
+  return artefactIDs.size === 1 ? "an artefact" : `${artefactIDs.size} artefacts`;
+}
+
+/** One that was made here and then changed counts as made. */
+function describeArtefacts(writes: ArtefactWrite[]): string[] {
+  const made = new Set(writes.filter(write => write.isNew).map(write => write.artefactID));
+  const changed = new Set(writes.map(write => write.artefactID)).difference(made);
+  return [...(made.size > 0 ? [`made ${countArtefacts(made)}`] : []), ...(changed.size > 0 ? [`changed ${countArtefacts(changed)}`] : [])];
+}
+
+/** The call without the artefacts among its files, or nothing when it has no other file. */
+function withoutArtefacts(toolCall: ToolCallRow, writes: ArtefactWrites): ToolCallRow[] {
+  const artefacts = writes.get(toolCall.id);
+  if (!artefacts) return [toolCall];
+  const locations = toolCall.locations.filter(location => !artefacts.some(write => write.location === location));
+  return locations.length > 0 ? [{ ...toolCall, locations }] : [];
+}
+
+/** What a turn's tool calls did, one phrase for each kind, such as "Read 3 files" and "ran 1 command". An artefact is not counted as a file. */
+export function summariseToolCalls(allCalls: ToolCallRow[], writes: ArtefactWrites = new Map()): string[] {
+  const toolCalls = allCalls.flatMap(toolCall => withoutArtefacts(toolCall, writes));
   const phrases = kinds.flatMap(({ kind, describe }) => {
     const calls = toolCalls.filter(toolCall => toolCall.kind === kind);
     return calls.length === 0 ? [] : [describe(calls)];
   });
+  phrases.push(...describeArtefacts(allCalls.flatMap(toolCall => writes.get(toolCall.id) ?? [])));
   const others = toolCalls.filter(toolCall => !kinds.some(({ kind }) => kind === toolCall.kind));
   if (others.length > 0) phrases.push(`used ${count(others.length, "other tool")}`);
   return phrases.map((phrase, index) => (index === 0 ? phrase[0].toUpperCase() + phrase.slice(1) : phrase));

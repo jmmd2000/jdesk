@@ -1,7 +1,8 @@
 import type { ToolCallRow } from "$lib/messages/rows";
+import type { ArtefactWrites } from "./artefactWrites";
 
 /** What a step did, which gives it its colour. */
-export type Work = "read" | "edit" | "run" | "search" | "other";
+export type Work = "read" | "edit" | "run" | "search" | "artefact" | "other";
 
 export interface WorkBlock {
   work: Work;
@@ -15,7 +16,8 @@ const works: Record<string, Work> = { read: "read", edit: "edit", delete: "edit"
 const mostBlocks = 24;
 const widest = 10;
 
-export function workOf(toolCall: Pick<ToolCallRow, "kind">): Work {
+export function workOf(toolCall: Pick<ToolCallRow, "id" | "kind">, writes: ArtefactWrites): Work {
+  if (writes.has(toolCall.id)) return "artefact";
   return works[toolCall.kind] ?? "other";
 }
 
@@ -34,9 +36,9 @@ function joinNeighbours(blocks: WorkBlock[]): WorkBlock[] {
 }
 
 /** One block for each tool call, wider for a slow one. Without times they are all as wide. */
-export function workBlocks(toolCalls: ToolCallRow[], now: number | null): WorkBlock[] {
+export function workBlocks(toolCalls: ToolCallRow[], now: number | null, writes: ArtefactWrites = new Map()): WorkBlock[] {
   const blocks = toolCalls.map(call => ({
-    work: workOf(call),
+    work: workOf(call, writes),
     weight: now === null ? 2 : weigh((call.ended_at ?? now) - call.started_at),
     isRunning: now !== null && call.ended_at === null,
   }));

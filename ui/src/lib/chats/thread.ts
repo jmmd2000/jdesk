@@ -1,6 +1,7 @@
 import type { Artefact, ChatRows } from "$lib/data/rowStore";
 import type { Agent, ApprovalRow, ArtefactVersionRow, ChildChat, MessageRow, QuestionRow, SegmentRow, ToolCallRow, TurnRow } from "$lib/messages/rows";
 import { approvalOutcome } from "./approvals";
+import { findArtefactWrites, type ArtefactWrites } from "./artefactWrites";
 import { groupByPrompt, laneStatus, turnLanes, type Lane } from "./lanes";
 import { messageItems, type MessageItem } from "./messageItems";
 
@@ -20,12 +21,12 @@ export type ThreadItem =
   /** The history of the segment above starts part-way. */
   | { type: "shortened"; key: string }
   | MessageItem
-  | { type: "tools"; key: string; toolCalls: ToolCallRow[] }
+  | { type: "tools"; key: string; toolCalls: ToolCallRow[]; writes: ArtefactWrites }
   /** The subagents and child chats of the turn. `comparisons` are the children that share a prompt, and `reply` is what the agent itself wrote last. */
   | { type: "lanes"; key: string; turn: TurnRow | undefined; reply: string; lanes: Lane[]; comparisons: ChildChat[][] }
   /** An artefact that the turn made or changed, at the last version it left. */
   | { type: "artefact"; key: string; artefact: Artefact; version: ArtefactVersionRow }
-  | { type: "runningTool"; key: string; toolCall: ToolCallRow }
+  | { type: "runningTool"; key: string; toolCall: ToolCallRow; writes: ArtefactWrites }
   | { type: "approval"; key: string; approval: ApprovalRow }
   | { type: "question"; key: string; question: QuestionRow }
   | { type: "working"; key: string; startedAt: number; status: "working" | "stalled" | "stopping" }
@@ -119,7 +120,7 @@ function requestPosition(item: ThreadItem, turnID: string): number {
  * What the turn did, in the order it did it. The calls between two texts are one group, with the thoughts between them in front.
  * `placed` are things that are already drawn as one item, each with its position.
  */
-function workInOrder(messages: MessageRow[], toolCalls: ToolCallRow[], placed: { position: number; item: ThreadItem }[]): ThreadItem[] {
+function workInOrder(messages: MessageRow[], toolCalls: ToolCallRow[], writes: ArtefactWrites, placed: { position: number; item: ThreadItem }[]): ThreadItem[] {
   const rows = [...messages.map(message => ({ position: message.position, message })), ...toolCalls.map(toolCall => ({ position: toolCall.position, toolCall })), ...placed].sort(
     (first, second) => first.position - second.position
   );
@@ -128,7 +129,7 @@ function workInOrder(messages: MessageRow[], toolCalls: ToolCallRow[], placed: {
   let calls: ToolCallRow[] = [];
   const endRun = () => {
     items.push(...messageItems(thoughts));
-    if (calls.length > 0) items.push({ type: "tools", key: `${calls[0].id}-tools`, toolCalls: calls });
+    if (calls.length > 0) items.push({ type: "tools", key: `${calls[0].id}-tools`, toolCalls: calls, writes });
     thoughts = [];
     calls = [];
   };
@@ -157,6 +158,8 @@ function turnItems(loaded: LoadedTurn, rows: ChatRows, { isStopping, keptIDs }: 
   const isDrawnElsewhere = (toolCall: ToolCallRow) => deniedIDs.has(toolCall.id) || askingIDs.has(toolCall.id) || startingIDs.has(toolCall.agent_tool_id);
   const ownCalls = toolCalls.filter(toolCall => toolCall.subagent_id === null && !isDrawnElsewhere(toolCall));
 
+  const writes = findArtefactWrites(id, ownCalls, rows.artefacts);
+
   const isLive = turn?.status === "running";
   const unfinished = isLive ? ownCalls.filter(isRunning) : [];
   const finished = ownCalls.filter(toolCall => !unfinished.includes(toolCall));
@@ -177,10 +180,11 @@ function turnItems(loaded: LoadedTurn, rows: ChatRows, { isStopping, keptIDs }: 
   const items = workInOrder(
     messages.filter(message => message.subagent_id === null && !isUnneeded(message)),
     finished,
+    writes,
     placed
   );
   items.push(...artefactItems(id, rows.artefacts));
-  for (const toolCall of running) items.push({ type: "runningTool", key: toolCall.id, toolCall });
+  for (const toolCall of running) items.push({ type: "runningTool", key: toolCall.id, toolCall, writes });
   items.push(...openRequests);
 
   if (!turn || turn.status === "ended") return items;

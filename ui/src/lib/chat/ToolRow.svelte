@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { ArtefactWrites } from "$lib/chats/artefactWrites";
   import { formatDuration, minutesBetween } from "$lib/chats/times";
   import { workOf } from "$lib/chats/workStrip";
   import { clock } from "$lib/clock.svelte";
@@ -7,15 +8,16 @@
   import { helper } from "$lib/helper.svelte";
   import type { ToolCallRow } from "$lib/messages/rows";
 
-  let { toolCall }: { toolCall: ToolCallRow } = $props();
+  let { toolCall, writes = new Map() }: { toolCall: ToolCallRow; writes?: ArtefactWrites } = $props();
 
   const hasTimes = $derived(helper.rows.hasTimes(toolCall.turn_id));
 
+  const work = $derived(workOf(toolCall, writes));
   const icons: Record<string, IconName> = { read: "file", edit: "pen", delete: "file", move: "file", search: "search" };
 </script>
 
 <div>
-  <span class={["icon", workOf(toolCall)]}><Icon name={icons[toolCall.kind] ?? "terminal"} /></span>
+  <span class={["icon", work]}><Icon name={work === "artefact" ? "picture" : (icons[toolCall.kind] ?? "terminal")} /></span>
   <span class="title">{toolCall.title}</span>
   {#if toolCall.kind === "execute"}<span class="copy"><CopyButton text={toolCall.title} /></span>{/if}
   {#if toolCall.status === "failed"}
@@ -63,6 +65,10 @@
 
     &.search {
       color: var(--work-search);
+    }
+
+    &.artefact {
+      color: var(--work-artefact);
     }
   }
 

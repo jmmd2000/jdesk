@@ -50,13 +50,13 @@
       <MessageView {item} isWanted={item.key === wantedMessageKey} handoverLabel={hasSummary && item.key === firstHandover ? "Summary" : "Handover"} />
       {#if item.type === "reply" && item.isFinished}<div class="copy"><CopyButton text={item.text} /></div>{/if}
     {:else if item.type === "tools"}
-      <ToolGroup toolCalls={item.toolCalls} wantedCallID={item.key === wantedKey ? wantedCall?.id : undefined} />
+      <ToolGroup toolCalls={item.toolCalls} writes={item.writes} wantedCallID={item.key === wantedKey ? wantedCall?.id : undefined} />
     {:else if item.type === "lanes"}
       <LaneList {chat} turn={item.turn} reply={item.reply} lanes={item.lanes} comparisons={item.comparisons} {wantedLaneID} wantedCallID={wantedCall?.id} />
     {:else if item.type === "artefact"}
       <ArtefactLine artefact={item.artefact.row} version={item.version} />
     {:else if item.type === "runningTool"}
-      <div class="box"><ToolRow toolCall={item.toolCall} /></div>
+      <div class="box"><ToolRow toolCall={item.toolCall} writes={item.writes} /></div>
     {:else if item.type === "approval"}
       <RequestView request={{ type: "approval", row: item.approval }} {chat} hasKeys={item.key === approvalWithKeys} />
     {:else if item.type === "question"}

@@ -26,6 +26,7 @@
   --work-edit: light-dark(oklch(0.6 0.13 155), oklch(0.75 0.12 155));
   --work-run: light-dark(oklch(0.7 0.14 70), oklch(0.79 0.13 75));
   --work-search: light-dark(oklch(0.6 0.15 310), oklch(0.74 0.12 310));
+  --work-artefact: light-dark(oklch(0.6 0.17 5), oklch(0.74 0.14 5));
   --work-other: light-dark(oklch(0.7 0.01 270), oklch(0.55 0.01 270));
   --added: light-dark(oklch(0.4 0.1 155), oklch(0.84 0.11 155));
   --added-background: light-dark(oklch(0.965 0.03 155), oklch(0.27 0.045 155));

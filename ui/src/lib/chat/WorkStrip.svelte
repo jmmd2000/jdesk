@@ -46,6 +46,10 @@
     --colour: var(--work-search);
   }
 
+  .artefact {
+    --colour: var(--work-artefact);
+  }
+
   .other {
     --colour: var(--work-other);
   }
