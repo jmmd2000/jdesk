@@ -8,9 +8,11 @@ import {
   outsideRefreshReply,
   previewHandoverReply,
   searchFindReply,
+  setupGetReply,
   startReply,
   usageGetReply,
   type AgentChoice,
+  type AgentSetup,
   type FolderFiles,
   type FolderInspection,
   type FoundText,
@@ -164,6 +166,12 @@ export class HelperActions {
   /** Allows scripts in every version of one artefact, or turns them off again. */
   async setScripts(artefactID: string, isAllowed: boolean): Promise<void> {
     await this.client.request("artefact.setScripts", { artefact_id: artefactID, allowed: isAllowed }, doneReply);
+  }
+
+  /** Reads what each agent works with. Nothing is changed. */
+  async readSetup(): Promise<AgentSetup[]> {
+    const reply = await this.client.request("setup.get", {}, setupGetReply);
+    return reply.agents;
   }
 
   async saveLayout(layout: SavedLayout): Promise<void> {

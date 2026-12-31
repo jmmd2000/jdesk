@@ -16,6 +16,7 @@ import { fillNotes } from "./notes.ts";
 import { FakeOutside } from "./outside.ts";
 import { FakeRecord } from "./record.ts";
 import { findText } from "./search.ts";
+import { agentSetups } from "./setup.ts";
 import { FakeTurns } from "./turns.ts";
 import { readUsage } from "./usage.ts";
 
@@ -159,6 +160,7 @@ const reads: Record<string, Read> = {
   "search.find": (record, { text = "", limit = 30 }) => findText(record, text, limit),
   "usage.get": (_, { chat_id }) => readUsage(chat_id ?? null, Date.now()),
   "layout.get": record => ({ layout: record.list("layout")[0] ?? null }),
+  "setup.get": () => ({ agents: agentSetups }),
   "agents.list": () => ({ agents: agentChoices }),
   "folder.inspect": (_, { folder = "", agent = "claude" }) => inspectFolder(checkFolder(folder), agent),
   "folder.files": (_, { folder = "" }) => ({ files: listFiles(checkFolder(folder)), more: false }),
