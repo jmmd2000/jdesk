@@ -23,6 +23,8 @@ export interface Layout {
   docks: Record<DockSide, DockLayout>;
   folded: PanelID[];
   hidden: PanelID[];
+  /** The panels that the helper has nothing for yet. They keep their place, and are not part of what is saved. */
+  absent: PanelID[];
 }
 
 export const firstLayout: Layout = {
@@ -33,6 +35,7 @@ export const firstLayout: Layout = {
   },
   folded: [],
   hidden: [],
+  absent: [],
 };
 
 /** Puts one value in for each dock. */
@@ -44,8 +47,8 @@ function mapDocks(docks: Layout["docks"], change: (dock: DockLayout, side: DockS
  * Turns a saved layout into one that holds every panel exactly once. A name that is not a panel, or that comes twice, is dropped. A panel
  * that is not named goes to the dock it starts in.
  */
-export function readLayout(saved: SavedLayout | null): Layout {
-  if (!saved) return firstLayout;
+export function readLayout(saved: SavedLayout | null, absent: PanelID[] = []): Layout {
+  if (!saved) return { ...firstLayout, absent };
   const placed = new Set<PanelID>();
   const docks = mapDocks(firstLayout.docks, (_, side) => {
     const names = saved.docks[side].panels;
@@ -57,16 +60,27 @@ export function readLayout(saved: SavedLayout | null): Layout {
     docks: mapDocks(docks, (dock, side) => ({ ...dock, panels: [...dock.panels, ...firstLayout.docks[side].panels.filter(panel => !placed.has(panel))] })),
     folded: panelIDs.filter(panel => saved.folded.includes(panel)),
     hidden: panelIDs.filter(panel => saved.hidden.includes(panel)),
+    absent,
   };
+}
+
+/** What the helper keeps of a layout. */
+export function savedPart({ docks, folded, hidden }: Layout): SavedLayout {
+  return { docks, folded, hidden };
 }
 
 export function findDock(layout: Layout, panel: PanelID): DockSide {
   return dockSides.find(side => layout.docks[side].panels.includes(panel)) ?? "left";
 }
 
-/** The panels of a dock that are not hidden, in order. */
+/** The panels of a dock that can be seen, in order. */
 export function shownPanels(layout: Layout, side: DockSide): PanelID[] {
-  return layout.docks[side].panels.filter(panel => !layout.hidden.includes(panel));
+  return layout.docks[side].panels.filter(panel => !layout.hidden.includes(panel) && !layout.absent.includes(panel));
+}
+
+/** The panels to choose from. */
+export function offeredPanels(layout: Layout): PanelID[] {
+  return panelIDs.filter(panel => !layout.absent.includes(panel));
 }
 
 /** The one column of a phone: the panels of each dock in turn. The chat list is left out, because a phone gives it a screen of its own. */

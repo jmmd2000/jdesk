@@ -3,6 +3,7 @@ import { API_VERSION } from "$lib/generated/api";
 import { replySchemas, type MethodName, type ParamsOf, type ReplyOf } from "$lib/messages/methods";
 import { changedMessage, goneMessage, streamMessage } from "$lib/messages/notifications";
 import { drawnTables, tableRow, type TableRow, type uncheckedRow } from "$lib/messages/rows";
+import { featureMethods, type Feature } from "./features";
 import { hasCode } from "./problems";
 import { Listeners } from "./listeners";
 import { chatParts, type ChatPart, type RowStore } from "./rowStore";
@@ -51,6 +52,8 @@ export class HelperClient {
 
   /** The run of the helper that the rows came from. */
   private runID: string | null = null;
+  /** The methods that the helper answers. */
+  private methods: ReadonlySet<string> = new Set();
   private hasChatList = false;
   /** Every change up to this number is in the store. */
   private syncedChange = 0;
@@ -73,6 +76,11 @@ export class HelperClient {
 
   get status(): ConnectionStatus {
     return this.currentStatus;
+  }
+
+  /** Whether the helper has this part. False until it has answered once. */
+  offers(feature: Feature): boolean {
+    return this.methods.has(featureMethods[feature]);
   }
 
   subscribe(callback: () => void): () => void {
@@ -205,6 +213,8 @@ export class HelperClient {
     try {
       const hello = await this.greet();
       if (!hello) return;
+      this.methods = new Set(hello.methods);
+      this.listeners.notify();
       // An older database can have been put back while the helper was stopped, so nothing held from another run can be trusted.
       if (hello.run_id !== this.runID) {
         this.store.clear();

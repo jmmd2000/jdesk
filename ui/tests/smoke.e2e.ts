@@ -1,5 +1,5 @@
 import { expect, type Page } from "@playwright/test";
-import { firstLayout } from "../src/lib/shell/layout";
+import { firstLayout, savedPart } from "../src/lib/shell/layout";
 import { alertPath, reportPath } from "./fakeHelper/artefacts";
 import { chatIDs, hostileDescription, hostileTitle } from "./fakeHelper/chats";
 import { hostileLine } from "./fakeHelper/diffs";
@@ -399,7 +399,7 @@ test("a file name and a command description with a script in them are shown as t
 /** Puts the panels where they are at the start. The fake helper keeps the layout from one test to the next. */
 async function resetLayout(page: Page): Promise<void> {
   await page.goto("/desk");
-  await askHelper(page, "layout.set", { layout: firstLayout });
+  await askHelper(page, "layout.set", { layout: savedPart(firstLayout) });
 }
 
 /** The names of the panels in a dock, in order. */

@@ -16,6 +16,7 @@ import {
   showPanel,
   shownPanels,
   stepPanel,
+  savedPart,
   type Layout,
 } from "./layout";
 
@@ -141,4 +142,13 @@ describe("any sequence of changes", () => {
       })
     );
   });
+});
+
+test("a panel that the helper has nothing for is left out, and keeps the place it was given", () => {
+  const absent = readLayout(null, ["subagents"]);
+  expect(shownPanels(absent, "right")).toEqual(["usage", "changes", "artefacts", "note"]);
+  expect(isDockShown(movePanel(absent, "subagents", "bottom", null), "bottom")).toBe(false);
+  const saved = savedPart(movePanel(absent, "usage", "right", null));
+  expect(Object.keys(saved)).toEqual(["docks", "folded", "hidden"]);
+  expect(shownPanels(readLayout(saved), "right")).toEqual(["subagents", "changes", "artefacts", "note", "usage"]);
 });

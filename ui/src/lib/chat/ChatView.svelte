@@ -57,7 +57,7 @@
 
   $effect(() => {
     if (wantedCallID !== null) helper.openChanges(chat.id);
-    if (wantedSubagentID !== null) helper.openSubagents(chat.id);
+    if (wantedSubagentID !== null && helper.offers("subagents")) helper.openSubagents(chat.id);
   });
 
   // A turn that runs changes several times a second, so the chat is marked as seen when the turn ends or waits.

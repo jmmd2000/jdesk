@@ -4,7 +4,7 @@
   import Hills from "$lib/components/Hills.svelte";
   import Icon from "$lib/components/Icon.svelte";
   import PanelView from "./PanelView.svelte";
-  import { columnPanels, panelTitles, showPanel } from "./layout";
+  import { columnPanels, offeredPanels, panelTitles, showPanel } from "./layout";
   import { panelLayout } from "./panelLayout.svelte";
 
   /** A phone's way to the panels: a button, and a screen with all of them in one column. */
@@ -13,7 +13,7 @@
 
   const panels = $derived(columnPanels(panelLayout.current));
   /** The chat list has a screen of its own on a phone, also when it is hidden elsewhere. */
-  const hidden = $derived(panelLayout.current.hidden.filter(panel => panel !== "chats"));
+  const hidden = $derived(offeredPanels(panelLayout.current).filter(panel => panel !== "chats" && panelLayout.current.hidden.includes(panel)));
 
   function open(): void {
     isOpen = true;

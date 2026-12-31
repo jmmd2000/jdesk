@@ -4,6 +4,7 @@
   import AgentMark from "$lib/components/AgentMark.svelte";
   import type { MenuItem } from "$lib/components/Menu.svelte";
   import Picker from "$lib/components/Picker.svelte";
+  import { helper } from "$lib/helper.svelte";
   import type { AgentChoice } from "$lib/messages/replies";
 
   interface Props {
@@ -18,8 +19,9 @@
   let { agents, chosen, hasStarted, choose }: Props = $props();
 
   const name = $derived(modelName(agents, chosen));
+  const pickable = $derived(hasStarted && !helper.offers("handover") ? agents.filter(choice => choice.agent === chosen.agent) : agents);
   const items = $derived(
-    modelGroups(agents, chosen, hasStarted).flatMap((group): MenuItem[] => [
+    modelGroups(pickable, chosen, hasStarted).flatMap((group): MenuItem[] => [
       { type: "heading", label: agentNames[group.agent], agent: group.agent, note: group.note },
       ...group.models.map((model): MenuItem => ({
         ...{ type: "choice", label: model.name, isChosen: model.isChosen },

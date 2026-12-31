@@ -3,15 +3,22 @@ import { openArtefact } from "$lib/artefacts/openArtefact.svelte";
 import { ConnectionLostError } from "$lib/data/rpcSocket";
 import { helper } from "$lib/helper.svelte";
 import { screen } from "$lib/screen.svelte";
-import { findDock, isDockShown, readLayout, setFolded, type DockSide, type Layout, type PanelID } from "./layout";
+import { findDock, isDockShown, readLayout, savedPart, setFolded, type DockSide, type Layout, type PanelID } from "./layout";
 
 const retryDelay = 5_000;
+
+function absentPanels(): PanelID[] {
+  const absent: PanelID[] = [];
+  if (!helper.offers("subagents")) absent.push("subagents");
+  if (!helper.offers("notes")) absent.push("note");
+  return absent;
+}
 
 /** The layout of the panels. A change shows at once, and the helper keeps it for every window. */
 class PanelLayout {
   /** The newest change made here, until the helper has it. */
   private unsaved = $state.raw<Layout | null>(null);
-  private readonly saved = $derived(readLayout(helper.rows.layout?.layout ?? null));
+  private readonly saved = $derived(readLayout(helper.rows.layout?.layout ?? null, absentPanels()));
   /** The panel that was moved last here. It is drawn with a short movement. */
   landed = $state.raw<PanelID | null>(null);
   /** The panels opened by hand beside an open artefact. They are folded there to make room, and the saved layout doesn't change. */
@@ -69,7 +76,7 @@ class PanelLayout {
    */
   private async save(layout: Layout): Promise<void> {
     try {
-      await helper.actions.saveLayout(layout);
+      await helper.actions.saveLayout(savedPart(layout));
     } catch (error) {
       if (error instanceof ConnectionLostError) {
         setTimeout(() => {

@@ -40,7 +40,7 @@
       <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- parentAddress is resolved -->
       {#if parentAddress}<Button onclick={() => goto(parentAddress)}>Parent chat</Button>{/if}
     {/snippet}
-    {#snippet menu()}{#if !chat.child}<ChatMenu {chat} />{/if}{/snippet}
+    {#snippet menu()}{#if !chat.child && helper.offers("archive")}<ChatMenu {chat} />{/if}{/snippet}
   </TopBar>
   <FilingProblem chatID={chat.id} />
   {#if chat.source !== "live" && chat.archived_at === null}<NewerCopy {chat} />{/if}

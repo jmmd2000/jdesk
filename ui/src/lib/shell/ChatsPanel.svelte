@@ -58,11 +58,13 @@
 <Panel panel="chats" canShrink>
   {#snippet controls()}
     <Picker label="Group by {groupingNames[chatList.grouping]}" menuLabel="Chat groups" items={menuItems}>{groupingNames[chatList.grouping]}</Picker>
-    <span class="refresh"
-      ><Button variant="quiet" isSquare isSmall aria-label="Refresh chats from outside jdesk" title="Refresh chats from outside jdesk" disabled={isRefreshing} onclick={refresh}
-        ><Icon name="refresh" /></Button
-      ></span
-    >
+    {#if helper.offers("outside")}
+      <span class="refresh"
+        ><Button variant="quiet" isSquare isSmall aria-label="Refresh chats from outside jdesk" title="Refresh chats from outside jdesk" disabled={isRefreshing} onclick={refresh}
+          ><Icon name="refresh" /></Button
+        ></span
+      >
+    {/if}
   {/snippet}
   {#if refreshProblem}<p role="alert">{refreshProblem}</p>{/if}
 

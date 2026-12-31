@@ -10,7 +10,7 @@
   import { screen } from "$lib/screen.svelte";
   import ConnectionBanner from "./ConnectionBanner.svelte";
   import PanelSheet from "./PanelSheet.svelte";
-  import { hidePanel, isDockShown, panelIDs, panelTitles, setDockOpen, showPanel, shownPanels, type DockSide } from "./layout";
+  import { hidePanel, isDockShown, offeredPanels, panelTitles, setDockOpen, showPanel, shownPanels, type DockSide } from "./layout";
   import { panelLayout } from "./panelLayout.svelte";
 
   interface Props {
@@ -36,7 +36,7 @@
   const layout = $derived(panelLayout.current);
 
   const panelItems: MenuItem[] = $derived(
-    panelIDs.map(panel => {
+    offeredPanels(layout).map(panel => {
       const isOn = !layout.hidden.includes(panel);
       return { type: "toggle", label: panelTitles[panel], isOn, toggle: () => panelLayout.change(current => (isOn ? hidePanel(current, panel) : showPanel(current, panel))) };
     })

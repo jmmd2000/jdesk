@@ -1,4 +1,5 @@
 import { createSubscriber } from "svelte/reactivity";
+import type { Feature } from "$lib/data/features";
 import { HelperActions } from "$lib/data/helperActions";
 import { HelperClient } from "$lib/data/helperClient";
 import { RowStore } from "$lib/data/rowStore";
@@ -21,6 +22,10 @@ export const helper = {
   get status() {
     watchStatus();
     return client.status;
+  },
+  offers(feature: Feature): boolean {
+    watchStatus();
+    return client.offers(feature);
   },
   get rows(): RowStore {
     watchRows();

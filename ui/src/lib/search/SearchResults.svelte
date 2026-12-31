@@ -13,6 +13,8 @@
 
   let hasAllTitles = $state(false);
 
+  /** Whether the text of the messages can be searched too, and not only the titles. */
+  const hasMessages = $derived(helper.offers("search"));
   const text = $derived(search.text.trim());
   const titles = $derived(matchTitles(listEntries(helper.rows.listChats(), helper.rows.listUnopenedSessions()), text));
   const shownTitles = $derived(hasAllTitles ? titles : titles.slice(0, firstTitles));
@@ -24,7 +26,7 @@
   );
 
   $effect(() => {
-    if (helper.status !== "ready") return;
+    if (helper.status !== "ready" || !hasMessages) return;
     const wanted = text;
     const timer = setTimeout(() => void search.find(wanted), typingDelay);
     return () => clearTimeout(timer);
@@ -58,7 +60,7 @@
   {/if}
   {#if search.problem}
     <p role="alert">{search.problem}</p>
-  {:else if search.found && titles.length + results.length === 0}
+  {:else if (search.found || !hasMessages) && titles.length + results.length === 0}
     <p>No matches</p>
   {/if}
 </div>
