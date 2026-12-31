@@ -46,9 +46,9 @@
   /* On the right and filled, so it can't be taken for a reply. */
   .card {
     width: fit-content;
-    max-width: 76%;
+    max-width: 78%;
     margin-left: auto;
-    padding: 12px 16px;
+    padding: 12px 18px;
     border-radius: var(--radius-bubble);
     background: var(--bubble);
     display: grid;
@@ -61,7 +61,7 @@
 
   p {
     min-width: 0;
-    line-height: 1.55;
+    line-height: 1.6;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
 

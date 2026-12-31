@@ -22,7 +22,7 @@
 
 <style>
   div {
-    line-height: 1.65;
+    line-height: 1.75;
     max-width: 110ch;
     overflow-wrap: anywhere;
 
@@ -32,7 +32,7 @@
 
     & :global {
       & > * + * {
-        margin-top: 14px;
+        margin-top: 16px;
       }
 
       h1,
@@ -91,7 +91,7 @@
       li + li,
       li > ul,
       li > ol {
-        margin-top: 6px;
+        margin-top: 8px;
       }
 
       li::marker {
@@ -99,10 +99,9 @@
       }
 
       code {
-        padding: 1px 5px;
-        border: 1px solid var(--border);
+        padding: 2px 5px;
         border-radius: var(--radius-tiny);
-        background: var(--background-subtle);
+        background: var(--fill);
         font: 500 12.5px var(--mono);
         letter-spacing: 0;
 
@@ -112,8 +111,7 @@
       }
 
       pre {
-        padding: 10px 12px;
-        border: 1px solid var(--border);
+        padding: 14px 16px;
         border-radius: var(--radius-medium);
         background: var(--background-subtle);
         overflow: auto hidden;
@@ -121,9 +119,8 @@
 
         & code {
           padding: 0;
-          border: 0;
           background: none;
-          font: 400 12px/20px var(--mono);
+          font: 400 13px/22px var(--mono);
         }
       }
 

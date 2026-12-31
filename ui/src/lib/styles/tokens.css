@@ -15,6 +15,11 @@
   --primary: light-dark(oklch(0.24 0.012 270), oklch(0.93 0.004 270));
   --on-primary: light-dark(oklch(0.985 0.002 270), oklch(0.18 0.006 270));
   --warning: light-dark(oklch(0.66 0.15 62), oklch(0.78 0.14 72));
+  --work-read: light-dark(oklch(0.62 0.13 245), oklch(0.72 0.11 245));
+  --work-edit: light-dark(oklch(0.6 0.13 155), oklch(0.75 0.12 155));
+  --work-run: light-dark(oklch(0.7 0.14 70), oklch(0.79 0.13 75));
+  --work-search: light-dark(oklch(0.6 0.15 310), oklch(0.74 0.12 310));
+  --work-other: light-dark(oklch(0.7 0.01 270), oklch(0.55 0.01 270));
   --added: light-dark(oklch(0.4 0.1 155), oklch(0.84 0.11 155));
   --added-background: light-dark(oklch(0.965 0.03 155), oklch(0.27 0.045 155));
   --removed: light-dark(oklch(0.48 0.15 25), oklch(0.82 0.09 25));
@@ -34,13 +39,13 @@
   --radius-small: 6px;
   --radius-medium: 8px;
   --radius-large: 10px;
-  --radius-bubble: 14px;
+  --radius-bubble: 18px;
 
   --sans: "Inter Variable", system-ui, sans-serif;
   --mono: "Geist Mono Variable", ui-monospace, monospace;
 
   /* Grows with the main area. */
-  --chat-width: clamp(800px, 60cqw, 1120px);
+  --chat-width: clamp(720px, 48cqw, 880px);
   --ease: cubic-bezier(0.25, 1, 0.5, 1);
 }
 

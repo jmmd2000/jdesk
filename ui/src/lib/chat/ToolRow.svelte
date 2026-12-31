@@ -1,5 +1,6 @@
 <script lang="ts">
   import { formatDuration, minutesBetween } from "$lib/chats/times";
+  import { workOf } from "$lib/chats/workStrip";
   import { clock } from "$lib/clock.svelte";
   import Icon, { type IconName } from "$lib/components/Icon.svelte";
   import { helper } from "$lib/helper.svelte";
@@ -13,7 +14,7 @@
 </script>
 
 <div>
-  <Icon name={icons[toolCall.kind] ?? "terminal"} />
+  <span class={["icon", workOf(toolCall)]}><Icon name={icons[toolCall.kind] ?? "terminal"} /></span>
   <span class="title">{toolCall.title}</span>
   {#if toolCall.status === "failed"}
     <span class="end">Failed</span>
@@ -31,18 +32,35 @@
 <style>
   div {
     height: 34px;
-    padding: 0 10px;
     display: flex;
     align-items: center;
-    gap: 8px;
-
-    & > :global(svg) {
-      color: var(--text-tertiary);
-    }
+    gap: 10px;
+    color: var(--text-secondary);
 
     @media (width < 720px) {
       height: 44px;
-      padding: 0 12px;
+    }
+  }
+
+  .icon {
+    flex: none;
+    display: grid;
+    color: var(--work-other);
+
+    &.read {
+      color: var(--work-read);
+    }
+
+    &.edit {
+      color: var(--work-edit);
+    }
+
+    &.run {
+      color: var(--work-run);
+    }
+
+    &.search {
+      color: var(--work-search);
     }
   }
 

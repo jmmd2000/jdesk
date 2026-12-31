@@ -28,6 +28,7 @@
   ul {
     border: 1px solid var(--border);
     border-radius: var(--radius-medium);
+    padding: 0 10px;
   }
 
   .isWanted {

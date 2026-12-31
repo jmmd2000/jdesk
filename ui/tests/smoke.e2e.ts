@@ -43,7 +43,7 @@ test("a chat opens at its end and loads older pages without moving what is being
 
   // A font that arrives late changes the height of the text.
   await page.evaluate(() => document.fonts.ready.then(() => undefined));
-  const read = page.getByText("Check the name of station 45.");
+  const read = page.getByText("Check the name of station 43.");
   await read.scrollIntoViewIfNeeded();
   const placeBefore = await read.boundingBox();
   await expect(page.getByText("Check the name of station 40.")).toBeAttached();

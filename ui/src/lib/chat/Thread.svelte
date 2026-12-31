@@ -72,12 +72,12 @@
 <style>
   .segment,
   .prompt {
-    margin-top: 48px;
+    margin-top: 72px;
   }
 
   /* The line of the chat's start belongs to the prompt under it. */
   .segment + .prompt {
-    margin-top: 24px;
+    margin-top: 32px;
   }
 
   .shortened,
@@ -91,7 +91,11 @@
   .question,
   .ending,
   .working {
-    margin-top: 20px;
+    margin-top: 24px;
+  }
+
+  .prompt + :not(.prompt) {
+    margin-top: 32px;
   }
 
   /* What the agent did between two texts stays close together. */
@@ -121,6 +125,7 @@
   }
 
   .box {
+    padding: 0 10px;
     border: 1px solid var(--border);
     border-radius: var(--radius-medium);
 

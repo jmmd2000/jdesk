@@ -628,3 +628,12 @@ It takes the token `fake` any number of times. [Operations](operations.md#develo
 - `messageShapes` makes the made-up messages from the chat's ID, so a chat has the same ones every time.
 - `loadingRun.ts` keeps the wait while a session from outside becomes a chat, because the screen changes then. The animation goes on where it was.
 - With reduced motion set on the PC, one still frame shows and the messages appear at once.
+
+## The work of an agent
+
+The tool calls between two texts are one line: a strip, the words for them, and the time from the first start to the last end. A click opens the list. `workStrip.ts` makes the strip.
+
+- Each call is a block. Its colour says what it did: read, edit, run, search or something else. The rows of the list have an icon in the same colour.
+- A slow call is wider, by the square root of its time, up to a limit. A call that runs is striped.
+- More than 24 calls join with their neighbours of the same kind.
+- A chat from outside has no times, so its blocks are all as wide.

@@ -25,7 +25,7 @@
     display: flex;
     align-items: center;
     gap: 4px;
-    font-size: 13px;
+    font-size: 14px;
     font-weight: 500;
     color: var(--text-tertiary);
 

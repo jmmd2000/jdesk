@@ -22,8 +22,8 @@
 
 <style>
   ul {
-    max-width: 76%;
-    margin: 0 0 8px auto;
+    max-width: 78%;
+    margin: 0 0 10px auto;
     display: flex;
     flex-wrap: wrap;
     justify-content: end;
