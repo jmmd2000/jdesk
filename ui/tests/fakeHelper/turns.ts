@@ -164,7 +164,9 @@ export class FakeTurns {
     const [prompt, ...rest] = chat.queue;
     if (!prompt || chat.state !== "idle" || chat.queue_held) return;
     const now = Date.now();
-    this.record.updateChat(chatID, { queue: rest, state: "working", turn_started_at: now, last_activity_at: now });
+    // An agent names its chat once it has the first prompt.
+    const title = chat.title ?? prompt.text.slice(0, 60);
+    this.record.updateChat(chatID, { title, queue: rest, state: "working", turn_started_at: now, last_activity_at: now });
     this.record.save({ table: "turn", row: { id: prompt.id, segment_id: this.record.findSegment(chatID).id, kind: "prompt", status: "running", stalled: false, error: null, started_at: now } });
     const handover = takeText(chatID);
     if (handover !== undefined) this.saveMessage(chatID, prompt.id, { role: "handover", text: handover });

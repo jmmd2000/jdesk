@@ -5,6 +5,11 @@ import { asksQuestion, asksToRun, call, edits, ends, says, types, update, wait, 
 
 const minute = 60_000;
 
+/** Names the chat. An agent does this once it knows what the chat is about. */
+function names(title: string): Step {
+  return update("session_info_update", { title });
+}
+
 /** The figures of a plan, as an agent reports them. */
 export function reportsPlan(meters: { id: string; label: string; percent: number; window: string; minutesLeft: number }[]): Step {
   const list = meters.map(({ id, label, percent, window, minutesLeft }) => ({
@@ -68,6 +73,7 @@ export function sampleScript(folder: string): Script {
     ],
     prompts: {
       "Send each tide alert again when it fails.": [
+        names("Tide alerts"),
         plan,
         update("usage_update", { used: 152_000, size: 400_000 }),
         ...call("read", { kind: "read", title: "Read queue.ts", locations: [{ path: queueFile }] }, 300),
@@ -79,9 +85,9 @@ export function sampleScript(folder: string): Script {
         { end: { stopReason: "end_turn", usage: { inputTokens: 84_210, outputTokens: 38_640, cachedReadTokens: 1_912_400, totalTokens: 2_035_250 } } },
       ],
       "Run the tests.": [says("I'll run the tests of the alerts."), ...asksToRun("tests", "pnpm test src/alerts"), ends()],
-      "Prune the pears.": [asksQuestion("Which wall comes first?", wallForm), ends()],
-      "Tell me about the harbour.": [...types("The harbour has four stations. ".repeat(40), 80), ends()],
-      "Watch the tide.": [says("I'll watch the tide until you stop me."), "wait_for_cancel", ends("cancelled")],
+      "Prune the pears.": [names("Pruning dates"), asksQuestion("Which wall comes first?", wallForm), ends()],
+      "Tell me about the harbour.": [names("Harbour guide"), ...types("The harbour has four stations. ".repeat(40), 80), ends()],
+      "Watch the tide.": [names("Tide watch"), says("I'll watch the tide until you stop me."), "wait_for_cancel", ends("cancelled")],
     },
   };
 }

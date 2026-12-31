@@ -76,7 +76,7 @@ function startChat(record: FakeRecord, turns: FakeTurns, params: ParamsOf<"chat.
   record.save({
     table: "chat",
     row: {
-      ...{ id, project_id: project?.id ?? null, folder: path, title: text.slice(0, 60), title_by_user: null, origin: "jdesk", archived_at: null, last_error: null },
+      ...{ id, project_id: project?.id ?? null, folder: path, title: null, title_by_user: null, origin: "jdesk", archived_at: null, last_error: null },
       ...{ last_activity_at: Date.now(), seen_change: 0, state: "idle", agent, source: "live", queue: [], queue_held: false, activity: null, turn_started_at: null, child: null, generation: 0 },
       ...{ model: params.model ?? first.model, effort: params.effort ?? first.effort, mode: params.mode ?? first.mode },
     },
