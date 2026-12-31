@@ -12,7 +12,7 @@ mod common;
 use std::thread;
 use std::time::Duration;
 
-use agent::{Desk, ends, says, with_program};
+use agent::{Desk, ends, fake_agent, says, with_program};
 use serde_json::{Value, json};
 
 #[test]
@@ -383,6 +383,35 @@ fn an_agent_whose_scope_is_not_there_yet_is_ended_too() {
 }
 
 #[test]
+fn the_log_tells_of_an_agent_that_had_to_be_killed() {
+    let programs = tempfile::tempdir().unwrap();
+    // A signal that is ignored stays ignored in the program that takes the shell's place.
+    let body = format!("trap '' TERM\nexec '{}'", fake_agent());
+    with_program(programs.path(), "stubborn-agent", &body);
+    let stubborn = programs.path().join("stubborn-agent").display().to_string();
+    let settings = vec![
+        ("JDESK_FAKE_AGENT", stubborn),
+        ("JDESK_IDLE_MINUTES", "0.033".to_string()),
+    ];
+    let mut desk = Desk::open_as_set(settings, Duration::from_secs(30));
+    let prompts = json!({ "Hello": [says("Hello."), ends()] });
+    let ids = [true, false].map(|ignores| {
+        let script = json!({ "ignores_closed_input": ignores, "prompts": prompts });
+        let id = desk.start_chat(&script, "Hello");
+        desk.wait_until(|desk| desk.statuses(&id) == ["ended"]);
+        id
+    });
+    // A sleep closes the agent's input first, and only one of the two then ends by itself.
+    desk.wait_until(|desk| desk.scopes().is_empty());
+    let log = desk.close_and_read_log();
+    let was_killed = |id: &String| {
+        log.lines()
+            .any(|line| line.contains("SIGKILL") && line.contains(id.as_str()))
+    };
+    assert_eq!(ids.each_ref().map(was_killed), [true, false], "{log}");
+}
+
+#[test]
 fn a_start_that_fails_says_why_and_keeps_the_prompt() {
     for (script, reason) in [
         (
@@ -391,7 +420,7 @@ fn a_start_that_fails_says_why_and_keeps_the_prompt() {
         ),
         (
             json!({ "sign_in": "unauthenticated" }),
-            "The agent is not signed in.",
+            "Claude is not signed in. Run `claude auth login` in a terminal, then try again.",
         ),
         (
             json!({ "refuses_mode": true, "prompts": { "Hello": [ends()] } }),
@@ -433,7 +462,8 @@ fn a_message_with_no_turn_open_makes_a_late_turn_that_silence_ends() {
     let script = json!({ "prompts": { "Watch": [
         says("Watching."), ends(), { "wait": 300 }, says("It has changed."),
     ]}});
-    let id = desk.start_chat(&script, "Watch");
+    // Claude would mark the end.
+    let id = desk.start_chat_with("codex", &script, "Watch");
     desk.wait_until(|desk| desk.statuses(&id) == ["ended", "ended"]);
     let turns = desk.rows(&id, "turn");
     assert_eq!(
@@ -512,9 +542,10 @@ fn a_turn_that_never_returns_stalls_and_a_cancel_it_ignores_ends_the_scope() {
 #[test]
 fn a_command_left_in_the_background_keeps_the_chat_working_until_it_ends() {
     let mut desk = Desk::open();
+    let runs = json!({ "update": { "sessionUpdate": "tool_call", "toolCallId": "t-1", "title": "Run it" } });
     let script = json!({ "prompts": {
-        "Build": [{ "leave_running": 4 }, says("Building."), ends()],
-        "Serve": [{ "leave_running": 600 }, says("Serving."), ends()],
+        "Build": [runs, { "wait": 300 }, { "leave_running": 4 }, says("Building."), ends()],
+        "Serve": [runs, { "wait": 300 }, { "leave_running": 600 }, says("Serving."), ends()],
     }});
     let id = desk.start_chat(&script, "Build");
     desk.wait_until(|desk| desk.statuses(&id) == ["ended"]);
@@ -534,6 +565,26 @@ fn a_command_left_in_the_background_keeps_the_chat_working_until_it_ends() {
     assert_eq!(desk.chat(&id)["state"], "idle");
     assert_eq!(desk.scopes(), Vec::<String>::new());
     assert_eq!(desk.processes(), Vec::<String>::new());
+    desk.close();
+}
+
+#[test]
+fn a_subagent_left_at_work_keeps_the_chat_working_until_it_ends() {
+    let mut desk = Desk::open();
+    let news = |state: &str| {
+        json!({ "update": {
+            "sessionUpdate": "subagent_update", "sessionId": "child", "state": { "state": state },
+        }})
+    };
+    let script = json!({ "prompts": { "Look": [
+        news("running"), says("It looks."), ends(), { "wait": 2500 }, news("idle"),
+    ]}});
+    let id = desk.start_chat(&script, "Look");
+    desk.wait_until(|desk| desk.statuses(&id) == ["ended"]);
+    assert_eq!(desk.chat(&id)["state"], "working");
+    desk.wait_for_state(&id, "idle");
+    assert_eq!(desk.rows(&id, "subagent")[0]["state"], "idle");
+    assert_eq!(desk.statuses(&id), ["ended"]);
     desk.close();
 }
 

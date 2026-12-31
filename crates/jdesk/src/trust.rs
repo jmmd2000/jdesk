@@ -31,11 +31,17 @@ pub struct Inspection {
 pub struct Trust {
     readers: Arc<Readers>,
     writer: Writer,
+    /// The user's home folder.
+    home: Option<PathBuf>,
 }
 
 impl Trust {
-    pub fn new(readers: Arc<Readers>, writer: Writer) -> Trust {
-        Trust { readers, writer }
+    pub fn new(readers: Arc<Readers>, writer: Writer, home: Option<PathBuf>) -> Trust {
+        Trust {
+            readers,
+            writer,
+            home: home.and_then(|home| home.canonicalize().ok()),
+        }
     }
 
     /// Lists what the folder would make the agent run.
@@ -45,7 +51,8 @@ impl Trust {
         folder: &Path,
     ) -> Result<Inspection, HelperError> {
         let folder = folder.to_path_buf();
-        tokio::task::spawn_blocking(move || inspect(agent.as_ref(), &folder))
+        let home = self.home.clone();
+        tokio::task::spawn_blocking(move || inspect(agent.as_ref(), &folder, home.as_deref()))
             .await
             .map_err(HelperError::Task)
     }
@@ -89,14 +96,17 @@ fn real_path(folder: &Path) -> String {
     real.as_deref().unwrap_or(folder).display().to_string()
 }
 
-fn inspect(agent: &dyn Agent, folder: &Path) -> Inspection {
+fn inspect(agent: &dyn Agent, folder: &Path, home: Option<&Path>) -> Inspection {
     let mut runs = Vec::new();
     for (place, prefix) in places(folder) {
         for file in agent.trust_files() {
+            if Some(place.as_path()) == home && is_in_settings_folder(file) {
+                continue;
+            }
             let name = format!("{prefix}{file}");
             match read(&place.join(file)) {
                 FileText::None => {}
-                FileText::Text(text) => match agent.folder_runs(file, &text) {
+                FileText::Text(text) => match agent.folder_runs(&text) {
                     Some(found) => runs.extend(found.into_iter().map(|(kind, runs)| FolderRun {
                         kind,
                         runs,
@@ -113,6 +123,12 @@ fn inspect(agent: &dyn Agent, folder: &Path) -> Inspection {
         listed: hexadecimal(&Sha256::digest(text)),
         runs,
     }
+}
+
+/// Whether the file is in a folder such as `.claude`. In the home folder that one holds the user's own settings, which
+/// every chat loads. The home folder can be a git repo, and then it is looked at for each chat below it.
+fn is_in_settings_folder(file: &str) -> bool {
+    file.contains('/')
 }
 
 /// The folder, and in a git repo each folder above it up to the repo's own, because an agent looks there too.
@@ -164,29 +180,18 @@ fn read(file: &Path) -> FileText {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeMap;
-
-    use jdesk_core::agent::{AgentCommand, StandardAgent};
-    use jdesk_core::record::Agent as AgentKind;
+    use jdesk_core::claude::{self, ClaudeAgent};
 
     use super::*;
 
     const HOOKS: &str = r#"{ "hooks": { "Stop": [{ "hooks": [{ "command": "sh stop.sh" }] }] } }"#;
 
-    fn agent() -> StandardAgent {
-        StandardAgent {
-            kind: AgentKind::Claude,
-            command: AgentCommand {
-                program: "/bin/made-up".to_string(),
-                arguments: Vec::new(),
-                environment: BTreeMap::new(),
-            },
-            trust_files: vec!["settings.json"],
-        }
+    fn agent() -> ClaudeAgent {
+        ClaudeAgent::new(claude::command(Path::new("/opt/adapters")))
     }
 
     fn found(folder: &Path) -> Vec<(String, String)> {
-        let runs = inspect(&agent(), folder).runs;
+        let runs = inspect(&agent(), folder, None).runs;
         runs.into_iter().map(|run| (run.file, run.runs)).collect()
     }
 
@@ -197,16 +202,16 @@ mod tests {
     #[test]
     fn a_file_that_can_not_be_read_counts_as_something_to_run() {
         let parent = tempfile::tempdir().unwrap();
-        let file = parent.path().join("settings.json");
+        let file = parent.path().join(".mcp.json");
         assert_eq!(found(parent.path()), []);
 
         fs::write(&file, "{ \"hooks\": ").unwrap();
-        assert_eq!(found(parent.path()), [pair("settings.json", UNREADABLE)]);
+        assert_eq!(found(parent.path()), [pair(".mcp.json", UNREADABLE)]);
         fs::write(&file, vec![b' '; LARGEST_FILE as usize + 1]).unwrap();
-        assert_eq!(found(parent.path()), [pair("settings.json", UNREADABLE)]);
+        assert_eq!(found(parent.path()), [pair(".mcp.json", UNREADABLE)]);
         fs::remove_file(&file).unwrap();
         fs::create_dir(&file).unwrap();
-        assert_eq!(found(parent.path()), [pair("settings.json", UNREADABLE)]);
+        assert_eq!(found(parent.path()), [pair(".mcp.json", UNREADABLE)]);
     }
 
     #[test]
@@ -216,10 +221,29 @@ mod tests {
         let inside = repo.join("a/b");
         fs::create_dir_all(&inside).unwrap();
         fs::create_dir(repo.join(".git")).unwrap();
-        fs::write(repo.join("settings.json"), HOOKS).unwrap();
+        fs::write(repo.join(".mcp.json"), HOOKS).unwrap();
         // Outside the repo, so it does not count.
-        fs::write(parent.path().join("settings.json"), HOOKS).unwrap();
-        assert_eq!(found(&inside), [pair("../../settings.json", "sh stop.sh")]);
-        assert_eq!(found(&repo), [pair("settings.json", "sh stop.sh")]);
+        fs::write(parent.path().join(".mcp.json"), HOOKS).unwrap();
+        assert_eq!(found(&inside), [pair("../../.mcp.json", "sh stop.sh")]);
+        assert_eq!(found(&repo), [pair(".mcp.json", "sh stop.sh")]);
+    }
+
+    #[test]
+    fn the_users_own_settings_are_not_those_of_a_folder() {
+        let home = tempfile::tempdir().unwrap();
+        let home = home.path().canonicalize().unwrap();
+        let work = home.join("work");
+        for place in [&home, &work] {
+            fs::create_dir_all(place.join(".claude")).unwrap();
+            fs::write(place.join(".claude/settings.json"), HOOKS).unwrap();
+            fs::write(place.join(".mcp.json"), HOOKS).unwrap();
+        }
+        fs::create_dir(home.join(".git")).unwrap();
+        let runs = inspect(&agent(), &work, Some(&home)).runs;
+        let files: Vec<&str> = runs.iter().map(|run| run.file.as_str()).collect();
+        assert_eq!(
+            files,
+            [".claude/settings.json", ".mcp.json", "../.mcp.json"]
+        );
     }
 }

@@ -43,6 +43,9 @@ pub enum HelperError {
     #[error("there is no built interface in {0}. Run `pnpm build` first")]
     NoInterface(PathBuf),
 
+    #[error("there are no adapters in {0}. Run `pnpm build:adapters` first")]
+    NoAdapters(PathBuf),
+
     #[error(
         "the helper did not answer within {seconds} seconds. Its messages: journalctl --user -u jdesk.service -n 50\n{way_back}"
     )]

@@ -76,7 +76,8 @@ fn text(value: &Value) -> Option<String> {
     value.as_str().map(str::to_string)
 }
 
-fn milliseconds(time: &str) -> Option<i64> {
+/// Reads a time in RFC 3339.
+pub(crate) fn milliseconds(time: &str) -> Option<i64> {
     let time = OffsetDateTime::parse(time, &Rfc3339).ok()?;
     i64::try_from(time.unix_timestamp_nanos() / 1_000_000).ok()
 }

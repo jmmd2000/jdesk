@@ -10,7 +10,7 @@ mod tests;
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::change::{Answer, Change, NewRequest, PromptEnd, RequestKind, ToolKey, Write};
@@ -20,7 +20,7 @@ use crate::record::{CancelStep, ChatStatus, HoldReason, TurnKind, TurnStatus};
 pub use rules::step;
 
 /// Milliseconds on a clock that never jumps. It stands still while the PC sleeps.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct SteadyTime(pub i64);
 
 impl SteadyTime {
@@ -30,17 +30,17 @@ impl SteadyTime {
 }
 
 /// UTC milliseconds. This clock jumps when the PC wakes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct WallTime(pub i64);
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Clocks {
     pub steady: SteadyTime,
     pub wall: WallTime,
 }
 
 /// What the rules take from the helper's settings and from the agent.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Limits {
     /// How long a turn may go with no news before it is marked as stalled.
     pub stall: Duration,
@@ -63,12 +63,16 @@ pub struct ChatState {
     pub queue: Vec<String>,
     /// Set when prompts were waiting as a turn ended badly or the agent stopped. They then wait for the user.
     pub queue_held: Option<HoldReason>,
+    /// What a new session is told before its first prompt.
+    pub handover: Option<String>,
     /// True while the chat's scope holds a process that is neither the agent nor one of its MCP servers.
     pub scope_busy: bool,
     /// The tool calls that were still running when their turn ended.
     pub tools_left_running: BTreeSet<ToolKey>,
     /// The session IDs of the subagents that have a row.
     pub subagents: BTreeSet<String>,
+    /// Those that are still at work. One can outlive the turn that started it.
+    pub subagents_running: BTreeSet<String>,
     pub last_tick: Option<Clocks>,
 }
 
@@ -82,9 +86,11 @@ impl ChatState {
             open_requests: BTreeMap::new(),
             queue_held: (!queue.is_empty()).then_some(HoldReason::AgentStopped),
             queue,
+            handover: None,
             scope_busy: false,
             tools_left_running: BTreeSet::new(),
             subagents: BTreeSet::new(),
+            subagents_running: BTreeSet::new(),
             last_tick: None,
         }
     }
@@ -93,8 +99,13 @@ impl ChatState {
     pub fn is_working(&self) -> bool {
         self.turn.is_some()
             || !self.open_requests.is_empty()
-            || self.scope_busy
+            || self.has_background_work()
             || matches!(self.phase, Phase::Starting { .. })
+    }
+
+    /// Whether a command or a subagent runs that needs no turn to be open.
+    fn has_background_work(&self) -> bool {
+        self.scope_busy || !self.subagents_running.is_empty()
     }
 
     fn report(&self) -> Report {
@@ -138,7 +149,7 @@ pub enum Phase {
 }
 
 /// What to set in the session before the agent counts as ready. Without a model or an effort, the agent's own choice stands.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StartOptions {
     pub mode: String,
     pub model: Option<String>,
@@ -169,7 +180,7 @@ pub struct OpenRequest {
 
 /// Something that happened to the chat. An event with a process number is dropped when that process is not the
 /// chat's newest one, or when the chat is asleep.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum Event {
     StartAsked(StartOptions),
     SleepAsked,
@@ -193,26 +204,35 @@ pub enum Event {
         process: u32,
         code: Option<i32>,
     },
+    #[serde(skip_deserializing)]
     Update {
         process: u32,
         line: LinePlace,
         changes: Vec<Change>,
     },
+    #[serde(skip_deserializing)]
     RequestReceived {
         process: u32,
         line: LinePlace,
         request: Box<NewRequest>,
     },
     /// The reply to a prompt.
+    #[serde(skip_deserializing)]
     TurnEnded {
         process: u32,
         line: LinePlace,
         end: PromptEnd,
     },
     /// The agent's mark for the end of a turn it started by itself.
+    #[serde(skip_deserializing)]
     LateTurnEnded {
         process: u32,
         line: LinePlace,
+    },
+
+    /// The session is new and knows nothing of what was said before.
+    HandoverReady {
+        text: String,
     },
 
     /// Comes after the prompt is saved as a queued prompt with this ID.
@@ -231,15 +251,26 @@ pub enum Event {
     },
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum CancelTarget {
     /// The open turn, by its ID.
     Turn(String),
-    /// What still runs in the chat's scope with no turn open.
+    /// The commands and subagents that still run with no turn open.
     BackgroundWork,
 }
 
 impl Event {
+    /// The line of the agent that made the event. `None` for one of the helper's own.
+    pub fn line(&self) -> Option<&LinePlace> {
+        match self {
+            Event::Update { line, .. }
+            | Event::RequestReceived { line, .. }
+            | Event::TurnEnded { line, .. }
+            | Event::LateTurnEnded { line, .. } => Some(line),
+            _ => None,
+        }
+    }
+
     /// The agent process the event is about.
     fn process(&self) -> Option<u32> {
         match self {
@@ -254,6 +285,7 @@ impl Event {
             Event::StartAsked(_)
             | Event::SleepAsked
             | Event::Tick
+            | Event::HandoverReady { .. }
             | Event::PromptSubmitted { .. }
             | Event::QueueReleased
             | Event::PromptRemoved { .. }
@@ -279,6 +311,8 @@ pub enum Effect {
     /// Sends the prompt that opened this turn. The write before it saved the text as the turn's first message.
     SendPrompt {
         turn_id: String,
+        /// What goes in front of the prompt.
+        handover: Option<String>,
     },
     SendCancel,
     SendAnswer {

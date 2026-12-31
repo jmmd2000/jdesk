@@ -18,7 +18,7 @@ use crate::browser::{Client, Helper};
 const LONGEST_WAIT: Duration = Duration::from_secs(30);
 
 /// The program of the fake agent. Cargo builds a program for the tests of its own crate only.
-fn fake_agent() -> String {
+pub fn fake_agent() -> String {
     static BUILD: OnceLock<PathBuf> = OnceLock::new();
     let program = BUILD.get_or_init(|| {
         let mut build = Command::new(env!("CARGO"));
@@ -56,6 +56,8 @@ pub fn with_program(folder: &Path, name: &str, body: &str) -> Vec<(&'static str,
 pub struct Desk {
     pub helper: Helper,
     pub client: Client,
+    /// How long something may take to happen.
+    longest_wait: Duration,
 }
 
 impl Desk {
@@ -65,9 +67,18 @@ impl Desk {
 
     pub fn open_with(mut settings: Vec<(&'static str, String)>) -> Desk {
         settings.push(("JDESK_FAKE_AGENT", fake_agent()));
+        Desk::open_as_set(settings, LONGEST_WAIT)
+    }
+
+    /// Opens a helper with these settings and no fake agent.
+    pub fn open_as_set(settings: Vec<(&'static str, String)>, longest_wait: Duration) -> Desk {
         let helper = Helper::start_with(settings);
         let client = helper.connect();
-        Desk { helper, client }
+        Desk {
+            helper,
+            client,
+            longest_wait,
+        }
     }
 
     /// Makes a working folder with this script in it.
@@ -78,17 +89,21 @@ impl Desk {
         folder
     }
 
-    /// Starts a chat in a folder of its own and gives its ID.
+    /// Starts a chat with Claude in a folder of its own and gives its ID.
     pub fn start_chat(&mut self, script: &Value, text: &str) -> String {
+        self.start_chat_with("claude", script, text)
+    }
+
+    pub fn start_chat_with(&mut self, agent: &str, script: &Value, text: &str) -> String {
         let count = fs::read_dir(self.helper.parent.path()).unwrap().count();
         let folder = self.folder(&format!("work-{count}"), script);
-        let params = json!({ "folder": folder, "agent": "claude", "text": text });
+        let params = json!({ "folder": folder, "agent": agent, "text": text });
         let started = self.client.result("chat.start", params);
         started["chat_id"].as_str().unwrap().to_string()
     }
 
     pub fn wait_until(&mut self, is_so: impl Fn(&mut Desk) -> bool) {
-        let deadline = Instant::now() + LONGEST_WAIT;
+        let deadline = Instant::now() + self.longest_wait;
         while !is_so(self) {
             let log = crate::common::log_text(&self.helper.data());
             assert!(Instant::now() < deadline, "it never happened. {log}");
@@ -99,7 +114,7 @@ impl Desk {
     /// The chat's row, once `is_so` holds for it.
     pub fn wait_for_chat(&mut self, id: &str, is_so: impl Fn(&Value) -> bool) -> Value {
         let mut last = Value::Null;
-        let deadline = Instant::now() + LONGEST_WAIT;
+        let deadline = Instant::now() + self.longest_wait;
         while Instant::now() < deadline {
             last = self.chat(id);
             if is_so(&last) {

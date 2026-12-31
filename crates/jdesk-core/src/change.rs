@@ -3,9 +3,10 @@
 //! A `Change` speaks the agent's language: it names a tool call by the agent's own ID and knows no row.
 //! The recorder turns changes into `RecordWrite`s, which name rows.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
+use crate::agent::Account;
 use crate::line::LinePlace;
 use crate::options::{ChosenOptions, SessionOptions, SlashCommand};
 use crate::quota::MeterNews;
@@ -41,6 +42,8 @@ pub enum Change {
     Usage(UsageChange),
     /// The newest figures of the agent's plan.
     Quota(Vec<MeterNews>),
+    /// The account that the agent uses now.
+    Account(Account),
     TurnExtra(Map<String, Value>),
     SegmentExtra(Map<String, Value>),
     /// An update of a kind that is not known here, or one that lacks the field that says what it is about.
@@ -49,6 +52,8 @@ pub enum Change {
         fields: Map<String, Value>,
     },
 
+    /// The text that goes to a new session before its first prompt. The turn that sends it opens next.
+    Handover(String),
     TurnOpened(TurnKind),
     TurnClosed(TurnClose),
     TurnStalled(bool),
@@ -153,6 +158,8 @@ pub struct WholeDiff {
 pub struct SubagentChange {
     /// The subagent's own session. Its messages and tool calls arrive under this ID.
     pub agent_session_id: String,
+    /// The agent's own ID for the call that started the subagent.
+    pub agent_tool_id: Option<String>,
     pub title: Option<String>,
     pub kind: Option<String>,
     pub state: Option<String>,
@@ -218,7 +225,7 @@ pub struct NewRequest {
     pub extra: Map<String, Value>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum Answer {
     /// One of an approval's options.
     Chosen { option_id: String },
@@ -319,6 +326,11 @@ pub enum RecordWrite {
     Quota {
         segment_id: String,
         meters: Vec<MeterNews>,
+    },
+    /// The account of the agent whose segment this is.
+    Account {
+        segment_id: String,
+        account: Account,
     },
     CutShort {
         chat_id: String,

@@ -96,6 +96,7 @@ flowchart TD
 
 - The agent's trait names the files to read, and reads the hooks and servers out of each.
 - In a git repo, the folders above the chat's folder count too, up to the repo's own.
+- When the home folder is a git repo, its own `.claude` and `.codex` folders are left out. They hold the user's settings, which every chat loads.
 - A file that can't be read or understood counts as something to run.
 - The yes is for one folder, one agent and one exact list. A changed command, argument or variable needs a new yes. A change inside a script that a command names does not show.
 - `folder.files` and the search for a repo start `git` with its `core.fsmonitor` setting turned off, because a repo can name a program there.

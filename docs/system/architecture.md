@@ -31,7 +31,9 @@ A fourth crate, `fake-agent`, is a program for the tests. It speaks ACP and does
 | `jdesk-store` | library | The database, content files, traces and backups     | Plain blocking calls. Uses `jdesk-core` for the record types |
 | `jdesk`       | program | Start-up, the agents, the API and the command line  | The only crate with an async runtime                         |
 
-The agents' own adapters are not built. Only a test, which has a fake agent, can start a chat.
+[Agents](agents.md) says how each agent is started and what it does in its own way.
+
+A folder beside the crates, `adapters/`, is a pnpm package that pins the adapters for Claude and Codex. It holds no code.
 
 ## What the helper does at start
 
@@ -109,7 +111,7 @@ Each chat that is awake has one agent process, in a systemd scope of its own. Th
 
 The helper offers an agent no access to files and no terminal in `initialize`, so an agent's commands run in its own scope.
 
-**A busy scope.** The processes in the scope before the first prompt are the agent's own. A process that comes later and is still there with no turn open makes the scope busy, and the chat counts as working. The helper looks once a second and goes by two looks that agree.
+**A busy scope.** The processes in the scope when the agent first tells of a tool call are the agent's own. A process that comes later and is still there with no turn open makes the scope busy, and the chat counts as working. The helper looks once a second and goes by two looks that agree.
 
 ## Chats that are awake
 
@@ -154,13 +156,21 @@ A chat that has been idle for `JDESK_IDLE_MINUTES` goes to sleep too.
 | `record`               | The rows of the record, and the patch that changes one                       |
 | `api`                  | The messages of the API                                                      |
 | `chat`                 | A chat's state and the rules that move it. See [Chat states](chat-states.md) |
-| `agent`                | What differs between agents, and a standard agent                            |
+| `agent`                | What differs between agents, and a standard agent. See [Agents](agents.md)   |
+| `claude`               | Claude's own messages and ways                                               |
+| `codex`                | Codex's own messages and ways                                                |
+| `antigravity`          | Antigravity's own messages and ways                                          |
+| `adapter`              | What the adapters for Claude and Codex have in common                        |
+| `subagents`            | Reads what is said of subagents that have a session of their own             |
 | `options`              | The models, effort levels, modes and commands of a session                   |
 | `attachment`           | The kinds and limits of the files that go with a prompt                      |
 | `artefact`             | The rows and kinds of artefacts                                              |
 | `quota`                | Reads the figures of a plan                                                  |
 | `project`              | The one form of a repo's remote address                                      |
 | `trust`                | Reads the hooks and servers in a settings file                               |
+| `handover`             | The text that tells a new session what was said before it                    |
+| `secrets`              | Hides secrets in text that is about to be sent                               |
+| `replay`               | Runs a trace through the rules again, for a rebuild                          |
 | `translate`            | Reads the standard ACP messages                                              |
 | `line`                 | A line from an agent, its row IDs, and the requests that wait for a reply    |
 | `change`               | What a line or a step changes in the record                                  |

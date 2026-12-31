@@ -4,7 +4,8 @@ use std::collections::BTreeSet;
 use std::time::Duration;
 
 use jdesk_core::api::{ChangesSinceReply, ChatHistoryReply, ChatRowsReply, ChatsListReply};
-use jdesk_core::record::{Agent, Chat, Layout, QueuedPrompt, Row, Segment, Table};
+use jdesk_core::handover::Said;
+use jdesk_core::record::{Agent, Chat, Layout, QueuedPrompt, Role, Row, Segment, Table};
 use jdesk_core::recorder::NextPositions;
 use rusqlite::{Connection, OpenFlags, OptionalExtension};
 use serde_json::Value;
@@ -121,10 +122,12 @@ impl Reader {
     }
 
     /// A page of the chats that are not archived, the latest activity first, starting after `after`.
+    /// Those that work in `hidden_folder`, or in a folder inside it, are left out.
     pub fn chats(
         &mut self,
         after: Option<&ListPlace>,
         limit: u32,
+        hidden_folder: Option<&str>,
     ) -> Result<ChatsListReply, StoreError> {
         let snapshot = self.connection.transaction()?;
         let newest = ListPlace::newest();
@@ -138,8 +141,9 @@ impl Reader {
             &snapshot,
             Table::Chat,
             "WHERE archived_at IS NULL AND (activity_change, id) < (?1, ?2)
+             AND (?4 IS NULL OR substr(folder || '/', 1, length(?4) + 1) != ?4 || '/')
              ORDER BY activity_change DESC, id DESC LIMIT ?3",
-            (after.change, &after.id, limit + 1),
+            (after.change, &after.id, limit + 1, hidden_folder),
         )?
         .into_iter()
         .filter_map(|row| match row {
@@ -321,6 +325,33 @@ impl Reader {
             chat,
             segment,
         }))
+    }
+
+    /// What the user and the agent said last in a chat, oldest first. It stops once the texts have `bytes` bytes.
+    /// What a subagent said is left out.
+    pub fn last_said(&mut self, chat_id: &str, bytes: usize) -> Result<Vec<Said>, StoreError> {
+        let mut statement = self.connection.prepare_cached(
+            "SELECT role = 'user', text FROM message
+             WHERE chat_id = ?1 AND role IN ('user', 'agent') AND subagent_id IS NULL
+             ORDER BY position DESC",
+        )?;
+        let mut found = statement.query([chat_id])?;
+        let mut said = Vec::new();
+        let mut total = 0;
+        while let Some(row) = found.next()? {
+            let is_user: bool = row.get(0)?;
+            let text: String = row.get(1)?;
+            total += text.len();
+            said.push(Said {
+                role: if is_user { Role::User } else { Role::Agent },
+                text,
+            });
+            if total >= bytes {
+                break;
+            }
+        }
+        said.reverse();
+        Ok(said)
     }
 
     /// The segment with a session of the agent that was written last, with its chat. `None` before the first one.
@@ -604,7 +635,7 @@ mod tests {
             queued_prompt("one-waiting", "one", 1),
         ]);
 
-        let page = reader.chats(None, 10).unwrap();
+        let page = reader.chats(None, 10, None).unwrap();
 
         assert_eq!(
             ids(&page.rows),
@@ -731,6 +762,26 @@ mod tests {
         proptest::collection::vec((any::<bool>(), 0i64..3), 0..30)
     }
 
+    #[test]
+    fn the_list_leaves_out_the_chats_of_a_hidden_folder_and_no_others() {
+        let parent = tempfile::tempdir().unwrap();
+        let folder = folder(&parent);
+        let mut database = Database::open(&folder).unwrap();
+        for (id, path) in [
+            ("in", "/work/scratch"),
+            ("inside", "/work/scratch/a"),
+            ("beside", "/work/scratch-2"),
+            ("above", "/work"),
+        ] {
+            let fields = json!({ "folder": path });
+            let rows = [chat(id, 1), patch(Table::Chat, id, fields)];
+            database.write(&rows).unwrap();
+        }
+        let mut reader = Reader::open(&folder).unwrap();
+        let page = reader.chats(None, 10, Some("/work/scratch")).unwrap();
+        assert_eq!(ids(&page.rows), ["above", "beside"]);
+    }
+
     proptest! {
         #![proptest_config(ProptestConfig::with_cases(48))]
 
@@ -797,7 +848,7 @@ mod tests {
             let mut walked = Vec::new();
             let mut after = None;
             loop {
-                let page = reader.chats(after.as_ref(), limit).unwrap();
+                let page = reader.chats(after.as_ref(), limit, None).unwrap();
                 walked.extend(page.rows.into_iter().filter_map(|row| match row {
                     Row::Chat(chat) => Some(chat.id),
                     _ => None,

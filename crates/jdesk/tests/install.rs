@@ -110,6 +110,7 @@ impl Computer {
         // Both were held until now, so they differ.
         drop(free);
         computer.build_interface("first build");
+        computer.build_adapters("1.0.0");
         for (name, body) in [
             ("systemctl", SYSTEMCTL),
             ("loginctl", LOGINCTL),
@@ -140,9 +141,30 @@ impl Computer {
         fs::write(self.path("build/_app/start.js"), "start()").unwrap();
     }
 
+    /// Stands in for `pnpm build:adapters`.
+    fn build_adapters(&self, version: &str) {
+        let package = self
+            .path("adapters/node_modules")
+            .join("@agentclientprotocol/claude-agent-acp");
+        fs::create_dir_all(package.join("dist")).unwrap();
+        fs::write(package.join("dist/index.js"), "").unwrap();
+        let manifest = json!({ "version": version }).to_string();
+        fs::write(package.join("package.json"), manifest).unwrap();
+    }
+
+    /// The version of the Claude adapter in one of the installed folders.
+    fn adapter_version(&self, folder: &str) -> Value {
+        let package = "node_modules/@agentclientprotocol/claude-agent-acp/package.json";
+        let text = self.text(&format!("home/.local/lib/jdesk/{folder}/{package}"));
+        let manifest: Value = serde_json::from_str(&text).unwrap();
+        manifest["version"].clone()
+    }
+
     fn try_install(&self, arguments: &[&str]) -> Output {
         let interface = self.path("build");
+        let adapters = self.path("adapters");
         let mut all = vec!["install", "--interface", interface.to_str().unwrap()];
+        all.extend(["--adapters", adapters.to_str().unwrap()]);
         all.extend(arguments);
         self.jdesk(&all)
     }
@@ -246,6 +268,8 @@ fn a_first_install_sets_up_both_sides_and_uninstall_reverses_it() {
     assert!(!computer.path(PREVIOUS_INTERFACE).exists());
     let log = computer.text(&format!("{DATA}/logs/helper.log"));
     assert!(!log.contains("no built interface"), "the log: {log}");
+    let found = "found @agentclientprotocol/claude-agent-acp 1.0.0";
+    assert!(log.contains(found), "the log: {log}");
     let settings = computer.text("home/.config/jdesk/service.env");
     let backup_folder = computer.path("drive_d/jdesk backup");
     assert_eq!(
@@ -319,6 +343,7 @@ fn a_second_install_keeps_the_previous_copy_and_what_the_first_one_recorded() {
     old_program.extend(b"old");
     write_program(&computer.path(PROGRAM), &old_program);
     computer.build_interface("second build");
+    computer.build_adapters("1.1.0");
     fs::remove_file(computer.path("build/_app/start.js")).unwrap();
 
     computer.install();
@@ -332,6 +357,8 @@ fn a_second_install_keeps_the_previous_copy_and_what_the_first_one_recorded() {
         computer.text(&format!("{PREVIOUS_INTERFACE}/index.html")),
         "first build"
     );
+    assert_eq!(computer.adapter_version("adapters"), "1.1.0");
+    assert_eq!(computer.adapter_version("adapters.previous"), "1.0.0");
 
     assert!(fs::read(computer.path(PREVIOUS)).unwrap() == old_program);
     assert!(fs::read(computer.path(PROGRAM)).unwrap() != old_program);
@@ -357,11 +384,12 @@ fn a_failed_start_prints_the_way_back_and_a_retry_keeps_it() {
         let output = computer.try_install(&["--wait", "1"]);
         assert!(!output.status.success());
         let way_back = format!(
-            "mv '{}' '{}' && rm -r '{interface}' && mv '{}' '{interface}' && systemctl --user restart jdesk.service",
+            "mv '{}' '{}' && rm -r '{interface}' && mv '{}' '{interface}' && rm -r '{adapters}' && mv '{adapters}.previous' '{adapters}' && systemctl --user restart jdesk.service",
             computer.path(PREVIOUS).display(),
             computer.path(PROGRAM).display(),
             computer.path(PREVIOUS_INTERFACE).display(),
-            interface = computer.path(INTERFACE).display()
+            interface = computer.path(INTERFACE).display(),
+            adapters = computer.path("home/.local/lib/jdesk/adapters").display()
         );
         assert!(error_text(&output).contains(&way_back));
         // Stands in for a broken build, which a retry must not keep as the way back.

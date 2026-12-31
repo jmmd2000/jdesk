@@ -41,6 +41,7 @@ The interface talks only to the helper. The helper uses the two libraries, and t
 - [Interface](interface.md): the folders, the connection, the rows, the thread, chats from outside, the archive, search, the set-up check, messages, approvals and questions, the Desk, the panels, usage, changes, artefacts, how HTML artefacts are kept apart and the content policy.
 - [Data model](data-model.md): the tables, how rows are written and read, and the migrations.
 - [Chat states](chat-states.md): the phases of a chat, its rules, and the way from an agent's line to a row.
+- [Agents](agents.md): what the standard agent covers, what Claude adds, and the pinned adapters.
 - [API](api.md): the routes, and every message on the WebSocket.
 - [Auth and security](auth-and-security.md): sign-in, the cookie, the header checks and the content policy.
 - [Artefacts](artefacts.md): the files agents make to be looked at, their versions, and the port that shows a page.
@@ -60,6 +61,7 @@ A part of the build adds a page when it builds the thing the page describes.
 | `crates/fake-agent`  | An agent for the tests, which does what a script file says                          |
 | `crates/jdesk-core`  | The chat logic, and the types of the record and the API. No files, network or clock |
 | `crates/jdesk-store` | The database, content files, traces and backups                                     |
+| `adapters`           | The pinned versions of the agents' adapters                                         |
 | `ui`                 | The interface                                                                       |
 | `scripts`            | Scripts the hooks and the type check run                                            |
 | `packaging`          | The systemd unit and the Windows scripts                                            |

@@ -38,11 +38,13 @@ stateDiagram-v2
 
 A turn is open exactly in `Running` and `Stopping`.
 
-A chat is **working** when it is starting, has a turn or an open request, or has a busy scope. A working chat can't be put to sleep.
+A chat is **working** when it is starting, has a turn or an open request, has a busy scope, or has a subagent at work. A working chat can't be put to sleep.
 
 A step that changes what others need to know ends with a report. `chat.state` holds the part the interface reads: `idle`, `working`, `stopping`, `approval` or `question`. A chat that is asleep is `idle` too, because the next prompt wakes it.
 
-The scope is the group of processes that the chat's agent started. It is busy while it holds a process that is neither the agent nor one of its MCP servers, such as a command left running in the background.
+The scope is the group of processes that the chat's agent started. It is busy while it holds a process that is neither the agent nor one of its MCP servers, such as a command left running in the background. The processes that are there when the agent first tells of a tool call count as its own, because a server may still be starting when the first turn begins.
+
+A subagent can outlive its turn too, and it is no process of its own. The chat works until the agent says that it is done, or until a cancel.
 
 ## Starting and stopping
 
@@ -50,6 +52,8 @@ The scope is the group of processes that the chat's agent started. It is busy wh
 - The agent is ready once its session is open and has the chat's mode, model and effort. Then the first waiting prompt goes out. An agent that refuses the mode has failed to start, so no prompt goes out in another one.
 - A start that fails, or takes 60 seconds from the first tick after the process was started, leaves its reason on the chat. The next start clears it.
 - Sleep is taken only while the chat is idle and not working.
+
+**A session that is gone.** An agent may no longer have the session of a chat that wakes. The chat then goes on in a new segment with a new session. The first prompt there goes out after a text with what was said last: the user's and the agent's messages up to 32 KB in all and 8 KB each, with secrets hidden. The text has a message of its own in the thread, with the role `handover`. `segment.handover_pending` is true until it has gone out. An agent that crashes as it wakes keeps its session, because it has to answer once more after the error.
 
 **Clean-up** follows every way to `Asleep`. Each row of the chat still marked as running is marked as cut short, and each open request as cancelled. The scope is ended, by the number of the process it belongs to. Waiting prompts are held.
 
@@ -108,7 +112,7 @@ A late turn of an agent that sends no end mark has nothing to report its end. Af
 
 A cancel names what it is for: a turn by its ID, or the work left in the background. It is refused when that no longer runs, because the chat may have moved on to a waiting prompt.
 
-A cancel of background work is taken only when no turn is open and the scope is busy. It ends the scope, and with it the background command and the agent.
+A cancel of background work is taken only when no turn is open and a command or a subagent still runs. It ends the scope, and with it all that runs there and the agent.
 
 ## Time
 
@@ -140,4 +144,4 @@ flowchart LR
 
 News that has no turn and no row is kept in the segment's `extra`, under `updates`. The newest of each kind stays, as a list of one, because a write merges objects and replaces lists.
 
-Each agent is an implementation of the `Agent` trait. `StandardAgent` uses nothing beyond standard ACP.
+Each agent is an implementation of the `Agent` trait. [Agents](agents.md) says what each one does.

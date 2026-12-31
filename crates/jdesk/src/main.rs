@@ -61,6 +61,11 @@ enum Command {
     Open,
     /// Prints the running helper's sizes, free space, last backup and last check
     Status,
+    /// Makes a chat's rows again from its trace. It needs a running helper, and copies the database first
+    Rebuild {
+        /// The chat's ID
+        chat: String,
+    },
     /// Starts the helper and keeps this WSL session open. The Windows start task runs it
     Hold,
     /// Installs this program as the daily copy. Use `make install`
@@ -71,6 +76,9 @@ enum Command {
         /// The folder of the built interface
         #[arg(long)]
         interface: PathBuf,
+        /// The folder of the adapters, whose `node_modules` has no links that lead out of it
+        #[arg(long)]
+        adapters: PathBuf,
         /// How many seconds the helper may take to answer
         #[arg(long, default_value_t = 60)]
         wait: u64,
@@ -85,12 +93,20 @@ fn main() -> ExitCode {
         Command::Serve => serve(),
         Command::Open => open(),
         Command::Status => status(),
+        Command::Rebuild { chat } => rebuild(chat),
         Command::Hold => hold::hold(),
         Command::Install {
             backup,
             interface,
+            adapters,
             wait,
-        } => install::install(backup.as_deref(), &interface, Duration::from_secs(wait)),
+        } => {
+            let built = install::Built {
+                interface,
+                adapters,
+            };
+            install::install(backup.as_deref(), &built, Duration::from_secs(wait))
+        }
         Command::Uninstall => install::uninstall(),
     };
     match result {
@@ -118,6 +134,13 @@ fn open() -> Result<(), HelperError> {
     let config = Config::read(|name| std::env::var(name).ok())?;
     let address: String = control::ask(&config.data, &control::Request::Open)?;
     println!("{address}");
+    Ok(())
+}
+
+fn rebuild(chat: String) -> Result<(), HelperError> {
+    let config = Config::read(|name| std::env::var(name).ok())?;
+    control::ask::<()>(&config.data, &control::Request::Rebuild(chat))?;
+    println!("Rebuilt the chat from its trace");
     Ok(())
 }
 

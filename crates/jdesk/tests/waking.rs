@@ -65,6 +65,18 @@ fn an_idle_chat_sleeps_and_the_next_prompt_wakes_it_in_the_same_session() {
     desk.close();
 }
 
+/// An agent may start a server of its own when the first turn is already under way.
+#[test]
+fn a_chat_sleeps_with_a_server_that_was_slow_to_start() {
+    let mut desk = sleepy_desk();
+    let script =
+        json!({ "prompts": { "First": [{ "leave_running": 600 }, says("One."), ends()] } });
+    desk.start_chat(&script, "First");
+    wait_for_sleep(&mut desk);
+    assert_eq!(desk.processes(), Vec::<String>::new());
+    desk.close();
+}
+
 #[test]
 fn a_chat_whose_session_is_gone_goes_on_in_a_new_segment() {
     let mut desk = sleepy_desk();
@@ -75,12 +87,17 @@ fn a_chat_whose_session_is_gone_goes_on_in_a_new_segment() {
     desk.client.result("chat.prompt", params);
     desk.wait_for_state(&id, "idle");
 
-    assert_eq!(desk.messages(&id)[3], "agent: Two.");
+    let messages = desk.messages(&id);
+    assert_eq!(messages[..2], ["user: First", "agent: One."]);
+    assert!(messages[2].starts_with("handover: "));
+    assert!(messages[2].contains("User:\nFirst\n\nAgent:\nOne."));
+    assert_eq!(messages[3..], ["user: Second", "agent: Two."]);
+    assert!(desk.trace_has(&id, "to_agent", "User:\\nFirst"));
     let segments = desk.rows(&id, "segment");
     let field =
         |name: &str| -> Vec<Value> { segments.iter().map(|row| row[name].clone()).collect() };
     assert_eq!(field("position"), [1, 2]);
-    assert_eq!(field("handover_pending"), [false, true]);
+    assert_eq!(field("handover_pending"), [false, false]);
     assert!(segments[0]["ended_at"].is_number() && segments[1]["ended_at"].is_null());
     assert_ne!(segments[0]["session_id"], segments[1]["session_id"]);
     let turns = desk.rows(&id, "turn");
@@ -348,7 +365,7 @@ fn the_agents_list_has_what_each_agent_offered_last() {
         .collect();
     assert_eq!(kinds, ["claude", "codex", "antigravity"]);
     let nothing_yet = json!({
-        "agent": "claude", "is_available": true, "commands": [], "model": null, "effort": null, "mode": "default",
+        "agent": "claude", "is_available": true, "plan": null, "commands": [], "model": null, "effort": null, "mode": "default",
         "options": { "models": [], "efforts": [], "modes": [] },
     });
     assert_eq!(before["agents"][0], nothing_yet);

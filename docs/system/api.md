@@ -99,7 +99,7 @@ A method with nothing to tell replies with `{}`. What it did comes in `changed`.
 
 ### Agents and their options
 
-`agents.list` gives all three agents. `is_available` is false for one that can't be started on this PC. `options` and `commands` are what the agent offered in its last session, and are empty before the first one. `model` and `effort` are those of that session. `mode` is the one in which the agent asks before it acts.
+`agents.list` gives all three agents. `is_available` is false for one that can't be started on this PC. `plan` is the name of the plan its account is on, such as `Claude Pro`, and null until the agent has told of it. `options` and `commands` are what the agent offered in its last session, and are empty before the first one. `model` and `effort` are those of that session. `mode` is the one in which the agent asks before it acts.
 
 Each agent names its options in its own way. The helper knows an option by its ACP category, so a client always reads `models`, `efforts` and `modes`.
 

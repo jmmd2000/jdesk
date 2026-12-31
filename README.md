@@ -2,7 +2,7 @@
 
 jdesk is a desktop app for chatting with Claude Code, Codex and Antigravity from one window. Each agent runs through the Agent Client Protocol (ACP), signed in with its own subscription. It is built for one person on Windows with WSL.
 
-The build has just started. The helper starts with Windows, looks after its own database, serves an API and can run a chat over ACP. The adapters for the three agents are not built, so only a test can start a chat. The interface also has screens for what the helper does not offer yet.
+The build is under way. The helper starts with Windows, looks after its own database, serves an API and runs chats with Claude Code. Codex and Antigravity can be started too, and are not tested against the real programs yet.
 
 ## Features
 
@@ -72,6 +72,7 @@ Run these from the repo root. `make <name>` runs the same command. `make install
 | `pnpm build`            | Builds the helper and the interface                                      |
 | `pnpm dev`              | Starts the interface's development server                                |
 | `pnpm fake-helper`      | Starts a stand-in for the helper with made-up chats                      |
+| `pnpm build:adapters`   | Copies the pinned adapters for the installer                             |
 | `pnpm lint`             | Runs Clippy and ESLint                                                   |
 | `pnpm format`           | Formats every file with rustfmt and Prettier, and applies ESLint's fixes |
 | `pnpm format:check`     | Checks the formatting and runs ESLint, and changes nothing               |
@@ -81,6 +82,7 @@ Run these from the repo root. `make <name>` runs the same command. `make install
 | `pnpm test:integration` | Runs the tests that start the helper as a process                        |
 | `pnpm test:e2e`         | Runs the smoke test of the interface in a browser                        |
 | `pnpm test`             | Runs every test tier                                                     |
+| `pnpm test:claude`      | Runs the tests against the real Claude, which use its plan               |
 | `pnpm deadcode`         | Lists unused files, exports and packages in the interface                |
 
 ## Deployment

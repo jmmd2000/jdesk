@@ -10,7 +10,7 @@ mod windows;
 mod wsl_config;
 
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -33,24 +33,33 @@ const BACKUP_SETTING: &str = "JDESK_BACKUP";
 const SESSION_LIMIT: Duration = Duration::from_secs(30);
 const LOOK_EVERY: Duration = Duration::from_millis(200);
 
-/// Installs the program that is running now, with the built interface in `interface`. `backup` is a folder on a Windows drive,
-/// and `start_limit` is how long the helper may take to answer.
+/// The folders that go with the program.
+pub struct Built {
+    pub interface: PathBuf,
+    pub adapters: PathBuf,
+}
+
+/// Installs the program that is running now with what was built for it. `backup` is a folder on a Windows drive, and
+/// `start_limit` is how long the helper may take to answer.
 pub fn install(
     backup: Option<&str>,
-    interface: &Path,
+    built: &Built,
     start_limit: Duration,
 ) -> Result<(), HelperError> {
     let places = Places::read(|name| std::env::var(name).ok())?;
     let distribution = std::env::var("WSL_DISTRO_NAME")
         .map_err(|_| HelperError::Config(ConfigError::Missing("WSL_DISTRO_NAME")))?;
     let backup = backup.map(BackupFolder::check).transpose()?;
-    if !interface.join(PAGE).exists() {
-        return Err(HelperError::NoInterface(interface.to_path_buf()));
+    if !built.interface.join(PAGE).exists() {
+        return Err(HelperError::NoInterface(built.interface.clone()));
+    }
+    if !built.adapters.join("node_modules").exists() {
+        return Err(HelperError::NoAdapters(built.adapters.clone()));
     }
     refuse_while_chats_work(&places.data)?;
     let mut record = Record::load(&places.record)?.unwrap_or_default();
 
-    place_program_and_interface(interface, &places, &mut record)?;
+    place_program(built, &places, &mut record)?;
     files::write(&places.unit, UNIT)?;
     command::run("systemctl", &["--user", "daemon-reload"])?;
     println!("Placed {}", places.program.display());
@@ -91,20 +100,37 @@ fn refuse_while_chats_work(data: &Path) -> Result<(), HelperError> {
     Ok(())
 }
 
-/// Puts the new program and interface in, and keeps the old ones beside them if they worked. A running helper keeps its old program
-/// until it restarts. The two go together, because an interface speaks to its own version of the helper.
-fn place_program_and_interface(
-    interface: &Path,
-    places: &Places,
-    record: &mut Record,
-) -> Result<(), HelperError> {
+/// A folder that goes with the program, and where the one it replaces is kept.
+struct FolderPlace<'a> {
+    from: &'a Path,
+    to: &'a Path,
+    previous: &'a Path,
+}
+
+/// Puts the new program and its folders in, and keeps the old ones beside them if they worked. A running helper keeps its old program
+/// until it restarts. They go together, because the interface and the adapters are those the program was built with.
+fn place_program(built: &Built, places: &Places, record: &mut Record) -> Result<(), HelperError> {
     let source = std::env::current_exe().map_err(HelperError::Runtime)?;
     let new_program = places.program.with_extension("new");
     files::make_folder_of(&new_program)?;
     fs::copy(&source, &new_program).map_err(HelperError::io("copy to", &new_program))?;
-    let new_interface = places.interface.with_extension("new");
-    files::remove_folder_if_present(&new_interface)?;
-    files::copy_folder(interface, &new_interface)?;
+    let folders = [
+        FolderPlace {
+            from: &built.interface,
+            to: &places.interface,
+            previous: &places.previous_interface,
+        },
+        FolderPlace {
+            from: &built.adapters,
+            to: &places.adapters,
+            previous: &places.previous_adapters,
+        },
+    ];
+    for folder in &folders {
+        let new = folder.to.with_extension("new");
+        files::remove_folder_if_present(&new)?;
+        files::copy_folder(folder.from, &new)?;
+    }
 
     // The way back leads only to a program that has worked. After a failed start, the ones in place are dropped,
     // and any previous ones stay.
@@ -112,13 +138,19 @@ fn place_program_and_interface(
     record.last_start_worked = false;
     record.save(&places.record)?;
     if old_ones_worked {
-        files::remove_folder_if_present(&places.previous_interface)?;
         files::rename_if_present(&places.program, &places.previous_program)?;
-        files::rename_if_present(&places.interface, &places.previous_interface)?;
+        for folder in &folders {
+            files::remove_folder_if_present(folder.previous)?;
+            files::rename_if_present(folder.to, folder.previous)?;
+        }
     }
-    files::remove_folder_if_present(&places.interface)?;
     fs::rename(&new_program, &places.program).map_err(HelperError::io("rename", &new_program))?;
-    fs::rename(&new_interface, &places.interface).map_err(HelperError::io("rename", &new_interface))
+    for folder in &folders {
+        let new = folder.to.with_extension("new");
+        files::remove_folder_if_present(folder.to)?;
+        fs::rename(&new, folder.to).map_err(HelperError::io("rename", &new))?;
+    }
+    Ok(())
 }
 
 /// Linger lets the user's services run when no terminal is open.
@@ -245,13 +277,15 @@ fn way_back(places: &Places) -> String {
         places.previous_program.display(),
         places.program.display()
     )];
-    if places.previous_interface.exists() {
-        let interface = places.interface.display();
-        steps.push(format!("rm -r '{interface}'"));
-        steps.push(format!(
-            "mv '{}' '{interface}'",
-            places.previous_interface.display()
-        ));
+    for (folder, previous) in [
+        (&places.interface, &places.previous_interface),
+        (&places.adapters, &places.previous_adapters),
+    ] {
+        if previous.exists() {
+            let folder = folder.display();
+            steps.push(format!("rm -r '{folder}'"));
+            steps.push(format!("mv '{}' '{folder}'", previous.display()));
+        }
     }
     steps.push(format!("systemctl --user restart {SERVICE}"));
     format!(

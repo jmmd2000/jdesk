@@ -159,6 +159,7 @@ export const commands: Record<Agent, SlashCommand[]> = {
 export const agentChoices: AgentChoice[] = (["claude", "codex", "antigravity"] as const).map(agent => ({
   agent,
   is_available: true,
+  plan: null,
   options: sessionOptions(agent),
   commands: commands[agent],
   ...firstChoices(agent),

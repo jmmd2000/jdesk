@@ -13,6 +13,7 @@
     "dev": "pnpm --filter jdesk-ui dev",
     "fake-helper": "pnpm --filter jdesk-ui fake-helper",
     "test-helper": "pnpm --filter jdesk-ui test-helper",
+    "build:adapters": "rm -rf build/adapters && pnpm --filter jdesk-adapters --config.node-linker=hoisted deploy --prod --legacy build/adapters && pnpm install --frozen-lockfile",
     "lint": "pnpm lint:rust && eslint .",
     "lint:rust": "cargo clippy --workspace --all-targets --locked -- -D warnings",
     "format": "cargo fmt --all && prettier --write . && eslint . --fix",
@@ -24,6 +25,7 @@
     "test:integration": "cargo test --workspace --locked --test '*'",
     "test:e2e": "pnpm --filter jdesk-ui test:e2e",
     "test": "pnpm test:unit && pnpm test:integration && pnpm test:e2e",
+    "test:claude": "cargo test --locked --package jdesk --test real_claude -- --ignored --test-threads=1",
     "deadcode": "knip"
   },
   "devDependencies": {

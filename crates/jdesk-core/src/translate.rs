@@ -45,7 +45,10 @@ pub fn translate_standard(line: &RawLine, sent: &SentRequests) -> Translated {
 
 fn read_reply(method: Option<&str>, mut message: Fields) -> Translated {
     match method {
-        Some("session/prompt") => Translated::PromptEnded(read_prompt_end(message)),
+        Some("session/prompt") => Translated::PromptEnded {
+            changes: Vec::new(),
+            end: read_prompt_end(message),
+        },
         Some(
             "session/new"
             | "session/resume"
@@ -349,6 +352,7 @@ fn read_subagent(mut fields: Fields) -> Change {
     let mut state = take_object(&mut fields, "state");
     let change = SubagentChange {
         agent_session_id: take_text(&mut fields, "sessionId").unwrap_or_default(),
+        agent_tool_id: None,
         title: take_text(&mut fields, "title"),
         kind: take_text(&mut fields, "description"),
         state: take_text(&mut state, "state"),
@@ -740,6 +744,7 @@ mod tests {
         }));
         let expected = SubagentChange {
             agent_session_id: "child".to_string(),
+            agent_tool_id: None,
             title: Some("Count the items".to_string()),
             kind: Some("Explore".to_string()),
             state: Some("idle".to_string()),
@@ -897,12 +902,15 @@ mod tests {
         );
         assert_eq!(
             ended,
-            Translated::PromptEnded(PromptEnd {
-                stop_reason: Some("end_turn".to_string()),
-                error: None,
-                tokens: Some(json!({ "totalTokens": 40 })),
-                extra: fields(json!({ "_meta": { "a": 1 } })),
-            })
+            Translated::PromptEnded {
+                changes: Vec::new(),
+                end: PromptEnd {
+                    stop_reason: Some("end_turn".to_string()),
+                    error: None,
+                    tokens: Some(json!({ "totalTokens": 40 })),
+                    extra: fields(json!({ "_meta": { "a": 1 } })),
+                },
+            }
         );
 
         for (error, text) in [
@@ -913,7 +921,7 @@ mod tests {
             ),
         ] {
             let failed = reply("session/prompt", json!({ "error": error }));
-            let Translated::PromptEnded(end) = failed else {
+            let Translated::PromptEnded { end, .. } = failed else {
                 panic!("not an end: {failed:?}");
             };
             assert_eq!(end.stop_reason, None);

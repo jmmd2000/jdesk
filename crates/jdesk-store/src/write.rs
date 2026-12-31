@@ -350,7 +350,7 @@ mod tests {
         }
 
         assert_eq!(reader.change().unwrap(), 0);
-        assert!(reader.chats(None, 10).unwrap().rows.is_empty());
+        assert!(reader.chats(None, 10, None).unwrap().rows.is_empty());
     }
 
     #[test]

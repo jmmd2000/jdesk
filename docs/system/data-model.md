@@ -41,7 +41,7 @@ A message, tool call, approval, question or subagent also names its chat, so a p
 
 In `segment`, `position` counts within the chat. In `turn` it counts within the segment.
 
-`content`, `backup_file`, `folder_trust`, `quota` and `meta` have none of these, and no client gets their rows. `layout` has an ID and a change number only.
+`content`, `backup_file`, `folder_trust`, `quota`, `account` and `meta` have none of these, and no client gets their rows. `layout` has an ID and a change number only.
 
 Times are UTC milliseconds. A yes or no is stored as 1 or 0. Lists and objects are stored as JSON text.
 
@@ -75,6 +75,7 @@ A chat, a segment, a project, an artefact and a version get a random UUID.
 | `artefact`         | File that an agent made to be looked at. See [Artefacts](artefacts.md)                                                         |
 | `artefact_version` | Content that such a file has had                                                                                               |
 | `layout`           | Layout of the interface's panels. There is one                                                                                 |
+| `account`          | Agent, with the name of the plan its account is on                                                                             |
 | `quota`            | Meter of an agent's plan, with its newest figure                                                                               |
 | `folder_trust`     | Folder and agent, with a hash of what the user allowed it to run                                                               |
 | `content`          | Content file, with its size, when it was first seen and when a client last uploaded it                                         |
@@ -158,6 +159,8 @@ Each line is a JSON object:
 | `adapter`   | The agent's adapter and its version                                                                       |
 | `line`      | The line itself                                                                                           |
 
+A `helper` line holds the event, the state that a rebuild can't work out by itself, and the agent's last line that the chat had taken in before it. An event that a line of the agent made has the time of that line, in its rows too.
+
 A last line that a crash cut off is left out by the reader, and removed when the trace is next opened. A line that a crash left in both files is read once.
 
 Lines are not saved to disk one by one, and the rows made from them are. A power cut can therefore take the last lines of a trace and leave their rows. When the trace is next opened, numbering starts after the highest number in any row's ID, so no ID is made twice.
@@ -210,3 +213,4 @@ A page is cut at a position or at a change number, never between two rows that s
 | `0014_diffs.sql`              | Clears `tool_call.diffs`, which have a new shape                                        |
 | `0015_artefact.sql`           | `artefact` and `artefact_version`                                                       |
 | `0016_order.sql`              | `chat.activity_change`                                                                  |
+| `0017_account.sql`            | `account`                                                                               |

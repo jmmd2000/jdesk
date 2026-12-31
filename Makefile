@@ -20,7 +20,8 @@ test\:e2e:
 install: override export BACKUP := $(value BACKUP)
 install:
 	pnpm build
-	cargo run --release --locked -p jdesk -- install --interface ui/build $${BACKUP:+--backup "$$BACKUP"}
+	pnpm build:adapters
+	cargo run --release --locked -p jdesk -- install --interface ui/build --adapters build/adapters $${BACKUP:+--backup "$$BACKUP"}
 
 uninstall:
 	cargo run --release --locked -p jdesk -- uninstall

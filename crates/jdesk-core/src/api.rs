@@ -495,6 +495,9 @@ pub struct AgentChoice {
     pub agent: Agent,
     /// False when the agent can't be started on this PC.
     pub is_available: bool,
+    /// The name of the plan that the agent's account is on, such as `Claude Pro`. Null until the agent has told of it,
+    /// and for an agent that never does.
+    pub plan: Option<String>,
     pub options: SessionOptions,
     pub commands: Vec<SlashCommand>,
     /// The model of its last session, to offer for a new chat. Null before the first one, like `effort`.

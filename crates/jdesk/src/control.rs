@@ -21,6 +21,8 @@ pub enum Request {
     Status,
     /// Answered with a one-time start address.
     Open,
+    /// Makes the rows of the chat with this ID again from its trace. Answered with nothing.
+    Rebuild(String),
     /// Writes made-up rows and is answered with the change number. Only a test instance accepts it.
     Write(Vec<Patch>),
 }

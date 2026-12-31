@@ -1,5 +1,6 @@
-//! The figures of the Usage panel: each plan's meters, and what one chat has used.
+//! Each agent's account and its plan's meters, and what one chat has used.
 
+use jdesk_core::agent::Account;
 use jdesk_core::api::{AgentTokens, ChatUsage};
 use jdesk_core::quota::{MeterNews, QuotaMeter};
 use jdesk_core::record::Agent;
@@ -50,6 +51,21 @@ impl Database {
         transaction.commit()?;
         Ok(())
     }
+
+    /// Takes the account that an agent told of in one of a chat's segments.
+    pub(crate) fn save_account(
+        &self,
+        segment_id: &str,
+        account: &Account,
+        at: i64,
+    ) -> Result<(), StoreError> {
+        self.connection.execute(
+            "INSERT OR REPLACE INTO account (agent, plan, seen_at)
+             SELECT agent, ?2, ?3 FROM segment WHERE id = ?1",
+            (segment_id, &account.plan, at),
+        )?;
+        Ok(())
+    }
 }
 
 impl Reader {
@@ -64,6 +80,16 @@ impl Reader {
             .query_map([], read_meter)?
             .collect::<Result<Vec<QuotaMeter>, rusqlite::Error>>()?;
         Ok(meters)
+    }
+
+    /// The name of the plan that the agent's account is on. `None` until the agent has told of one.
+    pub fn plan(&self, agent: Agent) -> Result<Option<String>, StoreError> {
+        let plan: Option<Option<String>> = self
+            .connection
+            .prepare_cached("SELECT plan FROM account WHERE agent = ?1")?
+            .query_row([agent.name()], |row| row.get(0))
+            .optional()?;
+        Ok(plan.flatten())
     }
 
     /// What a chat has used. `None` when there is no such chat.

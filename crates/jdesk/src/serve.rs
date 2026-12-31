@@ -78,6 +78,18 @@ pub async fn serve(config: Config) -> Result<(), HelperError> {
         });
     }
 
+    let agents = Agents {
+        adapters: config.adapters,
+        fake: config.fake_agent,
+    };
+    let adapters = agents.installed_adapters();
+    for adapter in &adapters {
+        match &adapter.version {
+            Some(version) => log.info(&format!("found {} {version}", adapter.package)),
+            None => log.warn(&format!("{} is not installed", adapter.package)),
+        }
+    }
+
     let backup_folder = config
         .backup
         .clone()
@@ -127,9 +139,7 @@ pub async fn serve(config: Config) -> Result<(), HelperError> {
         contents: contents.clone(),
         environment: login_environment,
         session_file: hold::session_file(Path::new(&runtime_folder)),
-        agents: Agents {
-            fake: config.fake_agent,
-        },
+        agents,
         scopes: Scopes::new(config.instance, &config.data),
         live_limit: config.live_limit,
         idle: config.idle,
@@ -143,6 +153,7 @@ pub async fn serve(config: Config) -> Result<(), HelperError> {
         readers,
         writer: writer.clone(),
         contents: contents.clone(),
+        hidden_folder: config.hidden_folder,
         chats: chats.clone(),
         sign_in,
         pages: pages.clone(),
@@ -155,6 +166,7 @@ pub async fn serve(config: Config) -> Result<(), HelperError> {
         folder: folder.clone(),
         backup_folder,
         programs,
+        adapters,
     });
     let control_task = tokio::spawn(control.serve(control_listener));
     let mut api_task = tokio::spawn(api::serve(api_listener, api));

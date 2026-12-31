@@ -35,6 +35,14 @@ pub enum Source {
 }
 
 impl Environment {
+    #[cfg(test)]
+    pub fn with_path(folder: &Path) -> Environment {
+        let path = ("PATH".to_string(), folder.display().to_string());
+        Environment {
+            variables: HashMap::from([path]),
+        }
+    }
+
     /// The full path of a program, found the way a shell finds it on `PATH`.
     pub fn find_program(&self, name: &str) -> Option<PathBuf> {
         let path = self.variables.get("PATH")?;
@@ -44,6 +52,10 @@ impl Environment {
             .find(|candidate| is_program(candidate))
     }
 
+    pub fn home(&self) -> Option<PathBuf> {
+        self.variables.get("HOME").map(PathBuf::from)
+    }
+
     /// The path with a leading `~` replaced by the home folder.
     pub fn expand_home(&self, path: &str) -> PathBuf {
         let rest = match path.strip_prefix('~') {
@@ -51,8 +63,8 @@ impl Environment {
             Some(rest) if rest.starts_with('/') => rest.trim_start_matches('/'),
             _ => return PathBuf::from(path),
         };
-        match self.variables.get("HOME") {
-            Some(home) => Path::new(home).join(rest),
+        match self.home() {
+            Some(home) => home.join(rest),
             None => PathBuf::from(path),
         }
     }

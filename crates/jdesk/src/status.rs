@@ -5,7 +5,7 @@ use std::path::Path;
 use jdesk_store::{DataFolder, MetaKey, Reader, StoreError, TableSize, folder_bytes, free_bytes};
 use serde::{Deserialize, Serialize};
 
-use crate::chats::AwakeChat;
+use crate::chats::{AwakeChat, InstalledAdapter};
 
 const LOW_SPACE_BYTES: u64 = 20 * 1024 * 1024 * 1024;
 const DAY_MILLISECONDS: i64 = 24 * 60 * 60 * 1000;
@@ -33,6 +33,9 @@ pub struct Status {
     pub last_check_at: Option<i64>,
     pub last_check_failed_at: Option<i64>,
     pub programs: Vec<Program>,
+    /// An older helper says nothing of them.
+    #[serde(default)]
+    pub adapters: Vec<InstalledAdapter>,
     /// The chats whose agent is running. An older helper says nothing of them.
     #[serde(default)]
     pub chats: Vec<LiveChat>,
@@ -57,13 +60,19 @@ pub struct Program {
     pub path: Option<String>,
 }
 
+/// What the helper found on the PC when it started.
+pub struct Found {
+    pub programs: Vec<Program>,
+    pub adapters: Vec<InstalledAdapter>,
+}
+
 impl Status {
     pub fn gather(
         reader: &mut Reader,
         address: String,
         folder: &DataFolder,
         backup_folder: &Path,
-        programs: Vec<Program>,
+        found: Found,
         awake: Vec<AwakeChat>,
     ) -> Result<Status, StoreError> {
         let mut chats = Vec::new();
@@ -106,7 +115,8 @@ impl Status {
             last_backup_failed_at: reader.meta_time(MetaKey::LastBackupFailedAt)?,
             last_check_at: reader.meta_time(MetaKey::LastCheckAt)?,
             last_check_failed_at: reader.meta_time(MetaKey::LastCheckFailedAt)?,
-            programs,
+            programs: found.programs,
+            adapters: found.adapters,
             chats,
         })
     }
@@ -160,6 +170,11 @@ impl Status {
                 program.name
             ));
         }
+        for adapter in &self.adapters {
+            if adapter.version.is_none() {
+                warnings.push(format!("{} is not installed.", adapter.package));
+            }
+        }
         warnings
     }
 
@@ -210,6 +225,12 @@ impl Status {
                 program.name,
                 program.path.as_deref().unwrap_or("not found")
             ));
+        }
+        for adapter in &self.adapters {
+            let version = adapter.version.as_deref().unwrap_or("not installed");
+            let engine = adapter.engine_version.as_deref();
+            let engine = engine.map_or(String::new(), |engine| format!(", with engine {engine}"));
+            lines.push(format!("{} {version}{engine}", adapter.package));
         }
 
         lines.push(String::new());
@@ -287,6 +308,7 @@ mod tests {
             last_backup_failed_at: None,
             last_check_at: Some(NOW - 1000),
             last_check_failed_at: None,
+            adapters: Vec::new(),
             programs: vec![Program {
                 name: "node".to_string(),
                 path: Some("/usr/bin/node".to_string()),

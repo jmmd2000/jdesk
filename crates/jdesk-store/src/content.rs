@@ -327,7 +327,12 @@ fn is_named_since(connection: &Connection, hash: &str, change: i64) -> Result<bo
     Ok(false)
 }
 
-fn add_row(database: &Database, hash: &str, size: u64, at: i64) -> Result<(), StoreError> {
+pub(crate) fn add_row(
+    database: &Database,
+    hash: &str,
+    size: u64,
+    at: i64,
+) -> Result<(), StoreError> {
     database.connection.execute(
         "INSERT INTO content (hash, size, first_seen) VALUES (?1, ?2, ?3) ON CONFLICT (hash) DO NOTHING",
         (hash, i64::try_from(size).unwrap_or(i64::MAX), at),

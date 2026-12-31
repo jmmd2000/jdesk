@@ -56,6 +56,8 @@ pub struct Api {
     pub readers: Arc<Readers>,
     pub writer: Writer,
     pub contents: Arc<ContentStore>,
+    /// The chats in this folder are left out of the chat list.
+    pub hidden_folder: Option<String>,
     pub chats: Arc<Chats>,
     pub sign_in: SignIn,
     /// The pages that the second port shows.

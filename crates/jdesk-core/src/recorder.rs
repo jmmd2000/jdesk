@@ -41,6 +41,8 @@ pub struct Recorder {
     /// Row IDs by turn and subagent.
     usage: HashMap<(String, Option<String>), String>,
     last_turn_id: Option<String>,
+    /// What the next turn sends before its prompt.
+    handover: Option<String>,
 }
 
 #[derive(Debug)]
@@ -112,7 +114,17 @@ impl Recorder {
             open_messages: BTreeMap::new(),
             usage: HashMap::new(),
             last_turn_id: None,
+            handover: None,
         }
+    }
+
+    pub fn chat_id(&self) -> &str {
+        &self.chat_id
+    }
+
+    /// Goes on with a new process in the same segment. Nothing of the one before is open any more.
+    pub fn wake(&mut self) {
+        *self = Recorder::new(self.chat_id.clone(), self.segment_id.clone(), self.next);
     }
 
     /// Goes on in another segment of the same chat, in which nothing is known yet.
@@ -164,11 +176,16 @@ impl Recorder {
                 segment_id: self.segment_id.clone(),
                 meters: meters.clone(),
             }),
+            Change::Account(account) => writes.push(RecordWrite::Account {
+                segment_id: self.segment_id.clone(),
+                account: account.clone(),
+            }),
             Change::TurnExtra(extra) => writes.push(self.turn_or_segment_extra(context, extra)),
             Change::SegmentExtra(extra) => writes.push(self.segment_extra(extra)),
             Change::Unknown { kind, fields } => {
                 writes.push(self.keep_aside(context, kind, json!(fields)));
             }
+            Change::Handover(text) => self.handover = Some(text.clone()),
             Change::TurnOpened(kind) => self.turn_opened(context, *kind, writes),
             Change::TurnClosed(close) => self.turn_closed(context, close, writes),
             Change::TurnStalled(stalled) => {
@@ -235,6 +252,9 @@ impl Recorder {
             }),
         ));
         if kind == TurnKind::Prompt {
+            if let Some(text) = self.handover.take() {
+                self.handover_message(turn_id, &text, writes);
+            }
             let fields = json!({
                 "turn_id": turn_id,
                 "chat_id": self.chat_id,
@@ -248,6 +268,19 @@ impl Recorder {
             });
         }
         writes.push(self.chat_row(json!({ "last_activity_at": context.at })));
+    }
+
+    fn handover_message(&mut self, turn_id: &str, text: &str, writes: &mut Vec<RecordWrite>) {
+        let fields = json!({
+            "turn_id": turn_id,
+            "chat_id": self.chat_id,
+            "position": self.take_position(),
+            "role": Role::Handover,
+            "text": text,
+            "final": true,
+        });
+        writes.push(row(Table::Message, &format!("{turn_id}-handover"), fields));
+        writes.push(self.segment_row(json!({ "handover_pending": false })));
     }
 
     fn turn_closed(&mut self, context: &Context, close: &TurnClose, writes: &mut Vec<RecordWrite>) {
@@ -493,6 +526,7 @@ impl Recorder {
             }
         };
         for (name, value) in [
+            ("agent_tool_id", &change.agent_tool_id),
             ("title", &change.title),
             ("kind", &change.kind),
             ("state", &change.state),

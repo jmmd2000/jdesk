@@ -19,6 +19,7 @@ use serde_json::{Value, json};
 use crate::script::{Script, Step};
 
 const SCRIPT_FILE: &str = "fake-agent.json";
+const INVALID_REQUEST: i64 = -32600;
 const METHOD_NOT_FOUND: i64 = -32601;
 const RESOURCE_NOT_FOUND: i64 = -32002;
 
@@ -96,6 +97,11 @@ impl Agent {
                 Some(state) => reply(id, &json!({ "state": state })),
                 None => refuse(id, METHOD_NOT_FOUND, "Method not found"),
             },
+            "authenticate" if self.script.refuses_sign_in => {
+                refuse(id, INVALID_REQUEST, "The sign-in has expired");
+            }
+            "authenticate" => reply(id, &json!({})),
+            "session/resume" if self.crashes_now() => std::process::exit(9),
             "session/resume" if self.script.forgets_sessions => {
                 refuse(id, RESOURCE_NOT_FOUND, "Session not found");
             }
@@ -132,6 +138,10 @@ impl Agent {
             "session/prompt" => self.start_prompt(id.clone(), params),
             _ => refuse(id, METHOD_NOT_FOUND, "Method not found"),
         }
+    }
+
+    fn crashes_now(&self) -> bool {
+        self.script.crashes_at_resume && Path::new("crash").exists()
     }
 
     fn choose(&self, option: &str, value: &Value) {
@@ -207,7 +217,11 @@ impl Agent {
 
     /// Runs the prompt's steps on a thread, so that a cancel or an answer is heard while they run.
     fn start_prompt(self: &Arc<Self>, id: Value, params: &Value) {
-        let text = params["prompt"][0]["text"].as_str().unwrap_or_default();
+        // A handover comes in a block of its own, before the prompt.
+        let blocks = params["prompt"].as_array().into_iter().flatten();
+        let mut texts = blocks.filter_map(|block| block["text"].as_str());
+        let text = texts.find(|text| self.script.prompts.contains_key(*text));
+        let text = text.unwrap_or_default();
         let Some(steps) = self.script.prompts.get(text).cloned() else {
             refuse(&id, -32602, "The script has no such prompt");
             return;

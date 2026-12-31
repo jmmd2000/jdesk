@@ -83,6 +83,9 @@ fn a_yes_for_one_agent_is_not_one_for_another() {
     let mut desk = Desk::open();
     let folder = desk.folder("work", &json!({ "prompts": { "Hello": [ends()] } }));
     write_server(&folder, "notes-server");
+    fs::create_dir(folder.join(".codex")).unwrap();
+    let server = "[mcp_servers.notes]\ncommand = \"notes-server\"\n";
+    fs::write(folder.join(".codex/config.toml"), server).unwrap();
     let inspect = json!({ "folder": folder, "agent": "claude" });
     let listed = desk.client.result("folder.inspect", inspect)["listed"].clone();
     let trust = json!({ "folder": folder, "agent": "claude", "listed": listed });

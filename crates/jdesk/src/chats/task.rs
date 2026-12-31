@@ -6,17 +6,25 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use jdesk_core::agent::Agent;
-use jdesk_core::chat::{ChatState, Effect, Event, Limits, Phase, Report, StartOptions, step};
+use jdesk_core::change::{Change, RecordWrite};
+use jdesk_core::chat::{
+    ChatState, Clocks, Effect, Event, Limits, Phase, Report, StartOptions, step,
+};
+use jdesk_core::handover::{LONGEST_HANDOVER, handover_text};
+use jdesk_core::line::LinePlace;
 use jdesk_core::options::OptionKind;
 use jdesk_core::record::{Chat, Patch, Table};
 use jdesk_core::recorder::Recorder;
-use jdesk_store::{Direction, ResumePoint, Trace, TraceFiles, mark_trace_lost};
+use jdesk_core::replay::OwnEvent;
+use jdesk_store::{ResumePoint, Trace, TraceFiles, mark_trace_lost};
 use serde_json::{Map, Value, json};
 use tokio::sync::{mpsc, oneshot};
 
 use super::Services;
 use super::error::ChatError;
 use super::prompt::Prompt;
+use super::quota_reply::QuotaReply;
+use super::rebuild;
 use crate::acp::{self, Connection, FromAgent, LineLog, RunningAgent};
 use crate::clock;
 use crate::error::HelperError;
@@ -49,6 +57,10 @@ pub enum Request {
     SetOption {
         option: OptionKind,
         value: String,
+        reply: Reply,
+    },
+    /// Make the chat's rows again from its trace.
+    Rebuild {
         reply: Reply,
     },
     /// End the agent, if there is one. Answered once that is saved.
@@ -85,6 +97,8 @@ pub struct ChatTask {
     next_queue_position: i64,
     /// Set while the chat is awake.
     awake: Option<Awake>,
+    /// The agent's last line that the chat has taken in.
+    last_line: Option<LinePlace>,
     news: mpsc::Sender<FromAgent>,
     from_agent: mpsc::Receiver<FromAgent>,
     option_answers: mpsc::Sender<OptionAnswer>,
@@ -104,6 +118,7 @@ struct Awake {
     running: Option<RunningAgent>,
     scope: Option<ScopeWatch>,
     is_trace_whole: bool,
+    quota_reply: QuotaReply,
     /// Options chosen before the session was open.
     options_to_send: Vec<NewOption>,
 }
@@ -132,6 +147,7 @@ impl ChatTask {
                 })
                 .collect(),
             awake: None,
+            last_line: None,
             news,
             from_agent,
             option_answers,
@@ -156,9 +172,21 @@ impl ChatTask {
     async fn hear(&mut self, news: FromAgent) {
         match news {
             FromAgent::Event(event) => self.step_or_log(event).await,
+            FromAgent::Heard(event, at) => {
+                self.note_quota(&event).await;
+                if names_tool_call(&event)
+                    && let Some(scope) = self.awake.as_mut().and_then(|awake| awake.scope.as_mut())
+                {
+                    scope.note_tool_call();
+                }
+                self.last_line = event.line().cloned();
+                let done = self.step_at(event, at).await;
+                self.log_refusal(done);
+            }
             FromAgent::NewSegment { process, id } => {
                 if process == self.state.process {
                     self.recorder.start_segment(id);
+                    self.prepare_handover().await;
                 }
             }
             FromAgent::Opened {
@@ -174,6 +202,24 @@ impl ChatTask {
                     }
                 }
             }
+        }
+    }
+
+    /// Saves the plan's meters when the event ends a reply that has them.
+    async fn note_quota(&mut self, event: &Event) {
+        let Some(awake) = &mut self.awake else {
+            return;
+        };
+        let Some(meters) = awake.quota_reply.hear(awake.agent.as_ref(), event) else {
+            return;
+        };
+        let write = RecordWrite::Quota {
+            segment_id: awake.start.segment.id.clone(),
+            meters,
+        };
+        let now = clock::now_milliseconds();
+        if let Err(error) = self.services.writer.record(vec![write], now).await {
+            self.log_failure("save the figures of a plan", &error);
         }
     }
 
@@ -204,6 +250,9 @@ impl ChatTask {
                     reply,
                 };
                 self.set_option(new).await;
+            }
+            Request::Rebuild { reply } => {
+                let _ = reply.send(self.rebuild().await);
             }
             Request::Finish { reply } => {
                 let process = self.state.process;
@@ -257,15 +306,29 @@ impl ChatTask {
     /// checked too, because an agent may take up a new hook while it runs.
     async fn check_trust(&self) -> Result<(), ChatError> {
         let ResumePoint { chat, segment, .. } = self.resume_point().await?;
-        let agent = self
-            .services
-            .agents
-            .find(segment.agent)
-            .ok_or(ChatError::AgentUnavailable(segment.agent))?;
+        let agent = self.services.agent(segment.agent)?;
         let folder = Path::new(&chat.folder);
         if !self.services.trust.allows(agent, folder).await? {
             return Err(ChatError::FolderNotTrusted);
         }
+        Ok(())
+    }
+
+    /// The chat hears nothing else meanwhile, so it stays asleep.
+    async fn rebuild(&mut self) -> Result<(), ChatError> {
+        if self.state.phase != Phase::Asleep {
+            self.sleep().await;
+        }
+        if self.state.phase != Phase::Asleep {
+            return Err(ChatError::Working);
+        }
+        let data = self.services.data.clone();
+        let contents = Arc::clone(&self.services.contents);
+        let id = self.id.clone();
+        let rebuilt = tokio::task::spawn_blocking(move || rebuild::prepare(&data, &contents, &id))
+            .await
+            .map_err(HelperError::Task)??;
+        self.services.writer.replace_chat(rebuilt).await?;
         Ok(())
     }
 
@@ -282,6 +345,15 @@ impl ChatTask {
             awake.options_to_send.push(new);
             return;
         };
+        if new.option == OptionKind::Mode && !awake.agent.offers_mode(&new.value) {
+            let NewOption {
+                option,
+                value,
+                reply,
+            } = new;
+            let _ = reply.send(Err(ChatError::NotOffered { option, value }));
+            return;
+        }
         let answer = match connection.send_option(new.option, &new.value) {
             Ok(Some(answer)) => answer,
             Ok(None) => {
@@ -396,17 +468,36 @@ impl ChatTask {
                 return Err(error);
             }
         };
-        self.step(Event::StartAsked(options)).await
+        self.step(Event::StartAsked(options)).await?;
+        let start = self.awake.as_ref().map(|awake| &awake.start);
+        if start.is_some_and(|start| start.segment.handover_pending) {
+            self.prepare_handover().await;
+        }
+        Ok(())
+    }
+
+    /// Has what was said last sent before the next prompt, because the session is new.
+    async fn prepare_handover(&mut self) {
+        let id = self.id.clone();
+        let said = self
+            .services
+            .readers
+            .read(move |reader| reader.last_said(&id, LONGEST_HANDOVER))
+            .await;
+        match said {
+            Ok(said) => {
+                if let Some(text) = handover_text(&said) {
+                    self.step_or_log(Event::HandoverReady { text }).await;
+                }
+            }
+            Err(error) => self.log_failure("read what was said before", &error),
+        }
     }
 
     /// Gets what the agent's lines need ready, and gives what to start the agent with.
     async fn open_segment(&mut self) -> Result<StartOptions, ChatError> {
         let resume = self.resume_point().await?;
-        let agent = self
-            .services
-            .agents
-            .find(resume.segment.agent)
-            .ok_or(ChatError::AgentUnavailable(resume.segment.agent))?;
+        let agent = self.services.agent(resume.segment.agent)?;
         if !Path::new(&resume.chat.folder).is_dir() {
             let folder = resume.chat.folder.clone().into();
             return Err(ChatError::FolderMissing(folder));
@@ -430,6 +521,7 @@ impl ChatTask {
             agent,
             lines: Arc::new(LineLog::new(resume.segment.id.clone(), trace)),
             is_trace_whole: resume.chat.trace_whole,
+            quota_reply: QuotaReply::default(),
             start: resume,
             artefacts,
             connection: None,
@@ -463,6 +555,7 @@ impl ChatTask {
             scope: services.scopes.name(&self.id, process),
             options,
             segment: awake.start.segment.clone(),
+            engine_version: services.agents.engine_version(awake.agent.kind()),
             lines: Arc::clone(&awake.lines),
             data: services.data.clone(),
             writer: services.writer.clone(),
@@ -549,21 +642,40 @@ impl ChatTask {
 
     /// For an event that nobody waits on the answer to. A refusal of one is a fault in the helper.
     async fn step_or_log(&mut self, event: Event) {
-        if let Err(error) = self.step(event).await {
+        let done = self.step(event).await;
+        self.log_refusal(done);
+    }
+
+    fn log_refusal(&self, done: Result<(), ChatError>) {
+        if let Err(error) = done {
             let log = &self.services.log;
             log.error(&format!("chat {} refused an event: {error}", self.id));
         }
     }
 
     async fn step(&mut self, event: Event) -> Result<(), ChatError> {
-        let own_event = own_event_line(&event);
+        self.step_at(event, clock::now()).await
+    }
+
+    async fn step_at(&mut self, event: Event, at: Clocks) -> Result<(), ChatError> {
+        let limits = self.limits();
+        // The trace has the line of an event that a line made.
+        let own_event = event.line().is_none().then(|| {
+            OwnEvent::new(
+                event.clone(),
+                &self.state,
+                self.last_line.clone(),
+                limits.clone(),
+            )
+        });
         let is_tick = event == Event::Tick;
-        let step = step(&self.state, event, clock::now(), &self.limits())?;
+        let step = step(&self.state, event, at, &limits)?;
+        let is_news = !is_tick || changes_more_than_the_time(&self.state, &step.state);
         self.state = step.state;
-        if let (Some(line), Some(awake)) = (own_event, &self.awake)
-            && !(is_tick && step.effects.is_empty())
+        if let (Some(event), Some(awake)) = (own_event, &self.awake)
+            && is_news
         {
-            awake.lines.note(Direction::Helper, &line);
+            awake.lines.note_event(&event, at);
         }
 
         let mut effects = step.effects.into_iter();
@@ -635,7 +747,9 @@ impl ChatTask {
                 self.close_input();
                 self.end_scope(process).await;
             }
-            Effect::SendPrompt { turn_id } => self.send_prompt(&turn_id).await?,
+            Effect::SendPrompt { turn_id, handover } => {
+                self.send_prompt(&turn_id, handover).await?;
+            }
             Effect::SendCancel => {
                 if let Some(Err(error)) = self.connection().map(Connection::send_cancel) {
                     self.log_refused_send(&error);
@@ -669,7 +783,13 @@ impl ChatTask {
         let mut ended = scope::end(&scope).await;
         if let Some(agent) = self.awake.as_mut().and_then(|awake| awake.running.as_mut()) {
             // The process joins its scope first and then becomes the agent, so it can start nothing outside one.
-            agent.end().await;
+            if agent.end().await {
+                let log = &self.services.log;
+                log.warn(&format!(
+                    "the agent of chat {} did not end by itself and was killed with SIGKILL, in {scope}",
+                    self.id
+                ));
+            }
             if !matches!(ended, Ok(true)) {
                 ended = scope::end(&scope).await;
             }
@@ -679,17 +799,27 @@ impl ChatTask {
         }
     }
 
-    async fn send_prompt(&mut self, turn_id: &str) -> Result<(), HelperError> {
+    async fn send_prompt(
+        &mut self,
+        turn_id: &str,
+        handover: Option<String>,
+    ) -> Result<(), HelperError> {
         let Some(prompt) = self.prompts.remove(turn_id) else {
             return Ok(());
         };
-        let content = prompt.content(&self.services.contents).await?;
+        let mut content = prompt.content(&self.services.contents).await?;
+        if let Some(text) = handover {
+            content.insert(0, json!({ "type": "text", "text": text }));
+        }
         let Some(awake) = &mut self.awake else {
             return Ok(());
         };
         if let Some(scope) = &mut awake.scope {
             scope.note_turn();
         }
+        awake
+            .quota_reply
+            .note_prompt(awake.agent.as_ref(), &prompt.text);
         if let Some(Err(error)) = self.connection().map(|open| open.send_prompt(content)) {
             self.log_refused_send(&error);
         }
@@ -753,25 +883,34 @@ fn recorder(resume: &ResumePoint) -> Recorder {
     )
 }
 
-/// The chat's own settings. With no mode set, the agent asks before it acts.
+/// The chat's own settings. With no mode set, or one that jdesk does not offer, the agent asks before it acts.
 fn start_options(chat: &Chat, agent: &dyn Agent) -> StartOptions {
     StartOptions {
         mode: chat
             .mode
             .clone()
+            .filter(|mode| agent.offers_mode(mode))
             .unwrap_or_else(|| agent.ask_first_mode().to_string()),
         model: chat.model.clone(),
         effort: chat.effort.clone(),
     }
 }
 
-/// The event as the trace keeps it. `None` for one that an agent's line made, because the line is there.
-fn own_event_line(event: &Event) -> Option<String> {
+fn names_tool_call(event: &Event) -> bool {
     match event {
-        Event::Update { .. }
-        | Event::RequestReceived { .. }
-        | Event::TurnEnded { .. }
-        | Event::LateTurnEnded { .. } => None,
-        _ => serde_json::to_string(event).ok(),
+        Event::Update { changes, .. } => changes
+            .iter()
+            .any(|change| matches!(change, Change::ToolCall(_))),
+        Event::RequestReceived { .. } => true,
+        _ => false,
     }
+}
+
+/// Whether a tick did something. Most only move the time of the last one.
+fn changes_more_than_the_time(before: &ChatState, after: &ChatState) -> bool {
+    let before = ChatState {
+        last_tick: after.last_tick,
+        ..before.clone()
+    };
+    before != *after
 }
