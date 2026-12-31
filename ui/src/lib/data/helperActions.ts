@@ -48,6 +48,11 @@ export class HelperActions {
     await this.client.request("settings.set", { settings });
   }
 
+  /** Tells which chat the user looks at, so no alert comes for it. Null for none. */
+  async tellLookedAt(chatID: string | null): Promise<void> {
+    await this.client.request("screen.set", { chat_id: chatID });
+  }
+
   async listServers(): Promise<McpServer[]> {
     const reply = await this.client.request("servers.list", {});
     return reply.servers;

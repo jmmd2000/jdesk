@@ -1,12 +1,14 @@
 <script lang="ts">
   import Notice from "$lib/components/Notice.svelte";
   import Segments from "$lib/components/Segments.svelte";
+  import Switch from "$lib/components/Switch.svelte";
   import { agentList } from "$lib/composer/agentList.svelte";
   import { helper } from "$lib/helper.svelte";
   import { loadingChoice, type LoadingChoice } from "$lib/loading/loadingChoice.svelte";
   import TopBar from "$lib/shell/TopBar.svelte";
   import { themeChoice, type Theme } from "$lib/theme.svelte";
   import AgentsSection from "./AgentsSection.svelte";
+  import AlertsSection from "./AlertsSection.svelte";
   import BackupsSection from "./BackupsSection.svelte";
   import LimitField from "./LimitField.svelte";
   import NewChatSection from "./NewChatSection.svelte";
@@ -59,7 +61,11 @@
       <SettingsSection title="Chats">
         <LimitField label="Sleep after" unit="minutes" limit={saved.idle_minutes} most={minutesInWeek} change={idle_minutes => void helperSettings.change({ idle_minutes })} />
         <LimitField label="Awake at once" unit="chats" limit={saved.live_limit} most={20} change={live_limit => void helperSettings.change({ live_limit })} />
+        <SettingRow label="Keep the PC awake"
+          ><Switch label="Keep the PC awake" isOn={saved.settings.keep_awake} toggle={() => void helperSettings.change({ keep_awake: !saved.settings.keep_awake })} /></SettingRow
+        >
       </SettingsSection>
+      <AlertsSection chosen={saved.settings.alerts} />
       <BackupsSection backup={saved.backup} />
     {/if}
   </div>

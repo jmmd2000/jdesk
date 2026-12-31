@@ -8,10 +8,14 @@ export function waitingChats(chats: ChatRow[]): ChatRow[] {
   return listedChats(chats).filter(isWaitingForAnswer);
 }
 
-/** The page's title, with the number of waiting chats in front, as in "(2) Desk · jdesk". */
+/**
+ * The page's title, with the number of waiting chats in front, as in "(2) Desk · jdesk". The Windows window reads the number for its taskbar
+ * icon, so a chat's own title that starts with one gets a mark in front that has no width.
+ */
 export function pageTitle(title: string, waitingCount: number): string {
   const name = `${title} · jdesk`;
-  return waitingCount === 0 ? name : `(${waitingCount}) ${name}`;
+  if (waitingCount > 0) return `(${waitingCount}) ${name}`;
+  return name.startsWith("(") ? `\u2060${name}` : name;
 }
 
 /** What a chat is doing, for its row on the Desk: a state in bold, where there is one, and a line of detail. */

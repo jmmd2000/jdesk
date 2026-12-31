@@ -347,12 +347,13 @@ sequenceDiagram
 
 ## Settings
 
-`/settings` has a section for each part, in this order: new chats, MCP servers, appearance, agents, chats and backups. The helper keeps all of it for every window, except the theme and the loading state. A change is saved at once, and `settings_changed` has the other windows read it again.
+`/settings` has a section for each part, in this order: new chats, MCP servers, appearance, agents, chats, alerts and backups. The helper keeps all of it for every window, except the theme and the loading state. A change is saved at once, and `settings_changed` has the other windows read it again.
 
 - **New chats:** a model with its effort level, and a mode by its shared name. An effort level belongs to a model, so it can be set only with one.
 - **MCP servers:** see [MCP servers](mcp-servers.md). A secret that is set shows as "Set", and an empty field keeps it. A command is written as one line, and a part with a space goes in quotes. `commandLine.ts` splits it.
 - **Agents:** the version, and the name of the plan when it is known. An agent that is not signed in shows the command for it, and "Check" has the helper try again.
-- **Chats:** a limit that an environment variable sets can't be changed here, and names the variable.
+- **Chats:** a limit that an environment variable sets can't be changed here, and names the variable. "Keep the PC awake" is a switch.
+- **Alerts:** a switch for each kind. See [Alerts](alerts.md).
 - **Appearance:** `theme.svelte.ts` keeps the theme in `localStorage` and sets `data-theme` on the root. A script in `app.html` does the same before the first paint. `loadingChoice.svelte.ts` keeps the [loading state](#the-loading-state) beside it.
 
 ## New chat
@@ -381,7 +382,9 @@ A message to a sleeping chat asks in the same way, because its folder is checked
 
 ## Desk
 
-The Desk shows each chat that waits for an answer, with the oldest thing it asks, then every chat in a table. The number of waiting chats is on the Desk link, in the page's title and on the installed app's taskbar icon.
+The Desk shows each chat that waits for an answer, with the oldest thing it asks, then every chat in a table. The number of waiting chats is on the Desk link, in the page's title and on the taskbar icon, of the installed app and of the [window](window.md#look). A chat's own title that starts with `(` gets a character with no width in front, so it is not read as the number.
+
+The page tells the helper which chat the user looks at, with `lookedAt` in `lib/shell`. Only `/chat/[id]` counts, and only while the window has the focus. `#open=/chat/<id>` or `#open=/desk` in the address has the page go there without loading again. The window uses it, and `askedPlace.ts` refuses every other place.
 
 An open chat is marked as seen up to its latest change, when its turn has ended or waits and the page is in view.
 
@@ -552,7 +555,7 @@ Scripts are off until they are allowed for that artefact. The choice covers all 
 - Colours are custom properties in `tokens.css`, each with a light and a dark value in `light-dark()`. The theme follows the system until another is picked in the [settings](#settings).
 - Inter and Geist Mono come from Fontsource packages and are built into the app. Both have the SIL Open Font License, which allows bundling.
 - Icons are drawn in `Icon.svelte`. An agent is shown by the logo of its models: Claude, GPT or Gemini. The files are in `lib/assets/agents`, and the last two come from LobeHub Icons, under the MIT licence. The logos are trademarks of their owners.
-- The app's icons are drawn from `static/icon.svg` with `pnpm --filter jdesk-ui draw:icons`.
+- The app's icons are drawn from `static/icon.svg` with `pnpm --filter jdesk-ui draw:icons`. It also draws the numbers for the window's taskbar icon, in `desktop/icons`.
 - `lib/dither` draws the clouds behind an empty main area, as dots of 3 pixels on a canvas at 24 frames a second. They drift. With reduced motion set on the PC they stand still. Their colour is the theme's `--dots`.
 - `lib/loading` draws a chat that loads, in the same dots. See [The loading state](#the-loading-state).
 
