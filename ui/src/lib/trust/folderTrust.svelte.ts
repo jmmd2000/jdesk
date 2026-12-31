@@ -35,7 +35,9 @@ export class FolderTrust {
     return this.run(folder, agent, action);
   }
 
+  /** An open question is answered with a no, because the new one takes its place. */
   private ask(inspection: FolderInspection, agent: Agent): Promise<boolean> {
+    this.request?.answer(false);
     return new Promise(resolve => {
       this.request = {
         agent,

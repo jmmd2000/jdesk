@@ -323,6 +323,8 @@ sequenceDiagram
   Helper-->>Interface: the chat's ID
 ```
 
+One question is open at a time. A new one answers the old one with a no, so the message box that waits for it is free again.
+
 A message to a sleeping chat asks in the same way, because its folder is checked at each start.
 
 ## Desk
