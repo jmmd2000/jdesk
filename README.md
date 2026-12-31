@@ -43,7 +43,7 @@ pnpm install
 pnpm build
 ```
 
-To look at the interface, run `pnpm fake-helper` in one terminal and `pnpm dev` in another, then open `http://localhost:48601/start?token=fake`.
+To use the interface with the real helper and a fake agent, run `pnpm test-helper` and open the start address it prints. To look at it with made-up chats, run `pnpm fake-helper` in one terminal and `pnpm dev` in another, then open `http://localhost:48601/start?token=fake`.
 
 ## Installing
 

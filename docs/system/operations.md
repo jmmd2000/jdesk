@@ -143,9 +143,13 @@ A chat's raw lines are in `~/.local/share/jdesk/trace/<chat>/`. The file of a ch
 zstdcat ~/.local/share/jdesk/trace/<chat>/<segment>.jsonl.zst
 ```
 
-## Running the interface
+## Developing the interface
 
-The interface runs against a [fake helper](interface.md#fake-helper) with made-up chats. Start each in its own terminal:
+`pnpm dev` serves the interface on port 48601 and shows each change at once. It passes `/start`, `/api` and `/content` on to a helper. Sign in at its own address, `http://localhost:48601`, with the token of that helper.
+
+### With made-up chats
+
+The [fake helper](interface.md#fake-helper) has made-up chats in every state. Start each in its own terminal:
 
 ```bash
 pnpm fake-helper
@@ -157,25 +161,48 @@ pnpm dev
 
 Then open `http://localhost:48601/start?token=fake`.
 
+### With a running helper
+
+Name the helper in `JDESK_HELPER`:
+
+```bash
+JDESK_HELPER=http://127.0.0.1:4821 pnpm dev
+```
+
+Then print a start address, and open it with `localhost:48601` in place of the helper's `127.0.0.1:4821`:
+
+```bash
+JDESK_INSTANCE=dev cargo run -p jdesk -- open
+```
+
+The helper answers only on its own address. The development server gives each request that address as its `Host`. It changes the `Origin` only of its own pages, so the helper still turns away a page from anywhere else.
+
+An HTML artefact stays empty there, because its policy lets only the helper's own address show it in a frame. Use "Open in tab", or the helper's own address.
+
+### With the fake agent
+
+`pnpm test-helper` builds and starts a real helper whose agent is the fake one, on free ports and in a temporary folder. It needs a built interface, from `pnpm build`. It prints its address, a start address, a folder for a new chat and the prompts that the agent knows. Ctrl+C stops it and removes the folder.
+
 ## Commands
 
 Run these from the repo root. `make <name>` runs the same command. `make install` and `make uninstall` have no `pnpm` form.
 
-| Command                 | What it runs                                                                  |
-| ----------------------- | ----------------------------------------------------------------------------- |
-| `pnpm build`            | `cargo build --release` for the workspace, then the interface's build         |
-| `pnpm dev`              | Vite's development server for the interface, on port 48601                    |
-| `pnpm fake-helper`      | The fake helper, on port 48610                                                |
-| `pnpm lint`             | Clippy with warnings as errors, then ESLint                                   |
-| `pnpm format`           | rustfmt, then Prettier, then ESLint's fixes                                   |
-| `pnpm format:check`     | The same three, changing nothing                                              |
-| `pnpm types`            | Writes the interface's API types from the Rust types                          |
-| `pnpm typecheck`        | `cargo check`, a check that the API types are up to date, then `svelte-check` |
-| `pnpm test:unit`        | The tests beside the code                                                     |
-| `pnpm test:integration` | The tests that run the helper as a process                                    |
-| `pnpm test:e2e`         | Playwright's smoke test of the built interface                                |
-| `pnpm test`             | Every tier                                                                    |
-| `pnpm deadcode`         | knip, which lists unused files, exports and packages                          |
+| Command                 | What it runs                                                                     |
+| ----------------------- | -------------------------------------------------------------------------------- |
+| `pnpm build`            | `cargo build --release` for the workspace, then the interface's build            |
+| `pnpm dev`              | Vite's development server for the interface, on port 48601                       |
+| `pnpm fake-helper`      | The fake helper, on port 48610                                                   |
+| `pnpm test-helper`      | A real helper with the fake agent, in a temporary folder                         |
+| `pnpm lint`             | Clippy with warnings as errors, then ESLint                                      |
+| `pnpm format`           | rustfmt, then Prettier, then ESLint's fixes                                      |
+| `pnpm format:check`     | The same three, changing nothing                                                 |
+| `pnpm types`            | Writes the interface's API types from the Rust types                             |
+| `pnpm typecheck`        | `cargo check`, a check that the API types are up to date, then `svelte-check`    |
+| `pnpm test:unit`        | The tests beside the code                                                        |
+| `pnpm test:integration` | The tests that run the helper as a process                                       |
+| `pnpm test:e2e`         | Playwright's tests of the built interface, with the fake helper and the real one |
+| `pnpm test`             | Every tier                                                                       |
+| `pnpm deadcode`         | knip, which lists unused files, exports and packages                             |
 
 ## Commit hooks
 
@@ -208,7 +235,9 @@ Three tiers exist.
 
 - **Unit tests** sit beside the code, in Rust and in the interface, and run in the commit hook. One of them starts a systemd scope of its own. The backup keep rule and the three paged reads also have property tests, which check them against made-up dates and rows.
 - **Integration tests** are in `crates/jdesk/tests`. Each starts `jdesk serve` as a process on a data folder in a temporary place and on any free port, then stops it. The API tests write their rows through `helper.sock`, which only a test instance allows. They stay out of the commit hook.
-- **The smoke test** is `ui/tests/smoke.e2e.ts`. It builds the interface, serves it from the fake helper on port 48620 and opens the chat list, the Desk and every chat at 390 pixels. It also sends a message, answers an approval and a question, stops a turn and starts a chat. It fails on a page error, a break of the content policy or sideways scroll. It stays out of the commit hook, and needs Playwright's Chromium: `pnpm --filter jdesk-ui exec playwright install chromium`.
+- **Browser tests** are in `ui/tests`. They build the interface and open it in Playwright's Chromium. They stay out of the commit hook. Install the browser once: `pnpm --filter jdesk-ui exec playwright install chromium`. There are two projects:
+  - `fake-helper` serves the interface from the fake helper on port 48620. It opens every kind of chat at 390 pixels, and tests approvals, the sandbox of HTML artefacts and the sign-in. It fails on a page error, a break of the content policy or sideways scroll.
+  - `real-helper` is `ui/tests/realHelper`. Each test starts `jdesk serve` as a test instance with the fake agent, on free ports and a temporary data folder. It signs in with `jdesk open`, and fails if a scope or a process is left at its end. Run it alone with `pnpm --filter jdesk-ui exec playwright test --project real-helper`.
 
 `chats.rs` and `waking.rs` run chats against `crates/fake-agent`. The test sets `JDESK_FAKE_AGENT`, and each chat's folder holds a `fake-agent.json` that says what the agent does for each prompt. Each such test starts real systemd scopes, named `jdesk-test-<hash>-...`, and fails if a scope or a process is left at its end. They need a systemd user instance, which WSL has when systemd is on.
 

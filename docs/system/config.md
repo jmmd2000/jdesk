@@ -22,6 +22,8 @@ The helper reads its settings from the environment once, when it starts. A missi
 | `SHELL`               | No                    | The login shell to read the environment from. `/bin/sh` when it is not set                                                                                       |
 | `HOME`                | For the defaults      | Used to find the default folders                                                                                                                                 |
 
+`pnpm dev` reads one variable of its own, `JDESK_HELPER`: the address of the helper it talks to, such as `http://127.0.0.1:4821`. The fake helper is used when it is not set. See [Operations](operations.md#with-a-running-helper).
+
 An agent is started without any of these variables. It gets one of its own, `JDESK_ARTEFACTS`, with the path of its chat's [artefacts folder](artefacts.md#the-folder).
 
 ## Settings of the installed copy

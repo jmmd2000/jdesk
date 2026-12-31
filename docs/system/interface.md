@@ -7,12 +7,13 @@ tags: [ai_made, jdesk, docs]
 
 The interface is a single-page app in `ui/`. It is built to static files, talks to the helper over one WebSocket, with a route beside it for the bytes of attached files, and keeps nothing between visits but the secret of its [sign-in](#sign-in). A manifest lets the browser install it as an app. There is no service worker, so a new build is never served stale.
 
-The helper's side of the API is not built yet. Until it is, the interface runs against a [fake helper](#fake-helper).
+It works with the helper, and shows only what that helper has. See [Parts the helper may not have](#parts-the-helper-may-not-have). A [fake helper](#fake-helper) with made-up chats has every part. [API](api.md) lists every message.
 
 ## Folders
 
 | Folder in `ui/src` | Holds                                                                                                                                                                                                                                                                           | Rule                       |
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------- |
+| `lib/generated`    | The API's types, written by `pnpm types`                                                                                                                                                                                                                                        | Never edited by hand       |
 | `lib/messages`     | A Zod schema for each message and row the helper sends                                                                                                                                                                                                                          | The only place they are    |
 | `lib/data`         | The connection, the row store and what keeps them in step                                                                                                                                                                                                                       | No Svelte                  |
 | `lib/chats`        | The entries of the chat list, groups, the thread, where a message is in it, the lanes, the sections of a note, the queue, models, suggestions, attachments, approvals, question forms, times, and the Markdown cleaner                                                          | Plain functions, no Svelte |
@@ -51,6 +52,32 @@ flowchart LR
 
 `helper.svelte.ts` is the one place where the data layer meets Svelte. A component that reads `helper.rows` or `helper.status` is drawn again when it changes. Everything a person does goes through `helper.actions`, with one function for each request. `describeProblem` puts a failed request in words.
 
+## Message types
+
+`lib/generated/api.ts` is written from the helper's Rust types, and `pnpm typecheck` fails when it is out of date. Three files in `lib/messages` build on it:
+
+- `rows.ts`, `replies.ts` and `notifications.ts` have the Zod schemas that check what arrives.
+- `methods.ts` ties each method to its parameters and to the schema of its reply. `HelperClient.request` takes both from there.
+- `contract.ts` compares each schema with the generated type. A column, a reply or a message that the helper sends in another shape is an error in `pnpm typecheck`, which names it.
+
+`contract.ts` also lists the columns and tables that the interface has and the helper doesn't send yet. A schema gives such a column a value when it is left out. Once the helper sends it, the type check fails until it is off the list.
+
+## Parts the helper may not have
+
+The reply to `hello` names every method that the helper answers. `lib/data/features.ts` ties each part of the interface to one method. `helper.offers` tells whether the helper has it.
+
+| Part      | Method                 | Without it                                                       |
+| --------- | ---------------------- | ---------------------------------------------------------------- |
+| Archive   | `chat.archive`         | No link, and no menu in a chat                                   |
+| Handover  | `chat.previewHandover` | The model picker of a chat lists only its own agent              |
+| Notes     | `note.write`           | No Note panel                                                    |
+| Outside   | `outside.refresh`      | No refresh button                                                |
+| Search    | `search.find`          | Find looks in the titles only                                    |
+| Set-up    | `setup.get`            | No link                                                          |
+| Subagents | `chat.subagents`       | No Subagents panel. The lanes in the thread come with the thread |
+
+The addresses `/archive`, `/set-up` and `/outside/[id]` then say "Not available yet". A panel that is left out keeps its place in the layout.
+
 ## Connection
 
 ```mermaid
@@ -70,12 +97,14 @@ sequenceDiagram
   end
 ```
 
-- `chats.list` brings archived chats too, and the sessions from outside jdesk that are not hidden.
+- `chats.list` brings the chats with their projects, newest segments and turns, and open approvals and questions. A helper that has the archive and the chats from outside also brings the archived chats and the sessions that are not hidden.
+- The chats are in the order of `activity_change`, the highest first. A time is only shown, because a clock can jump back. An unopened session has nothing but its time, so it goes in front of the first chat that is older.
 - A page holds 100 chats, 60 rows of a chat's history or 200 changes.
 - `layout.get` goes out beside `chats.list`. Later layouts arrive in `changed`, like any row. A layout that can't be read counts as none, so the chats still load.
 - `behind` means that the helper left messages out. The interface asks for `changes.since` the last change it holds. The messages that come meanwhile are held back and taken after it, as they are during the first load and after a lost connection.
 - With no `heartbeat` for 15 seconds the socket is closed and a new one is opened.
 - When a socket closes, a new one is tried at once. If that fails too, the interface says so and tries every 2 seconds.
+- `helper.readyConnection` is another number after each reconnect, also when it was too short to show. What is read outside the row store, such as the usage figures, is read again then.
 - With no chats held, the not-connected screen fills the main area and names the command that starts the helper. With chats held, they stay in view under a line that says the same.
 - `wrong_version` in answer to `hello` means that the page is from another version, and it offers a reload.
 - `run_id` in the reply to `hello` is new each time the helper starts. When it is not the one held, every row is dropped and everything is loaded again, because an older database may have been put back.
@@ -88,7 +117,7 @@ Each message is checked with its schema. A message or a row that fails is report
 
 - `keepPageSecret` moves the secret to `localStorage` and takes it out of the address. It runs in `hooks.client.ts`, before SvelteKit reads the address.
 - The secret goes with every `hello`, and in the header `X-Page-Secret` of `POST /content`. It is read again for each connection.
-- `hello` carries `API_VERSION`, which is only in `lib/messages/apiVersion.ts`.
+- `hello` carries `API_VERSION` from the generated types.
 - `not_signed_in` in answer to `hello` shows the "Not signed in" screen. So does a 401 from `fetch("/api")`, which is asked for when a socket is refused before it opens. The interface doesn't try again until the page is loaded again.
 
 ## Rows
@@ -97,7 +126,7 @@ Each message is checked with its schema. A message or a row that fails is report
 - Messages, tool calls and subagents are held only for chats that have been opened. Approvals and questions are held for every chat, because `chats.list` brings the open ones for the Desk. Artefacts are too, for the gallery. So are notes: `chats.list` brings the newest note of each chat.
 - A changed row from before the loaded pages is held and stays out of the thread until its page is loaded.
 - `chat.changes` brings every tool call of a chat that changed a file, however old. The Changes panel shows them all, and the thread waits for their page.
-- `chat.subagents` brings every subagent of a chat, however old, without its messages and calls. `chat.history` brings the subagents of the turns in its page.
+- `chat.subagents` brings every subagent of a chat, however old, with its place and last lines and without its messages and calls. `chat.history` brings the subagents of the turns in its page.
 - `chat.artefacts` brings a chat's artefacts with all their versions, and `artefacts.list` those of every chat, page by page. Neither has a file's content.
 - `stream` adds text to a reply at an offset. Text already held is ignored. Text past the end of the copy held is dropped, and the next `changed` brings the whole row.
 - A chat's `generation` goes up when the chat is rebuilt or deleted. `gone` says so, or the chat's row in `changes.since`, which is acted on after the last page. The chat's rows are dropped except its own, which holds the messages that wait. Then `chat.history` is asked for again, and after it `chats.list`, for older open approvals and the note. `unknown_chat` means that the chat was deleted, and its own row goes too.
@@ -174,7 +203,7 @@ Find is in the left dock, and Ctrl K leads to it. While it holds text, the resul
 
 Enter sends and Shift+Enter starts a new line. On a touch screen Enter starts a new line. Escape leaves the box. The text and the files of a message box are kept while another screen is open, and lost with the page.
 
-Each message has an ID, a UUID made in the interface. It goes as `prompt_id` with `chat.prompt` and `chat.start`, and is the same when the message is sent again. A message that was changed, or that is sent after one that arrived, gets a new one. The helper leaves out a repeat: `chat.prompt` answers as it did before, and `chat.start` answers with the chat that the first try started. When the connection is lost before the answer, the box keeps the message and says that it may not have been sent.
+Each message has an ID, a UUID made in the interface. It goes as `prompt_id` with `chat.prompt` and `chat.start`, and is the same when the message is sent again. A message that was changed, or that is sent after one that arrived, gets a new one. For a new chat only what was typed and picked counts, because the defaults can change between two tries. The helper leaves out a repeat: `chat.prompt` answers as it did before, and `chat.start` answers with the chat that the first try started. When the connection is lost before the answer, the box keeps the message and says that it may not have been sent.
 
 The helper holds the queue. A message sent while a turn runs waits there and shows over the box.
 
@@ -237,7 +266,7 @@ A new chat in a project shows the project's newest note over the message box, fr
 
 ## Subagents
 
-A lane holds the work of one subagent. It has the subagent's title, kind, state and time, and opens to its messages and calls in the order they came. The call that started it is not drawn beside it.
+A lane holds the work of one subagent. It has the subagent's title, kind, state and time, and opens to its messages and calls in the order they came. The call that started it, which has the same `agent_tool_id`, is not drawn beside it.
 
 | Agent       | What it reports                       | What the lane holds                  |
 | ----------- | ------------------------------------- | ------------------------------------ |
@@ -323,6 +352,8 @@ sequenceDiagram
   Helper-->>Interface: the chat's ID
 ```
 
+The question takes no answer for half a second after it appears or moves, as an [approval](#approvals-and-questions) does. A list that is longer than its box has the number of lines that are left under it. The folder can be trusted only after both the start and the end of the list have been in view.
+
 One question is open at a time. A new one answers the old one with a no, so the message box that waits for it is free again.
 
 A message to a sleeping chat asks in the same way, because its folder is checked at each start.
@@ -378,6 +409,7 @@ sequenceDiagram
 
 - The helper keeps one layout for every window. The last change wins.
 - A change made with no connection stays in its window and is sent again every 5 seconds.
+- A panel that the helper has nothing for is in `absent`, which is not saved.
 - `readLayout` checks a saved layout. It drops a panel that no longer exists, and puts one that is not named in the dock it starts in.
 
 ### Phone
@@ -476,7 +508,7 @@ Scripts are off until they are allowed for that artefact. The choice covers all 
 
 "Open in tab" asks for an address of its own, so loading that tab again shows nothing. In a browser without `Connection-Allowlist`, a page in its own tab can still reach an outside address by a link or by moving itself. The pane says so beside the button.
 
-`ui/tests/fakeHelper/artefactServer.ts` has the full headers. `ui/tests/sandbox.e2e.ts` opens a hostile page with scripts off, with scripts on and in its own tab, and checks that nothing gets out.
+[Artefacts](artefacts.md#html-pages) has the full headers. `ui/tests/sandbox.e2e.ts` opens a hostile page with scripts off, with scripts on and in its own tab, and checks that nothing gets out.
 
 ## Look
 
@@ -488,20 +520,13 @@ Scripts are off until they are allowed for that artefact. The choice covers all 
 
 ## Content policy
 
-The build works with a policy that allows the app's own files only. The page that serves it needs two hashes:
-
-- The start script that SvelteKit writes into `index.html`. It changes with each build, so it is worked out from the file.
-- A style attribute that SvelteKit puts on the element that reads out page titles. It needs `style-src-attr 'unsafe-hashes'` with that hash. `ui/tests/fakeHelper/server.ts` has the full policy.
-
-The policy also needs `manifest-src 'self'`, and `frame-src` with the origin of the artefacts port and nothing else, such as `frame-src http://127.0.0.1:4830`.
-
-A content file needs a policy of its own that allows nothing, and `nosniff`. Only an image is served with its own type.
+The helper sends the [content policy](auth-and-security.md#content-policy). The build works with one that allows the app's own files, the start script by its hash, and frames from the artefacts port. The fake helper's policy is stricter: it allows one style attribute by its hash, and no other inline style.
 
 Vite is told never to put a small file inside the stylesheet, because the policy blocks `data:` addresses.
 
 ## Fake helper
 
-`ui/tests/fakeHelper` serves the API and the built interface from made-up chats, one of them with a reply that grows. Its agents answer a message by a word in it:
+`ui/tests/fakeHelper` serves the API and the built interface from made-up chats, one of them with a reply that grows. It has the parts that the helper doesn't have yet. Everything else is as in the helper: its methods, rows and errors are typed with the generated types, and it makes the same checks of the sign-in, `Host` and `Origin`. Its agents answer a message by a word in it:
 
 | Word in the message | The turn                                       |
 | ------------------- | ---------------------------------------------- |
@@ -528,7 +553,7 @@ The chat "Tide alerts" has an HTML, a Markdown and an image artefact, each with 
 
 "Log service" has a made-up secret, for the preview of a handover. "Oil use" and "Crane folds" have a subagent as Codex and Antigravity report one. In "Bell tower" a subagent and a child both ask for approval. "Fog bell range" has two children with one prompt. "Write" ends with the same note in every chat.
 
-A new chat in `~/orchard` with Claude Code asks for trust first. In the chat "Fog bell" another window always answers first. The fake helper is a test tool and is not part of the build.
+A new chat in `~/orchard` with Claude Code asks for trust first. One in `~/granary` does so with a long list. In the chat "Fog bell" another window always answers first. The fake helper is a test tool and is not part of the build.
 
 | Chat or session                      | State                                                                                 |
 | ------------------------------------ | ------------------------------------------------------------------------------------- |
@@ -547,4 +572,4 @@ The made-up set-up has a skill, a server, a push guard and an instructions file 
 pnpm fake-helper
 ```
 
-In a second terminal, `pnpm dev` starts the interface on port 48601 and passes `/start`, `/api` and `/content` on to it. Sign in at `http://localhost:48601/start?token=fake`. The fake helper takes that token any number of times.
+It takes the token `fake` any number of times. [Operations](operations.md#developing-the-interface) says how to use it with `pnpm dev`.
