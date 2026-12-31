@@ -272,7 +272,10 @@ mod tests {
 
         let mut database = Database::open(&folder).unwrap();
         database.write(&[chat("new", 1)]).unwrap();
-        let page = Reader::open(&folder).unwrap().chats(None, 10).unwrap();
+        let page = Reader::open(&folder)
+            .unwrap()
+            .chats(None, 10, None)
+            .unwrap();
         let ids: Vec<String> = page
             .rows
             .into_iter()

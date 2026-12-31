@@ -186,9 +186,10 @@ async fn call(
             let params: ChatsListParams = params(request)?;
             let limit = page_size(params.limit, USUAL_PAGE)?;
             let after = list_place(params.after.as_deref())?;
+            let hidden_folder = api.hidden_folder.clone();
             let read = api
                 .readers
-                .read(move |reader| reader.chats(after.as_ref(), limit));
+                .read(move |reader| reader.chats(after.as_ref(), limit, hidden_folder.as_deref()));
             let reply = read.await.map_err(|error| failed(api, &error))?;
             result::<ChatsListParams>(api, &reply)
         }

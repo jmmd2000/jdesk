@@ -153,6 +153,7 @@ pub async fn serve(config: Config) -> Result<(), HelperError> {
         readers,
         writer: writer.clone(),
         contents: contents.clone(),
+        hidden_folder: config.hidden_folder,
         chats: chats.clone(),
         sign_in,
         pages: pages.clone(),

@@ -67,6 +67,7 @@ Run these from the repo root. `make <name>` runs the same command. `make install
 | `pnpm test:unit`        | Runs the unit tests                                                      |
 | `pnpm test:integration` | Runs the tests that start the helper as a process                        |
 | `pnpm test`             | Runs every test tier                                                     |
+| `pnpm test:claude`      | Runs the tests against the real Claude, which use its plan               |
 | `pnpm deadcode`         | Lists unused files, exports and packages in the interface                |
 
 ## Deployment

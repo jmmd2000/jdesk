@@ -21,6 +21,7 @@
     "test:unit": "cargo test --workspace --locked --lib --bins",
     "test:integration": "cargo test --workspace --locked --test '*'",
     "test": "pnpm test:unit && pnpm test:integration",
+    "test:claude": "cargo test --locked --package jdesk --test real_claude -- --ignored --test-threads=1",
     "deadcode": "knip"
   },
   "devDependencies": {

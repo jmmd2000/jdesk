@@ -11,6 +11,9 @@ pub const INSTALLED_INTERFACE: &str = ".local/lib/jdesk/interface";
 /// Where the installer puts the adapters for the daily instance, from the home folder.
 pub const INSTALLED_ADAPTERS: &str = ".local/lib/jdesk/adapters";
 
+/// Where the tests against a real agent run their chats, from the home folder.
+const SCRATCH_FOLDER: &str = ".local/share/jdesk-scratch";
+
 /// Which copy of jdesk this is. Each has its own data folder and lock.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Instance {
@@ -34,6 +37,8 @@ pub struct Config {
     pub interface: Option<PathBuf>,
     /// The folder whose `node_modules` holds the adapters of Claude and Codex. With none, neither can start.
     pub adapters: Option<PathBuf>,
+    /// The folder of the tests against a real agent, for the daily instance only. Its chats are not listed.
+    pub hidden_folder: Option<String>,
     /// The login shell whose environment the agents are started with.
     pub shell: PathBuf,
     /// How many chats may have an agent running at once.
@@ -122,6 +127,12 @@ impl Config {
             (None, Instance::Dev | Instance::Test) => None,
         };
 
+        let hidden_folder = match (variable("JDESK_SCRATCH"), instance) {
+            (_, Instance::Dev | Instance::Test) => None,
+            (Some(path), Instance::Daily) => Some(absolute_path("JDESK_SCRATCH", path)?),
+            (None, Instance::Daily) => Some(home(&variable)?.join(SCRATCH_FOLDER)),
+        };
+
         let shell = match variable("SHELL") {
             Some(path) => absolute_path("SHELL", path)?,
             None => PathBuf::from("/bin/sh"),
@@ -156,6 +167,7 @@ impl Config {
             artefact_port,
             interface,
             adapters,
+            hidden_folder: hidden_folder.map(|folder| folder.display().to_string()),
             shell,
             live_limit,
             idle,

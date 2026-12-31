@@ -56,6 +56,8 @@ pub fn with_program(folder: &Path, name: &str, body: &str) -> Vec<(&'static str,
 pub struct Desk {
     pub helper: Helper,
     pub client: Client,
+    /// How long something may take to happen.
+    longest_wait: Duration,
 }
 
 impl Desk {
@@ -65,9 +67,18 @@ impl Desk {
 
     pub fn open_with(mut settings: Vec<(&'static str, String)>) -> Desk {
         settings.push(("JDESK_FAKE_AGENT", fake_agent()));
+        Desk::open_as_set(settings, LONGEST_WAIT)
+    }
+
+    /// Opens a helper with these settings and no fake agent.
+    pub fn open_as_set(settings: Vec<(&'static str, String)>, longest_wait: Duration) -> Desk {
         let helper = Helper::start_with(settings);
         let client = helper.connect();
-        Desk { helper, client }
+        Desk {
+            helper,
+            client,
+            longest_wait,
+        }
     }
 
     /// Makes a working folder with this script in it.
@@ -92,7 +103,7 @@ impl Desk {
     }
 
     pub fn wait_until(&mut self, is_so: impl Fn(&mut Desk) -> bool) {
-        let deadline = Instant::now() + LONGEST_WAIT;
+        let deadline = Instant::now() + self.longest_wait;
         while !is_so(self) {
             let log = crate::common::log_text(&self.helper.data());
             assert!(Instant::now() < deadline, "it never happened. {log}");
@@ -103,7 +114,7 @@ impl Desk {
     /// The chat's row, once `is_so` holds for it.
     pub fn wait_for_chat(&mut self, id: &str, is_so: impl Fn(&Value) -> bool) -> Value {
         let mut last = Value::Null;
-        let deadline = Instant::now() + LONGEST_WAIT;
+        let deadline = Instant::now() + self.longest_wait;
         while Instant::now() < deadline {
             last = self.chat(id);
             if is_so(&last) {

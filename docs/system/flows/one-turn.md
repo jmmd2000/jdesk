@@ -70,6 +70,6 @@ A client that connects in the middle of a reply reads the text saved so far. The
 | A session                            | `session/resume` | The same segment                                      |
 | A session that the agent has no more | `session/new`    | A new segment, with `handover_pending` set on its row |
 
-`handover_pending` says that the agent knows nothing of the chat so far. Nothing is sent to tell it.
+`handover_pending` says that the agent knows nothing of the chat so far. The first prompt goes out after a text with what was said last. See [Chat states](../chat-states.md#starting-and-stopping).
 
 The mode, the model and the effort are set after each of these, and the chat's row then has what the session uses. A start that fails at any step ends the agent, holds the prompt and leaves the reason in `chat.last_error`.

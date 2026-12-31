@@ -162,6 +162,7 @@ Run these from the repo root. `make <name>` runs the same command. `make install
 | `pnpm test:unit`        | The tests beside the code                                                     |
 | `pnpm test:integration` | The tests that run the helper as a process                                    |
 | `pnpm test`             | Both tiers                                                                    |
+| `pnpm test:claude`      | The tests against the real Claude. They use its plan                          |
 | `pnpm deadcode`         | knip, which lists unused files, exports and packages                          |
 
 ## Commit hooks
@@ -191,13 +192,29 @@ With no list set, the check prints a line and lets the commit through.
 
 ## Tests
 
-Two tiers exist.
+Two tiers run with `pnpm test`, and a third only by hand.
 
 - **Unit tests** sit beside the code and run in the commit hook. One of them starts a systemd scope of its own. The backup keep rule and the three paged reads also have property tests, which check them against made-up dates and rows.
 - **Integration tests** are in `crates/jdesk/tests`. Each starts `jdesk serve` as a process on a data folder in a temporary place and on any free port, then stops it. The API tests write their rows through `helper.sock`, which only a test instance allows. They stay out of the commit hook.
+
+- **Tests against the real Claude** are in `crates/jdesk/tests/real_claude.rs`. See below.
 
 `agents.rs`, `chats.rs` and `waking.rs` run chats against `crates/fake-agent`. The test sets `JDESK_FAKE_AGENT`, and each chat's folder holds a `fake-agent.json` that says what the agent does for each prompt. Each such test starts real systemd scopes, named `jdesk-test-<hash>-...`, and fails if a scope or a process is left at its end. They need a systemd user instance, which WSL has when systemd is on.
 
 The installer's tests run it in a scratch home folder. Their `PATH` holds only fake versions of `systemctl`, `loginctl`, `wslpath` and `powershell.exe`, which record how they were called. They run the daily instance, so their data folder is named `jdesk` inside a temporary folder. The scripts for Windows have no tests.
 
 Every other test uses a temporary folder whose name ends in `_test`. No test can open the daily or the development data, because the helper refuses a folder that does not fit its instance.
+
+### The real Claude
+
+```bash
+pnpm test:claude
+```
+
+This runs chats with the real Claude Code, through the adapter in the repo's `adapters` folder. They use the plan that Claude is signed in to. One run sends 10 short prompts to the model `haiku`, one chat at a time.
+
+- They cover a reply with the plan and its meters, an edit with a yes and one with a no, a question, a cancel, a sleep, a session that is gone, a subagent, and what a folder runs before it is trusted.
+- They run in one folder, which `JDESK_SCRATCH` names. The helper is a test instance with a temporary data folder. The chats stay in Claude's own store, under that folder.
+- Claude loads the user's own settings, hooks and MCP servers there. The text of a failed test can hold some of them, so read it before it goes anywhere.
+- To run one, add a part of its name: `pnpm test:claude a_question`.
+- No hook runs them, and neither does `pnpm test`.
