@@ -2,6 +2,7 @@
 
 mod adapter;
 pub mod agent;
+pub mod antigravity;
 pub mod api;
 pub mod change;
 pub mod chat;

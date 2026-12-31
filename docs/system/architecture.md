@@ -135,6 +135,10 @@ A chat that has been idle for `JDESK_IDLE_MINUTES` goes to sleep too.
 | `chat`                 | A chat's state and the rules that move it. See [Chat states](chat-states.md) |
 | `agent`                | What differs between agents, and a standard agent. See [Agents](agents.md)   |
 | `claude`               | Claude's own messages and ways                                               |
+| `codex`                | Codex's own messages and ways                                                |
+| `antigravity`          | Antigravity's own messages and ways                                          |
+| `adapter`              | What the adapters for Claude and Codex have in common                        |
+| `subagents`            | Reads what is said of subagents that have a session of their own             |
 | `quota`                | Reads how much of a plan is used                                             |
 | `translate`            | Reads the standard ACP messages                                              |
 | `line`                 | A line from an agent, its row IDs, and the requests that wait for a reply    |
