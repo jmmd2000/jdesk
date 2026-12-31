@@ -1,0 +1,73 @@
+import { formatComing } from "$lib/chats/times";
+import type { QuotaMeter } from "$lib/messages/replies";
+import type { Agent } from "$lib/messages/rows";
+
+/** From this much on, a window is near its limit. */
+const nearPercent = 80;
+
+const agentOrder: Agent[] = ["claude", "codex", "antigravity"];
+
+/** Where each vendor shows the plan's usage. Antigravity has no such page: its docs point to the app's own settings. */
+export const vendorPages: Record<Agent, { address: string; label: string }> = {
+  claude: { address: "https://claude.ai/settings/usage", label: "Usage on claude.ai" },
+  codex: { address: "https://chatgpt.com/codex/settings/usage", label: "Usage on chatgpt.com" },
+  antigravity: { address: "https://antigravity.google", label: "antigravity.google" },
+};
+
+/** One window of a plan, or a pool that is used up. */
+export interface PlanLine {
+  key: string;
+  label: string;
+  /** Null when the figure is not known. */
+  percent: number | null;
+  /** When it resets, or that nothing is left. */
+  ending: string;
+  isNear: boolean;
+  isUsedUp: boolean;
+}
+
+export interface Plan {
+  agent: Agent;
+  lines: PlanLine[];
+}
+
+/** Such as "5 hours" for `PT5H`. Null for a length in any other form. */
+function windowName(window: string | null): string | null {
+  const [, days, hours] = /^P(?:(\d+)D|T(\d+)H)$/.exec(window ?? "") ?? [];
+  if (days === "7") return "Week";
+  if (days) return days === "1" ? "Day" : `${days} days`;
+  if (hours) return hours === "1" ? "1 hour" : `${hours} hours`;
+  return null;
+}
+
+/** The length of the window, unless the agent has two of that length. The vendor's own label then tells them apart. */
+function lineLabel(meter: QuotaMeter, meters: QuotaMeter[]): string {
+  const isOnly = meters.filter(other => other.window === meter.window).length === 1;
+  return (isOnly && windowName(meter.window)) || meter.label;
+}
+
+function planLine(meter: QuotaMeter, meters: QuotaMeter[], now: number): PlanLine[] {
+  const line = { key: `${meter.pool} ${meter.meter}`, label: lineLabel(meter, meters), percent: null, ending: "", isNear: false, isUsedUp: false };
+  // The window ended after the vendor reported it, so its figure is of the window before.
+  if (meter.resets_at !== null && meter.resets_at <= now) return [{ ...line, ending: "Reset" }];
+  const isUsedUp = meter.state === "exhausted" && meter.used_percent === null;
+  if (isUsedUp) return [{ ...line, ending: "Used up", isNear: true, isUsedUp }];
+  if (meter.used_percent === null) return [];
+  const ending = meter.resets_at === null ? "" : `Resets ${formatComing(meter.resets_at, now)}`;
+  return [{ ...line, percent: Math.round(meter.used_percent), ending, isNear: meter.used_percent >= nearPercent }];
+}
+
+/** Each agent's windows. A pool with no figure is left out unless it is used up. */
+export function listPlans(quota: QuotaMeter[], now: number): Plan[] {
+  return agentOrder
+    .map(agent => {
+      const meters = quota.filter(meter => meter.agent === agent);
+      return { agent, lines: meters.flatMap(meter => planLine(meter, meters, now)) };
+    })
+    .filter(plan => plan.lines.length > 0);
+}
+
+/** The age of the oldest figure, so that none is older than the panel says. */
+export function oldestReport(quota: QuotaMeter[]): number | null {
+  return quota.length === 0 ? null : Math.min(...quota.map(meter => meter.seen_at));
+}

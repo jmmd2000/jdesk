@@ -27,6 +27,13 @@ export function formatWhen(time: number, now: number): string {
   return (isThisYear ? dayAndMonth : fullDate).format(time);
 }
 
+/** A time to come: the time for today, with the weekday for the six days after, and the date for anything later. */
+export function formatComing(time: number, now: number): string {
+  if (time < startOfDay(now, -1)) return formatClockTime(time);
+  if (time < startOfDay(now, -daysShownByName)) return `${weekday.format(time)} ${formatClockTime(time)}`;
+  return dayAndMonth.format(time);
+}
+
 /** Such as `0:42`, `12:05` or `1:03:20`. */
 export function formatDuration(milliseconds: number): string {
   const seconds = Math.max(0, Math.floor(milliseconds / 1000));
