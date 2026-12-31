@@ -116,7 +116,7 @@ The first message must be `hello`. After an error to it, the helper closes the s
 
 `chat.artefacts` and `artefacts.list` give artefacts with all their versions. The first gives those of one chat, and the second those of every chat in pages, the one found last first.
 
-`artefact.saveAnswers` keeps what the user filled in on a page, what of it went to the chat, or both. One that is left out stays as it is. Each is a flat list of names with a text, a number, yes or no, or a list of texts. It has at most 200 names and 8 KB of JSON. Anything else gets `bad_params`.
+`artefact.saveAnswers` keeps what the user filled in on a page, what of it went to the chat, or both. One that is left out stays as it is. Each is a flat list of names with a text, a number, yes or no, or a list of texts. It has at most 200 names and 8 KB of JSON. Anything else gets `bad_params`. See [Answers](artefacts.md#answers).
 
 `changes.since` gives the rows written after a change number, the oldest change first. `change` in the reply is the number to ask from next. While `more` is true, there is another page. One write is never split, so a page can hold more rows than its limit. A number higher than the helper's own gets the helper's own number back with no rows. A client asks only with a number from the same `run_id`.
 

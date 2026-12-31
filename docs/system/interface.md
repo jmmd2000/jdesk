@@ -23,7 +23,7 @@ It works with the helper, and shows only what that helper has. See [Parts the he
 | `lib/agents`       | The row of an agent with what it lacks, and the notice of a new chat                                                                                                                                                                                                              |
 | `lib/mcp`          | The MCP panel                                                                                                                                                                                                                                                                     |
 | `lib/changes`      | The Changes panel, the full view and the reader of diffs                                                                                                                                                                                                                          |                            |
-| `lib/artefacts`    | The Artefacts panel, the card in the thread, the pane that shows one, the frame for HTML, the small pictures and the gallery                                                                                                                                                      |                            |
+| `lib/artefacts`    | The Artefacts panel, the card in the thread, the pane that shows one, the frame for HTML and the answers from it, the small pictures and the gallery                                                                                                                              |                            |
 | `lib/chat`         | The chat view and what it draws                                                                                                                                                                                                                                                   |                            |
 | `lib/composer`     | The message box, its pickers and lists, and the messages that wait                                                                                                                                                                                                                |                            |
 | `lib/requests`     | The cards for an approval and a question                                                                                                                                                                                                                                          |                            |
@@ -655,6 +655,15 @@ Scripts run until they are turned off for that artefact. The choice covers all i
 - A page over 1 MB has none, and a plain sheet stands in its place.
 
 [Artefacts](artefacts.md#html-pages) has the full headers. `ui/tests/sandbox.e2e.ts` opens a hostile page with scripts off, with scripts on, as a small picture and in its own tab, and checks that nothing gets out.
+
+### Answers from a page
+
+`ArtefactPage` is the frame with what comes out of it. It takes an artefact and a version and needs no open chat. [Artefacts](artefacts.md#answers) says what a page can post.
+
+- `PageFrame` listens to the window of its own frame, and `readPageMessage` checks what it hears.
+- `AnswersBar` is the line under the page: the number of answers, "Sent" or "Changed since you sent them", and "View".
+- `AnswersView` is a dialog with the exact message and "Send". It sends with `ChatSender`, as the message box does. `PressGuard` holds "Send" back for half a second after the text appears or changes.
+- `KeptAnswers` saves the answers half a second after the last change, and when the page closes.
 
 ## Look
 
