@@ -115,7 +115,11 @@ impl Chats {
             let task = lock(&to_ask).get(chat_id).cloned();
             task.is_some_and(|task| task.try_send(Request::Sleep).is_ok())
         };
-        let trust = Trust::new(Arc::clone(&settings.readers), settings.writer.clone());
+        let trust = Trust::new(
+            Arc::clone(&settings.readers),
+            settings.writer.clone(),
+            settings.environment.home(),
+        );
         let services = Services {
             trust,
             readers: settings.readers,

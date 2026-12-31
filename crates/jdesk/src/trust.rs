@@ -31,11 +31,17 @@ pub struct Inspection {
 pub struct Trust {
     readers: Arc<Readers>,
     writer: Writer,
+    /// The user's home folder.
+    home: Option<PathBuf>,
 }
 
 impl Trust {
-    pub fn new(readers: Arc<Readers>, writer: Writer) -> Trust {
-        Trust { readers, writer }
+    pub fn new(readers: Arc<Readers>, writer: Writer, home: Option<PathBuf>) -> Trust {
+        Trust {
+            readers,
+            writer,
+            home: home.and_then(|home| home.canonicalize().ok()),
+        }
     }
 
     /// Lists what the folder would make the agent run.
@@ -45,7 +51,8 @@ impl Trust {
         folder: &Path,
     ) -> Result<Inspection, HelperError> {
         let folder = folder.to_path_buf();
-        tokio::task::spawn_blocking(move || inspect(agent.as_ref(), &folder))
+        let home = self.home.clone();
+        tokio::task::spawn_blocking(move || inspect(agent.as_ref(), &folder, home.as_deref()))
             .await
             .map_err(HelperError::Task)
     }
@@ -89,10 +96,13 @@ fn real_path(folder: &Path) -> String {
     real.as_deref().unwrap_or(folder).display().to_string()
 }
 
-fn inspect(agent: &dyn Agent, folder: &Path) -> Inspection {
+fn inspect(agent: &dyn Agent, folder: &Path, home: Option<&Path>) -> Inspection {
     let mut runs = Vec::new();
     for (place, prefix) in places(folder) {
         for file in agent.trust_files() {
+            if Some(place.as_path()) == home && is_in_settings_folder(file) {
+                continue;
+            }
             let name = format!("{prefix}{file}");
             match read(&place.join(file)) {
                 FileText::None => {}
@@ -113,6 +123,12 @@ fn inspect(agent: &dyn Agent, folder: &Path) -> Inspection {
         listed: hexadecimal(&Sha256::digest(text)),
         runs,
     }
+}
+
+/// Whether the file is in a folder such as `.claude`. In the home folder that one holds the user's own settings, which
+/// every chat loads. The home folder can be a git repo, and then it is looked at for each chat below it.
+fn is_in_settings_folder(file: &str) -> bool {
+    file.contains('/')
 }
 
 /// The folder, and in a git repo each folder above it up to the repo's own, because an agent looks there too.
@@ -175,7 +191,7 @@ mod tests {
     }
 
     fn found(folder: &Path) -> Vec<(String, String)> {
-        let runs = inspect(&agent(), folder).runs;
+        let runs = inspect(&agent(), folder, None).runs;
         runs.into_iter().map(|run| (run.file, run.runs)).collect()
     }
 
@@ -210,5 +226,24 @@ mod tests {
         fs::write(parent.path().join(".mcp.json"), HOOKS).unwrap();
         assert_eq!(found(&inside), [pair("../../.mcp.json", "sh stop.sh")]);
         assert_eq!(found(&repo), [pair(".mcp.json", "sh stop.sh")]);
+    }
+
+    #[test]
+    fn the_users_own_settings_are_not_those_of_a_folder() {
+        let home = tempfile::tempdir().unwrap();
+        let home = home.path().canonicalize().unwrap();
+        let work = home.join("work");
+        for place in [&home, &work] {
+            fs::create_dir_all(place.join(".claude")).unwrap();
+            fs::write(place.join(".claude/settings.json"), HOOKS).unwrap();
+            fs::write(place.join(".mcp.json"), HOOKS).unwrap();
+        }
+        fs::create_dir(home.join(".git")).unwrap();
+        let runs = inspect(&agent(), &work, Some(&home)).runs;
+        let files: Vec<&str> = runs.iter().map(|run| run.file.as_str()).collect();
+        assert_eq!(
+            files,
+            [".claude/settings.json", ".mcp.json", "../.mcp.json"]
+        );
     }
 }
