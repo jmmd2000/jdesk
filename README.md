@@ -92,4 +92,5 @@ jdesk is not deployed anywhere. `make install` installs it on the PC it is built
 
 ## Docs
 
+- [Getting started](docs/getting-started.md): trying jdesk, and sharing skills, instructions and MCP servers between the agents. You can give it to an agent.
 - [System docs](docs/system/index.md): how it works, for people and agents.
