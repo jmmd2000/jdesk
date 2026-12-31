@@ -171,6 +171,8 @@ pub enum HelperEvent {
     /// The client has missed messages. It catches up with `changes.since`,
     /// from the last change number it had before this message.
     Behind,
+    /// `agents.list` has something new to give.
+    AgentsChanged,
     /// Sent every five seconds.
     Heartbeat,
 }

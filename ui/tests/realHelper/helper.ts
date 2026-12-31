@@ -47,7 +47,7 @@ export class RealHelper {
     this.environment = {
       ...{ JDESK_INSTANCE: "test", JDESK_DATA: this.data, JDESK_PORT: String(port), JDESK_ARTEFACT_PORT: String(artefactPort) },
       ...{ JDESK_INTERFACE: builtInterface, JDESK_FAKE_AGENT: path.join(programs, "fake-agent") },
-      ...{ HOME: path.join(parent, "home"), SHELL: "/bin/sh", PATH: "/usr/bin:/bin" },
+      ...{ HOME: path.join(parent, "home"), FAKE_AGENT_HOME: path.join(parent, "home"), SHELL: "/bin/sh", PATH: "/usr/bin:/bin" },
       // systemd's own instance for the user is found through it.
       ...(runtimeFolder && { XDG_RUNTIME_DIR: runtimeFolder }),
     };

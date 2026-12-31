@@ -41,7 +41,7 @@ A message, tool call, approval, question or subagent also names its chat, so a p
 
 In `segment`, `position` counts within the chat. In `turn` it counts within the segment.
 
-`content`, `backup_file`, `folder_trust`, `quota`, `account` and `meta` have none of these, and no client gets their rows. `layout` has an ID and a change number only.
+`content`, `backup_file`, `folder_trust`, `quota`, `account`, `offer` and `meta` have none of these, and no client gets their rows. `layout` has an ID and a change number only.
 
 Times are UTC milliseconds. A yes or no is stored as 1 or 0. Lists and objects are stored as JSON text.
 
@@ -76,6 +76,7 @@ A chat, a segment, a project, an artefact and a version get a random UUID.
 | `artefact_version` | Content that such a file has had                                                                                               |
 | `layout`           | Layout of the interface's panels. There is one                                                                                 |
 | `account`          | Agent, with the name of the plan its account is on                                                                             |
+| `offer`            | Agent that was asked what it offers before its first chat                                                                      |
 | `quota`            | Meter of an agent's plan, with its newest figure                                                                               |
 | `folder_trust`     | Folder and agent, with a hash of what the user allowed it to run                                                               |
 | `content`          | Content file, with its size, when it was first seen and when a client last uploaded it                                         |
@@ -214,3 +215,4 @@ A page is cut at a position or at a change number, never between two rows that s
 | `0015_artefact.sql`           | `artefact` and `artefact_version`                                                       |
 | `0016_order.sql`              | `chat.activity_change`                                                                  |
 | `0017_account.sql`            | `account`                                                                               |
+| `0018_offer.sql`              | `offer`                                                                                 |

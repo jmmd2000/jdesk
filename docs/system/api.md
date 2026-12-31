@@ -99,7 +99,9 @@ A method with nothing to tell replies with `{}`. What it did comes in `changed`.
 
 ### Agents and their options
 
-`agents.list` gives all three agents. `is_available` is false for one that can't be started on this PC. `plan` is the name of the plan its account is on, such as `Claude Pro`, and null until the agent has told of it. `options` and `commands` are what the agent offered in its last session, and are empty before the first one. `model` and `effort` are those of that session. `mode` is the one in which the agent asks before it acts.
+`agents.list` gives all three agents. `is_available` is false for one that can't be started on this PC. `plan` is the name of the plan its account is on, such as `Claude Pro`, and null until the agent has told of it. `options` and `commands` are what the agent offered in its last session. `model` and `effort` are those of that session. `mode` is the one in which the agent asks before it acts.
+
+An agent that has had no chat is asked once: the helper opens a session in an empty folder, keeps what it offers and closes it, with no prompt sent. `agents.list` starts that in the background and answers with empty lists meanwhile. `agents_changed` tells every client when there is more. The session takes a place among the [chats that are awake](architecture.md#chats-that-are-awake) and waits for the next `agents.list` when none is free. An agent that fails to answer is asked again only after the helper's next start.
 
 Each agent names its options in its own way. The helper knows an option by its ACP category, so a client always reads `models`, `efforts` and `modes`.
 
@@ -133,13 +135,14 @@ A folder is a full path, or one that starts with `~`.
 
 ### Messages from the helper
 
-| Method      | Parameters                        | Meaning                                                                                                           |
-| ----------- | --------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| `changed`   | `change`, `rows`                  | One write. Each row is whole, as it is after the write                                                            |
-| `stream`    | `id`, `offset`, `text`            | New text of a message that is still being written. See [Text as it is written](#text-as-it-is-written)            |
-| `gone`      | `chat_id`, `generation`, `change` | The chat was rebuilt or deleted. See [A new generation](#a-new-generation). The `changed` of the write comes next |
-| `behind`    | None                              | The client missed messages. It asks for `changes.since` the last number it had before this                        |
-| `heartbeat` | None                              | Sent every 5 seconds                                                                                              |
+| Method           | Parameters                        | Meaning                                                                                                           |
+| ---------------- | --------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `changed`        | `change`, `rows`                  | One write. Each row is whole, as it is after the write                                                            |
+| `stream`         | `id`, `offset`, `text`            | New text of a message that is still being written. See [Text as it is written](#text-as-it-is-written)            |
+| `gone`           | `chat_id`, `generation`, `change` | The chat was rebuilt or deleted. See [A new generation](#a-new-generation). The `changed` of the write comes next |
+| `behind`         | None                              | The client missed messages. It asks for `changes.since` the last number it had before this                        |
+| `agents_changed` | None                              | `agents.list` has something new to give                                                                           |
+| `heartbeat`      | None                              | Sent every 5 seconds                                                                                              |
 
 A client may be 256 messages behind before it gets `behind`.
 

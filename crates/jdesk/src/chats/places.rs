@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use jdesk_core::chat::Report;
@@ -49,6 +49,18 @@ pub struct AwakeChat {
     pub is_working: bool,
 }
 
+/// A place that is taken by no chat.
+pub struct SidePlace {
+    places: Arc<Places>,
+    pub name: String,
+}
+
+impl Drop for SidePlace {
+    fn drop(&mut self) {
+        self.places.give_back(&self.name);
+    }
+}
+
 impl Places {
     pub fn new(
         limit: usize,
@@ -78,6 +90,38 @@ impl Places {
         }
     }
 
+    /// Takes a place for work beside the chats, if one is free. No chat goes to sleep for it. The place is given back
+    /// when the result is dropped, and a chat that needs it meanwhile waits for that.
+    pub fn take_free(self: &Arc<Self>, name: &str) -> Option<SidePlace> {
+        if self.is_closed() {
+            return None;
+        }
+        let mut awake = self.lock();
+        if awake.contains_key(name) || !self.has_room(&awake) {
+            return None;
+        }
+        let place = Awake {
+            is_working: true,
+            used_at: Instant::now(),
+            // It ends by itself soon, as a chat does that is on its way to sleep.
+            is_asked_to_sleep: true,
+        };
+        awake.insert(name.to_string(), place);
+        Some(SidePlace {
+            places: Arc::clone(self),
+            name: name.to_string(),
+        })
+    }
+
+    fn has_room(&self, awake: &HashMap<String, Awake>) -> bool {
+        awake.len() < self.limit && self.has_memory()
+    }
+
+    /// Without a figure the limit alone decides.
+    fn has_memory(&self) -> bool {
+        (self.free_memory)().is_none_or(|free| free >= CHAT_BYTES + RESERVE_BYTES)
+    }
+
     fn try_take(&self, chat_id: &str) -> Outcome {
         if self.is_closed() {
             return Outcome::Refused(ChatError::Stopping);
@@ -87,9 +131,7 @@ impl Places {
             return Outcome::Taken;
         }
         let has_place = awake.len() < self.limit;
-        // Without a figure the limit alone decides.
-        let has_memory = (self.free_memory)().is_none_or(|free| free >= CHAT_BYTES + RESERVE_BYTES);
-        if has_place && has_memory {
+        if has_place && self.has_memory() {
             let place = Awake {
                 is_working: true,
                 used_at: Instant::now(),
@@ -208,8 +250,6 @@ pub fn free_memory() -> Option<u64> {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
-
     use jdesk_core::record::ChatStatus;
 
     use super::*;

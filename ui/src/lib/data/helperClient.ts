@@ -47,6 +47,8 @@ export class HelperClient {
   private lastHeartbeat = 0;
   private failedAttempts = 0;
   private connectionCount = 0;
+  /** How often the helper has said that its list of agents is new. */
+  private agentNews = 0;
   private isStopped = false;
   private heartbeatTimer: ReturnType<typeof setInterval> | undefined;
   private retryTimer: ReturnType<typeof setTimeout> | undefined;
@@ -85,6 +87,11 @@ export class HelperClient {
    */
   get readyConnection(): number {
     return this.currentStatus === "ready" ? this.connectionCount : 0;
+  }
+
+  /** Another number each time the list of agents has to be read again, and 0 while no connection is ready. */
+  get agentsVersion(): number {
+    return this.currentStatus === "ready" ? this.connectionCount + this.agentNews : 0;
   }
 
   /** Whether the helper has this part. False until it has answered once. */
@@ -415,7 +422,12 @@ export class HelperClient {
     }
     switch (method) {
       case "behind":
+        // The news about the agents may be among what was left out.
+        this.noteAgentNews();
         void this.closeGap();
+        return;
+      case "agents_changed":
+        this.noteAgentNews();
         return;
       case "heartbeat":
         this.lastHeartbeat = Date.now();
@@ -435,6 +447,11 @@ export class HelperClient {
       default:
         this.options.report("The helper sent an unknown message", method);
     }
+  }
+
+  private noteAgentNews(): void {
+    this.agentNews += 1;
+    this.listeners.notify();
   }
 
   private receiveChanged(params: unknown): void {

@@ -225,7 +225,7 @@ The message box has one picker each for the model, the effort and the mode. What
 
 - The model picker lists every model under the agent that runs it. The other agents' models come from `agents.list`, which holds what each agent offered in its last session.
 - Picking a model of the chat's own agent changes the model. Picking one that another agent runs starts a [handover](#handover).
-- In a new chat the picked model decides the agent. An agent that has not listed its models yet offers "Default model".
+- In a new chat the picked model decides the agent. An agent that has not listed its models yet offers "Default model". The list is read again when the helper sends `agents_changed`.
 - An agent that offers no effort levels or no modes gets no picker for them.
 
 ## Handover

@@ -3,6 +3,7 @@
 
 mod agents;
 mod error;
+mod offers;
 mod places;
 mod prompt;
 mod quota_reply;
@@ -11,6 +12,7 @@ mod task;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -27,8 +29,10 @@ use tokio::sync::{Mutex as AsyncMutex, mpsc, oneshot};
 use tokio::task::JoinHandle;
 use tokio::time::MissedTickBehavior;
 
+use self::offers::Asked;
 use self::places::Places;
 use self::task::{ChatTask, Reply, Request};
+use crate::acp::SideStart;
 use crate::clock;
 use crate::environment::Environment;
 use crate::error::HelperError;
@@ -88,8 +92,11 @@ pub struct Services {
     agents: Agents,
     scopes: Scopes,
     stall: Duration,
-    places: Places,
+    places: Arc<Places>,
     trust: Trust,
+    asked: Asked,
+    /// How many agents have been started beside the chats. Each scope needs a name of its own.
+    side_agents: AtomicU32,
 }
 
 impl Services {
@@ -104,6 +111,17 @@ impl Services {
     fn agent(&self, kind: Agent) -> Result<Arc<dyn AgentRules>, ChatError> {
         let agent = self.agents.find(kind, &self.environment);
         agent.ok_or(ChatError::AgentUnavailable(kind))
+    }
+
+    /// What starts an agent that works for no chat. `name` is that of its place.
+    fn side_start(&self, agent: Arc<dyn AgentRules>, name: &str, folder: PathBuf) -> SideStart {
+        let number = self.side_agents.fetch_add(1, Ordering::Relaxed) + 1;
+        SideStart {
+            agent,
+            environment: self.environment.for_agent(&self.session_file),
+            folder,
+            scope: self.scopes.name(name, number),
+        }
     }
 }
 
@@ -143,11 +161,13 @@ impl Chats {
             agents: settings.agents,
             scopes: settings.scopes,
             stall: settings.stall,
-            places: Places::new(
+            places: Arc::new(Places::new(
                 settings.live_limit,
                 Box::new(ask_to_sleep),
                 places::free_memory,
-            ),
+            )),
+            asked: Asked::default(),
+            side_agents: AtomicU32::new(0),
         };
         Chats {
             services: Arc::new(services),
@@ -323,15 +343,20 @@ impl Chats {
         .await
     }
 
-    /// Every agent, with what its last session offered.
+    /// Every agent, with what its last session offered. One that has offered nothing yet is asked in the background, and
+    /// `agents_changed` tells every client once it has answered.
     pub async fn agents(&self) -> Result<Vec<AgentChoice>, HelperError> {
         let mut choices = Vec::new();
+        let mut unknown = Vec::new();
         for kind in Agent::ALL {
-            let (last, plan) = self
-                .services
-                .readers
-                .read(move |reader| Ok((reader.last_session(kind)?, reader.plan(kind)?)))
-                .await?;
+            let read = self.services.readers.read(move |reader| {
+                Ok((
+                    reader.last_session(kind)?,
+                    reader.offer(kind)?,
+                    reader.plan(kind)?,
+                ))
+            });
+            let (last, offer, plan) = read.await?;
             let agent = self.services.agent(kind).ok();
             let mut choice = AgentChoice {
                 agent: kind,
@@ -348,9 +373,17 @@ impl Chats {
                 choice.commands = segment.commands.unwrap_or_default();
                 choice.model = chat.model;
                 choice.effort = chat.effort;
+            } else if let Some(offer) = offer {
+                choice.options = offer.options;
+                choice.commands = offer.commands;
+                choice.model = offer.chosen.model;
+                choice.effort = offer.chosen.effort;
+            } else if choice.is_available {
+                unknown.push(kind);
             }
             choices.push(choice);
         }
+        offers::ask_in_background(&self.services, unknown);
         Ok(choices)
     }
 

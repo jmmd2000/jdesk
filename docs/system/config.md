@@ -65,6 +65,7 @@ Only its owner can read the folder.
 | `content/`               | Large content, in files named by their hash                                             |
 | `artefacts/`             | The files that agents make to be looked at, in a folder for each chat                   |
 | `spool/`                 | Long messages still being written, and content files half written                       |
+| `empty/`                 | The working folder of a session that belongs to no chat. It is made again for each      |
 | `trace/`                 | The raw lines of each chat                                                              |
 | `backups/before-change/` | A copy of the database from before each migration and each rebuild. The last three stay |
 | `backups/daily/`         | The daily copies, when `JDESK_BACKUP` is not set                                        |

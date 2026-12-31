@@ -1,6 +1,7 @@
 //! An agent for tests. It speaks ACP on its standard input and output, and does what a script file says.
 //!
-//! The script is `fake-agent.json` in the working folder.
+//! The script is `fake-agent.json` in the working folder. With none there, it is the one in the folder that
+//! `FAKE_AGENT_HOME` names. With none there either, the agent knows no prompt.
 
 mod script;
 
@@ -8,7 +9,7 @@ use std::collections::HashMap;
 use std::error::Error;
 use std::fs;
 use std::io::{self, BufRead, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::thread;
@@ -34,7 +35,7 @@ fn main() -> ExitCode {
 }
 
 fn run() -> Result<(), Box<dyn Error>> {
-    let script: Script = serde_json::from_str(&fs::read_to_string(SCRIPT_FILE)?)?;
+    let script = read_script()?;
     let agent = Arc::new(Agent {
         script,
         heard: Mutex::default(),
@@ -49,6 +50,16 @@ fn run() -> Result<(), Box<dyn Error>> {
         }
     }
     Ok(())
+}
+
+fn read_script() -> Result<Script, Box<dyn Error>> {
+    let home = PathBuf::from(std::env::var_os("FAKE_AGENT_HOME").unwrap_or_default());
+    for file in [PathBuf::from(SCRIPT_FILE), home.join(SCRIPT_FILE)] {
+        if file.exists() {
+            return Ok(serde_json::from_str(&fs::read_to_string(file)?)?);
+        }
+    }
+    Ok(Script::default())
 }
 
 struct Agent {

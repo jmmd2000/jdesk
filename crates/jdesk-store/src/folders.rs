@@ -128,6 +128,16 @@ impl DataFolder {
         Ok(folder)
     }
 
+    /// Makes a folder with nothing in it, for a session that belongs to no chat, and gives its path.
+    pub fn open_empty_folder(&self) -> Result<PathBuf, StoreError> {
+        let folder = self.root.join("empty");
+        if folder.exists() {
+            fs::remove_dir_all(&folder).map_err(StoreError::io("delete", &folder))?;
+        }
+        create_private_folder(&folder)?;
+        Ok(folder)
+    }
+
     /// Deletes the folder and everything in it. Refuses the daily folder.
     pub fn wipe(self) -> Result<(), StoreError> {
         if self.tier == Tier::Daily {

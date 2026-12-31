@@ -119,37 +119,39 @@ A chat takes a place before it wakes. There are `JDESK_LIVE_LIMIT` places, and a
 
 A chat that has been idle for `JDESK_IDLE_MINUTES` goes to sleep too.
 
+An agent that works beside the chats, such as one that is asked for its models, takes a place too. It takes only a free one, and no chat goes to sleep for it. A chat that needs the place meanwhile waits until the agent is done.
+
 ## Modules
 
-| Module in `jdesk` | Job                                                                                                       |
-| ----------------- | --------------------------------------------------------------------------------------------------------- |
-| `config`          | Reads and checks the settings                                                                             |
-| `environment`     | Asks the login shell for its environment, between two markers, and finds programs on its `PATH`           |
-| `lock`            | The lock that keeps one helper to a data folder                                                           |
-| `log`             | The helper's log file, with a size limit                                                                  |
-| `crash`           | Writes a record of each panic                                                                             |
-| `serve`           | Start-up and the clean stop                                                                               |
-| `upkeep`          | The hourly sweep, the daily backup and the weekly check, on a thread of their own                         |
-| `writer`          | The writer thread, and the messages it sends to every client                                              |
-| `chats`           | The supervisor: the task of each chat, the places for chats that are awake, and the tick                  |
-| `acp`             | One connection to one agent: starts the process, opens the session, traces each line and gives its events |
-| `trust`           | Lists what a folder would make an agent run, and compares it with what the user allowed                   |
-| `git`             | Runs `git` in a folder, with a time limit                                                                 |
-| `projects`        | Finds the repo that a folder is in                                                                        |
-| `folder_files`    | Lists a folder's files for the `@` list                                                                   |
-| `artefacts`       | Watches the artefacts folders and keeps the versions. See [Artefacts](artefacts.md)                       |
-| `artefact_server` | The second port, which shows HTML artefacts                                                               |
-| `readers`         | The read-only connections                                                                                 |
-| `api`             | The HTTP server: header checks, sign-in, health, content files, the interface's files and the WebSocket   |
-| `control`         | The local socket's messages, and how a command sends one                                                  |
-| `control_server`  | The helper's answers on the local socket                                                                  |
-| `scope`           | Names, ends and watches the scopes, and tells whether a process runs inside one                           |
-| `private_file`    | Writes a file only its owner can read                                                                     |
-| `random`          | Makes the random tokens and IDs                                                                           |
-| `status`          | What `jdesk status` reports, and its warnings                                                             |
-| `backup_access`   | Reads who can open a backup folder on a Windows drive                                                     |
-| `hold`            | Passes a WSL session's variables to the service, starts it and keeps the session open                     |
-| `install`         | `jdesk install` and `jdesk uninstall`, with the record of what was changed                                |
+| Module in `jdesk` | Job                                                                                                                                                                                    |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `config`          | Reads and checks the settings                                                                                                                                                          |
+| `environment`     | Asks the login shell for its environment, between two markers, and finds programs on its `PATH`                                                                                        |
+| `lock`            | The lock that keeps one helper to a data folder                                                                                                                                        |
+| `log`             | The helper's log file, with a size limit                                                                                                                                               |
+| `crash`           | Writes a record of each panic                                                                                                                                                          |
+| `serve`           | Start-up and the clean stop                                                                                                                                                            |
+| `upkeep`          | The hourly sweep, the daily backup and the weekly check, on a thread of their own                                                                                                      |
+| `writer`          | The writer thread, and the messages it sends to every client                                                                                                                           |
+| `chats`           | The supervisor: the task of each chat, the places for chats that are awake, and the tick                                                                                               |
+| `acp`             | One connection to one agent: starts the process, opens the session, traces each line and gives its events. An agent that works beside the chats has a process there too, with no trace |
+| `trust`           | Lists what a folder would make an agent run, and compares it with what the user allowed                                                                                                |
+| `git`             | Runs `git` in a folder, with a time limit                                                                                                                                              |
+| `projects`        | Finds the repo that a folder is in                                                                                                                                                     |
+| `folder_files`    | Lists a folder's files for the `@` list                                                                                                                                                |
+| `artefacts`       | Watches the artefacts folders and keeps the versions. See [Artefacts](artefacts.md)                                                                                                    |
+| `artefact_server` | The second port, which shows HTML artefacts                                                                                                                                            |
+| `readers`         | The read-only connections                                                                                                                                                              |
+| `api`             | The HTTP server: header checks, sign-in, health, content files, the interface's files and the WebSocket                                                                                |
+| `control`         | The local socket's messages, and how a command sends one                                                                                                                               |
+| `control_server`  | The helper's answers on the local socket                                                                                                                                               |
+| `scope`           | Names, ends and watches the scopes, and tells whether a process runs inside one                                                                                                        |
+| `private_file`    | Writes a file only its owner can read                                                                                                                                                  |
+| `random`          | Makes the random tokens and IDs                                                                                                                                                        |
+| `status`          | What `jdesk status` reports, and its warnings                                                                                                                                          |
+| `backup_access`   | Reads who can open a backup folder on a Windows drive                                                                                                                                  |
+| `hold`            | Passes a WSL session's variables to the service, starts it and keeps the session open                                                                                                  |
+| `install`         | `jdesk install` and `jdesk uninstall`, with the record of what was changed                                                                                                             |
 
 | Module in `jdesk-core` | Job                                                                          |
 | ---------------------- | ---------------------------------------------------------------------------- |

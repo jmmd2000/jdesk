@@ -42,7 +42,7 @@
   const note = $derived(latestNote?.id === removedNoteID ? undefined : latestNote);
 
   $effect(() => {
-    if (helper.readyConnection > 0) void loadAgents();
+    if (helper.agentsVersion > 0) void loadAgents();
   });
 
   async function loadAgents(): Promise<void> {

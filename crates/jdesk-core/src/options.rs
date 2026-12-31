@@ -66,6 +66,14 @@ pub struct ChosenOptions {
     pub mode: Option<String>,
 }
 
+/// What a session offers, and what it opens with.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Offer {
+    pub options: SessionOptions,
+    pub commands: Vec<SlashCommand>,
+    pub chosen: ChosenOptions,
+}
+
 /// Reads an agent's `configOptions`.
 pub fn session_options(config: &Value) -> SessionOptions {
     let choices = |kind| {

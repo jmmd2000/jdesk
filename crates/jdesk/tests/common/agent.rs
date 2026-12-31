@@ -70,6 +70,16 @@ impl Desk {
         Desk::open_as_set(settings, LONGEST_WAIT)
     }
 
+    /// Opens a helper whose fake agent does what this script says in a folder with no script of its own.
+    /// The folder that is given keeps the script.
+    pub fn open_with_script(home: &Path, script: &Value, limit: &str) -> Desk {
+        fs::write(home.join("fake-agent.json"), script.to_string()).unwrap();
+        Desk::open_with(vec![
+            ("FAKE_AGENT_HOME", home.display().to_string()),
+            ("JDESK_LIVE_LIMIT", limit.to_string()),
+        ])
+    }
+
     /// Opens a helper with these settings and no fake agent.
     pub fn open_as_set(settings: Vec<(&'static str, String)>, longest_wait: Duration) -> Desk {
         let helper = Helper::start_with(settings);
@@ -220,6 +230,13 @@ impl Desk {
             }
         }
         lines
+    }
+
+    /// How often the helper's log has this text.
+    pub fn times_logged(&self, text: &str) -> usize {
+        crate::common::log_text(&self.helper.data())
+            .matches(text)
+            .count()
     }
 
     pub fn trace_has(&self, id: &str, direction: &str, text: &str) -> bool {

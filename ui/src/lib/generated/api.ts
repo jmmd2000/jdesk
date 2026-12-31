@@ -413,10 +413,11 @@ export type ErrorCode =
 
 /** A message the helper sends without being asked. */
 export type HelperMessage = { jsonrpc: Protocol } & (
-  { method: "changed"; params: Changed } | { method: "stream"; params: Stream } | { method: "gone"; params: Gone } | { method: "behind" } | { method: "heartbeat" }
+  { method: "changed"; params: Changed } | { method: "stream"; params: Stream } | { method: "gone"; params: Gone } | { method: "behind" } | { method: "agents_changed" } | { method: "heartbeat" }
 );
 
-export type HelperEvent = { method: "changed"; params: Changed } | { method: "stream"; params: Stream } | { method: "gone"; params: Gone } | { method: "behind" } | { method: "heartbeat" };
+export type HelperEvent =
+  { method: "changed"; params: Changed } | { method: "stream"; params: Stream } | { method: "gone"; params: Gone } | { method: "behind" } | { method: "agents_changed" } | { method: "heartbeat" };
 
 /** The rows of one write, each as it is after the write. */
 export type Changed = { change: number; rows: Array<Row> };

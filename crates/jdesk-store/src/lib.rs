@@ -12,6 +12,7 @@ mod error;
 mod folder_trust;
 mod folders;
 mod growing;
+mod offers;
 mod projects;
 mod read;
 mod rebuild;

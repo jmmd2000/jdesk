@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 
 use jdesk_core::api::{Changed, HelperEvent, HelperMessage};
 use jdesk_core::change::RecordWrite;
+use jdesk_core::options::Offer;
 use jdesk_core::record::{Agent, Patch};
 use jdesk_store::{
     Applied, ContentStore, Database, FoundFile, NewIDs, RebuiltChat, RecordWriter, Repo,
@@ -42,6 +43,11 @@ enum Command {
         folder: String,
         agent: Agent,
         listed: String,
+        reply: oneshot::Sender<Result<(), StoreError>>,
+    },
+    SaveOffer {
+        agent: Agent,
+        offer: Offer,
         reply: oneshot::Sender<Result<(), StoreError>>,
     },
     Project {
@@ -135,6 +141,18 @@ impl Writer {
             folder,
             agent,
             listed,
+            reply,
+        })?;
+        saved.await.map_err(|_| HelperError::WriterStopped)??;
+        Ok(())
+    }
+
+    /// Keeps what an agent offers, and tells every client that `agents.list` is new.
+    pub async fn save_offer(&self, agent: Agent, offer: Offer) -> Result<(), HelperError> {
+        let (reply, saved) = oneshot::channel();
+        self.send(Command::SaveOffer {
+            agent,
+            offer,
             reply,
         })?;
         saved.await.map_err(|_| HelperError::WriterStopped)??;
@@ -257,6 +275,18 @@ impl Work {
             } => {
                 let at = clock::now_milliseconds();
                 let _ = reply.send(self.database.trust_folder(&folder, agent, &listed, at));
+            }
+            Command::SaveOffer {
+                agent,
+                offer,
+                reply,
+            } => {
+                let at = clock::now_milliseconds();
+                let saved = self.database.save_offer(agent, &offer, at);
+                if saved.is_ok() {
+                    self.send(HelperEvent::AgentsChanged);
+                }
+                let _ = reply.send(saved);
             }
             Command::Project {
                 repo,
