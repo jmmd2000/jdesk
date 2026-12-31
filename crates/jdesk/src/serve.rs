@@ -7,6 +7,7 @@ use std::time::Duration;
 use jdesk_store::{ContentStore, DataFolder, Database, MetaKey, RecordWriter, StopSign};
 use tokio::net::UnixListener;
 use tokio::signal::unix::{SignalKind, signal};
+use tokio::task::JoinError;
 
 use crate::api::{self, Api, SignIn};
 use crate::artefact_server::{self, ArtefactPages};
@@ -35,7 +36,8 @@ const SHELL_LIMIT: Duration = Duration::from_secs(20);
 const PROGRAMS: [&str; 2] = ["node", "agy"];
 const UPKEEP_EVERY: Duration = Duration::from_secs(60 * 60);
 
-/// Runs the helper until it is told to stop with SIGTERM or SIGINT.
+/// Runs the helper until it is told to stop with SIGTERM or SIGINT, or until a part of it fails.
+/// Either way it ends every agent first.
 pub async fn serve(config: Config) -> Result<(), HelperError> {
     // Listened for from the first moment, so a stop during start-up is also a clean one.
     let mut terminate = signal(SignalKind::terminate()).map_err(HelperError::Runtime)?;
@@ -172,16 +174,23 @@ pub async fn serve(config: Config) -> Result<(), HelperError> {
     ));
 
     let mut upkeep_timer = tokio::time::interval(UPKEEP_EVERY);
-    loop {
+    let mut is_writer_there = true;
+    let ended = loop {
         tokio::select! {
-            _ = terminate.recv() => break,
-            _ = interrupt.recv() => break,
+            _ = terminate.recv() => break Ok(()),
+            _ = interrupt.recv() => break Ok(()),
             _ = upkeep_timer.tick() => upkeep.start_due_jobs(),
             // None of these ends by itself. Without one of them the helper is no use, so it stops and systemd starts it again.
-            _ = &mut writer_thread => return Err(HelperError::WriterStopped),
-            ended = &mut api_task => return ended.map_err(HelperError::Task),
-            ended = &mut pages_task => return ended.map_err(HelperError::Task),
+            _ = &mut writer_thread => {
+                is_writer_there = false;
+                break Err(HelperError::WriterStopped);
+            }
+            ended = &mut api_task => break Err(port_error(ended)),
+            ended = &mut pages_task => break Err(port_error(ended)),
         }
+    };
+    if let Err(error) = &ended {
+        log.error(&format!("stopping after a failure: {error}"));
     }
 
     api_task.abort();
@@ -191,13 +200,22 @@ pub async fn serve(config: Config) -> Result<(), HelperError> {
     artefacts_task.abort();
     chats.stop().await;
     upkeep.stop().await;
-    writer.stop()?;
-    let database = writer_thread.await.map_err(HelperError::Task)?;
-    database.clear_meta(MetaKey::RunningSince)?;
+    if is_writer_there {
+        writer.stop()?;
+        let database = writer_thread.await.map_err(HelperError::Task)?;
+        database.clear_meta(MetaKey::RunningSince)?;
+    }
     // Best effort: a socket file left behind is removed at the next start.
     let _ = std::fs::remove_file(&socket);
     log.info("stopped");
-    Ok(())
+    ended
+}
+
+fn port_error(ended: Result<(), JoinError>) -> HelperError {
+    match ended {
+        Ok(()) => HelperError::PortClosed,
+        Err(error) => HelperError::Task(error),
+    }
 }
 
 fn warn_without_interface(interface: Option<&Path>, log: &Log) {

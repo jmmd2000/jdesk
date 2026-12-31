@@ -71,6 +71,9 @@ pub enum HelperError {
     #[error("the thread that writes to the database has stopped")]
     WriterStopped,
 
+    #[error("the helper no longer listens on one of its ports")]
+    PortClosed,
+
     #[error("a background task failed: {0}")]
     Task(#[source] tokio::task::JoinError),
 

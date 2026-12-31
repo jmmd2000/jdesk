@@ -56,7 +56,7 @@ Each step stops the helper with a clear message when it fails, except the login 
 
 Once ready, the helper wakes every hour. It deletes content files that no row names, makes a backup if none was made today, and checks the whole database if a week has passed since the last check. A failure in either is logged and shown by `jdesk status`, and the helper keeps running.
 
-The helper stops with an error if the writer thread or one of its two ports ends by itself. systemd then starts it again.
+The helper stops with an error if the writer thread or one of its two ports ends by itself. It ends its agents first, as on any other stop. systemd then starts it again.
 
 On SIGTERM or SIGINT the helper stops in these steps:
 
