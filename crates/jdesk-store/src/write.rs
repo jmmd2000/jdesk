@@ -8,6 +8,7 @@ use rusqlite::types::Value as SQLValue;
 use rusqlite::{Connection, OptionalExtension, params_from_iter};
 use serde_json::{Map, Value};
 
+use crate::content::named_hashes;
 use crate::tables::{columns, read_rows, to_sql};
 use crate::{Database, StoreError};
 
@@ -28,6 +29,15 @@ impl Database {
     /// Applies the patches in order as one write, all or none. It raises the change number by one and stamps each row.
     /// A row can only point at a row that exists or that an earlier patch creates.
     pub fn write(&mut self, patches: &[Patch]) -> Result<Written, StoreError> {
+        self.write_and_take(patches, &[])
+    }
+
+    /// Writes, and deletes the queued prompts that the write turns into messages.
+    pub(crate) fn write_and_take(
+        &mut self,
+        patches: &[Patch],
+        taken_prompts: &[String],
+    ) -> Result<Written, StoreError> {
         if patches.is_empty() || patches.len() > LARGEST_WRITE {
             return Err(StoreError::WriteSize(patches.len()));
         }
@@ -41,6 +51,9 @@ impl Database {
                 old_generations.entry(patch.id.as_str()).or_insert(old);
             }
             apply(&transaction, patch, change)?;
+        }
+        for prompt_id in taken_prompts {
+            transaction.execute("DELETE FROM queued_prompt WHERE id = ?1", [prompt_id])?;
         }
         transaction.execute(
             "INSERT INTO meta (key, value) VALUES ('change', ?1) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
@@ -64,6 +77,7 @@ impl Database {
             }
         }
         for row in &rows {
+            check_content(&transaction, row)?;
             if let Row::Chat(chat) = row
                 && let Some(Some(old)) = old_generations.get(chat.id.as_str())
                 && *old != chat.generation
@@ -78,6 +92,19 @@ impl Database {
         transaction.commit()?;
         Ok(Written { change, rows, gone })
     }
+}
+
+/// Fails when the row names a content file that the store does not have.
+fn check_content(connection: &Connection, row: &Row) -> Result<(), StoreError> {
+    for hash in named_hashes(row) {
+        let is_known = connection
+            .prepare_cached("SELECT 1 FROM content WHERE hash = ?1")?
+            .exists([hash])?;
+        if !is_known {
+            return Err(StoreError::ContentMissing(hash.to_string()));
+        }
+    }
+    Ok(())
 }
 
 /// The chat's generation. `None` when there is no such chat yet.

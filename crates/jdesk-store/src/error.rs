@@ -31,6 +31,15 @@ pub enum StoreError {
     #[error("a row does not fit its type: {0}")]
     BadRow(#[source] serde_json::Error),
 
+    #[error("a row names the content file {0}, which the store does not have")]
+    ContentMissing(String),
+
+    #[error("the prompt {0} is not in the queue")]
+    PromptMissing(String),
+
+    #[error("an image is not valid base64: {0}")]
+    BadImage(#[from] base64::DecodeError),
+
     #[error("line {line} of the trace {path} can't be read: {source}")]
     BadTrace {
         path: PathBuf,

@@ -662,12 +662,14 @@ dependencies = [
 name = "jdesk-store"
 version = "0.1.0"
 dependencies = [
+ "base64",
  "jdesk-core",
  "proptest",
  "rusqlite",
  "rustix",
  "serde",
  "serde_json",
+ "sha2",
  "tempfile",
  "thiserror",
  "time",

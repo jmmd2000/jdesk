@@ -67,6 +67,8 @@ impl DataFolder {
             folder.backups(),
             folder.logs(),
             folder.crashes(),
+            folder.content(),
+            folder.spool(),
             folder.traces(),
         ] {
             create_private_folder(&path)?;
@@ -96,6 +98,16 @@ impl DataFolder {
 
     pub fn crashes(&self) -> PathBuf {
         self.root.join("crashes")
+    }
+
+    /// Large content, one file for each hash.
+    pub fn content(&self) -> PathBuf {
+        self.root.join("content")
+    }
+
+    /// Files that are not yet content: a long message still being written, and a content file half written.
+    pub fn spool(&self) -> PathBuf {
+        self.root.join("spool")
     }
 
     /// The raw lines of each chat, in a folder for each chat.

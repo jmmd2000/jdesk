@@ -1,0 +1,900 @@
+//! Carries out what the chat logic asks of the record, and moves large content out of the rows.
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::sync::Arc;
+
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD;
+use jdesk_core::change::{Image, RecordWrite, WholeDiff};
+use jdesk_core::record::{FileDiff, Patch, Row, Table};
+use rusqlite::OptionalExtension;
+use serde_json::{Map, Value, json};
+
+use crate::content::{LARGEST_FIELD, preview};
+use crate::growing::{GrowingText, whole_text_fields};
+use crate::tables::read_rows;
+use crate::write::LARGEST_WRITE;
+use crate::{ContentStore, Database, StoreError, Written};
+
+/// It holds the text of every message that is still being written, so there is one for the whole database.
+#[derive(Debug)]
+pub struct RecordWriter {
+    contents: Arc<ContentStore>,
+    /// By message ID.
+    growing: BTreeMap<String, GrowingText>,
+}
+
+/// Rows and queued prompts that one write will change.
+#[derive(Default)]
+struct Pending {
+    patches: Vec<Patch>,
+    taken_prompts: Vec<String>,
+}
+
+impl RecordWriter {
+    pub fn new(contents: Arc<ContentStore>) -> RecordWriter {
+        RecordWriter {
+            contents,
+            growing: BTreeMap::new(),
+        }
+    }
+
+    /// Carries out the writes in order. `at` is the time in UTC milliseconds.
+    /// New text of a message is only held until `save_growing`, or until the message is finished.
+    pub fn apply(
+        &mut self,
+        database: &mut Database,
+        writes: Vec<RecordWrite>,
+        at: i64,
+    ) -> Result<Vec<Written>, StoreError> {
+        let mut pending = Pending::default();
+        let mut written = Vec::new();
+        for write in writes {
+            match write {
+                RecordWrite::Row(patch) => pending.patches.push(patch),
+                RecordWrite::TakePrompt { prompt_id, message } => {
+                    let message = self.prompt_message(database, &prompt_id, message, at)?;
+                    pending.patches.push(message);
+                    pending.taken_prompts.push(prompt_id);
+                }
+                RecordWrite::AppendText { message_id, text } => {
+                    let growing = self.growing.entry(message_id.clone()).or_default();
+                    growing.append(&self.contents, &message_id, &text)?;
+                }
+                RecordWrite::FinishMessage { message_id } => {
+                    let patch = self.finish_message(database, message_id, at)?;
+                    pending.patches.push(patch);
+                }
+                RecordWrite::ToolInput { id, text } => {
+                    let fields = self.preview_and_hash(database, "input", &text, at)?;
+                    pending.patches.push(patch(Table::ToolCall, id, fields));
+                }
+                RecordWrite::ToolOutput { id, text } => {
+                    let fields = self.preview_and_hash(database, "output", &text, at)?;
+                    pending.patches.push(patch(Table::ToolCall, id, fields));
+                }
+                RecordWrite::ToolDiffs { id, diffs } => {
+                    let diffs = self.save_diffs(database, diffs, at)?;
+                    let fields = Map::from_iter([("diffs".to_string(), json!(diffs))]);
+                    pending.patches.push(patch(Table::ToolCall, id, fields));
+                }
+                RecordWrite::Images { table, id, images } => {
+                    // The attachments the row has now are read back, so the writes before this one go first.
+                    written.extend(pending.save(database)?);
+                    let patch = self.add_images(database, table, id, images, at)?;
+                    pending.patches.push(patch);
+                }
+                RecordWrite::CutShort { chat_id } => {
+                    written.extend(pending.save(database)?);
+                    pending.patches = self.cut_short_patches(database, Some(&chat_id), at)?;
+                }
+            }
+        }
+        written.extend(pending.save(database)?);
+        Ok(written)
+    }
+
+    /// Saves the newest text of each message that is still being written.
+    pub fn save_growing(&mut self, database: &mut Database) -> Result<Vec<Written>, StoreError> {
+        let mut pending = Pending::default();
+        for (id, growing) in &mut self.growing {
+            if growing.unsaved {
+                growing.unsaved = false;
+                let patch = patch(Table::Message, id.clone(), growing.fields());
+                pending.patches.push(patch);
+            }
+        }
+        pending.save(database)
+    }
+
+    /// Marks every row that an earlier run of the helper left running as cut short. Run it before any chat starts.
+    pub fn cut_short_all(
+        &mut self,
+        database: &mut Database,
+        at: i64,
+    ) -> Result<Vec<Written>, StoreError> {
+        let mut pending = Pending {
+            patches: self.cut_short_patches(database, None, at)?,
+            ..Pending::default()
+        };
+        let written = pending.save(database)?;
+        self.contents.clear_spool()?;
+        Ok(written)
+    }
+
+    /// The message of a prompt, with the text and the attachments of its row in the queue.
+    fn prompt_message(
+        &self,
+        database: &Database,
+        prompt_id: &str,
+        mut message: Patch,
+        at: i64,
+    ) -> Result<Patch, StoreError> {
+        let rows = read_rows(
+            &database.connection,
+            Table::QueuedPrompt,
+            "WHERE id = ?1",
+            [prompt_id],
+        )?;
+        let Some(Row::QueuedPrompt(prompt)) = rows.into_iter().next() else {
+            return Err(StoreError::PromptMissing(prompt_id.to_string()));
+        };
+        let text = whole_text_fields(&prompt.text, &self.contents, database, at)?;
+        message.fields.extend(text);
+        message
+            .fields
+            .insert("attachments".to_string(), json!(prompt.attachments));
+        Ok(message)
+    }
+
+    fn finish_message(
+        &mut self,
+        database: &Database,
+        message_id: String,
+        at: i64,
+    ) -> Result<Patch, StoreError> {
+        let fields = match self.growing.remove(&message_id) {
+            Some(growing) => growing.finish(&self.contents, database, at)?,
+            None => self.finish_from_disk(database, &message_id, at)?,
+        };
+        Ok(patch(Table::Message, message_id, fields))
+    }
+
+    /// Finishes a message whose text this writer does not hold: it has none, or an earlier run of the helper wrote it.
+    fn finish_from_disk(
+        &self,
+        database: &Database,
+        message_id: &str,
+        at: i64,
+    ) -> Result<Map<String, Value>, StoreError> {
+        let mut fields = Map::from_iter([("final".to_string(), json!(true))]);
+        let spool_file = self.contents.spool_file(message_id);
+        if spool_file.exists() {
+            let bytes = fs::metadata(&spool_file)
+                .map_err(StoreError::io("read the size of", &spool_file))?
+                .len();
+            let hash = self.contents.adopt(database, &spool_file, at)?;
+            fields.insert("content_hash".to_string(), json!(hash));
+            fields.insert("text_bytes".to_string(), json!(bytes));
+        }
+        Ok(fields)
+    }
+
+    /// A short text stays whole in the preview. A longer one goes to a content file.
+    fn preview_and_hash(
+        &self,
+        database: &Database,
+        name: &str,
+        text: &str,
+        at: i64,
+    ) -> Result<Map<String, Value>, StoreError> {
+        let mut hash = None;
+        if text.len() > LARGEST_FIELD {
+            hash = Some(self.contents.save(database, text.as_bytes(), at)?);
+        }
+        Ok(Map::from_iter([
+            (format!("{name}_preview"), json!(preview(text))),
+            (format!("{name}_hash"), json!(hash)),
+        ]))
+    }
+
+    fn save_diffs(
+        &self,
+        database: &Database,
+        diffs: Vec<WholeDiff>,
+        at: i64,
+    ) -> Result<Vec<FileDiff>, StoreError> {
+        let save = |text: Option<String>| {
+            text.map(|text| self.contents.save(database, text.as_bytes(), at))
+                .transpose()
+        };
+        let mut saved = Vec::new();
+        for diff in diffs {
+            saved.push(FileDiff {
+                path: diff.path,
+                old_hash: save(diff.old_text)?,
+                new_hash: save(diff.new_text)?,
+            });
+        }
+        Ok(saved)
+    }
+
+    fn add_images(
+        &self,
+        database: &Database,
+        table: Table,
+        id: String,
+        images: Vec<Image>,
+        at: i64,
+    ) -> Result<Patch, StoreError> {
+        let sql = format!("SELECT attachments FROM {} WHERE id = ?1", table.name());
+        let stored: Option<String> = database
+            .connection
+            .query_row(&sql, [&id], |row| row.get(0))
+            .optional()?;
+        let mut hashes: Vec<String> = match stored {
+            Some(text) => serde_json::from_str(&text).map_err(StoreError::BadRow)?,
+            None => Vec::new(),
+        };
+        for image in images {
+            let bytes = STANDARD.decode(image.base64)?;
+            let hash = self.contents.save(database, &bytes, at)?;
+            if !hashes.contains(&hash) {
+                hashes.push(hash);
+            }
+        }
+        let fields = Map::from_iter([("attachments".to_string(), json!(hashes))]);
+        Ok(patch(table, id, fields))
+    }
+
+    /// The patches that end each row still running, in one chat or in all of them.
+    fn cut_short_patches(
+        &mut self,
+        database: &Database,
+        chat_id: Option<&str>,
+        at: i64,
+    ) -> Result<Vec<Patch>, StoreError> {
+        let running = |sql: &str| -> Result<Vec<String>, StoreError> {
+            let ids = database
+                .connection
+                .prepare_cached(sql)?
+                .query_map([chat_id], |row| row.get(0))?
+                .collect::<Result<Vec<String>, rusqlite::Error>>()?;
+            Ok(ids)
+        };
+        let ended = [
+            (
+                Table::ToolCall,
+                "SELECT id FROM tool_call WHERE ended_at IS NULL AND (?1 IS NULL OR chat_id = ?1)",
+                json!({ "status": "cut_short", "ended_at": at }),
+            ),
+            (
+                Table::Subagent,
+                "SELECT id FROM subagent WHERE ended_at IS NULL AND (?1 IS NULL OR chat_id = ?1)",
+                json!({ "state": "cut_short", "ended_at": at }),
+            ),
+            (
+                Table::Approval,
+                "SELECT id FROM approval WHERE answered_at IS NULL AND (?1 IS NULL OR chat_id = ?1)",
+                json!({ "answer": "cancelled", "answered_at": at }),
+            ),
+            (
+                Table::Question,
+                "SELECT id FROM question WHERE answered_at IS NULL AND (?1 IS NULL OR chat_id = ?1)",
+                json!({ "answer": "cancelled", "answered_at": at }),
+            ),
+            (
+                Table::Turn,
+                "SELECT turn.id FROM turn JOIN segment ON segment.id = turn.segment_id
+                 WHERE turn.status = 'running' AND (?1 IS NULL OR segment.chat_id = ?1)",
+                json!({ "status": "cut_short", "ended_at": at }),
+            ),
+        ];
+
+        let mut patches = Vec::new();
+        let messages =
+            running("SELECT id FROM message WHERE final = 0 AND (?1 IS NULL OR chat_id = ?1)")?;
+        for id in messages {
+            patches.push(self.finish_message(database, id, at)?);
+        }
+        for (table, sql, fields) in ended {
+            let Value::Object(fields) = fields else {
+                continue;
+            };
+            for id in running(sql)? {
+                patches.push(patch(table, id, fields.clone()));
+            }
+        }
+        Ok(patches)
+    }
+}
+
+impl Pending {
+    /// Writes what is pending, in as few writes as the size limit allows.
+    fn save(&mut self, database: &mut Database) -> Result<Vec<Written>, StoreError> {
+        let patches = std::mem::take(&mut self.patches);
+        let mut taken_prompts = std::mem::take(&mut self.taken_prompts);
+        let mut written = Vec::new();
+        for chunk in patches.chunks(LARGEST_WRITE) {
+            written.push(database.write_and_take(chunk, &taken_prompts)?);
+            taken_prompts.clear();
+        }
+        Ok(written)
+    }
+}
+
+fn patch(table: Table, id: String, fields: Map<String, Value>) -> Patch {
+    Patch { table, id, fields }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::{Duration, SystemTime};
+
+    use jdesk_core::agent::{AgentCommand, StandardAgent, read_line};
+    use jdesk_core::chat::{
+        ChatState, Clocks, Effect, Event, Limits, Phase, StartOptions, SteadyTime, WallTime, step,
+    };
+    use jdesk_core::line::{LinePlace, RawLine, SentRequests};
+    use jdesk_core::record::{Agent, Message, ToolCall, TurnStatus};
+    use jdesk_core::recorder::Recorder;
+    use proptest::prelude::*;
+
+    use super::*;
+    use crate::content::LARGEST_MESSAGE;
+    use crate::testing::{chat, folder, message, queued_prompt, segment, tool_call, turn};
+    use crate::{DataFolder, Reader};
+
+    struct Store {
+        _parent: tempfile::TempDir,
+        folder: DataFolder,
+        database: Database,
+        contents: Arc<ContentStore>,
+        writer: RecordWriter,
+    }
+
+    /// A store with one chat, its segment and the rows given.
+    fn store(rows: &[Patch]) -> Store {
+        let parent = tempfile::tempdir().unwrap();
+        let folder = folder(&parent);
+        let mut database = Database::open(&folder).unwrap();
+        database
+            .write(&[chat("one", 1), segment("s", "one", 1)])
+            .unwrap();
+        if !rows.is_empty() {
+            database.write(rows).unwrap();
+        }
+        let contents = Arc::new(ContentStore::new(&folder));
+        let writer = RecordWriter::new(Arc::clone(&contents));
+        Store {
+            _parent: parent,
+            folder,
+            database,
+            contents,
+            writer,
+        }
+    }
+
+    impl Store {
+        fn apply(&mut self, writes: Vec<RecordWrite>) {
+            self.writer.apply(&mut self.database, writes, 9).unwrap();
+        }
+
+        fn rows(&self, table: Table) -> Vec<Row> {
+            read_rows(&self.database.connection, table, "ORDER BY rowid", []).unwrap()
+        }
+
+        fn message(&self) -> Message {
+            match self.rows(Table::Message).as_slice() {
+                [Row::Message(message)] => message.clone(),
+                other => panic!("not one message: {other:?}"),
+            }
+        }
+
+        fn tool_call(&self) -> ToolCall {
+            match self.rows(Table::ToolCall).as_slice() {
+                [Row::ToolCall(tool_call)] => tool_call.clone(),
+                other => panic!("not one tool call: {other:?}"),
+            }
+        }
+
+        fn append(&mut self, text: &str) {
+            self.apply(vec![RecordWrite::AppendText {
+                message_id: "m".to_string(),
+                text: text.to_string(),
+            }]);
+        }
+
+        fn finish(&mut self) {
+            self.apply(vec![RecordWrite::FinishMessage {
+                message_id: "m".to_string(),
+            }]);
+        }
+
+        fn spool_is_empty(&self) -> bool {
+            fs::read_dir(self.folder.spool()).unwrap().next().is_none()
+        }
+    }
+
+    fn with_message() -> Store {
+        store(&[turn("t", "s", 1), message("m", "one", "t", 1)])
+    }
+
+    #[test]
+    fn a_field_goes_to_a_file_only_over_its_limit() {
+        let mut store = store(&[turn("t", "s", 1), tool_call("c", "one", "t", 1)]);
+        let fits = "a".repeat(LARGEST_FIELD);
+        // The limit falls inside the last character.
+        let too_long = format!("{}é", "b".repeat(LARGEST_FIELD - 1));
+        store.apply(vec![
+            RecordWrite::ToolInput {
+                id: "c".to_string(),
+                text: fits.clone(),
+            },
+            RecordWrite::ToolOutput {
+                id: "c".to_string(),
+                text: too_long.clone(),
+            },
+        ]);
+
+        let row = store.tool_call();
+        assert_eq!(row.input_preview, Some(fits));
+        assert_eq!(row.input_hash, None);
+        assert_eq!(row.output_preview, Some("b".repeat(LARGEST_FIELD - 1)));
+        let whole = store.contents.read(&row.output_hash.unwrap()).unwrap();
+        assert_eq!(whole, too_long.as_bytes());
+
+        store.apply(vec![RecordWrite::ToolOutput {
+            id: "c".to_string(),
+            text: "short again".to_string(),
+        }]);
+        assert_eq!(store.tool_call().output_hash, None);
+    }
+
+    #[test]
+    fn a_message_stays_in_its_row_up_to_the_limit() {
+        let mut store = with_message();
+        let half = "a".repeat(LARGEST_MESSAGE / 2);
+        store.append(&half);
+        store.append(&half);
+        store.writer.save_growing(&mut store.database).unwrap();
+        let row = store.message();
+        assert_eq!(row.text.len(), LARGEST_MESSAGE);
+        assert_eq!((row.text_bytes, row.r#final), (None, false));
+        assert!(store.spool_is_empty());
+        let nothing_new = store.writer.save_growing(&mut store.database).unwrap();
+        assert_eq!(nothing_new, []);
+
+        store.finish();
+        let row = store.message();
+        assert_eq!(row.text.len(), LARGEST_MESSAGE);
+        assert_eq!((row.content_hash, row.r#final), (None, true));
+    }
+
+    #[test]
+    fn a_longer_message_grows_in_a_spool_file_that_becomes_content() {
+        let mut store = with_message();
+        let start = "é".repeat(LARGEST_MESSAGE / 2);
+        store.append(&start);
+        store.append("x");
+        store.append("the end");
+        store.writer.save_growing(&mut store.database).unwrap();
+        let row = store.message();
+        assert_eq!(row.text, "é".repeat(LARGEST_FIELD / 2));
+        assert_eq!(row.text_bytes, Some(LARGEST_MESSAGE as i64 + 8));
+        assert_eq!((row.content_hash, row.r#final), (None, false));
+        // A sweep leaves a text that is still being written.
+        let later = SystemTime::now() + Duration::from_secs(9999);
+        store.contents.sweep(&store.database, later).unwrap();
+
+        store.finish();
+        let row = store.message();
+        assert!(row.r#final);
+        assert_eq!(row.text_bytes, Some(LARGEST_MESSAGE as i64 + 8));
+        let whole = store.contents.read(&row.content_hash.unwrap()).unwrap();
+        assert_eq!(whole, format!("{start}xthe end").as_bytes());
+        assert!(store.spool_is_empty());
+    }
+
+    #[test]
+    fn a_long_message_that_a_crash_cut_off_is_kept() {
+        let mut store = with_message();
+        let start = "a".repeat(LARGEST_MESSAGE + 1);
+        store.append(&start);
+        store.writer.save_growing(&mut store.database).unwrap();
+        store.append(" and more");
+        fs::write(store.folder.spool().join("old.partial"), "half").unwrap();
+
+        store.writer = RecordWriter::new(Arc::clone(&store.contents));
+        store.writer.cut_short_all(&mut store.database, 9).unwrap();
+        let row = store.message();
+        assert!(row.r#final);
+        assert_eq!(row.text.len(), LARGEST_FIELD);
+        assert_eq!(row.text_bytes, Some(LARGEST_MESSAGE as i64 + 10));
+        let whole = store.contents.read(&row.content_hash.unwrap()).unwrap();
+        assert_eq!(whole, format!("{start} and more").as_bytes());
+        assert!(store.spool_is_empty());
+    }
+
+    #[test]
+    fn cutting_one_chat_short_leaves_the_others() {
+        let mut store = store(&[
+            turn("t", "s", 1),
+            tool_call("c", "one", "t", 1),
+            chat("two", 1),
+            segment("s2", "two", 1),
+            turn("t2", "s2", 1),
+        ]);
+        store.apply(vec![RecordWrite::CutShort {
+            chat_id: "one".to_string(),
+        }]);
+        let statuses: Vec<TurnStatus> = store
+            .rows(Table::Turn)
+            .iter()
+            .map(|row| match row {
+                Row::Turn(turn) => turn.status,
+                other => panic!("not a turn: {other:?}"),
+            })
+            .collect();
+        assert_eq!(statuses, [TurnStatus::CutShort, TurnStatus::Running]);
+        assert_eq!(store.tool_call().ended_at, Some(9));
+    }
+
+    #[test]
+    fn a_prompt_that_is_sent_leaves_the_queue_and_becomes_a_message() {
+        let mut store = store(&[queued_prompt("p", "one", 1)]);
+        let take = || {
+            let fields = json!({ "chat_id": "one", "turn_id": "p", "position": 1, "role": "user", "final": true });
+            let Value::Object(fields) = fields else {
+                unreachable!();
+            };
+            vec![
+                RecordWrite::Row(turn("p", "s", 1)),
+                RecordWrite::TakePrompt {
+                    prompt_id: "p".to_string(),
+                    message: patch(Table::Message, "p-message".to_string(), fields),
+                },
+            ]
+        };
+        store.apply(take());
+        assert_eq!(store.message().text, "Sort the list.");
+        assert_eq!(store.rows(Table::QueuedPrompt), []);
+
+        let again = store.writer.apply(&mut store.database, take(), 9);
+        assert!(matches!(again, Err(StoreError::PromptMissing(_))));
+    }
+
+    #[test]
+    fn images_add_up_in_the_order_they_came() {
+        let mut store = with_message();
+        let images = |all: &[&str]| RecordWrite::Images {
+            table: Table::Message,
+            id: "m".to_string(),
+            images: all
+                .iter()
+                .map(|base64| Image {
+                    base64: base64.to_string(),
+                })
+                .collect(),
+        };
+        store.apply(vec![images(&["AAEC"])]);
+        store.apply(vec![images(&["AAEC", "/w=="])]);
+        let hashes = store.message().attachments;
+        assert_eq!(hashes.len(), 2);
+        assert_eq!(store.contents.read(&hashes[0]).unwrap(), [0, 1, 2]);
+        assert_eq!(store.contents.read(&hashes[1]).unwrap(), [255]);
+    }
+
+    // From an agent's lines to rows
+
+    /// One chat with everything that carries an agent's lines to its rows, and no agent.
+    struct Run {
+        store: Store,
+        agent: StandardAgent,
+        state: ChatState,
+        recorder: Recorder,
+        sent: SentRequests,
+        now: Clocks,
+        line: i64,
+    }
+
+    impl Run {
+        fn new() -> Run {
+            let store = store(&[]);
+            let mut reader = Reader::open(&store.folder).unwrap();
+            let resume = reader.resume_point("one", "s").unwrap();
+            Run {
+                store,
+                agent: StandardAgent {
+                    kind: Agent::Claude,
+                    command: AgentCommand {
+                        program: "/bin/made-up".to_string(),
+                        arguments: Vec::new(),
+                        environment: BTreeMap::new(),
+                    },
+                },
+                state: ChatState::asleep(resume.queue),
+                recorder: Recorder::new("one".to_string(), "s".to_string(), resume.next),
+                sent: SentRequests::default(),
+                now: Clocks {
+                    steady: SteadyTime(0),
+                    wall: WallTime(1_800_000_000_000),
+                },
+                line: 0,
+            }
+        }
+
+        fn take(&mut self, event: Event) {
+            let limits = Limits {
+                stall: Duration::from_secs(300),
+                long_running: Duration::from_secs(900),
+                agent_marks_late_turn_end: false,
+            };
+            let Ok(step) = step(&self.state, event, self.now, &limits) else {
+                return;
+            };
+            self.state = step.state;
+            for effect in step.effects {
+                match effect {
+                    Effect::Write(write) => {
+                        let writes = self.recorder.record(&write);
+                        self.store
+                            .writer
+                            .apply(&mut self.store.database, writes, write.at)
+                            .unwrap();
+                    }
+                    Effect::SendPrompt { turn_id } => {
+                        let request = json!({ "id": turn_id, "method": "session/prompt" });
+                        self.sent.note_sent(&request.to_string());
+                    }
+                    _ => {}
+                }
+            }
+        }
+
+        fn hear(&mut self, message: &Value) {
+            let place = LinePlace {
+                segment_id: "s".to_string(),
+                number: self.line,
+            };
+            self.line += 1;
+            let line = RawLine::new(place, &message.to_string());
+            for event in read_line(&self.agent, &line, &mut self.sent, self.state.process) {
+                self.take(event);
+            }
+        }
+
+        fn hear_update(&mut self, update: Value) {
+            self.hear(&json!({
+                "method": "session/update",
+                "params": { "sessionId": "main", "update": update },
+            }));
+        }
+
+        fn start(&mut self) {
+            self.take(Event::StartAsked(StartOptions {
+                mode: "default".to_string(),
+                model: None,
+                effort: None,
+            }));
+            let process = self.state.process;
+            self.take(Event::AgentReady { process });
+        }
+
+        fn submit(&mut self, prompt_id: &str) {
+            let position = i64::try_from(self.state.queue.len()).unwrap();
+            let prompt = queued_prompt(prompt_id, "one", position);
+            self.store.database.write(&[prompt]).unwrap();
+            self.take(Event::PromptSubmitted {
+                prompt_id: prompt_id.to_string(),
+            });
+        }
+    }
+
+    #[test]
+    fn a_turn_with_an_approval_ends_up_in_its_rows() {
+        let mut run = Run::new();
+        run.start();
+        run.submit("p");
+        run.hear_update(json!({
+            "sessionUpdate": "agent_message_chunk",
+            "content": { "type": "text", "text": "I will " },
+        }));
+        run.hear_update(json!({
+            "sessionUpdate": "agent_message_chunk",
+            "content": { "type": "text", "text": "write it." },
+        }));
+        run.hear_update(json!({
+            "sessionUpdate": "tool_call",
+            "toolCallId": "t-1",
+            "title": "Write list.txt",
+            "kind": "edit",
+            "content": [{ "type": "diff", "path": "/work/list.txt", "newText": "one\n" }],
+        }));
+        run.hear(&json!({
+            "id": 3,
+            "method": "session/request_permission",
+            "params": {
+                "sessionId": "main",
+                "toolCall": { "toolCallId": "t-1" },
+                "options": [{ "optionId": "yes" }],
+            },
+        }));
+        let row_id = run.state.open_requests.keys().next().unwrap().clone();
+        run.take(Event::RequestAnswered {
+            row_id,
+            answer: jdesk_core::change::Answer::Chosen {
+                option_id: "yes".to_string(),
+            },
+        });
+        run.hear_update(json!({
+            "sessionUpdate": "tool_call_update",
+            "toolCallId": "t-1",
+            "status": "completed",
+        }));
+        run.hear(&json!({
+            "id": "p",
+            "result": { "stopReason": "end_turn", "usage": { "totalTokens": 7 } },
+        }));
+
+        let mut reader = Reader::open(&run.store.folder).unwrap();
+        let page = reader.history("one", None, 10).unwrap().unwrap();
+        let [
+            Row::Approval(approval),
+            Row::ToolCall(tool_call),
+            Row::Message(reply),
+            Row::Message(prompt),
+        ] = page.rows.as_slice()
+        else {
+            panic!("other rows: {:?}", page.rows);
+        };
+        assert_eq!(
+            (prompt.text.as_str(), prompt.position),
+            ("Sort the list.", 1)
+        );
+        assert_eq!(
+            (reply.text.as_str(), reply.r#final),
+            ("I will write it.", true)
+        );
+        assert_eq!(tool_call.status, "completed");
+        assert!(tool_call.ended_at.is_some());
+        let diff = tool_call.diffs[0].new_hash.as_ref().unwrap();
+        assert_eq!(run.store.contents.read(diff).unwrap(), b"one\n");
+        assert_eq!(approval.tool_call_id.as_ref(), Some(&tool_call.id));
+        assert_eq!(approval.answer, Some(json!("yes")));
+        let [_, Row::Turn(turn), Row::Usage(usage)] = page.related.as_slice() else {
+            panic!("other rows: {:?}", page.related);
+        };
+        assert_eq!(turn.status, TurnStatus::Ended);
+        assert_eq!(usage.tokens, Some(json!({ "total": { "totalTokens": 7 } })));
+    }
+
+    #[derive(Debug, Clone)]
+    enum Action {
+        Start,
+        Submit,
+        Hear(Value),
+        EndPrompt(bool),
+        Answer,
+        Cancel,
+        Sleep,
+        Release,
+        Exit,
+        Wait(i64),
+        SaveGrowing,
+    }
+
+    fn any_update() -> impl Strategy<Value = Value> {
+        let text = prop_oneof![
+            3 => Just("word ".to_string()),
+            1 => Just("x".repeat(LARGEST_MESSAGE / 2 + 1)),
+        ];
+        let status = prop_oneof![
+            Just(json!(null)),
+            Just(json!("in_progress")),
+            Just(json!("completed")),
+            Just(json!("made_up"))
+        ];
+        prop_oneof![
+            4 => (text, prop_oneof![Just("agent_message_chunk"), Just("agent_thought_chunk")])
+                .prop_map(|(text, kind)| json!({ "sessionUpdate": kind, "content": { "type": "text", "text": text } })),
+            1 => Just(json!({ "sessionUpdate": "agent_message_chunk", "content": { "type": "image", "data": "AAEC" } })),
+            4 => (0..3, any::<bool>(), status).prop_map(|(id, starts, status)| json!({
+                "sessionUpdate": if starts { "tool_call" } else { "tool_call_update" },
+                "toolCallId": format!("t-{id}"),
+                "status": status,
+                "rawOutput": "o".repeat(5000),
+            })),
+            1 => Just(json!({ "sessionUpdate": "subagent_update", "sessionId": "child", "state": { "state": "running" } })),
+            1 => Just(json!({ "sessionUpdate": "usage_update", "used": 5, "size": 9 })),
+            1 => Just(json!({ "sessionUpdate": "plan", "entries": [] })),
+            1 => Just(json!({ "sessionUpdate": "session_info_update", "title": null })),
+            1 => Just(json!({ "sessionUpdate": "made_up", "content": 1 })),
+        ]
+    }
+
+    fn any_action() -> impl Strategy<Value = Action> {
+        let session = prop_oneof![3 => Just("main"), 1 => Just("child")];
+        let request = prop_oneof![
+            Just(
+                json!({ "id": 1, "method": "session/request_permission", "params": { "toolCall": { "toolCallId": "t-8" } } })
+            ),
+            Just(
+                json!({ "id": 2, "method": "elicitation/create", "params": { "toolCallId": "t-9" } })
+            ),
+        ];
+        prop_oneof![
+            2 => Just(Action::Start),
+            3 => Just(Action::Submit),
+            12 => (session, any_update()).prop_map(|(session, update)| Action::Hear(
+                json!({ "method": "session/update", "params": { "sessionId": session, "update": update } })
+            )),
+            2 => request.prop_map(Action::Hear),
+            3 => any::<bool>().prop_map(Action::EndPrompt),
+            1 => Just(Action::Answer),
+            1 => Just(Action::Cancel),
+            1 => Just(Action::Sleep),
+            1 => Just(Action::Release),
+            1 => Just(Action::Exit),
+            2 => (0i64..1000).prop_map(Action::Wait),
+            1 => Just(Action::SaveGrowing),
+        ]
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(48))]
+
+        /// `Run::take` panics when the store refuses a write.
+        #[test]
+        fn the_store_takes_every_write_and_a_sleeping_chat_has_nothing_running(
+            actions in proptest::collection::vec(any_action(), 0..40),
+        ) {
+            let mut run = Run::new();
+            run.start();
+            for (index, action) in actions.into_iter().enumerate() {
+                let process = run.state.process;
+                match action {
+                    Action::Start => run.start(),
+                    Action::Submit => run.submit(&format!("p-{index}")),
+                    Action::Hear(message) => run.hear(&message),
+                    Action::EndPrompt(well) => {
+                        if let Some(turn) = &run.state.turn {
+                            let reason = if well { "end_turn" } else { "refusal" };
+                            let id = turn.id.clone();
+                            run.hear(&json!({ "id": id, "result": { "stopReason": reason, "usage": {} } }));
+                        }
+                    }
+                    Action::Answer => {
+                        let row_id = run.state.open_requests.keys().next().cloned().unwrap_or_default();
+                        run.take(Event::RequestAnswered { row_id, answer: jdesk_core::change::Answer::Cancelled });
+                    }
+                    Action::Cancel => run.take(Event::CancelAsked),
+                    Action::Sleep => run.take(Event::SleepAsked),
+                    Action::Release => run.take(Event::QueueReleased),
+                    Action::Exit => run.take(Event::AgentExited { process, code: None }),
+                    Action::Wait(seconds) => {
+                        run.now.steady.0 += seconds * 1000;
+                        run.now.wall.0 += seconds * 1000;
+                        run.take(Event::Tick);
+                    }
+                    Action::SaveGrowing => {
+                        run.store.writer.save_growing(&mut run.store.database).unwrap();
+                    }
+                }
+                if run.state.phase == Phase::Asleep {
+                    let left = run.store.writer.cut_short_patches(&run.store.database, Some("one"), 0).unwrap();
+                    prop_assert_eq!(left, []);
+                    prop_assert!(run.store.writer.growing.is_empty());
+                    prop_assert!(run.store.spool_is_empty());
+                }
+            }
+
+            let waiting: Vec<String> = run.store.rows(Table::QueuedPrompt).iter().map(|row| match row {
+                Row::QueuedPrompt(prompt) => prompt.id.clone(),
+                other => panic!("not a prompt: {other:?}"),
+            }).collect();
+            prop_assert_eq!(waiting, run.state.queue);
+        }
+    }
+}
