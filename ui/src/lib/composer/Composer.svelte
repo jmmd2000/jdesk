@@ -9,6 +9,7 @@
   import type { Agent, SlashCommand } from "$lib/messages/rows";
   import { isShortcut } from "$lib/shortcuts";
   import { draftFor } from "./drafts.svelte";
+  import SendButtons, { type StopAction } from "./SendButtons.svelte";
   import Suggestions from "./Suggestions.svelte";
 
   interface Props {
@@ -29,10 +30,11 @@
     /** Returns false when the message was not sent and there is nothing to say about it. */
     send: (message: NewMessage) => Promise<boolean>;
     pickers?: Snippet;
-    actions?: Snippet;
+    /** How to stop the turn that runs. Null when none does. */
+    stop?: StopAction | null;
   }
 
-  let { draftKey, placeholder, commands, agent, folder, hasFocus, lastMessage = null, problem = $bindable(null), send, pickers, actions }: Props = $props();
+  let { draftKey, placeholder, commands, agent, folder, hasFocus, lastMessage = null, problem = $bindable(null), send, pickers, stop = null }: Props = $props();
 
   // A box belongs to one chat for as long as it exists.
   // svelte-ignore state_referenced_locally
@@ -210,8 +212,7 @@
   <div class="actions">
     <input type="file" multiple hidden bind:this={fileField} onchange={attachPicked} />
     <Button variant="quiet" isSquare aria-label="Attach" onclick={() => fileField.click()}><Icon name="clip" /></Button>
-    {@render actions?.()}
-    <Button variant="primary" isSquare aria-label="Send" disabled={isSending || draft.isAdding} onclick={submit}><Icon name="up" /></Button>
+    <SendButtons {stop} isEmpty={draft.text.trim() === "" && draft.attachments.length === 0} canSend={!isSending && !draft.isAdding} send={() => void submit()} />
   </div>
   <div class="pickers">{@render pickers?.()}</div>
 </div>

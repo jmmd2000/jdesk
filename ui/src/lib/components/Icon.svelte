@@ -60,6 +60,10 @@
     stroke-linejoin: round;
   }
 
+  .stop {
+    fill: currentColor;
+  }
+
   /* Their dots are lines with no length, as wide as the stroke. */
   .grip,
   .more {

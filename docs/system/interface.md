@@ -249,6 +249,8 @@ stateDiagram-v2
   Sent --> [*]
 ```
 
+While a turn runs and there is nothing to send, the box has one button, Stop. With text or a file in the box, Send is the main button and a quiet Stop is beside it. `PressGuard` takes no press for half a second after the main button changed, and none that started before that, so a click meant for one is never taken by the other.
+
 Stop asks the helper to cancel the turn on screen, by its ID, so a click that comes late can't stop the next turn. With no turn running it sends null, which stops what a turn left in the background. The chat shows "Stopping" until the turn has ended, then "Cancelled".
 
 ## Shortcuts
@@ -379,7 +381,7 @@ sequenceDiagram
 - An approval has a button for each option the agent sent. A plain yes or no is "Allow" or "Deny" when it is the only one of its kind. Any other option keeps the agent's words, because they say how far it reaches.
 - Y and N answer the oldest approval in the chat. They work only while its whole card is in view and nothing outside the card has the focus. A card never takes the focus. The letters on the buttons are faint while the keys do nothing.
 - The keys wait half a second more after the focus is let go and after any other key, so the rest of a word answers nothing.
-- A card takes no answer, by key or by button, for half a second after it appears, moves, changes or becomes the one that the keys answer. A click also has to start on the card after that time.
+- A card takes no answer, by key or by button, for half a second after it appears, moves, changes or becomes the one that the keys answer. A click also has to start on the card after that time, and one that is under way when the card changes doesn't count.
 - A command that is longer than its box has the number of lines that are left under it, which scrolls to them. It can be allowed only after both its start and its end have been in view. It can be denied at once.
 - Characters that draw nothing or turn the text around them are written out, such as `\u202e`.
 - `readForm` reads a question's JSON schema into fields, and `checkAnswer` checks what was filled in before it is sent. It leaves a `pattern` to the helper, because a regular expression from an agent can run for ever. A schema with something the form can't hold, or with two choices of one value, shows only Decline.

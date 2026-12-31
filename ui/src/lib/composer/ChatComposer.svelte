@@ -5,8 +5,6 @@
   import { withSession, type PickedModel } from "$lib/chats/models";
   import { isOpenElsewhere, waitingMessages } from "$lib/chats/queue";
   import { findRunningTurn } from "$lib/chats/turns";
-  import Button from "$lib/components/Button.svelte";
-  import Icon from "$lib/components/Icon.svelte";
   import type { NewMessage } from "$lib/data/helperActions";
   import { describeProblem, hasCode } from "$lib/data/problems";
   import { helper } from "$lib/helper.svelte";
@@ -148,6 +146,7 @@
       {hasFocus}
       lastMessage={lastMessage(chat, rows)}
       {send}
+      stop={chat.state === "idle" ? null : { isStopping, isDisabled: isStopping || isTurnUnknown, run: () => void run(helper.actions.cancelTurn(chat.id, runningTurnID)) }}
       bind:problem
       bind:this={composer}
     >
@@ -155,13 +154,6 @@
         {#if chat.agent}<ModelPicker {agents} chosen={{ agent: chat.agent, model: chat.model }} hasStarted choose={pickModel} />{/if}
         <OptionPicker label="Effort" options={options?.efforts ?? []} chosen={chat.effort} suffix="effort" choose={effort => run(helper.actions.setOption(chat.id, "effort", effort))} />
         <OptionPicker label="Mode" options={chat.agent ? modeOptions(chat.agent, options?.modes ?? []) : []} chosen={chat.mode} choose={mode => run(helper.actions.setOption(chat.id, "mode", mode))} />
-      {/snippet}
-      {#snippet actions()}
-        {#if chat.state !== "idle"}
-          <Button isSquare aria-label={isStopping ? "Stopping" : "Stop"} disabled={isStopping || isTurnUnknown} onclick={() => run(helper.actions.cancelTurn(chat.id, runningTurnID))}
-            ><Icon name="stop" /></Button
-          >
-        {/if}
       {/snippet}
     </Composer>
   </div>
