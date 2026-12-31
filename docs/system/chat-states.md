@@ -126,6 +126,6 @@ flowchart LR
 3. The recorder finds the row of each change. Pieces of one message that follow each other go in one row. A new row gets the next position in the thread. A tool call is known by its session and the agent's ID for it. An ID that is used again after its call ended gets a new row.
 4. `RecordWriter` moves large content into files and writes the rows.
 
-News that has no turn and no row is kept in the segment's `extra`, under `updates`. The newest of each kind stays.
+News that has no turn and no row is kept in the segment's `extra`, under `updates`. The newest of each kind stays, as a list of one, because a write merges objects and replaces lists.
 
 Each agent is an implementation of the `Agent` trait. `StandardAgent` uses nothing beyond standard ACP.

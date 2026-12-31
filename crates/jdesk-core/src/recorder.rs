@@ -527,8 +527,9 @@ impl Recorder {
     }
 
     /// Keeps an update that has no row of its own, on the turn or else on the segment. The newest of each kind stays.
+    /// It goes in a list of one, because the store merges objects and replaces lists.
     fn keep_aside(&self, context: &Context, kind: &str, update: Value) -> RecordWrite {
-        let extra = into_fields(json!({ "updates": { kind: update } }));
+        let extra = into_fields(json!({ "updates": { kind: [update] } }));
         self.turn_or_segment_extra(context, &extra)
     }
 }
@@ -866,7 +867,9 @@ mod tests {
                 panic!("not one row: {writes:?}");
             };
             assert_eq!(patch.table, Table::Segment);
-            assert!(patch.fields["extra"]["updates"].is_object());
+            let updates = patch.fields["extra"]["updates"].as_object().unwrap();
+            // The store merges an object into the one before it, and it replaces a list.
+            assert!(updates.values().all(Value::is_array), "{updates:?}");
         }
     }
 
