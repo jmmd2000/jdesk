@@ -29,8 +29,12 @@ impl ControlServer {
     /// Answers each connection on a task of its own, so a caller that says nothing holds up nobody.
     pub async fn serve(self: Arc<Self>, listener: UnixListener) {
         loop {
-            let Ok((stream, _)) = listener.accept().await else {
-                continue;
+            let stream = match listener.accept().await {
+                Ok((stream, _)) => stream,
+                Err(error) => {
+                    api::pause_after_failed_accept(&self.api.log, &error).await;
+                    continue;
+                }
             };
             let server = self.clone();
             tokio::spawn(async move {

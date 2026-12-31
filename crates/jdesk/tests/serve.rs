@@ -6,8 +6,11 @@
 mod common;
 
 use std::fs;
+use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
+use std::thread;
+use std::time::Duration;
 
 use common::{command, log_text, stop, wait_for_log};
 
@@ -48,6 +51,48 @@ fn a_second_helper_on_one_folder_is_refused() {
     assert!(!second.success());
 
     assert!(stop(first, "-TERM").success());
+}
+
+/// Without a pause, a helper with no file descriptors left fails to take the same connection thousands of times.
+#[test]
+fn a_helper_with_no_file_descriptors_left_waits_and_then_goes_on() {
+    let parent = tempfile::tempdir().unwrap();
+    let data = parent.path().join("jdesk_test");
+    let limited = command(&data);
+    let program = limited.get_program().to_owned();
+    let mut shell = Command::new("/bin/sh");
+    shell
+        .args(["-c", "ulimit -n 40; exec \"$0\" serve"])
+        .arg(program)
+        .env_clear()
+        .stderr(Stdio::null());
+    for (name, value) in limited.get_envs() {
+        shell.env(name, value.unwrap());
+    }
+    let helper = shell.spawn().unwrap();
+    wait_for_log(&data, "backed up to");
+
+    let socket = data.join("helper.sock");
+    let connections: Vec<UnixStream> = (0..60)
+        .map(|_| UnixStream::connect(&socket).unwrap())
+        .collect();
+    wait_for_log(&data, "could not take a connection");
+    thread::sleep(Duration::from_millis(1500));
+    let failures = log_text(&data)
+        .matches("could not take a connection")
+        .count();
+    assert!(failures <= 4, "it tried {failures} times in 1.5 seconds");
+
+    drop(connections);
+    assert!(
+        command(&data)
+            .arg("status")
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+    assert!(stop(helper, "-TERM").success());
 }
 
 #[test]

@@ -11,6 +11,8 @@ axum = { version = "=0.8.9", default-features = false, features = ["http1", "jso
 base64 = "=0.22.1"
 clap = { version = "=4.6.10", features = ["derive"] }
 getrandom = "=0.4.4"
+hyper = { version = "=1.13.1", features = ["http1", "server"] }
+hyper-util = { version = "=0.1.23", features = ["service", "tokio"] }
 jdesk-core = { path = "../jdesk-core" }
 jdesk-store = { path = "../jdesk-store" }
 serde = { version = "=1.0.230", features = ["derive"] }

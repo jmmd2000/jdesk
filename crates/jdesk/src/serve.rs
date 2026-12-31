@@ -130,7 +130,7 @@ pub async fn serve(config: Config) -> Result<(), HelperError> {
             _ = upkeep_timer.tick() => writer.run_upkeep()?,
             // Neither ends by itself. Without one of them the helper is no use, so it stops and systemd starts it again.
             _ = &mut writer_thread => return Err(HelperError::WriterStopped),
-            ended = &mut api_task => return ended.map_err(HelperError::Task)?,
+            ended = &mut api_task => return ended.map_err(HelperError::Task),
         }
     }
 

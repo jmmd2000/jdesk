@@ -7,6 +7,8 @@ tags: [ai_made, jdesk, docs]
 
 The helper listens on `127.0.0.1` only. One port carries the interface, the WebSocket and the routes below. [Auth and security](auth-and-security.md) covers the sign-in and the header checks.
 
+At most 128 connections are open at once, WebSockets included. One more waits until another closes. A connection that takes over 10 seconds to send a request's headers, or that is idle for as long between requests, is closed.
+
 ## Routes
 
 | Route                  | Needs the cookie | Answers                                                                                                                      |

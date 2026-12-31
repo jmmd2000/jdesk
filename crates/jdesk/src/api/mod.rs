@@ -1,6 +1,7 @@
 //! The HTTP server: the interface's files, the sign-in, the health route and the WebSocket.
 
 mod client;
+mod connections;
 mod headers;
 mod health;
 mod interface;
@@ -9,8 +10,8 @@ mod sign_in;
 use std::net::Ipv4Addr;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
 
-use axum::Router;
 use axum::extract::ws::WebSocketUpgrade;
 use axum::extract::ws::rejection::WebSocketUpgradeRejection;
 use axum::extract::{Query, Request, State};
@@ -18,20 +19,28 @@ use axum::http::{HeaderMap, HeaderName, StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{any, get};
+use axum::{Extension, Router};
 use serde::Deserialize;
 use tokio::net::TcpListener;
 
+use self::connections::{Limits, Place};
 use crate::clock;
 use crate::error::HelperError;
 use crate::log::Log;
 use crate::readers::Readers;
 use crate::writer::Writer;
 
+pub use self::connections::pause_after_failed_accept;
 pub use self::interface::PAGE;
 pub use self::sign_in::SignIn;
 
 /// The largest message a client may send.
 const LARGEST_MESSAGE_BYTES: usize = 1024 * 1024;
+/// A browser tab keeps one WebSocket and up to six other connections.
+const LIMITS: Limits = Limits {
+    connections: 128,
+    headers: Duration::from_secs(10),
+};
 
 /// What every request needs.
 pub struct Api {
@@ -59,7 +68,8 @@ pub async fn listen(port: u16) -> Result<TcpListener, HelperError> {
 }
 
 /// Answers requests until the task is stopped.
-pub async fn serve(listener: TcpListener, api: Arc<Api>) -> Result<(), HelperError> {
+pub async fn serve(listener: TcpListener, api: Arc<Api>) {
+    let log = api.log.clone();
     let router = Router::new()
         .route("/health", get(health::health))
         .route("/start", get(start))
@@ -67,9 +77,7 @@ pub async fn serve(listener: TcpListener, api: Arc<Api>) -> Result<(), HelperErr
         .fallback(interface::serve)
         .layer(middleware::from_fn_with_state(api.clone(), check_headers))
         .with_state(api);
-    axum::serve(listener, router)
-        .await
-        .map_err(HelperError::Runtime)
+    connections::serve(listener, router, LIMITS, log).await;
 }
 
 async fn check_headers(State(api): State<Arc<Api>>, request: Request, next: Next) -> Response {
@@ -121,6 +129,7 @@ async fn start(
 /// so a page can tell a missing sign-in (401) from a helper that is not there.
 async fn connect(
     State(api): State<Arc<Api>>,
+    Extension(place): Extension<Place>,
     headers: HeaderMap,
     upgrade: Result<WebSocketUpgrade, WebSocketUpgradeRejection>,
 ) -> Response {
@@ -131,9 +140,14 @@ async fn connect(
         return (StatusCode::UNAUTHORIZED, text).into_response();
     }
     match upgrade {
-        Ok(upgrade) => upgrade
-            .max_message_size(LARGEST_MESSAGE_BYTES)
-            .on_upgrade(move |socket| client::talk(socket, api, sessions)),
+        Ok(upgrade) => {
+            upgrade
+                .max_message_size(LARGEST_MESSAGE_BYTES)
+                .on_upgrade(move |socket| async move {
+                    client::talk(socket, api, sessions).await;
+                    drop(place);
+                })
+        }
         Err(rejection) => rejection.into_response(),
     }
 }
