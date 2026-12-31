@@ -294,6 +294,7 @@ async fn chat_history(api: &Api, params: ChatHistoryParams) -> Result<ChatHistor
 }
 
 async fn usage(api: &Api, params: UsageGetParams) -> Result<UsageGetReply, ApiError> {
+    api.chats.refresh_plans();
     let quota = api.readers.read(|reader| reader.quota()).await;
     let quota = quota.map_err(|error| failed(api, &error))?;
     let Some(chat_id) = params.chat_id else {
@@ -424,6 +425,8 @@ fn number(code: ErrorCode) -> i32 {
         | ErrorCode::LowMemory
         | ErrorCode::NotRunning
         | ErrorCode::AlreadyAnswered
-        | ErrorCode::NotQueued => -32000,
+        | ErrorCode::NotQueued
+        | ErrorCode::TurnRunning
+        | ErrorCode::ReadOnly => -32000,
     }
 }

@@ -22,7 +22,7 @@ pub trait Method {
 }
 
 /// Every method that the helper answers. One that is not in the list is an unknown one.
-pub const METHODS: [&str; 25] = [
+pub const METHODS: [&str; 27] = [
     HelloParams::NAME,
     ChatsListParams::NAME,
     ChatHistoryParams::NAME,
@@ -46,6 +46,8 @@ pub const METHODS: [&str; 25] = [
     ChatCancelParams::NAME,
     ChatSetOptionParams::NAME,
     ChatSeenParams::NAME,
+    ChatArchiveParams::NAME,
+    ChatDeleteParams::NAME,
     ApprovalAnswerParams::NAME,
     QuestionAnswerParams::NAME,
 ];
@@ -141,6 +143,10 @@ pub enum ErrorCode {
     AlreadyAnswered,
     /// The prompt has left the queue.
     NotQueued,
+    /// The chat works or waits for an answer, so it can't be archived or deleted now.
+    TurnRunning,
+    /// The chat is archived, so it takes no prompt.
+    ReadOnly,
     /// The helper failed. Its log has the reason.
     Internal,
 }
@@ -171,6 +177,10 @@ pub enum HelperEvent {
     /// The client has missed messages. It catches up with `changes.since`,
     /// from the last change number it had before this message.
     Behind,
+    /// `agents.list` has something new to give.
+    AgentsChanged,
+    /// The figures of a plan in `usage.get` are new.
+    QuotaChanged,
     /// Sent every five seconds.
     Heartbeat,
 }
@@ -232,7 +242,7 @@ impl Method for HelloParams {
     type Reply = HelloReply;
 }
 
-/// Asks for a page of the chats that are not archived, the latest activity first.
+/// Asks for a page of the chats, the latest activity first. Those that are archived are in it too.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(deny_unknown_fields)]
 pub struct ChatsListParams {
@@ -398,6 +408,8 @@ pub struct ChangesSinceReply {
     /// The change number to ask from next time. The client now has everything up to it.
     pub change: i64,
     pub rows: Vec<Row>,
+    /// The chats that were deleted meanwhile, as `gone` told of them.
+    pub gone: Vec<Gone>,
     /// True when there are later changes to ask for now.
     pub more: bool,
 }
@@ -683,6 +695,31 @@ pub struct ChatSetOptionParams {
 
 impl Method for ChatSetOptionParams {
     const NAME: &'static str = "chat.setOption";
+    type Reply = Done;
+}
+
+/// Archives a chat, or brings it back. An archived chat takes no prompt.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct ChatArchiveParams {
+    pub chat_id: String,
+    pub archived: bool,
+}
+
+impl Method for ChatArchiveParams {
+    const NAME: &'static str = "chat.archive";
+    type Reply = Done;
+}
+
+/// Deletes a chat for good, with the chats that its turns started. The agent's own session is left alone.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct ChatDeleteParams {
+    pub chat_id: String,
+}
+
+impl Method for ChatDeleteParams {
+    const NAME: &'static str = "chat.delete";
     type Reply = Done;
 }
 

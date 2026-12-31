@@ -31,8 +31,6 @@ export interface PlannedParams {
   "chat.subagents": { chat_id: string };
   "chat.previewHandover": { chat_id: string; agent: Agent; model: string | null };
   "chat.handover": { chat_id: string; agent: Agent; model: string | null; preview_id: string };
-  "chat.archive": { chat_id: string; archived: boolean };
-  "chat.delete": { chat_id: string };
   "note.write": { chat_id: string };
   "outside.refresh": Record<never, never>;
   "outside.read": { id: string };

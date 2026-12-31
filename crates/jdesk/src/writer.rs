@@ -6,6 +6,8 @@ use std::time::{Duration, Instant};
 
 use jdesk_core::api::{Changed, HelperEvent, HelperMessage};
 use jdesk_core::change::RecordWrite;
+use jdesk_core::options::Offer;
+use jdesk_core::quota::MeterNews;
 use jdesk_core::record::{Agent, Patch};
 use jdesk_store::{
     Applied, ContentStore, Database, FoundFile, NewIDs, RebuiltChat, RecordWriter, Repo,
@@ -44,6 +46,16 @@ enum Command {
         listed: String,
         reply: oneshot::Sender<Result<(), StoreError>>,
     },
+    SaveOffer {
+        agent: Agent,
+        offer: Offer,
+        reply: oneshot::Sender<Result<(), StoreError>>,
+    },
+    SaveMeters {
+        agent: Agent,
+        meters: Vec<MeterNews>,
+        reply: oneshot::Sender<Result<(), StoreError>>,
+    },
     Project {
         repo: Repo,
         new_id: String,
@@ -56,6 +68,10 @@ enum Command {
     },
     ReplaceChat {
         rebuilt: RebuiltChat,
+        reply: oneshot::Sender<Result<(), StoreError>>,
+    },
+    DeleteChat {
+        chat_id: String,
         reply: oneshot::Sender<Result<(), StoreError>>,
     },
     Stop,
@@ -141,6 +157,34 @@ impl Writer {
         Ok(())
     }
 
+    /// Keeps what an agent offers, and tells every client that `agents.list` is new.
+    pub async fn save_offer(&self, agent: Agent, offer: Offer) -> Result<(), HelperError> {
+        let (reply, saved) = oneshot::channel();
+        self.send(Command::SaveOffer {
+            agent,
+            offer,
+            reply,
+        })?;
+        saved.await.map_err(|_| HelperError::WriterStopped)??;
+        Ok(())
+    }
+
+    /// Keeps the figures of a plan that an agent gave outside any chat, and tells every client that they are new.
+    pub async fn save_meters(
+        &self,
+        agent: Agent,
+        meters: Vec<MeterNews>,
+    ) -> Result<(), HelperError> {
+        let (reply, saved) = oneshot::channel();
+        self.send(Command::SaveMeters {
+            agent,
+            meters,
+            reply,
+        })?;
+        saved.await.map_err(|_| HelperError::WriterStopped)??;
+        Ok(())
+    }
+
     /// The ID of the repo's project, which is made when the repo is new.
     pub async fn project_of(&self, repo: Repo) -> Result<String, HelperError> {
         let new_id = random::uuid()?;
@@ -171,6 +215,14 @@ impl Writer {
         let (reply, replaced) = oneshot::channel();
         self.send(Command::ReplaceChat { rebuilt, reply })?;
         replaced.await.map_err(|_| HelperError::WriterStopped)??;
+        Ok(())
+    }
+
+    /// Deletes the rows of a chat and of the chats that its turns started.
+    pub async fn delete_chat(&self, chat_id: String) -> Result<(), HelperError> {
+        let (reply, deleted) = oneshot::channel();
+        self.send(Command::DeleteChat { chat_id, reply })?;
+        deleted.await.map_err(|_| HelperError::WriterStopped)??;
         Ok(())
     }
 
@@ -258,6 +310,30 @@ impl Work {
                 let at = clock::now_milliseconds();
                 let _ = reply.send(self.database.trust_folder(&folder, agent, &listed, at));
             }
+            Command::SaveOffer {
+                agent,
+                offer,
+                reply,
+            } => {
+                let at = clock::now_milliseconds();
+                let saved = self.database.save_offer(agent, &offer, at);
+                if saved.is_ok() {
+                    self.send(HelperEvent::AgentsChanged);
+                }
+                let _ = reply.send(saved);
+            }
+            Command::SaveMeters {
+                agent,
+                meters,
+                reply,
+            } => {
+                let at = clock::now_milliseconds();
+                let saved = self.database.save_plan_meters(agent, &meters, at);
+                if saved.is_ok() {
+                    self.send(HelperEvent::QuotaChanged);
+                }
+                let _ = reply.send(saved);
+            }
             Command::Project {
                 repo,
                 new_id,
@@ -279,6 +355,10 @@ impl Work {
             Command::ReplaceChat { rebuilt, reply } => {
                 let replaced = self.database.replace_chat(&rebuilt);
                 let _ = reply.send(replaced.map(|written| self.announce(written)));
+            }
+            Command::DeleteChat { chat_id, reply } => {
+                let deleted = self.database.delete_chat(&chat_id);
+                let _ = reply.send(deleted.map(|written| self.announce(written)));
             }
             Command::Stop => {}
         }

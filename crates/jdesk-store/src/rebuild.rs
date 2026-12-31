@@ -17,7 +17,7 @@ use serde_json::{Map, Value, json};
 use crate::backup::copy_before_change;
 use crate::content::{add_row, named_hashes};
 use crate::tables::{columns, read_rows};
-use crate::write::change_number;
+use crate::write::{change_number, set_change_number};
 use crate::{ContentStore, DataFolder, Database, Reader, RecordWriter, StoreError, Written};
 
 /// The tables that a rebuild fills. A row points only at rows of the tables before its own.
@@ -265,7 +265,7 @@ impl Database {
         transaction.execute(
             "UPDATE main.segment AS old SET change = ?2,
                options = COALESCE(new.options, old.options),
-               commands = COALESCE(new.commands, old.commands),
+               commands = COALESCE(old.commands, new.commands),
                extra = new.extra
              FROM rebuilt.segment AS new WHERE new.id = old.id AND old.chat_id = ?1",
             (chat_id, change),
@@ -276,11 +276,7 @@ impl Database {
              FROM rebuilt.chat AS new WHERE new.id = old.id AND old.id = ?1",
             (chat_id, change),
         )?;
-        transaction.execute(
-            "INSERT INTO main.meta (key, value) VALUES ('change', ?1)
-             ON CONFLICT (key) DO UPDATE SET value = excluded.value",
-            [change.to_string()],
-        )?;
+        set_change_number(&transaction, change)?;
 
         let mut rows = read_rows(&transaction, Table::Chat, "WHERE id = ?1", [chat_id])?;
         let gone = rows

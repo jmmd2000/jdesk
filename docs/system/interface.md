@@ -129,7 +129,7 @@ Each message is checked with its schema. A message or a row that fails is report
 - `chat.subagents` brings every subagent of a chat, however old, with its place and last lines and without its messages and calls. `chat.history` brings the subagents of the turns in its page.
 - `chat.artefacts` brings a chat's artefacts with all their versions, and `artefacts.list` those of every chat, page by page. Neither has a file's content.
 - `stream` adds text to a reply at an offset. Text already held is ignored. Text past the end of the copy held is dropped, and the next `changed` brings the whole row.
-- A chat's `generation` goes up when the chat is rebuilt or deleted. `gone` says so, or the chat's row in `changes.since`, which is acted on after the last page. The chat's rows are dropped except its own, which holds the messages that wait. Then `chat.history` is asked for again, and after it `chats.list`, for older open approvals and the note. `unknown_chat` means that the chat was deleted, and its own row goes too.
+- A chat's `generation` goes up when the chat is rebuilt or deleted. `gone` says so, or `changes.since` in the row of a rebuilt chat and in `gone` for a deleted one, which is acted on after the last page. The chat's rows are dropped except its own, which holds the messages that wait. Then `chat.history` is asked for again, and after it `chats.list`, for older open approvals and the note. `unknown_chat` means that the chat was deleted, and its own row goes too.
 
 ## Thread
 
@@ -225,7 +225,7 @@ The message box has one picker each for the model, the effort and the mode. What
 
 - The model picker lists every model under the agent that runs it. The other agents' models come from `agents.list`, which holds what each agent offered in its last session.
 - Picking a model of the chat's own agent changes the model. Picking one that another agent runs starts a [handover](#handover).
-- In a new chat the picked model decides the agent. An agent that has not listed its models yet offers "Default model".
+- In a new chat the picked model decides the agent. An agent that has not listed its models yet offers "Default model". The list is read again when the helper sends `agents_changed`.
 - A star, or F on the keyboard, makes a model a favourite. Favourites are the first group. The browser keeps them.
 - An agent that offers no effort levels or no modes gets no picker for them.
 
@@ -421,7 +421,7 @@ A phone uses the same layout. The column has the panels of the left dock, then t
 
 ## Usage
 
-The panel asks for `usage.get` when it opens, when another chat is opened, and when a turn starts, waits or ends in any chat.
+The panel asks for `usage.get` when it opens, when another chat is opened, and when a turn starts, waits or ends in any chat. It asks again when the helper sends `quota_changed`.
 
 - Each agent's windows are shown as the vendor reports them, with the percent used and when each resets. From 80% a window is amber.
 - A window is named by its length, such as "5 hours". When an agent has two of one length, the vendor's own labels are used.

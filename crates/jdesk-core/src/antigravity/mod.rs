@@ -132,6 +132,15 @@ impl Agent for AntigravityAgent {
         true
     }
 
+    fn skill_folders(&self) -> &[&'static str] {
+        &[
+            ".agents/skills",
+            ".gemini/skills",
+            ".gemini/config/skills",
+            ".gemini/antigravity-cli/skills",
+        ]
+    }
+
     fn trust_files(&self) -> &[&'static str] {
         self.standard.trust_files()
     }

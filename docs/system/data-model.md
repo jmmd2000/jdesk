@@ -41,7 +41,7 @@ A message, tool call, approval, question or subagent also names its chat, so a p
 
 In `segment`, `position` counts within the chat. In `turn` it counts within the segment.
 
-`content`, `backup_file`, `folder_trust`, `quota`, `account` and `meta` have none of these, and no client gets their rows. `layout` has an ID and a change number only.
+`content`, `backup_file`, `deleted_chat`, `deleted_session`, `folder_trust`, `quota`, `account`, `offer` and `meta` have none of these, and no client gets their rows. `layout` has an ID and a change number only.
 
 Times are UTC milliseconds. A yes or no is stored as 1 or 0. Lists and objects are stored as JSON text.
 
@@ -76,8 +76,11 @@ A chat, a segment, a project, an artefact and a version get a random UUID.
 | `artefact_version` | Content that such a file has had                                                                                               |
 | `layout`           | Layout of the interface's panels. There is one                                                                                 |
 | `account`          | Agent, with the name of the plan its account is on                                                                             |
+| `offer`            | Agent that was asked what it offers before its first chat                                                                      |
 | `quota`            | Meter of an agent's plan, with its newest figure                                                                               |
 | `folder_trust`     | Folder and agent, with a hash of what the user allowed it to run                                                               |
+| `deleted_chat`     | Chat that was deleted, with the change number of that write                                                                    |
+| `deleted_session`  | Agent's session that a deleted chat ran in                                                                                     |
 | `content`          | Content file, with its size, when it was first seen and when a client last uploaded it                                         |
 | `backup_file`      | Content file in a backup folder, with the date of the newest daily copy that names it                                          |
 | `meta`             | Value the helper keeps about itself: the change number, and when it last did a job                                             |
@@ -115,6 +118,8 @@ A write that changes a queued prompt also stamps the prompt's chat and gives the
 A patch that changes a chat's `generation` also sends `gone` to every client.
 
 `RecordWriter` stands in front of this for a chat's own writes. It moves large content into files, holds the text of each message still being written, and marks what is left running as cut short.
+
+**A deletion.** The rows of a chat go in one write, with those of the chats that its turns started. `deleted_chat` keeps each ID, so a client that was away learns of it, and so that files which a stop of the helper left are deleted at the next start. `deleted_session` keeps the agents' sessions.
 
 ## Content files
 
@@ -181,7 +186,7 @@ A page is cut at a position or at a change number, never between two rows that s
 | ----------------------------------------------------------------------- | ----------------------------------------- |
 | `<table>_by_change`                                                     | `changes.since`                           |
 | `<table>_by_position`                                                   | `chat.history`, on the four thread tables |
-| `chat_by_activity`                                                      | `chats.list`. Archived chats are left out |
+| `chat_by_activity`                                                      | `chats.list`                              |
 | `segment_by_chat`, `turn_by_segment`                                    | The newest segment and turn of a chat     |
 | `approval_open`, `question_open`                                        | The requests that wait for an answer      |
 | `subagent_by_turn`, `usage_by_turn`                                     | The parts of a turn                       |
@@ -214,3 +219,5 @@ A page is cut at a position or at a change number, never between two rows that s
 | `0015_artefact.sql`           | `artefact` and `artefact_version`                                                       |
 | `0016_order.sql`              | `chat.activity_change`                                                                  |
 | `0017_account.sql`            | `account`                                                                               |
+| `0018_offer.sql`              | `offer`                                                                                 |
+| `0019_deleted.sql`            | `deleted_chat` and `deleted_session`. Puts archived chats in `chat_by_activity`         |

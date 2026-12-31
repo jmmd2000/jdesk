@@ -306,3 +306,9 @@ fn a_new_process_forgets_the_commands_of_the_last_one() {
     let fresh = output(agent.translate(&piece("moss"), &sent));
     assert_eq!(fresh.as_deref(), Some("moss"));
 }
+
+/// Whatever is named here is sent without the user asking for it.
+#[test]
+fn codex_names_no_command_that_tells_of_its_plan() {
+    assert_eq!(agent().quota_command(), None);
+}

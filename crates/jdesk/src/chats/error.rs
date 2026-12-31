@@ -30,6 +30,8 @@ pub enum ChatError {
     Stopping,
     #[error("the chat has work to do. Wait for it or cancel it, then try again")]
     Working,
+    #[error("the chat is archived. Restore it, then try again")]
+    Archived,
     #[error("the prompt has no text and no attachment")]
     EmptyPrompt,
     #[error("the ID of a prompt must be a UUID in lower case")]

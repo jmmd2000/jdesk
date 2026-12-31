@@ -19,6 +19,9 @@ import { readUsage } from "./usage.ts";
 type ResultOf<Name extends MethodName> = Name extends keyof Methods ? Methods[Name]["result"] : ReplyOf<Name>;
 type Handlers<Name extends MethodName> = { [Method in Name]: (params: ParamsOf<Method>) => ResultOf<Method> | Promise<ResultOf<Method>> };
 
+/** The methods of the parts beside a chat's turns. */
+type PartMethod = keyof PlannedParams | "chat.archive" | "chat.delete";
+
 const done = {};
 const runID = randomUUID();
 const usualPage = 50;
@@ -88,7 +91,7 @@ function startChat(record: FakeRecord, turns: FakeTurns, params: ParamsOf<"chat.
 }
 
 /** What each method of the helper does. */
-function builtMethods(record: FakeRecord, turns: FakeTurns, artefactServer: ArtefactServer): Omit<Handlers<keyof Methods>, "hello"> {
+function builtMethods(record: FakeRecord, turns: FakeTurns, artefactServer: ArtefactServer): Omit<Handlers<keyof Methods>, "hello" | PartMethod> {
   /** Reads the number before the rows, as one snapshot. */
   const rowsAt = (rows: ReturnType<FakeRecord["listChats"]>) => ({ change: record.change, rows: asHelperRows(rows) });
   return {
@@ -170,8 +173,8 @@ function builtMethods(record: FakeRecord, turns: FakeTurns, artefactServer: Arte
   };
 }
 
-/** What the methods do that are not in the helper yet. `tellGone` is called for a chat that is deleted. */
-function plannedMethods(record: FakeRecord, turns: FakeTurns, tellGone: (chatID: string) => void): Handlers<keyof PlannedParams> {
+/** What the methods of the other parts do. `tellGone` is called for a chat that is deleted. */
+function partMethods(record: FakeRecord, turns: FakeTurns, tellGone: (chatID: string) => void): Handlers<PartMethod> {
   const outside = new FakeOutside(record, checkTrust);
   return {
     "chat.subagents": ({ chat_id: chatID }) => ({ change: record.change, rows: record.chatSubagents(record.findChat(chatID).id) }),
@@ -217,7 +220,7 @@ export type AnyHandler = (params: unknown) => object | Promise<object>;
 
 /** Every method by its name. The caller checks the version and the sign-in of a `hello`. */
 export function fakeMethods(record: FakeRecord, turns: FakeTurns, artefactServer: ArtefactServer, tellGone: (chatID: string) => void): Map<string, AnyHandler> {
-  const methods = { ...builtMethods(record, turns, artefactServer), ...plannedMethods(record, turns, tellGone) };
+  const methods = { ...builtMethods(record, turns, artefactServer), ...partMethods(record, turns, tellGone) };
   const names = ["hello", ...Object.keys(methods)];
   const hello = (): Methods["hello"]["result"] => ({ api_version: API_VERSION, version: "0.0.0", run_id: runID, change: record.change, methods: names });
   return new Map(Object.entries({ hello, ...methods }) as [string, AnyHandler][]);

@@ -11,6 +11,7 @@ use rusqlite::{Connection, OpenFlags, OptionalExtension};
 use serde_json::Value;
 
 use crate::database::meta_time;
+use crate::delete::deleted_between;
 use crate::tables::{TABLES, THREAD_TABLES, read_rows};
 use crate::write::change_number;
 use crate::{DataFolder, MetaKey, StoreError};
@@ -121,7 +122,7 @@ impl Reader {
         Ok(rows.collect::<Result<Vec<TableSize>, rusqlite::Error>>()?)
     }
 
-    /// A page of the chats that are not archived, the latest activity first, starting after `after`.
+    /// A page of the chats, archived ones included, the latest activity first, starting after `after`.
     /// Those that work in `hidden_folder`, or in a folder inside it, are left out.
     pub fn chats(
         &mut self,
@@ -140,7 +141,7 @@ impl Reader {
         let mut chats: Vec<Chat> = read_rows(
             &snapshot,
             Table::Chat,
-            "WHERE archived_at IS NULL AND (activity_change, id) < (?1, ?2)
+            "WHERE (activity_change, id) < (?1, ?2)
              AND (?4 IS NULL OR substr(folder || '/', 1, length(?4) + 1) != ?4 || '/')
              ORDER BY activity_change DESC, id DESC LIMIT ?3",
             (after.change, &after.id, limit + 1, hidden_folder),
@@ -419,9 +420,10 @@ impl Reader {
         let newest = change_number(&snapshot)?;
 
         // The rows of one write share its number, so the page is cut at a number and not at a row.
-        let changes = union_of(&TABLES, |table| {
+        let mut changes = union_of(&TABLES, |table| {
             format!("SELECT change FROM {table} WHERE change > ?1")
         });
+        changes.push_str(" UNION ALL SELECT change FROM deleted_chat WHERE change > ?1");
         let last: i64 = snapshot
             .prepare_cached(&format!("{changes} ORDER BY change LIMIT 1 OFFSET ?2"))?
             .query_row((since, limit - 1), |row| row.get(0))
@@ -441,6 +443,7 @@ impl Reader {
         Ok(ChangesSinceReply {
             change: last,
             rows,
+            gone: deleted_between(&snapshot, since, last)?,
             more: last < newest,
         })
     }
@@ -613,12 +616,10 @@ mod tests {
     }
 
     #[test]
-    fn the_chat_list_leaves_out_archived_chats_and_brings_what_a_state_is_read_from() {
+    fn the_chat_list_brings_what_a_state_is_read_from() {
         let (_parent, _database, mut reader) = store_with(&[
             chat("one", 1),
             chat("two", 2),
-            chat("three", 3),
-            patch(Table::Chat, "three", json!({ "archived_at": 5 })),
             segment("one-old", "one", 1),
             turn("one-first", "one-old", 1),
             turn("one-second", "one-old", 2),
@@ -642,7 +643,7 @@ mod tests {
             ["two", "one", "one-old", "one-new", "one-second", "one-open"]
         );
         assert_eq!(page.next, None);
-        assert_eq!(page.change, 13);
+        assert_eq!(page.change, 11);
     }
 
     #[test]

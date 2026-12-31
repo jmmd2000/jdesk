@@ -28,6 +28,16 @@ export const helper = {
     watchStatus();
     return client.readyConnection;
   },
+  /** An effect that reads the list of agents reads this first, so it runs again when the list is new. */
+  get agentsVersion() {
+    watchStatus();
+    return client.agentsVersion;
+  },
+  /** The same for the figures of the plans. */
+  get plansVersion() {
+    watchStatus();
+    return client.plansVersion;
+  },
   offers(feature: Feature): boolean {
     watchStatus();
     return client.offers(feature);

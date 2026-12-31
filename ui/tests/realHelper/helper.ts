@@ -47,7 +47,7 @@ export class RealHelper {
     this.environment = {
       ...{ JDESK_INSTANCE: "test", JDESK_DATA: this.data, JDESK_PORT: String(port), JDESK_ARTEFACT_PORT: String(artefactPort) },
       ...{ JDESK_INTERFACE: builtInterface, JDESK_FAKE_AGENT: path.join(programs, "fake-agent") },
-      ...{ HOME: path.join(parent, "home"), SHELL: "/bin/sh", PATH: "/usr/bin:/bin" },
+      ...{ HOME: path.join(parent, "home"), FAKE_AGENT_HOME: path.join(parent, "home"), SHELL: "/bin/sh", PATH: "/usr/bin:/bin" },
       // systemd's own instance for the user is found through it.
       ...(runtimeFolder && { XDG_RUNTIME_DIR: runtimeFolder }),
     };
@@ -114,6 +114,11 @@ export class RealHelper {
 
   makeFolder(name: string, script: Script): string {
     return writeFolder(this.home, name, script);
+  }
+
+  /** What an agent does in a folder with no script of its own. */
+  writeUsualScript(script: Script): void {
+    writeFolder(this.parent, "home", script);
   }
 
   readLog(): string {

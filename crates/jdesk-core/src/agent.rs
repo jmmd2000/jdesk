@@ -63,6 +63,10 @@ pub trait Agent: Send + Sync {
     /// Whether the error in a reply to `session/resume` means that the session no longer exists.
     fn session_is_gone(&self, error: &Value) -> bool;
 
+    /// Where the user's own skills are, as paths from the home folder. Each skill is a folder there. Empty for an agent
+    /// that tells by itself which commands are the user's skills.
+    fn skill_folders(&self) -> &[&'static str];
+
     /// The files that can make this agent run something without asking, as paths from the working folder.
     fn trust_files(&self) -> &[&'static str];
 
@@ -280,6 +284,10 @@ impl Agent for StandardAgent {
     fn session_is_gone(&self, error: &Value) -> bool {
         const RESOURCE_NOT_FOUND: i64 = -32002;
         error["code"] == RESOURCE_NOT_FOUND
+    }
+
+    fn skill_folders(&self) -> &[&'static str] {
+        &[]
     }
 
     fn trust_files(&self) -> &[&'static str] {

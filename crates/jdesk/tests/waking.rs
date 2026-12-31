@@ -396,12 +396,13 @@ fn the_agents_list_has_what_each_agent_offered_last() {
         claude["options"]["modes"],
         json!([choice("free"), choice("default"), choice("plan")])
     );
-    assert_eq!(claude["commands"], commands);
+    let mut command = commands[0].clone();
+    command["source"] = json!("agent");
+    assert_eq!(claude["commands"], json!([command]));
     assert_eq!(
         [&claude["model"], &claude["effort"], &claude["mode"]],
         ["small", "low", "default"]
     );
-    assert_eq!(after["agents"][1]["options"]["models"], json!([]));
     desk.close();
 }
 

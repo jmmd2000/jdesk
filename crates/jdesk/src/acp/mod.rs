@@ -6,11 +6,15 @@
 
 mod answers;
 mod connection;
+mod greeting;
 mod line_log;
 mod pages;
 mod process;
 mod session;
+mod side;
 
 pub use self::connection::Connection;
+pub use self::greeting::AgentError;
 pub use self::line_log::LineLog;
 pub use self::session::{FromAgent, RunningAgent, Start, start};
+pub use self::side::{SideAgent, SideStart};

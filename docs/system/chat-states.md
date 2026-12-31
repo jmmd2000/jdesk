@@ -52,6 +52,7 @@ A subagent can outlive its turn too, and it is no process of its own. The chat w
 - The agent is ready once its session is open and has the chat's mode, model and effort. Then the first waiting prompt goes out. An agent that refuses the mode has failed to start, so no prompt goes out in another one.
 - A start that fails, or takes 60 seconds from the first tick after the process was started, leaves its reason on the chat. The next start clears it.
 - Sleep is taken only while the chat is idle and not working.
+- A chat that is archived or deleted goes to sleep first, and does nothing until that is done. One that works refuses both.
 
 **A session that is gone.** An agent may no longer have the session of a chat that wakes. The chat then goes on in a new segment with a new session. The first prompt there goes out after a text with what was said last: the user's and the agent's messages up to 32 KB in all and 8 KB each, with secrets hidden. The text has a message of its own in the thread, with the role `handover`. `segment.handover_pending` is true until it has gone out. An agent that crashes as it wakes keeps its session, because it has to answer once more after the error.
 

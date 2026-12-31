@@ -127,6 +127,11 @@ impl Agent for ClaudeAgent {
         self.standard.session_is_gone(error)
     }
 
+    /// Claude ends the description of a skill with where it is from.
+    fn skill_folders(&self) -> &[&'static str] {
+        self.standard.skill_folders()
+    }
+
     fn trust_files(&self) -> &[&'static str] {
         self.standard.trust_files()
     }

@@ -1,6 +1,8 @@
 //! An agent for tests. It speaks ACP on its standard input and output, and does what a script file says.
 //!
-//! The script is `fake-agent.json` in the working folder.
+//! The script is `fake-agent.json` in the working folder. With none there, it is the one in the folder that
+//! `FAKE_AGENT_HOME` names. With none there either, the agent knows no prompt. That folder also gets the file
+//! `prompts.txt`, with a line for each prompt that comes.
 
 mod script;
 
@@ -8,7 +10,7 @@ use std::collections::HashMap;
 use std::error::Error;
 use std::fs;
 use std::io::{self, BufRead, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::thread;
@@ -34,7 +36,7 @@ fn main() -> ExitCode {
 }
 
 fn run() -> Result<(), Box<dyn Error>> {
-    let script: Script = serde_json::from_str(&fs::read_to_string(SCRIPT_FILE)?)?;
+    let script = read_script()?;
     let agent = Arc::new(Agent {
         script,
         heard: Mutex::default(),
@@ -49,6 +51,16 @@ fn run() -> Result<(), Box<dyn Error>> {
         }
     }
     Ok(())
+}
+
+fn read_script() -> Result<Script, Box<dyn Error>> {
+    let home = PathBuf::from(std::env::var_os("FAKE_AGENT_HOME").unwrap_or_default());
+    for file in [PathBuf::from(SCRIPT_FILE), home.join(SCRIPT_FILE)] {
+        if file.exists() {
+            return Ok(serde_json::from_str(&fs::read_to_string(file)?)?);
+        }
+    }
+    Ok(Script::default())
 }
 
 struct Agent {
@@ -221,6 +233,7 @@ impl Agent {
         let blocks = params["prompt"].as_array().into_iter().flatten();
         let mut texts = blocks.filter_map(|block| block["text"].as_str());
         let text = texts.find(|text| self.script.prompts.contains_key(*text));
+        note_prompts(params);
         let text = text.unwrap_or_default();
         let Some(steps) = self.script.prompts.get(text).cloned() else {
             refuse(&id, -32602, "The script has no such prompt");
@@ -284,6 +297,22 @@ fn write_artefact(path: &str, text: &str) {
     };
     if let Err(error) = written {
         eprintln!("fake-agent: could not write {}: {error}", file.display());
+    }
+}
+
+/// Adds the first line of each text of a prompt to the file, for a test that looks at what was sent.
+fn note_prompts(params: &Value) {
+    let Some(home) = std::env::var_os("FAKE_AGENT_HOME") else {
+        return;
+    };
+    let file = Path::new(&home).join("prompts.txt");
+    let opened = fs::OpenOptions::new().create(true).append(true).open(file);
+    let Ok(mut file) = opened else {
+        return;
+    };
+    for block in params["prompt"].as_array().into_iter().flatten() {
+        let first_line = block["text"].as_str().unwrap_or_default().lines().next();
+        let _ = writeln!(file, "{}", first_line.unwrap_or_default());
     }
 }
 

@@ -24,17 +24,20 @@ impl QuotaReply {
         match event {
             Event::Update { changes, .. } => {
                 let text = self.text.as_mut()?;
-                for change in changes {
-                    if let Change::Message(piece) = change
-                        && piece.role == Role::Agent
-                    {
-                        text.push_str(&piece.text);
-                    }
-                }
+                text.push_str(&said_by_agent(changes));
                 None
             }
             Event::TurnEnded { .. } => agent.quota_from_text(&self.text.take()?),
             _ => None,
         }
     }
+}
+
+/// The text of the agent's messages in these changes.
+pub fn said_by_agent(changes: &[Change]) -> String {
+    let texts = changes.iter().filter_map(|change| match change {
+        Change::Message(piece) if piece.role == Role::Agent => Some(piece.text.as_str()),
+        _ => None,
+    });
+    texts.collect()
 }

@@ -119,7 +119,7 @@ describe("a lost connection", () => {
     client.subscribe(() => statuses.add(client.status));
     socket.close();
     const next = await connect();
-    await next.answer("changes.since", { change: 10, rows: [], more: false });
+    await next.answer("changes.since", { change: 10, rows: [], gone: [], more: false });
     expect(client.readyConnection).toBe(2);
     expect([...statuses]).toEqual(["ready"]);
   });
@@ -130,9 +130,9 @@ describe("a lost connection", () => {
     socket.close();
     const next = await connect(300);
     expect(next.requests.at(-1)).toMatchObject({ method: "changes.since", params: { change: 12 } });
-    await next.answer("changes.since", { change: 200, rows: [{ table: "message", row: { ...message, change: 200, text: "Every day" } }], more: true });
+    await next.answer("changes.since", { change: 200, rows: [{ table: "message", row: { ...message, change: 200, text: "Every day" } }], gone: [], more: true });
     expect(next.requests.at(-1)).toMatchObject({ method: "changes.since", params: { change: 200 } });
-    await next.answer("changes.since", { change: 300, rows: [], more: false });
+    await next.answer("changes.since", { change: 300, rows: [], gone: [], more: false });
     expect(client.status).toBe("ready");
     expect(store.chatRows("chat-1").messages[0].text).toBe("Every day");
   });
@@ -154,7 +154,7 @@ describe("a lost connection", () => {
     client.openChat("chat-1");
     socket.close();
     const next = await connect();
-    await next.answer("changes.since", { change: 10, rows: [], more: false });
+    await next.answer("changes.since", { change: 10, rows: [], gone: [], more: false });
     expect(next.requests.at(-1)).toMatchObject({ method: "chat.history", params: { chat_id: "chat-1", before: null } });
   });
 
@@ -182,7 +182,7 @@ describe("a gap in the messages", () => {
     expect(socket.requests.at(-1)).toMatchObject({ method: "changes.since", params: { change: 11 } });
     await socket.say(changed(14, "after"));
     expect(texts()).not.toContain("after");
-    await socket.answer("changes.since", { change: 13, rows: changed(13, "missed").params.rows, more: false });
+    await socket.answer("changes.since", { change: 13, rows: changed(13, "missed").params.rows, gone: [], more: false });
     expect(texts()).toEqual(["Twice a week", "before", "missed", "after"]);
     socket.close();
     const next = await connect(14);
@@ -194,9 +194,9 @@ describe("a gap in the messages", () => {
     await socket.say({ method: "behind" });
     await socket.say(changed(12, "early"));
     await socket.say({ method: "behind" });
-    await socket.answer("changes.since", { change: 11, rows: [], more: false });
+    await socket.answer("changes.since", { change: 11, rows: [], gone: [], more: false });
     expect(socket.requests.at(-1)).toMatchObject({ method: "changes.since", params: { change: 11 } });
-    await socket.answer("changes.since", { change: 20, rows: changed(15, "missed").params.rows, more: false });
+    await socket.answer("changes.since", { change: 20, rows: changed(15, "missed").params.rows, gone: [], more: false });
     expect(texts()).toContain("missed");
   });
 
@@ -205,9 +205,21 @@ describe("a gap in the messages", () => {
     await socket.say({ method: "behind" });
     await socket.answer("chats.list", { change: 10, rows: [{ table: "chat", row: chat }], next: null });
     expect(socket.requests.at(-1)).toMatchObject({ method: "changes.since", params: { change: 10 } });
-    await socket.answer("changes.since", { change: 12, rows: [], more: false });
+    await socket.answer("changes.since", { change: 12, rows: [], gone: [], more: false });
     expect(client.status).toBe("ready");
   });
+});
+
+test("the agents and the plans count as new when the helper says so, and after a gap that may have held that", async () => {
+  const socket = await connectWithChat();
+  const versions = () => [client.agentsVersion, client.plansVersion];
+  expect(versions()).toEqual([1, 1]);
+  await socket.say({ method: "agents_changed" });
+  expect(versions()).toEqual([2, 1]);
+  await socket.say({ method: "quota_changed" });
+  expect(versions()).toEqual([2, 2]);
+  await socket.say({ method: "behind" });
+  expect(versions()).toEqual([3, 3]);
 });
 
 describe("a chat with a new generation", () => {
@@ -239,10 +251,10 @@ describe("a chat with a new generation", () => {
     socket.close();
     const next = await connect(30);
     // The rows of the rebuild come before the new generation, so they are dropped with the old ones.
-    await next.answer("changes.since", { change: 19, rows: rebuiltPage.rows, more: true });
-    await next.answer("changes.since", { change: 20, rows: [rebuiltChat], more: true });
+    await next.answer("changes.since", { change: 19, rows: rebuiltPage.rows, gone: [], more: true });
+    await next.answer("changes.since", { change: 20, rows: [rebuiltChat], gone: [], more: true });
     expect(next.requests.at(-1)?.method).toBe("changes.since");
-    await next.answer("changes.since", { change: 30, rows: [], more: false });
+    await next.answer("changes.since", { change: 30, rows: [], gone: [], more: false });
     expect(messageIDs()).toEqual([]);
     await next.answer("chat.history", rebuiltPage);
     expect(messageIDs()).toEqual(["rebuilt"]);
@@ -268,7 +280,7 @@ describe("a chat with a new generation", () => {
     await vi.advanceTimersByTimeAsync(0);
     // The connection was lost before the chat was loaded again, so that is still to do.
     const next = await connect(20);
-    await next.answer("changes.since", { change: 20, rows: [rebuiltChat], more: false });
+    await next.answer("changes.since", { change: 20, rows: [rebuiltChat], gone: [], more: false });
     await next.answer("chat.history", { change: 20, rows: [], before: null });
     await next.answer("chats.list", { ...listPage, rows: [rebuiltChat, { table: "approval", row: approval }] });
     expect(store.openRequests("chat-1")).toHaveLength(1);
@@ -285,7 +297,7 @@ describe("a chat with a new generation", () => {
 
     socket.close();
     const next = await connect(30);
-    await next.answer("changes.since", { change: 30, rows: [{ table: "chat", row: { ...chat, id: "chat-2", generation: 1, change: 25 } }], more: false });
+    await next.answer("changes.since", { change: 30, rows: [], gone: [{ chat_id: "chat-2", generation: 1, change: 25 }], more: false });
     await refuse(next, "chat.history", "unknown_chat");
     expect(store.listChats()).toEqual([]);
   });

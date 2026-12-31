@@ -42,7 +42,7 @@ The first message must be `hello`. After an error to it, the helper closes the s
 | `artefacts.list`      | `after`, `limit`, both optional                                                               | `change`, `rows`, `next`                                |
 | `artefact.open`       | `artefact_id`, `position`                                                                     | `address`                                               |
 | `artefact.setScripts` | `artefact_id`, `allowed`                                                                      | Nothing                                                 |
-| `changes.since`       | `change`, and optional `limit`                                                                | `change`, `rows`, `more`                                |
+| `changes.since`       | `change`, and optional `limit`                                                                | `change`, `rows`, `gone`, `more`                        |
 | `usage.get`           | `chat_id` or null                                                                             | `quota`, `chat`                                         |
 | `layout.get`          | None                                                                                          | `layout`                                                |
 | `layout.set`          | `layout`                                                                                      | Nothing                                                 |
@@ -57,6 +57,8 @@ The first message must be `hello`. After an error to it, the helper closes the s
 | `chat.cancel`         | `chat_id`, `turn_id` or null                                                                  | Nothing                                                 |
 | `chat.setOption`      | `chat_id`, `option`, `value`                                                                  | Nothing                                                 |
 | `chat.seen`           | `chat_id`, `change`                                                                           | Nothing                                                 |
+| `chat.archive`        | `chat_id`, `archived`                                                                         | Nothing                                                 |
+| `chat.delete`         | `chat_id`                                                                                     | Nothing                                                 |
 | `approval.answer`     | `id`, `option_id`                                                                             | Nothing                                                 |
 | `question.answer`     | `id`, `answer`                                                                                | Nothing                                                 |
 
@@ -68,7 +70,7 @@ The first message must be `hello`. After an error to it, the helper closes the s
 - **`next`** goes back as `after` for the next page, and `before` goes back as `before`. Each is null on the last page.
 - **Order.** The `changed` of what a request wrote comes before the reply to it. The requests of one client run side by side, 32 at most, so a later one can be answered first. A client that needs one request to come after another waits for the reply to the first.
 
-`chats.list` gives the chats that are not archived, the latest activity first. That is the highest `activity_change`, a change number, and a client that sorts the chats goes by it too. After them in `rows` come every project, on the first page only, and what each chat's state is read from: its newest segment, its newest turn with that turn's segment, and its open approvals and questions.
+`chats.list` gives the chats, archived ones too, the latest activity first. That is the highest `activity_change`, a change number, and a client that sorts the chats goes by it too. After them in `rows` come every project, on the first page only, and what each chat's state is read from: its newest segment, its newest turn with that turn's segment, and its open approvals and questions.
 
 `chat.history` gives a chat's messages, tool calls, approvals and questions, newest first. After them in `rows` come the turns they belong to, with their segments, subagents and usage. A turn that spans two pages comes with both.
 
@@ -89,6 +91,11 @@ A method with nothing to tell replies with `{}`. What it did comes in `changed`.
 - **`chat.cancel`** names the turn, so a cancel that comes late can't hit the next one. A null `turn_id` cancels what a turn left running in the background, and stops the agent with it. Work that has ended gets `not_running`.
 - **`chat.setOption`** sets `model`, `effort` or `mode`. A chat that is awake asks its agent, which can refuse. A chat that sleeps gets the value at its next start, and takes only one that its last session offered. An effort level that a new model does not have is left out at the start.
 - **`chat.seen`** keeps the highest number it was given.
+- **`chat.archive`** archives a chat or brings it back. An archived chat has no agent running and refuses a prompt with `read_only`.
+- **`chat.delete`** deletes a chat for good, with the chats that its turns started: their rows, traces and artefacts. Their content files go with the next [sweep](data-model.md#content-files). `gone` tells every client. The agent's own session is left alone.
+
+`chat.archive` and `chat.delete` end an idle agent first. They fail with `turn_running` while the chat works or waits for an answer.
+
 - **`approval.answer`** takes the `optionId` of one of the approval's options. **`question.answer`** takes `{ "action": "accept", "content": { ... } }` with the form's values, or `{ "action": "decline" }`. The first answer wins, from whichever client, and a later one gets `already_answered`.
 
 `chat.start`, `chat.prompt` and `chat.releaseQueue` fail with `folder_not_trusted` in a folder that would make the agent run something that has not been allowed. See [Trusted folders](auth-and-security.md#trusted-folders).
@@ -99,7 +106,9 @@ A method with nothing to tell replies with `{}`. What it did comes in `changed`.
 
 ### Agents and their options
 
-`agents.list` gives all three agents. `is_available` is false for one that can't be started on this PC. `plan` is the name of the plan its account is on, such as `Claude Pro`, and null until the agent has told of it. `options` and `commands` are what the agent offered in its last session, and are empty before the first one. `model` and `effort` are those of that session. `mode` is the one in which the agent asks before it acts.
+`agents.list` gives all three agents. `is_available` is false for one that can't be started on this PC. `plan` is the name of the plan its account is on, such as `Claude Pro`, and null until the agent has told of it. `options` and `commands` are what the agent offered in its last session. `model` and `effort` are those of that session. `mode` is the one in which the agent asks before it acts.
+
+An agent that has had no chat is asked once: the helper opens a session in an empty folder, keeps what it offers and closes it, with no prompt sent. `agents.list` starts that in the background and answers with empty lists meanwhile. `agents_changed` tells every client when there is more. The session takes a place among the [chats that are awake](architecture.md#chats-that-are-awake) and waits for the next `agents.list` when none is free. An agent that fails to answer is asked again only after the helper's next start.
 
 Each agent names its options in its own way. The helper knows an option by its ACP category, so a client always reads `models`, `efforts` and `modes`.
 
@@ -129,17 +138,19 @@ A folder is a full path, or one that starts with `~`.
 
 ### Usage figures
 
-`usage.get` gives the newest figure of each meter of each plan, and what one chat has used. `context_used` and `context_size` are of the chat's newest turn that has them. `tokens` adds up every turn, by agent. `input` counts what was read for the first time, also what was then written to the cache. `cached` counts what came from the cache.
+`usage.get` gives the newest figure of each meter of each plan, and what one chat has used. An agent that tells of its plan only when it is asked is asked in the background when its figures are old, and `quota_changed` follows. See [Agents](agents.md#quota-1). `context_used` and `context_size` are of the chat's newest turn that has them. `tokens` adds up every turn, by agent. `input` counts what was read for the first time, also what was then written to the cache. `cached` counts what came from the cache.
 
 ### Messages from the helper
 
-| Method      | Parameters                        | Meaning                                                                                                           |
-| ----------- | --------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| `changed`   | `change`, `rows`                  | One write. Each row is whole, as it is after the write                                                            |
-| `stream`    | `id`, `offset`, `text`            | New text of a message that is still being written. See [Text as it is written](#text-as-it-is-written)            |
-| `gone`      | `chat_id`, `generation`, `change` | The chat was rebuilt or deleted. See [A new generation](#a-new-generation). The `changed` of the write comes next |
-| `behind`    | None                              | The client missed messages. It asks for `changes.since` the last number it had before this                        |
-| `heartbeat` | None                              | Sent every 5 seconds                                                                                              |
+| Method           | Parameters                        | Meaning                                                                                                           |
+| ---------------- | --------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `changed`        | `change`, `rows`                  | One write. Each row is whole, as it is after the write                                                            |
+| `stream`         | `id`, `offset`, `text`            | New text of a message that is still being written. See [Text as it is written](#text-as-it-is-written)            |
+| `gone`           | `chat_id`, `generation`, `change` | The chat was rebuilt or deleted. See [A new generation](#a-new-generation). The `changed` of the write comes next |
+| `behind`         | None                              | The client missed messages. It asks for `changes.since` the last number it had before this                        |
+| `agents_changed` | None                              | `agents.list` has something new to give                                                                           |
+| `quota_changed`  | None                              | The figures of a plan in `usage.get` are new                                                                      |
+| `heartbeat`      | None                              | Sent every 5 seconds                                                                                              |
 
 A client may be 256 messages behind before it gets `behind`.
 
@@ -153,7 +164,7 @@ A message over 256 KB keeps only its start in the row, with `text_bytes` set. It
 
 ### A new generation
 
-A chat's `generation` goes up when the chat is rebuilt or deleted. A client learns of it from `gone`, or from the chat's row in `changes.since`. It then does two things, in this order:
+A chat's `generation` goes up when the chat is rebuilt or deleted. A client learns of it from `gone`. One that was away learns of it from `changes.since`: from the row of a chat that was rebuilt, and from `gone` in the reply for one that was deleted. It then does two things, in this order:
 
 1. It drops the rows it holds of that chat, except the chat's own row.
 2. It asks for `chat.history` again. `unknown_chat` means that the chat was deleted, and its own row goes too.
@@ -189,6 +200,8 @@ An error has a JSON-RPC number, a message in words and a stable `data.code`.
 | `not_running`        | -32000 | The work to cancel has ended                                                |
 | `already_answered`   | -32000 | The request has an answer, or its turn has ended                            |
 | `not_queued`         | -32000 | The prompt has left the queue                                               |
+| `turn_running`       | -32000 | The chat works or waits for an answer                                       |
+| `read_only`          | -32000 | The chat is archived, so it takes no prompt                                 |
 
 ## Types
 

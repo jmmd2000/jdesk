@@ -3,6 +3,8 @@
 //! Every agent sends these as ACP config options. An agent picks the ID of each option itself, such as
 //! `reasoning_effort`, so an option is known by its category.
 
+use std::collections::BTreeSet;
+
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use ts_rs::TS;
@@ -64,6 +66,14 @@ pub struct ChosenOptions {
     pub model: Option<String>,
     pub effort: Option<String>,
     pub mode: Option<String>,
+}
+
+/// What a session offers, and what it opens with.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Offer {
+    pub options: SessionOptions,
+    pub commands: Vec<SlashCommand>,
+    pub chosen: ChosenOptions,
 }
 
 /// Reads an agent's `configOptions`.
@@ -182,6 +192,22 @@ fn command_source<'a>(name: &str, description: &'a str) -> (CommandSource, &'a s
     (source, description)
 }
 
+/// Marks the commands that are skills of the user's own. `skills` holds the names of those skills.
+/// An agent that starts the name of a skill with `$` means something else by a name without it.
+pub fn mark_own_skills(commands: &mut [SlashCommand], skills: &BTreeSet<String>) {
+    let has_marked_skills = commands.iter().any(|command| command.name.starts_with('$'));
+    for command in commands {
+        let name = match command.name.strip_prefix('$') {
+            Some(name) => name,
+            None if has_marked_skills => continue,
+            None => command.name.as_str(),
+        };
+        if skills.contains(name) {
+            command.source = CommandSource::User;
+        }
+    }
+}
+
 /// Reads an agent's `availableCommands`. A command with no name is left out.
 pub fn slash_commands(commands: &Value) -> Vec<SlashCommand> {
     let read = |command: &Value| {
@@ -265,6 +291,28 @@ mod tests {
         assert_eq!(names, ["plan", "review", "init"]);
         assert_eq!(commands[1].input.as_ref().unwrap().hint, "[number]");
         assert_eq!((&commands[0].input, &commands[2].input), (&None, &None));
+    }
+
+    #[test]
+    fn a_skill_of_the_users_own_is_known_by_its_name() {
+        let skills = BTreeSet::from(["fold".to_string(), "review".to_string()]);
+        let sources = |names: &[&str]| {
+            let listed: Vec<Value> = names.iter().map(|name| json!({ "name": name })).collect();
+            let mut commands = slash_commands(&json!(listed));
+            mark_own_skills(&mut commands, &skills);
+            let sources: Vec<CommandSource> =
+                commands.iter().map(|command| command.source).collect();
+            sources
+        };
+        let (own, skill, agent) = (
+            CommandSource::User,
+            CommandSource::Skill,
+            CommandSource::Agent,
+        );
+        // This agent has a command of its own with the name of a skill.
+        assert_eq!(sources(&["$fold", "$tides", "review"]), [own, skill, agent]);
+        assert_eq!(sources(&["$review", "review"]), [own, agent]);
+        assert_eq!(sources(&["fold", "tides", "review"]), [own, agent, own]);
     }
 
     #[test]

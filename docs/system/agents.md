@@ -42,6 +42,7 @@ Each of the three agents holds a standard agent and asks it for everything it do
 | Mode that asks first          | `default`                                                           | `read-only`                                                 | `default`                                          |
 | Settings a chat can change    | `model`, `effort`, `mode`                                           | `model`, `reasoning_effort`, `mode`                         | `model`, `thought_level`, `mode`                   |
 | Settings left as they are     | `agent`, `ultracode`                                                | `collaboration_mode`                                        | None                                               |
+| User's own skills             | Marked in the description                                           | By name                                                     | By name                                            |
 | Quota                         | `quota/status_update`                                               | `quota/status_update`                                       | The text of `/usage`                               |
 | Subagents                     | A session of their own, or calls that name the parent's call        | A session of their own                                      | Calls with the subagent's ID in front of their own |
 | A refused approval            | The turn goes on                                                    | The turn ends as `cancelled`                                | The turn goes on                                   |
@@ -68,6 +69,19 @@ The name of the plan is kept in the `account` table and shown in `agents.list`. 
 ## Modes
 
 A chat can run only in a mode that the agent's `offers_mode` allows. The other modes are left out of the segment's `options`. A chat whose saved mode is not offered starts in the mode that asks first.
+
+## The user's own skills
+
+A slash command can be a skill that the user made. Claude ends the description of such a command with `(user)`. Codex says only that a command is a skill, with a `$` in front of its name, and Antigravity says nothing. For these two the helper compares the commands with the names of the folders where the user keeps skills:
+
+| Agent       | Folders in the home folder                                                                    |
+| ----------- | --------------------------------------------------------------------------------------------- |
+| Codex       | `.agents/skills`, `.codex/skills`                                                             |
+| Antigravity | `.agents/skills`, `.gemini/skills`, `.gemini/config/skills`, `.gemini/antigravity-cli/skills` |
+
+`skill_folders` in the trait lists them. A command with the name of a folder there gets the source `user`. A folder that is a link counts, and a missing one is normal. Only names are read, and no file is opened. The names are read each time an agent sends its commands, and for each `agents.list`.
+
+When an agent marks its skills with `$`, a command without it is something else, even with the same name.
 
 ## Subagents with a session of their own
 
@@ -162,7 +176,16 @@ A mode is offered only when it is known to ask before a write outside the chat's
 
 ### Quota
 
-Antigravity tells of its plan only when it gets the prompt `/usage`, which costs no tokens. The helper never sends it. When the user does, `quota_from_text` reads the limits out of the reply. A limit there is what remains, and a meter holds what is used. Text with no limit that can be read gives nothing, so that the last known figures can stay.
+Antigravity tells of its plan only when it gets the prompt `/usage`, which costs no tokens. `quota_command` names it. The helper sends it in a session of its own that belongs to no chat, in an empty folder, and closes the session again. It does so:
+
+- after a turn of Antigravity, when the figures are over 5 minutes old
+- when a client asks `usage.get`, and there are no figures or they are over 15 minutes old
+
+The session takes a place among the chats that are awake. With no free place nothing is sent. Only one agent is asked at a time, and one that gives no answer is not asked again before the same time has passed. The old figures stay then.
+
+An agent with no `quota_command` is never asked. When the user sends the command in a chat, that reply is read too.
+
+`quota_from_text` reads the limits out of the reply. A limit there is what remains, and a meter holds what is used. Text with no limit that can be read gives nothing, so that the last known figures can stay.
 
 ### Subagents
 

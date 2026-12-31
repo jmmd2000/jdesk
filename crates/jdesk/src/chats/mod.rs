@@ -2,8 +2,11 @@
 //! the API asks of them.
 
 mod agents;
+mod beside;
 mod error;
+mod offers;
 mod places;
+mod plan_check;
 mod prompt;
 mod quota_reply;
 mod rebuild;
@@ -11,6 +14,7 @@ mod task;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -27,8 +31,11 @@ use tokio::sync::{Mutex as AsyncMutex, mpsc, oneshot};
 use tokio::task::JoinHandle;
 use tokio::time::MissedTickBehavior;
 
+use self::offers::Asked;
 use self::places::Places;
+use self::plan_check::PlanChecks;
 use self::task::{ChatTask, Reply, Request};
+use crate::acp::SideStart;
 use crate::clock;
 use crate::environment::Environment;
 use crate::error::HelperError;
@@ -37,6 +44,7 @@ use crate::projects;
 use crate::random;
 use crate::readers::Readers;
 use crate::scope::Scopes;
+use crate::skills;
 use crate::trust::{Inspection, Trust};
 use crate::writer::Writer;
 
@@ -88,8 +96,12 @@ pub struct Services {
     agents: Agents,
     scopes: Scopes,
     stall: Duration,
-    places: Places,
+    places: Arc<Places>,
     trust: Trust,
+    asked: Asked,
+    plan_checks: PlanChecks,
+    /// How many agents have been started beside the chats. Each scope needs a name of its own.
+    side_agents: AtomicU32,
 }
 
 impl Services {
@@ -104,6 +116,17 @@ impl Services {
     fn agent(&self, kind: Agent) -> Result<Arc<dyn AgentRules>, ChatError> {
         let agent = self.agents.find(kind, &self.environment);
         agent.ok_or(ChatError::AgentUnavailable(kind))
+    }
+
+    /// What starts an agent that works for no chat. `name` is that of its place.
+    fn side_start(&self, agent: Arc<dyn AgentRules>, name: &str, folder: PathBuf) -> SideStart {
+        let number = self.side_agents.fetch_add(1, Ordering::Relaxed) + 1;
+        SideStart {
+            agent,
+            environment: self.environment.for_agent(&self.session_file),
+            folder,
+            scope: self.scopes.name(name, number),
+        }
     }
 }
 
@@ -143,11 +166,14 @@ impl Chats {
             agents: settings.agents,
             scopes: settings.scopes,
             stall: settings.stall,
-            places: Places::new(
+            places: Arc::new(Places::new(
                 settings.live_limit,
                 Box::new(ask_to_sleep),
                 places::free_memory,
-            ),
+            )),
+            asked: Asked::default(),
+            plan_checks: PlanChecks::default(),
+            side_agents: AtomicU32::new(0),
         };
         Chats {
             services: Arc::new(services),
@@ -308,6 +334,53 @@ impl Chats {
         self.ask(chat_id, |reply| Request::Rebuild { reply }).await
     }
 
+    /// Archives a chat or brings it back. Its agent is ended first.
+    pub async fn archive(&self, chat_id: &str, archived: bool) -> Result<(), ChatError> {
+        let _held = self.hold(&[chat_id.to_string()]).await?;
+        let archived_at = archived.then(clock::now_milliseconds);
+        let row = patch(Table::Chat, chat_id, json!({ "archived_at": archived_at }));
+        self.services.writer.write(vec![row]).await?;
+        Ok(())
+    }
+
+    /// Deletes a chat for good, with the chats that its turns started. Refused while one of them has work to do.
+    pub async fn delete(&self, chat_id: &str) -> Result<(), ChatError> {
+        let id = chat_id.to_string();
+        let readers = &self.services.readers;
+        let family = readers.read(move |reader| reader.family(&id)).await?;
+        if family.is_empty() {
+            return Err(ChatError::UnknownChat);
+        }
+        // What was asked of them meanwhile finds no chat once they are released.
+        let _held = self.hold(&family).await?;
+        self.services
+            .writer
+            .delete_chat(chat_id.to_string())
+            .await?;
+        for id in &family {
+            lock(&self.tasks).remove(id);
+            // The helper tries again at its next start.
+            if let Err(error) = self.services.data.delete_chat_files(id) {
+                let log = &self.services.log;
+                log.warn(&format!("could not delete the files of a chat: {error}"));
+            }
+        }
+        Ok(())
+    }
+
+    /// Puts the chats to sleep and keeps them from doing anything until the result is dropped. When one has work to do,
+    /// none is held.
+    async fn hold(&self, chat_ids: &[String]) -> Result<Vec<oneshot::Sender<()>>, ChatError> {
+        let mut held = Vec::new();
+        for id in chat_ids {
+            let (keep, release) = oneshot::channel();
+            self.ask(id, |reply| Request::Hold { reply, release })
+                .await?;
+            held.push(keep);
+        }
+        Ok(held)
+    }
+
     /// Sets the chat's model, effort level or mode. A chat that sleeps gets it at its next start.
     pub async fn set_option(
         &self,
@@ -323,15 +396,26 @@ impl Chats {
         .await
     }
 
-    /// Every agent, with what its last session offered.
+    /// Call it when a client asks for the figures of the plans. An agent that tells them only when it is asked, and whose
+    /// figures are old, is asked in the background. `quota_changed` tells every client once it has answered.
+    pub fn refresh_plans(&self) {
+        plan_check::when_asked(&self.services);
+    }
+
+    /// Every agent, with what its last session offered. One that has offered nothing yet is asked in the background, and
+    /// `agents_changed` tells every client once it has answered.
     pub async fn agents(&self) -> Result<Vec<AgentChoice>, HelperError> {
         let mut choices = Vec::new();
+        let mut unknown = Vec::new();
         for kind in Agent::ALL {
-            let (last, plan) = self
-                .services
-                .readers
-                .read(move |reader| Ok((reader.last_session(kind)?, reader.plan(kind)?)))
-                .await?;
+            let read = self.services.readers.read(move |reader| {
+                Ok((
+                    reader.last_session(kind)?,
+                    reader.offer(kind)?,
+                    reader.plan(kind)?,
+                ))
+            });
+            let (last, offer, plan) = read.await?;
             let agent = self.services.agent(kind).ok();
             let mut choice = AgentChoice {
                 agent: kind,
@@ -348,9 +432,21 @@ impl Chats {
                 choice.commands = segment.commands.unwrap_or_default();
                 choice.model = chat.model;
                 choice.effort = chat.effort;
+            } else if let Some(offer) = offer {
+                choice.options = offer.options;
+                choice.commands = offer.commands;
+                choice.model = offer.chosen.model;
+                choice.effort = offer.chosen.effort;
+            } else if choice.is_available {
+                unknown.push(kind);
+            }
+            if let Ok(agent) = self.services.agent(kind) {
+                let home = self.services.environment.home();
+                skills::mark(&mut choice.commands, agent.as_ref(), home.as_deref());
             }
             choices.push(choice);
         }
+        offers::ask_in_background(&self.services, unknown);
         Ok(choices)
     }
 

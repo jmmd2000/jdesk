@@ -13,11 +13,10 @@ use agent_client_protocol::{
 };
 use futures_channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use futures_util::{SinkExt, StreamExt};
-use jdesk_core::agent::{Agent, SignIn, asks_for_sign_in, sign_in_text};
+use jdesk_core::agent::Agent;
 use jdesk_core::chat::{Clocks, Event, StartOptions};
 use jdesk_core::options::{ChosenOptions, OptionKind, chosen_options, option_id, session_options};
 use jdesk_core::record::{Patch, Segment, Table};
-use jdesk_core::translate::error_text;
 use jdesk_store::{DataFolder, Trace, TraceFiles};
 use serde_json::{Map, Value, json};
 use tokio::process::{ChildStderr, ChildStdin, ChildStdout};
@@ -27,14 +26,15 @@ use tokio::time::{sleep, timeout};
 
 use super::answers::Answers;
 use super::connection::{Connection, ask, option_ids};
+use super::greeting::{AgentError, error_value, greet, refused};
 use super::line_log::LineLog;
 use super::process::{self, AgentProcess, ExitWatch, LineReader};
 use crate::clock;
 use crate::error::HelperError;
 use crate::random;
+use crate::skills;
 use crate::writer::Writer;
 
-const PROTOCOL_VERSION: i64 = 1;
 /// How long an agent that has closed its output may take to exit.
 const EXIT_LIMIT: Duration = Duration::from_secs(2);
 /// How long the unread lines of an agent that has ended may take to reach the trace.
@@ -49,6 +49,8 @@ pub struct Start {
     pub folder: PathBuf,
     /// Where the agent may put files for the user to look at.
     pub artefacts: PathBuf,
+    /// The user's home folder.
+    pub home: Option<PathBuf>,
     pub scope: String,
     pub options: StartOptions,
     /// The chat's newest segment.
@@ -85,25 +87,6 @@ pub enum FromAgent {
     },
 }
 
-/// Why a session did not open. The text is shown in the chat.
-#[derive(Debug, thiserror::Error)]
-enum StartError {
-    #[error("The agent speaks version {0} of ACP, and jdesk speaks version {PROTOCOL_VERSION}.")]
-    WrongProtocol(Value),
-    /// The text names the command that signs in.
-    #[error("{0}")]
-    NotSignedIn(String),
-    #[error("The agent refused {what}: {reason}")]
-    Refused { what: String, reason: String },
-    #[error("The agent has no setting for the {0}.")]
-    NoSuchSetting(&'static str),
-    #[error("jdesk could not start the agent: {0}")]
-    Helper(#[from] HelperError),
-    /// The agent's exit comes as an event of its own, with the reason.
-    #[error("The agent closed its output.")]
-    Closed,
-}
-
 /// Starts the agent, and tasks that carry what passes between it and the chat. All news of it comes through
 /// `start.news`. `None` when there is no process.
 pub fn start(start: Start) -> Option<RunningAgent> {
@@ -117,7 +100,7 @@ pub fn start(start: Start) -> Option<RunningAgent> {
     let mut child = match started {
         Ok(child) => child,
         Err(error) => {
-            tokio::spawn(async move { start.tell_failure(&StartError::Helper(error)).await });
+            tokio::spawn(async move { start.tell_failure(&AgentError::Helper(error)).await });
             return None;
         }
     };
@@ -220,8 +203,9 @@ async fn read_output(
     while let Some(text) = reader.next().await {
         let agent = start.agent.as_ref();
         let at = clock::now();
-        let events = start.lines.heard(&text, at, agent, start.process);
-        for event in &events {
+        let mut events = start.lines.heard(&text, at, agent, start.process);
+        for event in &mut events {
+            skills::mark_in_event(event, agent, start.home.as_deref());
             if let Event::RequestReceived { request, .. } = event {
                 answers.expect(&request.request_id);
             }
@@ -291,7 +275,7 @@ async fn connect(
         .connect_with(transport, async move |client: ConnectionTo<AgentRole>| {
             let (session_id, config) = match session.open_session(&client).await {
                 Ok(opened) => opened,
-                Err(StartError::Closed) => return Ok(()),
+                Err(AgentError::Closed) => return Ok(()),
                 Err(error) => {
                     session.tell_failure(&error).await;
                     return Ok(());
@@ -330,7 +314,7 @@ impl Start {
         let _ = self.news.send(FromAgent::Event(event)).await;
     }
 
-    async fn tell_failure(&self, error: &StartError) {
+    async fn tell_failure(&self, error: &AgentError) {
         self.tell(Event::AgentFailed {
             process: self.process,
             reason: error.to_string(),
@@ -339,49 +323,16 @@ impl Start {
     }
 
     /// For use with `map_err`. `what` is what was asked of the agent.
-    fn refused(&self, what: impl Into<String>) -> impl FnOnce(Error) -> StartError {
-        let what = what.into();
-        move |error| {
-            if is_incoming_transport_closed(&error) {
-                return StartError::Closed;
-            }
-            let error = error_value(&error);
-            if asks_for_sign_in(&error) {
-                return self.not_signed_in();
-            }
-            let reason = error_text(&error);
-            StartError::Refused { what, reason }
-        }
-    }
-
-    fn not_signed_in(&self) -> StartError {
-        StartError::NotSignedIn(sign_in_text(self.agent.as_ref()))
-    }
-
-    /// Fails when the user has to sign in first. It never starts a new sign-in.
-    async fn sign_in(&self, client: &ConnectionTo<AgentRole>) -> Result<(), StartError> {
-        let status = ask(client, "auth/status", json!({})).await.ok();
-        if self.agent.sign_in(status.as_ref()) == SignIn::Needed {
-            return Err(self.not_signed_in());
-        }
-        let Some(call) = self.agent.sign_in_call() else {
-            return Ok(());
-        };
-        let params = json!({ "methodId": call.method_id });
-        match timeout(call.time_limit, ask(client, "authenticate", params)).await {
-            Ok(Ok(_)) => Ok(()),
-            Ok(Err(error)) if is_incoming_transport_closed(&error) => Err(StartError::Closed),
-            Ok(Err(_)) | Err(_) => Err(self.not_signed_in()),
-        }
+    fn refused(&self, what: impl Into<String>) -> impl FnOnce(Error) -> AgentError {
+        refused(self.agent.as_ref(), what)
     }
 
     /// Opens the session with the chat's settings. Gives its ID and its config options.
     async fn open_session(
         &self,
         client: &ConnectionTo<AgentRole>,
-    ) -> Result<(String, Value), StartError> {
-        let version = self.initialize(client).await?;
-        self.sign_in(client).await?;
+    ) -> Result<(String, Value), AgentError> {
+        let version = self.greet(client).await?;
 
         let mut segment_id = self.segment.id.clone();
         let resumed = match &self.segment.session_id {
@@ -403,7 +354,7 @@ impl Start {
         let session_id = match (&session["sessionId"], &self.segment.session_id) {
             (Value::String(id), _) | (_, Some(id)) => id.clone(),
             _ => {
-                return Err(StartError::Refused {
+                return Err(AgentError::Refused {
                     what: "to open a session".to_string(),
                     reason: "it gave no session ID".to_string(),
                 });
@@ -426,21 +377,8 @@ impl Start {
     }
 
     /// Says hello and gives the version of the agent's adapter.
-    async fn initialize(
-        &self,
-        client: &ConnectionTo<AgentRole>,
-    ) -> Result<Option<String>, StartError> {
-        let params = json!({
-            "protocolVersion": PROTOCOL_VERSION,
-            "clientInfo": { "name": "jdesk", "version": env!("CARGO_PKG_VERSION") },
-            "clientCapabilities": self.agent.client_capabilities(),
-        });
-        let reply = ask(client, "initialize", params)
-            .await
-            .map_err(self.refused("to start"))?;
-        if reply["protocolVersion"] != PROTOCOL_VERSION {
-            return Err(StartError::WrongProtocol(reply["protocolVersion"].clone()));
-        }
+    async fn greet(&self, client: &ConnectionTo<AgentRole>) -> Result<Option<String>, AgentError> {
+        let reply = greet(self.agent.as_ref(), client).await?;
         let info = &reply["agentInfo"];
         let version = info["version"].as_str();
         if let (Some(name), Some(version)) = (info["name"].as_str(), version) {
@@ -462,7 +400,7 @@ impl Start {
         &self,
         client: &ConnectionTo<AgentRole>,
         session_id: &str,
-    ) -> Result<Option<Value>, StartError> {
+    ) -> Result<Option<Value>, AgentError> {
         let mut params = self.session_params();
         params["sessionId"] = json!(session_id);
         match ask(client, "session/resume", params).await {
@@ -487,7 +425,7 @@ impl Start {
     }
 
     /// Goes on in a new segment, because the session of the last one is gone. Gives the new segment's ID.
-    async fn start_segment(&self) -> Result<String, StartError> {
+    async fn start_segment(&self) -> Result<String, AgentError> {
         let id = random::uuid()?;
         let files = TraceFiles::new(&self.data, &self.segment.chat_id, &id);
         let trace =
@@ -521,7 +459,7 @@ impl Start {
         client: &ConnectionTo<AgentRole>,
         session_id: &str,
         session: &Value,
-    ) -> Result<Value, StartError> {
+    ) -> Result<Value, AgentError> {
         let mode = &self.options.mode;
         let params = json!({ "sessionId": session_id, "modeId": mode });
         ask(client, "session/set_mode", params)
@@ -546,7 +484,7 @@ impl Start {
                 continue;
             }
             let name = option.name();
-            let id = option_id(&config, option).ok_or(StartError::NoSuchSetting(name))?;
+            let id = option_id(&config, option).ok_or(AgentError::NoSuchSetting(name))?;
             let params = json!({ "sessionId": session_id, "configId": id, "value": value });
             let reply = ask(client, "session/set_config_option", params)
                 .await
@@ -558,11 +496,11 @@ impl Start {
         Ok(config)
     }
 
-    async fn write_segment(&self, id: &str, fields: Value) -> Result<(), StartError> {
+    async fn write_segment(&self, id: &str, fields: Value) -> Result<(), AgentError> {
         self.write_row(Table::Segment, id, fields).await
     }
 
-    async fn write_row(&self, table: Table, id: &str, fields: Value) -> Result<(), StartError> {
+    async fn write_row(&self, table: Table, id: &str, fields: Value) -> Result<(), AgentError> {
         let Value::Object(fields) = fields else {
             return Ok(());
         };
@@ -574,8 +512,4 @@ impl Start {
         self.writer.write(vec![patch]).await?;
         Ok(())
     }
-}
-
-fn error_value(error: &Error) -> Value {
-    serde_json::to_value(error).unwrap_or_default()
 }
