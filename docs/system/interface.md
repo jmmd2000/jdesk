@@ -463,7 +463,8 @@ The open chat comes first, then each agent's plan. The mark on a plan's bar is h
 - When a window's reset time has passed since it was reported, its figure is left out until the vendor reports a new one.
 - "Updated" is the time of the oldest figure in the panel.
 - The open chat shows its context and its tokens by agent. Input counts what was read for the first time, and Cached what came from the cache.
-- Each agent links to the vendor's page. Antigravity has no usage page, so its link goes to the vendor's site.
+- In a chat, the plans of the chat's agent and of its subagents' agents are open. The others are closed to one line with the highest percentage. A click opens or closes one until another chat is opened. On a page without a chat all are open.
+- Each open plan links to the vendor's page. Antigravity has no usage page, so its link goes to the vendor's site.
 
 ## Changes
 
