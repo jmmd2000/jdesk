@@ -65,7 +65,32 @@ A server is left out when the agent has one of the same name, or one with the sa
 
 No agent says over ACP that a server works, or lists the tools of one. So a server with no state is shown without one, and only the tools that were called are named.
 
+Each server has its calls by turn, and the reply has the number of turns in the chat. Turns are counted from 1 over every agent of the chat. A turn that wrote a summary, or that is hidden, doesn't count.
+
 A reply has names and counts only. No address, command, header or variable is in it.
+
+## Marks and images
+
+Each server has a mark: 7 by 7 squares with the right half a mirror of the left one, in one of eight colours. `serverMark.ts` makes both from the name alone, so a name always has the same mark. In the MCP panel a colour means that the chat has called the server, and grey that it has not.
+
+The user can give a server an image instead. It belongs to the name of the server, in the exact way it is written. So it is there for a server of any agent's own config, and again when a server that was removed comes back. A server that gets another name starts with the mark of that name.
+
+```mermaid
+sequenceDiagram
+  participant Page
+  participant Helper
+  Page->>Page: Cut the middle of the image to 128 by 128, as a PNG
+  Page->>Helper: POST /content, with the bytes
+  Helper-->>Page: The hash
+  Page->>Helper: servers.setImage, with the name and the hash
+  Helper->>Helper: Check the bytes, then save the row
+  Helper-->>Page: settings_changed, to every window
+  Page->>Helper: servers.images
+```
+
+- The helper takes a PNG, JPEG, WebP or GIF of up to 1 MB. It goes by the first bytes and not by a name. An SVG is refused, because it can hold scripts.
+- `server_image` has the hash for each name, and the image is a [content file](data-model.md#content-files). So the backup has it, and the [sweep](data-model.md#content-files) deletes it once nothing names it. A new upload stays for a day at least.
+- `GET /content/<hash>` serves it, to a signed-in page only.
 
 ## Secrets
 

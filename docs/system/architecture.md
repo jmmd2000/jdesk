@@ -210,6 +210,7 @@ An agent that works beside the chats, such as one that is asked for its models o
 | `diff`                  | Makes a unified diff from the text before and after                  |
 | `projects`              | Finds or makes the project of a repo                                 |
 | `settings`              | What the user has chosen for every window                            |
+| `server_images`         | The image of each MCP server that has one, by its name               |
 | `folder_trust`          | What the user allowed each folder to run                             |
 | `artefacts`             | The artefacts and their versions                                     |
 | `usage`                 | The plans' figures, and what a chat has used                         |
