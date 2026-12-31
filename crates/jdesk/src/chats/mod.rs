@@ -22,7 +22,9 @@ use std::time::Duration;
 
 use futures_util::future::join_all;
 use jdesk_core::agent::Agent as AgentRules;
-use jdesk_core::api::{AgentChoice, ChatStartParams, FolderInspectReply, HandoverPreview};
+use jdesk_core::api::{
+    AgentChoice, AgentSetup, ChatStartParams, FolderInspectReply, HandoverPreview,
+};
 use jdesk_core::change::{Answer, RecordWrite};
 use jdesk_core::chat::{CancelTarget, Event, Refused};
 use jdesk_core::note::note_text;
@@ -51,6 +53,7 @@ use crate::random;
 use crate::readers::Readers;
 use crate::scope::Scopes;
 use crate::servers::Servers;
+use crate::setup;
 use crate::skills;
 use crate::trust::{Inspection, Trust};
 use crate::writer::Writer;
@@ -632,6 +635,27 @@ impl Chats {
     /// Has the agent open a session with no prompt, which tells whether it is signed in.
     pub async fn check_agent(&self, kind: Agent) -> Result<(), ChatError> {
         offers::check(&self.services, kind).await
+    }
+
+    /// What the user has set up in each agent that is installed.
+    pub async fn setup(&self) -> Result<Vec<AgentSetup>, HelperError> {
+        let Some(home) = self.services.environment.home() else {
+            return Ok(Vec::new());
+        };
+        let agents = Agent::ALL
+            .into_iter()
+            .filter_map(|kind| self.services.agent(kind).ok())
+            .collect();
+        let log = Arc::clone(&self.services.log);
+        let listed = self.services.servers.list().await.unwrap_or_else(|error| {
+            log.warn(&format!(
+                "the set-up check has no MCP servers of jdesk's list: {error}"
+            ));
+            Vec::new()
+        });
+        tokio::task::spawn_blocking(move || setup::read(agents, &listed, &home, &log))
+            .await
+            .map_err(HelperError::Task)
     }
 
     pub async fn remove_prompt(&self, chat_id: &str, prompt_id: String) -> Result<(), ChatError> {

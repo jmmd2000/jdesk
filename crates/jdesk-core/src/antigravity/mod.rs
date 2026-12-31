@@ -19,12 +19,19 @@ use crate::options::OptionChoice;
 use crate::own_server::{OwnServer, ServerFiles};
 use crate::quota::MeterNews;
 use crate::record::Agent as AgentKind;
+use crate::setup::{GuardFiles, SetupFiles, guard_in_policies};
 use crate::trust::RunKind;
 use questions::Questions;
 use quota_text::read_quota_text;
 use subagents::Subagents;
 
 const ASK_FIRST_MODE: &str = "default";
+const SKILL_FOLDERS: &[&str] = &[
+    ".agents/skills",
+    ".gemini/skills",
+    ".gemini/config/skills",
+    ".gemini/antigravity-cli/skills",
+];
 
 /// The modes and their names. `accept-edits` and `auto` also write outside the workspace with no question.
 const MODES: [(&str, &str); 4] = [
@@ -178,12 +185,19 @@ impl Agent for AntigravityAgent {
     }
 
     fn skill_folders(&self) -> &[&'static str] {
-        &[
-            ".agents/skills",
-            ".gemini/skills",
-            ".gemini/config/skills",
-            ".gemini/antigravity-cli/skills",
-        ]
+        SKILL_FOLDERS
+    }
+
+    fn setup_files(&self) -> Option<SetupFiles> {
+        Some(SetupFiles {
+            instructions: &[".gemini/GEMINI.md", ".gemini/AGENTS.md"],
+            skills: SKILL_FOLDERS,
+            guard: GuardFiles {
+                path: ".gemini/policies",
+                ending: ".toml",
+                read: guard_in_policies,
+            },
+        })
     }
 
     fn trust_files(&self) -> &[&'static str] {

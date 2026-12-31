@@ -7,7 +7,8 @@ use jdesk_core::api::{
     ChatSeenParams, ChatSetOptionParams, ChatStartParams, ChatStartReply, Done, ErrorCode,
     FolderFilesParams, FolderFilesReply, FolderInspectParams, FolderTrustParams, Method,
     NoteWriteParams, OutsideForkParams, OutsideReadParams, OutsideReadReply, OutsideRefreshParams,
-    OutsideRefreshReply, QuestionAnswer, QuestionAnswerParams, RequestMessage,
+    OutsideRefreshReply, QuestionAnswer, QuestionAnswerParams, RequestMessage, SetupGetParams,
+    SetupGetReply,
 };
 use jdesk_core::change::Answer;
 use jdesk_core::chat::Refused;
@@ -154,6 +155,11 @@ pub async fn call(api: &Api, request: &RequestMessage) -> Result<Value, ApiError
             let read = chats.read_outside(&id).await;
             let chat_id = read.map_err(|error| refusal(api, &error))?;
             return result::<OutsideReadParams>(api, &OutsideReadReply { chat_id });
+        }
+        SetupGetParams::NAME => {
+            let SetupGetParams {} = params(request)?;
+            let agents = chats.setup().await.map_err(|error| failed(api, &error))?;
+            return result::<SetupGetParams>(api, &SetupGetReply { agents });
         }
         OutsideForkParams::NAME => {
             let OutsideForkParams { chat_id } = params(request)?;

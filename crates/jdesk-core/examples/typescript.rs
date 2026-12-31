@@ -64,6 +64,7 @@ fn main() {
     print_method::<SettingsGetParams>(&config);
     print_method::<SettingsSetParams>(&config);
     print_method::<AgentsCheckParams>(&config);
+    print_method::<SetupGetParams>(&config);
     println!("}}\n");
 
     print_type::<HelloParams>(&config);
@@ -149,6 +150,13 @@ fn main() {
     print_type::<ChosenModel>(&config);
     print_type::<SharedMode>(&config);
     print_type::<AgentsCheckParams>(&config);
+    print_type::<SetupGetParams>(&config);
+    print_type::<SetupGetReply>(&config);
+    print_type::<AgentSetup>(&config);
+    print_type::<Instructions>(&config);
+    print_type::<InstructionsState>(&config);
+    print_type::<SetupServer>(&config);
+    print_type::<ServerSource>(&config);
 
     print_type::<Protocol>(&config);
     print_type::<RequestID>(&config);

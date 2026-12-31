@@ -21,6 +21,7 @@ use crate::options::OptionChoice;
 use crate::own_server::{OwnServer, ServerFiles, own_servers_in_toml};
 use crate::quota::MeterNews;
 use crate::record::Agent as AgentKind;
+use crate::setup::{GuardFiles, SetupFiles, guard_in_codex_rules};
 use crate::trust::{RunKind, runs_in_toml};
 use calls::Calls;
 use plan_mode::PlanMode;
@@ -35,6 +36,8 @@ pub struct CodexAgent {
 }
 
 /// The adapter's packages.
+const SKILL_FOLDERS: &[&str] = &[".agents/skills", ".codex/skills"];
+
 pub const ADAPTER: Adapter = Adapter {
     package: "@agentclientprotocol/codex-acp",
     engine: "@openai/codex",
@@ -167,7 +170,19 @@ impl Agent for CodexAgent {
     }
 
     fn skill_folders(&self) -> &[&'static str] {
-        &[".agents/skills", ".codex/skills"]
+        SKILL_FOLDERS
+    }
+
+    fn setup_files(&self) -> Option<SetupFiles> {
+        Some(SetupFiles {
+            instructions: &[".codex/AGENTS.md"],
+            skills: SKILL_FOLDERS,
+            guard: GuardFiles {
+                path: ".codex/rules",
+                ending: ".rules",
+                read: guard_in_codex_rules,
+            },
+        })
     }
 
     fn trust_files(&self) -> &[&'static str] {
