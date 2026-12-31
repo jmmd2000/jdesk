@@ -117,7 +117,7 @@ describe("the segment line", () => {
 test("an artefact has one line in each turn that changed it, at the last version of that turn", () => {
   const version = (position: number, turnID: string | null) => ({ id: `v${position}`, change: 1, artefact_id: "art", turn_id: turnID, position, content_hash: "", size: 1, seen_at: position });
   const artefact = {
-    row: { id: "art", change: 1, chat_id: "chat", path: "flow.html", kind: "html" as const, scripts_allowed: false, created_at: 0 },
+    row: { id: "art", change: 1, chat_id: "chat", path: "flow.html", kind: "html" as const, scripts_allowed: false, answers: null, sent_answers: null, created_at: 0 },
     versions: [version(1, "one"), version(2, "one"), version(3, null), version(4, "two")],
   };
   const turns = [turn("one", "only"), turn("two", "only")];

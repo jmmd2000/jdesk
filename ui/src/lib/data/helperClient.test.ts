@@ -320,7 +320,7 @@ describe("a chat with a new generation", () => {
   });
 
   test("loses its artefacts, and the gallery is read again", async () => {
-    const artefact = { id: "art", change: 5, chat_id: "chat-1", path: "flow.html", kind: "html", scripts_allowed: false, created_at: 0 };
+    const artefact = { id: "art", change: 5, chat_id: "chat-1", path: "flow.html", kind: "html", scripts_allowed: false, answers: null, sent_answers: null, created_at: 0 };
     const version = { id: "art-1", change: 6, artefact_id: "art", turn_id: null, position: 1, content_hash: "a".repeat(64), size: 1, seen_at: 0 };
     const socket = await connectWithChat();
     client.openGallery();

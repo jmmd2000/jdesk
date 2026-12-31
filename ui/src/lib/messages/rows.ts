@@ -279,16 +279,23 @@ export type SavedLayout = z.infer<typeof savedLayout>;
 export const layoutRow = rowColumns.extend({ layout: savedLayout });
 export type LayoutRow = z.infer<typeof layoutRow>;
 
+/** What the user filled in on a page, by the names that the page gave. */
+export const answers = z.record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.array(z.string())]));
+export type Answers = z.infer<typeof answers>;
+
 /**
  * A file that an agent made to be looked at. `path` is its path in the chat's artefacts folder. A kind that is not known here counts as `other`.
- * `scripts_allowed` is for a page only.
+ * The columns from `scripts_allowed` on are for a page only. `answers` are the last ones that the user gave on it, and `sent_answers` the last ones that
+ * went to the chat.
  */
 const artefactRow = rowColumns.extend({
   chat_id: z.string(),
   path: z.string(),
   kind: z.enum(["markdown", "image", "text", "html", "other"]).catch("other"),
-  scripts_allowed: z.boolean(),
   created_at: z.number(),
+  scripts_allowed: z.boolean(),
+  answers: answers.nullable(),
+  sent_answers: answers.nullable(),
 });
 export type ArtefactRow = z.infer<typeof artefactRow>;
 

@@ -18,7 +18,7 @@ import type {
   UpdateCost,
   Usage,
 } from "$lib/messages/replies";
-import type { Agent, Attachment, QuestionAnswer, SavedLayout } from "$lib/messages/rows";
+import type { Agent, Answers, Attachment, QuestionAnswer, SavedLayout } from "$lib/messages/rows";
 import type { PickedModel } from "$lib/chats/models";
 import type { HelperClient } from "./helperClient";
 
@@ -293,6 +293,11 @@ export class HelperActions {
   /** Allows scripts in every version of one artefact, or turns them off again. */
   async setScripts(artefactID: string, isAllowed: boolean): Promise<void> {
     await this.client.request("artefact.setScripts", { artefact_id: artefactID, allowed: isAllowed });
+  }
+
+  /** Keeps what the user filled in on a page, or what of it went to the chat. One that is left out stays as it is. */
+  async saveAnswers(artefactID: string, { answers, sent }: { answers?: Answers; sent?: Answers }): Promise<void> {
+    await this.client.request("artefact.saveAnswers", { artefact_id: artefactID, answers, sent_answers: sent });
   }
 
   /** Reads what each agent works with. Nothing is changed. */
