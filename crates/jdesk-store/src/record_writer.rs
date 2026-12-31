@@ -34,11 +34,11 @@ pub enum Applied {
     Streamed(Stream),
 }
 
-/// Rows and queued prompts that one write will change.
+/// Rows that one write will change, and prompts that it takes out of the queue.
 #[derive(Default)]
 struct Pending {
     patches: Vec<Patch>,
-    taken_prompts: Vec<String>,
+    prompts_to_drop: Vec<String>,
 }
 
 impl RecordWriter {
@@ -65,8 +65,9 @@ impl RecordWriter {
                 RecordWrite::TakePrompt { prompt_id, message } => {
                     let message = self.prompt_message(database, &prompt_id, message, at)?;
                     pending.patches.push(message);
-                    pending.taken_prompts.push(prompt_id);
+                    pending.prompts_to_drop.push(prompt_id);
                 }
+                RecordWrite::DropPrompt { prompt_id } => pending.prompts_to_drop.push(prompt_id),
                 RecordWrite::AppendText { message_id, text } => {
                     // The message's row may be among the writes before this one, and a client needs it first.
                     applied.extend(pending.save(database)?.into_iter().map(Applied::Written));
@@ -342,7 +343,7 @@ fn asleep_patches(database: &Database) -> Result<Vec<Patch>, StoreError> {
         .connection
         .prepare(
             "SELECT id, queue_held_reason, EXISTS (
-               SELECT 1 FROM queued_prompt WHERE chat_id = chat.id AND removed_at IS NULL
+               SELECT 1 FROM queued_prompt WHERE chat_id = chat.id
              ) AS has_queue
              FROM chat WHERE state != 'idle' OR (has_queue AND NOT queue_held)",
         )?
@@ -365,11 +366,15 @@ impl Pending {
     /// Writes what is pending, in as few writes as the size limit allows.
     fn save(&mut self, database: &mut Database) -> Result<Vec<Written>, StoreError> {
         let patches = std::mem::take(&mut self.patches);
-        let mut taken_prompts = std::mem::take(&mut self.taken_prompts);
+        let prompts_to_drop = std::mem::take(&mut self.prompts_to_drop);
+        let mut chunks = patches.chunks(LARGEST_WRITE);
         let mut written = Vec::new();
-        for chunk in patches.chunks(LARGEST_WRITE) {
-            written.push(database.write_and_take(chunk, &taken_prompts)?);
-            taken_prompts.clear();
+        if !prompts_to_drop.is_empty() {
+            let first = chunks.next().unwrap_or_default();
+            written.push(database.write_and_drop(first, &prompts_to_drop)?);
+        }
+        for chunk in chunks {
+            written.push(database.write(chunk)?);
         }
         Ok(written)
     }
@@ -865,6 +870,9 @@ mod tests {
             Row::ToolCall(tool_call),
             Row::Message(reply),
             Row::Message(prompt),
+            Row::Segment(_),
+            Row::Turn(turn),
+            Row::Usage(usage),
         ] = page.rows.as_slice()
         else {
             panic!("other rows: {:?}", page.rows);
@@ -883,9 +891,6 @@ mod tests {
         assert_eq!(run.store.contents.read(diff).unwrap(), b"one\n");
         assert_eq!(approval.tool_call_id.as_ref(), Some(&tool_call.id));
         assert_eq!(approval.answer, Some(json!("yes")));
-        let [_, Row::Turn(turn), Row::Usage(usage)] = page.related.as_slice() else {
-            panic!("other rows: {:?}", page.related);
-        };
         assert_eq!(turn.status, TurnStatus::Ended);
         assert_eq!(usage.tokens, Some(json!({ "total": { "totalTokens": 7 } })));
     }

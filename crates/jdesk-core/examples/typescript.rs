@@ -30,7 +30,6 @@ fn main() {
     print_type::<HelloParams>(&config);
     print_type::<HelloReply>(&config);
     print_type::<ChatsListParams>(&config);
-    print_type::<ChatPlace>(&config);
     print_type::<ChatsListReply>(&config);
     print_type::<ChatHistoryParams>(&config);
     print_type::<ChatHistoryReply>(&config);
@@ -64,6 +63,7 @@ fn main() {
 
     print_type::<Row>(&config);
     print_type::<Chat>(&config);
+    print_type::<WaitingPrompt>(&config);
     print_type::<ChatStatus>(&config);
     print_type::<HoldReason>(&config);
     print_type::<Origin>(&config);
@@ -79,9 +79,9 @@ fn main() {
     print_type::<ToolCall>(&config);
     print_type::<FileDiff>(&config);
     print_type::<Subagent>(&config);
-    print_type::<AgentRequest>(&config);
+    print_type::<Approval>(&config);
+    print_type::<Question>(&config);
     print_type::<Usage>(&config);
-    print_type::<QueuedPrompt>(&config);
     print_type::<serde_json::Value>(&config);
 }
 

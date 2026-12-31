@@ -100,11 +100,11 @@ fn the_cookie_alone_does_not_open_the_api() {
     for page_secret in [Value::Null, json!(""), json!(other_browser.page_secret)] {
         let reply = hello(
             &helper,
-            json!({ "api_version": 2, "page_secret": page_secret }),
+            json!({ "api_version": 3, "page_secret": page_secret }),
         );
         assert_eq!(reply["error"]["data"]["code"], "not_signed_in");
     }
-    let reply = hello(&helper, json!({ "api_version": 2 }));
+    let reply = hello(&helper, json!({ "api_version": 3 }));
     assert_eq!(reply["error"]["data"]["code"], "not_signed_in");
 
     helper.restart();
@@ -226,7 +226,7 @@ fn hello_comes_first_and_in_the_right_version() {
     assert_eq!(reply["error"]["data"]["code"], "wrong_version");
     let text = reply["error"]["message"].as_str().unwrap();
     assert!(
-        text.contains("version 7") && text.contains("version 2"),
+        text.contains("version 7") && text.contains("version 3"),
         "{text}"
     );
     assert_eq!(wrong_version.next(), None);
@@ -266,6 +266,7 @@ fn a_bad_request_gets_an_error_and_the_socket_stays_open() {
         ("chats.list", json!({ "limit": 0 }), "bad_params"),
         ("chats.list", json!({ "limit": 201 }), "bad_params"),
         ("chats.list", json!({ "page": 2 }), "bad_params"),
+        ("chats.list", json!({ "after": "c1" }), "bad_params"),
         ("chat.history", json!({}), "bad_params"),
         ("chat.history", json!({ "chat_id": "none" }), "unknown_chat"),
     ] {
@@ -295,9 +296,10 @@ fn history_comes_newest_first_and_pages_back_to_the_start() {
     loop {
         let params = json!({ "chat_id": "chat", "before": before });
         let page = client.result("chat.history", params);
-        walked.push(ids(&page["rows"]));
-        assert_eq!(ids(&page["related"]), ["segment", "turn"]);
-        before = page["next"].clone();
+        let mut rows = ids(&page["rows"]);
+        assert_eq!(rows.split_off(rows.len() - 2), ["segment", "turn"]);
+        walked.push(rows);
+        before = page["before"].clone();
         if before.is_null() {
             break;
         }
@@ -385,16 +387,15 @@ fn the_chat_list_pages_through_more_chats_than_a_page_holds() {
     let mut client = helper.connect();
 
     let first = client.result("chats.list", json!({}));
-    let second = client.result("chats.list", json!({ "before": first["next"] }));
+    let second = client.result("chats.list", json!({ "after": first["next"] }));
 
-    let listed: Vec<Value> = [&first, &second]
+    let listed: Vec<String> = [&first, &second]
         .iter()
-        .flat_map(|page| page["chats"].as_array().unwrap())
-        .map(|chat| chat["id"].clone())
+        .flat_map(|page| ids(&page["rows"]))
         .collect();
     let expected: Vec<String> = (0..70).rev().map(|number| format!("c{number}")).collect();
     assert_eq!(listed, expected);
-    assert_eq!(first["chats"].as_array().unwrap().len(), 50);
+    assert_eq!(first["rows"].as_array().unwrap().len(), 50);
     assert_eq!(second["next"], Value::Null);
 }
 

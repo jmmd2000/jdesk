@@ -58,7 +58,7 @@ fn a_reply_arrives_word_by_word_and_is_kept() {
     assert_eq!(desk.messages(&id), ["user: Count", "agent: One two three."]);
     let usage = &desk.rows(&id, "usage")[0];
     assert_eq!(usage["tokens"]["total"]["totalTokens"], 12);
-    let segment = &desk.related("segment")[0];
+    let segment = &desk.listed("segment")[0];
     assert_eq!(segment["adapter_version"], "0.1.0");
     assert!(
         segment["session_id"]
@@ -84,6 +84,28 @@ fn a_reply_arrives_word_by_word_and_is_kept() {
     desk.close();
 }
 
+#[test]
+fn a_new_chat_reaches_the_client_before_the_reply_that_names_it() {
+    let mut desk = Desk::open();
+    let script = json!({ "prompts": { "Hello": [ends()] } });
+    let folder = desk.folder("work", &script);
+    let params = json!({ "folder": folder, "agent": "claude", "text": "Hello" });
+    let (reply, rows) = desk.client.ask_and_hear("chat.start", params);
+    let id = &reply["result"]["chat_id"];
+    assert!(id.is_string());
+    let is_new_chat = |row: &Value| row["table"] == "chat" && row["row"]["id"] == *id;
+    assert!(rows.iter().any(is_new_chat), "{rows:?}");
+    // A client gets no row of the queue's own table.
+    let tables: Vec<&str> = rows
+        .iter()
+        .map(|row| row["table"].as_str().unwrap())
+        .collect();
+    assert!(!tables.contains(&"queued_prompt"), "{tables:?}");
+    let id = id.as_str().unwrap().to_string();
+    desk.wait_for_state(&id, "idle");
+    desk.close();
+}
+
 fn error_code(reply: &Value) -> &str {
     reply["error"]["data"]["code"].as_str().unwrap_or("none")
 }
@@ -92,7 +114,8 @@ fn error_code(reply: &Value) -> &str {
 fn the_first_of_two_clients_answers_an_approval() {
     let mut desk = Desk::open();
     let script = json!({ "prompts": { "Write": [
-        { "update": { "sessionUpdate": "tool_call", "toolCallId": "t-1", "title": "Write list.txt", "kind": "edit" } },
+        { "update": { "sessionUpdate": "tool_call", "toolCallId": "t-1", "title": "Write list.txt", "kind": "edit",
+            "locations": [{ "path": "/work/list.txt" }] } },
         { "ask": { "method": "session/request_permission", "params": {
             "toolCall": { "toolCallId": "t-1" },
             "options": [
@@ -104,8 +127,15 @@ fn the_first_of_two_clients_answers_an_approval() {
         ends(),
     ]}});
     let id = desk.start_chat(&script, "Write");
-    desk.wait_for_state(&id, "approval");
-    let approval = desk.related("approval")[0].clone();
+    let chat = desk.wait_for_state(&id, "approval");
+    assert_eq!(chat["activity"], "Write list.txt");
+    assert_eq!(chat["agent"], "claude");
+    let approval = desk.listed("approval")[0].clone();
+    assert_eq!(
+        [&approval["kind"], &approval["title"], &approval["command"]],
+        [&json!("edit"), &json!("Write list.txt"), &Value::Null]
+    );
+    assert_eq!(approval["locations"], json!(["/work/list.txt"]));
     let answer = |option: &str| json!({ "id": approval["id"], "option_id": option });
 
     let mut other_client = desk.helper.connect();
@@ -143,7 +173,8 @@ fn a_question_gets_the_values_of_its_form() {
     ]}});
     let id = desk.start_chat(&script, "Paint");
     desk.wait_for_state(&id, "question");
-    let question = desk.related("question")[0].clone();
+    let question = desk.listed("question")[0].clone();
+    assert_eq!(question["message"], "Which colour?");
     // The form's fields keep their order.
     assert_eq!(question["options"].to_string(), form.to_string());
 
@@ -198,12 +229,19 @@ fn a_turn_that_fails_holds_the_queue_until_it_is_released() {
             (&stop_reason, &error)
         );
 
-        let shred = desk.related("queued_prompt")[1]["id"].clone();
+        let texts: Vec<Value> = desk
+            .waiting(&id)
+            .iter()
+            .map(|prompt| prompt["text"].clone())
+            .collect();
+        assert_eq!(texts, ["Print", "Shred"]);
+        assert_eq!(chat["turn_started_at"], Value::Null);
+        let shred = desk.waiting(&id)[1]["id"].clone();
         let remove = json!({ "chat_id": id, "prompt_id": shred });
         desk.client.result("chat.removePrompt", remove.clone());
         let again = desk.client.ask("chat.removePrompt", remove);
         assert_eq!(error_code(&again), "not_queued");
-        assert_eq!(desk.related("queued_prompt").len(), 1);
+        assert_eq!(desk.waiting(&id).len(), 1);
 
         desk.client
             .result("chat.releaseQueue", json!({ "chat_id": id }));
@@ -232,7 +270,9 @@ fn a_prompt_sent_while_a_turn_runs_goes_out_after_it() {
     let id = desk.start_chat(&script, "First");
     let params = json!({ "chat_id": id, "text": "Second" });
     desk.client.result("chat.prompt", params);
-    let waiting = desk.related("queued_prompt");
+    let turn = desk.rows(&id, "turn")[0].clone();
+    assert_eq!(desk.chat(&id)["turn_started_at"], turn["started_at"]);
+    let waiting = desk.waiting(&id);
     assert_eq!(waiting.last().unwrap()["text"], "Second");
 
     desk.wait_for_state(&id, "idle");
@@ -240,7 +280,7 @@ fn a_prompt_sent_while_a_turn_runs_goes_out_after_it() {
         desk.messages(&id),
         ["user: First", "agent: One.", "user: Second", "agent: Two."]
     );
-    assert_eq!(desk.related("queued_prompt"), Vec::<Value>::new());
+    assert_eq!(desk.waiting(&id), Vec::<Value>::new());
     desk.close();
 }
 
@@ -292,7 +332,7 @@ fn a_start_that_fails_says_why_and_keeps_the_prompt() {
         assert_eq!(chat["last_error"], reason);
         assert_eq!(chat["queue_held_reason"], "start_failed");
         assert_eq!(chat["state"], "idle");
-        assert_eq!(desk.related("queued_prompt")[0]["text"], "Hello");
+        assert_eq!(desk.waiting(&id)[0]["text"], "Hello");
         assert!(!desk.trace_has(&id, "to_agent", "session/prompt"));
         desk.close();
     }

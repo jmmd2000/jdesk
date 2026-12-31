@@ -6,10 +6,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use ts_rs::TS;
 
-use crate::record::{Agent, Chat, Row};
+use crate::record::{Agent, Row};
 
 /// Goes up when a message or a row changes in a way that breaks an older interface.
-pub const API_VERSION: u32 = 2;
+pub const API_VERSION: u32 = 3;
 
 /// The parameters of one method, which name the method and the reply it gets.
 pub trait Method {
@@ -152,8 +152,8 @@ pub struct Stream {
     pub text: String,
 }
 
-/// A chat was rebuilt or deleted. The client drops the rows it holds of the chat, except the chat's own row
-/// and its queued prompts, and then asks for `chat.history` again. It does the same when `changes.since`
+/// A chat was rebuilt or deleted. The client drops the rows it holds of the chat, except the chat's own row,
+/// and then asks for `chat.history` again. It does the same when `changes.since`
 /// brings a chat's row with a new `generation`, once it has the last page.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 pub struct Gone {
@@ -194,29 +194,21 @@ impl Method for HelloParams {
 pub struct ChatsListParams {
     /// The `next` of the page before. Leave it out for the first page.
     #[ts(optional = nullable)]
-    pub before: Option<ChatPlace>,
+    pub after: Option<String>,
     /// From 1 to 200. 50 when left out.
     #[ts(optional = nullable)]
     pub limit: Option<u32>,
-}
-
-/// A chat's place in the list.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-pub struct ChatPlace {
-    pub last_activity_at: i64,
-    pub id: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
 pub struct ChatsListReply {
     /// The change number of the snapshot the page was read from.
     pub change: i64,
-    pub chats: Vec<Chat>,
-    /// What each chat's state is read from: its newest segment, its newest turn with that turn's segment,
+    /// The chats in order. After them come each chat's newest segment, its newest turn with that turn's segment,
     /// and its approvals and questions that wait for an answer.
-    pub related: Vec<Row>,
+    pub rows: Vec<Row>,
     /// Where the next page starts. Null on the last page.
-    pub next: Option<ChatPlace>,
+    pub next: Option<String>,
 }
 
 impl Method for ChatsListParams {
@@ -229,7 +221,7 @@ impl Method for ChatsListParams {
 #[serde(deny_unknown_fields)]
 pub struct ChatHistoryParams {
     pub chat_id: String,
-    /// The `next` of the page before: only rows at a lower position. Leave it out for the newest page.
+    /// The `before` of the page before: only rows at a lower position. Leave it out for the newest page.
     #[ts(optional = nullable)]
     pub before: Option<i64>,
     /// From 1 to 200. 50 when left out.
@@ -241,13 +233,11 @@ pub struct ChatHistoryParams {
 pub struct ChatHistoryReply {
     /// The change number of the snapshot the page was read from.
     pub change: i64,
-    /// Messages, tool calls, approvals and questions, by position with the newest first.
+    /// Messages, tool calls, approvals and questions, by position with the newest first. After them come the turns
+    /// they belong to, with their segments, subagents and usage. A turn that spans two pages comes with both.
     pub rows: Vec<Row>,
-    /// The turns that `rows` belong to, with their segments, subagents and usage.
-    /// A turn that spans two pages comes with both.
-    pub related: Vec<Row>,
     /// Where the next page starts. Null once the start of the chat is reached.
-    pub next: Option<i64>,
+    pub before: Option<i64>,
 }
 
 impl Method for ChatHistoryParams {

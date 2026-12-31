@@ -8,11 +8,14 @@ use std::collections::{BTreeMap, HashMap};
 use serde_json::{Map, Value, json};
 
 use crate::change::{
-    Change, MessagePiece, NewRequest, RecordWrite, SubagentChange, ToolCallChange, ToolKey,
-    TurnClose, UsageChange, Write,
+    Change, MessagePiece, NewRequest, RecordWrite, RequestKind, SubagentChange, ToolCallChange,
+    ToolKey, TurnClose, UsageChange, Write,
 };
 use crate::line::LinePlace;
 use crate::record::{Patch, Role, Table, TurnKind};
+
+/// The longest line of `chat.activity`, in bytes.
+const LONGEST_ACTIVITY: usize = 200;
 
 /// The longest text kept inside `extra`, in bytes. The trace has the whole of it.
 const LONGEST_EXTRA_TEXT: usize = 4096;
@@ -44,14 +47,44 @@ pub struct Recorder {
 struct OpenMessage {
     id: String,
     role: Role,
+    is_of_subagent: bool,
     agent_message_id: Option<String>,
     other_content: Vec<Value>,
+    /// The first line that says something, as far as it has come.
+    first_line: FirstLine,
+}
+
+#[derive(Debug, Default)]
+struct FirstLine {
+    text: String,
+    is_whole: bool,
+}
+
+impl FirstLine {
+    fn add(&mut self, text: &str) {
+        for character in text.chars() {
+            if self.is_whole {
+                return;
+            }
+            if character == '\n' {
+                self.is_whole = !self.text.trim().is_empty();
+                continue;
+            }
+            self.text.push(character);
+            self.is_whole = self.text.len() >= LONGEST_ACTIVITY;
+        }
+    }
 }
 
 #[derive(Debug)]
 struct ToolCallRow {
     id: String,
     has_ended: bool,
+    /// What the agent has said of the call so far, for an approval that names only the call's ID.
+    kind: String,
+    title: String,
+    command: Option<String>,
+    locations: Vec<String>,
 }
 
 /// What the changes of one `Write` share.
@@ -152,8 +185,9 @@ impl Recorder {
                 writes.push(row(kind.table(), row_id, fields));
             }
             Change::PromptRemoved { prompt_id } => {
-                let fields = json!({ "removed_at": context.at, "text": "", "attachments": [] });
-                writes.push(row(Table::QueuedPrompt, prompt_id, fields));
+                writes.push(RecordWrite::DropPrompt {
+                    prompt_id: prompt_id.clone(),
+                });
             }
             Change::LastError(reason) => {
                 writes.push(self.chat_row(json!({ "last_error": reason })));
@@ -205,9 +239,7 @@ impl Recorder {
 
     fn turn_closed(&mut self, context: &Context, close: &TurnClose, writes: &mut Vec<RecordWrite>) {
         for message in std::mem::take(&mut self.open_messages).into_values() {
-            writes.push(RecordWrite::FinishMessage {
-                message_id: message.id,
-            });
+            self.close_message(message, writes);
         }
         let fields = json!({
             "status": close.status,
@@ -264,6 +296,7 @@ impl Recorder {
             });
         }
         if !piece.text.is_empty() {
+            open.first_line.add(&piece.text);
             writes.push(RecordWrite::AppendText {
                 message_id: open.id.clone(),
                 text: piece.text.clone(),
@@ -292,8 +325,10 @@ impl Recorder {
         let open = OpenMessage {
             id,
             role: piece.role,
+            is_of_subagent: self.subagents.contains_key(&piece.session_id),
             agent_message_id: piece.agent_message_id.clone(),
             other_content: Vec::new(),
+            first_line: FirstLine::default(),
         };
         self.open_messages.insert(piece.session_id.clone(), open);
     }
@@ -301,9 +336,18 @@ impl Recorder {
     /// Ends the message a session is writing, because something else follows it in the thread.
     fn finish_message(&mut self, session_id: &str, writes: &mut Vec<RecordWrite>) {
         if let Some(message) = self.open_messages.remove(session_id) {
-            writes.push(RecordWrite::FinishMessage {
-                message_id: message.id,
-            });
+            self.close_message(message, writes);
+        }
+    }
+
+    /// A reply of the agent becomes what the chat did last. One of a subagent does not.
+    fn close_message(&self, message: OpenMessage, writes: &mut Vec<RecordWrite>) {
+        writes.push(RecordWrite::FinishMessage {
+            message_id: message.id,
+        });
+        let line = message.first_line.text.trim();
+        if message.role == Role::Agent && !message.is_of_subagent && !line.is_empty() {
+            writes.push(self.chat_row(json!({ "activity": line })));
         }
     }
 
@@ -330,12 +374,17 @@ impl Recorder {
                 };
                 self.finish_message(&change.session_id, writes);
                 let id = line.row_id(Table::ToolCall);
+                let title = change.extra.get("name").and_then(Value::as_str);
                 let call = ToolCallRow {
                     id: id.clone(),
                     has_ended: false,
+                    kind: "other".to_string(),
+                    title: title.unwrap_or("Tool call").to_string(),
+                    command: None,
+                    locations: Vec::new(),
                 };
+                fields = self.new_tool_call(turn_id, context.at, change, &call.title);
                 self.tool_calls.insert(change.key(), call);
-                fields = self.new_tool_call(turn_id, context.at, change);
                 id
             }
         };
@@ -366,6 +415,20 @@ impl Recorder {
             writes.push(row(Table::ToolCall, &id, Value::Object(fields)));
         }
         write_tool_content(&id, change, writes);
+        self.note_tool_call(change, writes);
+    }
+
+    /// Keeps what the change says of the call. A call with a new name becomes what the chat does now.
+    fn note_tool_call(&mut self, change: &ToolCallChange, writes: &mut Vec<RecordWrite>) {
+        let Some(call) = self.tool_calls.get_mut(&change.key()) else {
+            return;
+        };
+        call.note(change);
+        let has_name = change.starts_call || change.title.is_some();
+        if has_name && !self.subagents.contains_key(&change.session_id) {
+            let activity = shortened_line(&call.title);
+            writes.push(self.chat_row(json!({ "activity": activity })));
+        }
     }
 
     fn new_tool_call(
@@ -373,15 +436,15 @@ impl Recorder {
         turn_id: &str,
         at: i64,
         change: &ToolCallChange,
+        title: &str,
     ) -> Map<String, Value> {
-        let name = change.extra.get("name").and_then(Value::as_str);
         let fields = json!({
             "turn_id": turn_id,
             "chat_id": self.chat_id,
             "position": self.take_position(),
             "agent_tool_id": change.agent_tool_id,
             "subagent_id": self.subagents.get(&change.session_id),
-            "title": name.unwrap_or("Tool call"),
+            "title": title,
             "started_at": at,
         });
         into_fields(fields)
@@ -485,31 +548,38 @@ impl Recorder {
         self.finish_message(&request.session_id, writes);
 
         let mut extra = request.extra.clone();
-        let mut tool_call_id = None;
+        let mut tool_call = None;
         if let Some(agent_tool_id) = &request.agent_tool_id {
             let key = ToolKey {
                 session_id: request.session_id.clone(),
                 agent_tool_id: agent_tool_id.clone(),
             };
-            tool_call_id = self.tool_calls.get(&key).map(|call| &call.id);
-            if tool_call_id.is_none() {
+            tool_call = self.tool_calls.get(&key);
+            if tool_call.is_none() {
                 extra.insert("toolCallId".to_string(), json!(agent_tool_id));
             }
         }
-        let fields = json!({
+        let mut fields = into_fields(json!({
             "turn_id": turn_id,
             "chat_id": self.chat_id,
             "position": self.next.thread,
-            "tool_call_id": tool_call_id,
+            "tool_call_id": tool_call.map(|call| &call.id),
             "request_id": request.request_id,
             "subagent_id": self.subagents.get(&request.session_id),
             "options": request.options,
             "asked_at": context.at,
             "extra": shortened(&extra),
+        }));
+        fields.extend(match (request.kind, tool_call) {
+            (RequestKind::Approval, Some(call)) => call.shown_in_approval(),
+            (RequestKind::Approval, None) => Map::new(),
+            (RequestKind::Question, _) => into_fields(json!({
+                "message": request.message.as_deref().unwrap_or_default(),
+            })),
         });
         self.next.thread += 1;
         let table = request.kind.table();
-        writes.push(row(table, &line.row_id(table), fields));
+        writes.push(row(table, &line.row_id(table), Value::Object(fields)));
     }
 
     // Rows
@@ -545,6 +615,42 @@ impl Recorder {
         let extra = into_fields(json!({ "updates": { kind: [update] } }));
         self.turn_or_segment_extra(context, &extra)
     }
+}
+
+impl ToolCallRow {
+    /// Keeps what the change says. A field that is `None` was not in the line.
+    fn note(&mut self, change: &ToolCallChange) {
+        if let Some(kind) = &change.kind {
+            self.kind.clone_from(kind);
+        }
+        if let Some(title) = &change.title {
+            self.title.clone_from(title);
+        }
+        if let Some(locations) = &change.locations {
+            self.locations.clone_from(locations);
+        }
+        if change.command.is_some() {
+            self.command.clone_from(&change.command);
+        }
+    }
+
+    fn shown_in_approval(&self) -> Map<String, Value> {
+        // Other tools may have an input of the same name that is no command.
+        let command = self.command.as_ref().filter(|_| self.kind == "execute");
+        into_fields(json!({
+            "kind": self.kind,
+            "title": self.title,
+            "command": command,
+            "locations": self.locations,
+        }))
+    }
+}
+
+/// The first line of a text, no longer than `chat.activity` may be.
+fn shortened_line(text: &str) -> String {
+    let mut line = FirstLine::default();
+    line.add(text);
+    line.text.trim().to_string()
 }
 
 fn write_tool_content(id: &str, change: &ToolCallChange, writes: &mut Vec<RecordWrite>) {
@@ -625,7 +731,7 @@ fn shorten_texts(value: &mut Value) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::change::{Answer, RequestKind};
+    use crate::change::Answer;
     use crate::record::TurnStatus;
 
     /// A recorder with a turn open, and the number of the next line.
@@ -702,6 +808,10 @@ mod tests {
         }
     }
 
+    fn activity(line: &str) -> RecordWrite {
+        row(Table::Chat, "chat", json!({ "activity": line }))
+    }
+
     fn fields(write: &RecordWrite) -> &Map<String, Value> {
         match write {
             RecordWrite::Row(patch) => &patch.fields,
@@ -731,7 +841,8 @@ mod tests {
             thread.add(reply());
             let writes = thread.add(next);
             assert_eq!(writes[0], finish(2));
-            assert_eq!(fields(&writes[1])["position"], 5);
+            assert_eq!(writes[1], activity("text"));
+            assert_eq!(fields(&writes[2])["position"], 5);
             // The same reply goes on in a new row, after what came between.
             let writes = thread.add(reply());
             assert!(writes.contains(&append(4)), "{writes:?}");
@@ -818,6 +929,7 @@ mod tests {
                 request_id: json!(1),
                 agent_tool_id: Some(agent_tool_id.to_string()),
                 tool_call,
+                message: Some("Which list?".to_string()),
                 options: json!({}),
                 extra: Map::new(),
             }))
@@ -838,6 +950,68 @@ mod tests {
         let unknown = thread.add(request("t-3", None));
         assert_eq!(fields(&unknown[0])["tool_call_id"], Value::Null);
         assert_eq!(fields(&unknown[0])["extra"], json!({ "toolCallId": "t-3" }));
+    }
+
+    #[test]
+    fn an_approval_shows_what_is_known_of_its_call() {
+        let approval = Change::RequestOpened(Box::new(NewRequest {
+            kind: RequestKind::Approval,
+            session_id: "main".to_string(),
+            request_id: json!(1),
+            agent_tool_id: Some("t-1".to_string()),
+            tool_call: None,
+            message: None,
+            options: json!([]),
+            extra: Map::new(),
+        }));
+        for (kind, command) in [("execute", json!("sort list.txt")), ("other", Value::Null)] {
+            let mut thread = Thread::new();
+            thread.add(Change::ToolCall(ToolCallChange {
+                session_id: "main".to_string(),
+                agent_tool_id: "t-1".to_string(),
+                starts_call: true,
+                kind: Some(kind.to_string()),
+                title: Some("Sort the list".to_string()),
+                command: Some("sort list.txt".to_string()),
+                ..ToolCallChange::default()
+            }));
+            // The newest news of the call counts.
+            thread.add(Change::ToolCall(ToolCallChange {
+                session_id: "main".to_string(),
+                agent_tool_id: "t-1".to_string(),
+                locations: Some(vec!["/work/list.txt".to_string()]),
+                ..ToolCallChange::default()
+            }));
+            let writes = thread.add(approval.clone());
+            let shown = fields(&writes[0]);
+            assert_eq!(shown["title"], "Sort the list");
+            assert_eq!(shown["command"], command);
+            assert_eq!(shown["locations"], json!(["/work/list.txt"]));
+        }
+    }
+
+    #[test]
+    fn the_activity_is_the_first_line_that_says_something() {
+        let mut thread = Thread::new();
+        for text in ["\n  \nThe list", " is sorted.\n", "Two rows moved."] {
+            let mut change = reply();
+            if let Change::Message(piece) = &mut change {
+                piece.text = text.to_string();
+            }
+            thread.add(change);
+        }
+        let ended = thread.add(tool("t-1", true, None));
+        assert_eq!(ended[1], activity("The list is sorted."));
+        assert_eq!(ended.last(), Some(&activity("Tool call")));
+
+        let long = "é".repeat(LONGEST_ACTIVITY);
+        let Change::ToolCall(mut named) = tool("t-2", true, None) else {
+            unreachable!();
+        };
+        named.title = Some(long);
+        let writes = thread.add(Change::ToolCall(named));
+        let expected = "é".repeat(LONGEST_ACTIVITY / 2);
+        assert_eq!(writes.last(), Some(&activity(&expected)));
     }
 
     #[test]
@@ -897,8 +1071,8 @@ mod tests {
             cancel_step: None,
         }));
         assert_eq!(writes[0], finish(2));
-        assert_eq!(fields(&writes[1])["status"], "ended");
-        assert_eq!(fields(&writes[1])["stalled"], false);
+        assert_eq!(fields(&writes[2])["status"], "ended");
+        assert_eq!(fields(&writes[2])["stalled"], false);
     }
 
     #[test]

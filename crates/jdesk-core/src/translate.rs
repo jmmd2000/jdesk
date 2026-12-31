@@ -191,6 +191,7 @@ fn read_tool_call(session_id: String, starts_call: bool, mut fields: Fields) -> 
         title: take_text(&mut fields, "title"),
         status: take_text(&mut fields, "status"),
         locations: read_locations(&mut fields),
+        command: fields.get("rawInput").and_then(read_command),
         input: fields.remove("rawInput").and_then(whole_text),
         ..ToolCallChange::default()
     };
@@ -254,6 +255,34 @@ fn read_locations(fields: &mut Fields) -> Option<Vec<String>> {
         fields.remove("locations");
     }
     Some(paths)
+}
+
+/// The command in a tool's raw input. Agents send it as text or as a list of arguments, under `command`.
+fn read_command(input: &Value) -> Option<String> {
+    match &input["command"] {
+        Value::String(command) => Some(command.clone()),
+        Value::Array(parts) => {
+            let parts: Option<Vec<&str>> = parts.iter().map(Value::as_str).collect();
+            parts.map(|parts| command_text(&parts))
+        }
+        _ => None,
+    }
+}
+
+/// A list of arguments as one line, with quotes around each one that needs them.
+pub fn command_text(parts: &[&str]) -> String {
+    let is_plain =
+        |character: char| character.is_alphanumeric() || "_-./:=@%+,~".contains(character);
+    let quoted: Vec<String> = parts
+        .iter()
+        .map(
+            |part| match !part.is_empty() && part.chars().all(is_plain) {
+                true => part.to_string(),
+                false => format!("'{}'", part.replace('\'', "'\\''")),
+            },
+        )
+        .collect();
+    quoted.join(" ")
 }
 
 /// A tool's raw input or output as text. `None` when it holds nothing.
@@ -321,6 +350,7 @@ fn read_approval(id: Value, mut params: Fields) -> NewRequest {
         request_id: id,
         agent_tool_id: tool_call.as_ref().map(|call| call.agent_tool_id.clone()),
         tool_call,
+        message: None,
         options: take_present(&mut params, "options").unwrap_or_else(|| json!([])),
         extra: params,
     }
@@ -333,6 +363,7 @@ fn read_question(id: Value, mut params: Fields) -> NewRequest {
         request_id: id,
         agent_tool_id: take_text(&mut params, "toolCallId"),
         tool_call: None,
+        message: take_text(&mut params, "message"),
         options: take_present(&mut params, "requestedSchema").unwrap_or_else(|| json!({})),
         extra: params,
     }
@@ -754,10 +785,30 @@ mod tests {
             request_id: json!("q-1"),
             agent_tool_id: Some("t-1".to_string()),
             tool_call: None,
+            message: Some("Which colour?".to_string()),
             options: form,
-            extra: fields(json!({ "mode": "form", "message": "Which colour?" })),
+            extra: fields(json!({ "mode": "form" })),
         };
         assert_eq!(translated, Translated::Request(Box::new(expected)));
+    }
+
+    #[test]
+    fn reads_the_command_that_a_tool_runs() {
+        let command = |input: Value| {
+            let update =
+                json!({ "sessionUpdate": "tool_call", "toolCallId": "t-1", "rawInput": input });
+            tool_call(update).command
+        };
+        let text = "sort 'my list.txt' | head";
+        assert_eq!(command(json!({ "command": text })).as_deref(), Some(text));
+        let parts = json!({ "command": ["sh", "-c", "echo it's; rm \"a b\"", ""] });
+        assert_eq!(
+            command(parts).as_deref(),
+            Some("sh -c 'echo it'\\''s; rm \"a b\"' ''")
+        );
+        assert_eq!(command(json!({ "command": ["sort", 4] })), None);
+        assert_eq!(command(json!({ "path": "/work" })), None);
+        assert_eq!(command(json!("sort")), None);
     }
 
     #[test]

@@ -95,8 +95,8 @@ impl Desk {
 
     pub fn chat(&mut self, id: &str) -> Value {
         let list = self.client.result("chats.list", json!({ "limit": 200 }));
-        let chats = list["chats"].as_array().unwrap();
-        chats.iter().find(|chat| chat["id"] == id).unwrap().clone()
+        let chats = rows_of(&list, "chat");
+        chats.into_iter().find(|chat| chat["id"] == id).unwrap()
     }
 
     /// The rows of one table that belong to the chat, oldest first.
@@ -104,12 +104,7 @@ impl Desk {
         let page = self
             .client
             .result("chat.history", json!({ "chat_id": id, "limit": 200 }));
-        let mut rows: Vec<Value> = [&page["rows"], &page["related"]]
-            .iter()
-            .flat_map(|rows| rows.as_array().unwrap())
-            .filter(|row| row["table"] == table)
-            .map(|row| row["row"].clone())
-            .collect();
+        let mut rows = rows_of(&page, table);
         let place = |row: &Value| {
             let position = row["position"].as_i64().unwrap_or(0);
             (row["started_at"].as_i64().unwrap_or(0), position)
@@ -118,12 +113,15 @@ impl Desk {
         rows
     }
 
-    /// The segments, turns and requests that the chat list gives with the chat's row.
-    pub fn related(&mut self, table: &str) -> Vec<Value> {
+    /// The rows of one table that the chat list gives.
+    pub fn listed(&mut self, table: &str) -> Vec<Value> {
         let list = self.client.result("chats.list", json!({}));
-        let related = list["related"].as_array().unwrap();
-        let of_table = related.iter().filter(|row| row["table"] == table);
-        of_table.map(|row| row["row"].clone()).collect()
+        rows_of(&list, table)
+    }
+
+    /// The chat's prompts that wait to be sent.
+    pub fn waiting(&mut self, id: &str) -> Vec<Value> {
+        self.chat(id)["queue"].as_array().unwrap().clone()
     }
 
     /// Each message as `role: text`.
@@ -306,6 +304,13 @@ impl Drop for Desk {
                 .status();
         }
     }
+}
+
+/// The rows of one table in a reply.
+pub fn rows_of(reply: &Value, table: &str) -> Vec<Value> {
+    let rows = reply["rows"].as_array().unwrap();
+    let of_table = rows.iter().filter(|row| row["table"] == table);
+    of_table.map(|row| row["row"].clone()).collect()
 }
 
 pub fn says(text: &str) -> Value {

@@ -22,7 +22,7 @@ pub use content::ContentStore;
 pub use database::{Database, MetaKey};
 pub use error::StoreError;
 pub use folders::{DataFolder, Tier};
-pub use read::{Reader, ResumePoint, TableSize};
+pub use read::{ListPlace, OpenRequest, Reader, ResumePoint, TableSize};
 pub use record_writer::{Applied, RecordWriter};
 pub use sizes::{folder_bytes, free_bytes};
 pub use time::Date;

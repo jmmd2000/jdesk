@@ -40,7 +40,7 @@ fn an_idle_chat_sleeps_and_the_next_prompt_wakes_it_in_the_same_session() {
     wait_for_sleep(&mut desk);
     assert!(desk.trace_has(&id, "to_agent", "session/close"));
     thread::sleep(Duration::from_millis(300));
-    let before = desk.related("segment")[0].clone();
+    let before = desk.listed("segment")[0].clone();
     let line_count = desk.trace(&id).len();
     assert_eq!(before["next_line"], line_count);
 
@@ -51,7 +51,7 @@ fn an_idle_chat_sleeps_and_the_next_prompt_wakes_it_in_the_same_session() {
         desk.messages(&id),
         ["user: First", "agent: One.", "user: Second", "agent: Two."]
     );
-    let after = &desk.related("segment")[0];
+    let after = &desk.listed("segment")[0];
     assert_eq!(
         (&after["id"], &after["session_id"]),
         (&before["id"], &before["session_id"])
@@ -126,7 +126,7 @@ fn a_chat_over_the_limit_takes_the_place_of_the_idle_one_used_least_recently() {
     let refused = desk.client.ask("chat.start", params);
     assert_eq!(refused["error"]["data"]["code"], "live_limit");
     let list = desk.client.result("chats.list", json!({}));
-    assert_eq!(list["chats"].as_array().unwrap().len(), 4);
+    assert_eq!(agent::rows_of(&list, "chat").len(), 4);
     desk.close();
 }
 
@@ -227,6 +227,6 @@ fn a_chat_that_can_not_start_is_not_saved() {
         "bad_params"
     );
     let list = desk.client.result("chats.list", json!({}));
-    assert_eq!(list["chats"], json!([]));
+    assert_eq!(list["rows"], json!([]));
     desk.close();
 }

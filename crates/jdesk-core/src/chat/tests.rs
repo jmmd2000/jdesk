@@ -172,6 +172,7 @@ fn request() -> NewRequest {
         request_id: json!(9),
         agent_tool_id: None,
         tool_call: None,
+        message: None,
         options: json!([]),
         extra: serde_json::Map::new(),
     }

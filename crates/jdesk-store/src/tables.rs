@@ -21,7 +21,8 @@ use Kind::{Boolean, Integer, Json, Real, Text};
 
 pub(crate) type Column = (&'static str, Kind);
 
-pub(crate) const TABLES: [Table; 10] = [
+/// The tables whose rows go to clients.
+pub(crate) const TABLES: [Table; 9] = [
     Table::Chat,
     Table::Segment,
     Table::Turn,
@@ -31,7 +32,6 @@ pub(crate) const TABLES: [Table; 10] = [
     Table::Approval,
     Table::Question,
     Table::Usage,
-    Table::QueuedPrompt,
 ];
 
 /// The tables whose rows have a place in a chat's thread.
@@ -63,6 +63,7 @@ pub(crate) fn columns(table: Table) -> &'static [Column] {
             ("state", Text),
             ("queue_held", Boolean),
             ("queue_held_reason", Text),
+            ("activity", Text),
             ("generation", Integer),
             ("created_at", Integer),
             ("last_activity_at", Integer),
@@ -150,13 +151,31 @@ pub(crate) fn columns(table: Table) -> &'static [Column] {
             ("ended_at", Integer),
             ("extra", Json),
         ],
-        Table::Approval | Table::Question => &[
+        Table::Approval => &[
             ("turn_id", Text),
             ("chat_id", Text),
             ("position", Integer),
             ("tool_call_id", Text),
             ("request_id", Json),
             ("subagent_id", Text),
+            ("kind", Text),
+            ("title", Text),
+            ("command", Text),
+            ("locations", Json),
+            ("options", Json),
+            ("asked_at", Integer),
+            ("answered_at", Integer),
+            ("answer", Json),
+            ("extra", Json),
+        ],
+        Table::Question => &[
+            ("turn_id", Text),
+            ("chat_id", Text),
+            ("position", Integer),
+            ("tool_call_id", Text),
+            ("request_id", Json),
+            ("subagent_id", Text),
+            ("message", Text),
             ("options", Json),
             ("asked_at", Integer),
             ("answered_at", Integer),
@@ -178,9 +197,52 @@ pub(crate) fn columns(table: Table) -> &'static [Column] {
             ("text", Text),
             ("attachments", Json),
             ("created_at", Integer),
-            ("removed_at", Integer),
             ("extra", Json),
         ],
+    }
+}
+
+/// A column that is worked out from other tables when a row is read: its name, what it holds and the SQL for it.
+type ReadColumn = (&'static str, Kind, &'static str);
+
+fn read_columns(table: Table) -> &'static [ReadColumn] {
+    match table {
+        Table::Chat => &[
+            (
+                "agent",
+                Text,
+                "(SELECT agent FROM segment WHERE chat_id = chat.id ORDER BY position DESC LIMIT 1)",
+            ),
+            (
+                "queue",
+                Json,
+                "(SELECT json_group_array(
+                    json_object('id', id, 'text', text, 'attachments', json(attachments)) ORDER BY position
+                  ) FROM queued_prompt WHERE chat_id = chat.id)",
+            ),
+            (
+                "turn_started_at",
+                Integer,
+                "(SELECT MAX(turn.started_at) FROM turn JOIN segment ON segment.id = turn.segment_id
+                  WHERE turn.status = 'running' AND segment.chat_id = chat.id)",
+            ),
+        ],
+        Table::ToolCall => &[(
+            "subagent_title",
+            Text,
+            "(SELECT title FROM subagent WHERE id = tool_call.subagent_id)",
+        )],
+        Table::Approval => &[(
+            "subagent_title",
+            Text,
+            "(SELECT title FROM subagent WHERE id = approval.subagent_id)",
+        )],
+        Table::Question => &[(
+            "subagent_title",
+            Text,
+            "(SELECT title FROM subagent WHERE id = question.subagent_id)",
+        )],
+        _ => &[],
     }
 }
 
@@ -226,10 +288,14 @@ pub(crate) fn read_rows(
     let mut columns: Vec<Column> = vec![("id", Kind::Text), ("change", Kind::Integer)];
     columns.extend(self::columns(table));
     let table_name = table.name();
-    let list: Vec<String> = columns
+    let mut list: Vec<String> = columns
         .iter()
         .map(|(column, _)| format!("{table_name}.{column}"))
         .collect();
+    for (column, kind, sql) in read_columns(table) {
+        columns.push((column, *kind));
+        list.push(sql.to_string());
+    }
     let sql = format!("SELECT {} FROM {table_name} {rest}", list.join(", "));
 
     let mut statement = connection.prepare_cached(&sql)?;

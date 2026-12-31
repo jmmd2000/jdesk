@@ -17,9 +17,11 @@ pub enum Row {
     Message(Message),
     ToolCall(ToolCall),
     Subagent(Subagent),
-    Approval(AgentRequest),
-    Question(AgentRequest),
+    Approval(Approval),
+    Question(Question),
     Usage(Usage),
+    /// The helper's own. A client reads the queue in the chat's row.
+    #[ts(skip)]
     QueuedPrompt(QueuedPrompt),
 }
 
@@ -32,7 +34,8 @@ impl Row {
             Row::Message(row) => row.change,
             Row::ToolCall(row) => row.change,
             Row::Subagent(row) => row.change,
-            Row::Approval(row) | Row::Question(row) => row.change,
+            Row::Approval(row) => row.change,
+            Row::Question(row) => row.change,
             Row::Usage(row) => row.change,
             Row::QueuedPrompt(row) => row.change,
         }
@@ -43,7 +46,8 @@ impl Row {
         match self {
             Row::Message(row) => Some(row.position),
             Row::ToolCall(row) => Some(row.position),
-            Row::Approval(row) | Row::Question(row) => Some(row.position),
+            Row::Approval(row) => Some(row.position),
+            Row::Question(row) => Some(row.position),
             Row::Chat(_)
             | Row::Segment(_)
             | Row::Turn(_)
@@ -58,7 +62,8 @@ impl Row {
         match self {
             Row::Message(row) => Some(&row.turn_id),
             Row::ToolCall(row) => Some(&row.turn_id),
-            Row::Approval(row) | Row::Question(row) => Some(&row.turn_id),
+            Row::Approval(row) => Some(&row.turn_id),
+            Row::Question(row) => Some(&row.turn_id),
             Row::Subagent(row) => Some(&row.turn_id),
             Row::Usage(row) => Some(&row.turn_id),
             Row::Chat(_) | Row::Segment(_) | Row::Turn(_) | Row::QueuedPrompt(_) => None,
@@ -108,6 +113,8 @@ pub struct Patch {
     pub fields: Map<String, Value>,
 }
 
+/// `agent`, `queue` and `turn_started_at` are read from other tables with the row. The store sends the chat again
+/// when they change.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 pub struct Chat {
     pub id: String,
@@ -137,6 +144,14 @@ pub struct Chat {
     /// True while the waiting prompts stay in the queue until the user sends them.
     pub queue_held: bool,
     pub queue_held_reason: Option<HoldReason>,
+    /// One line on what the chat does now, or did last.
+    pub activity: Option<String>,
+    /// The agent of the newest segment. Null for a chat with no segment.
+    pub agent: Option<Agent>,
+    /// The prompts that wait to be sent, in order.
+    pub queue: Vec<WaitingPrompt>,
+    /// When the running turn started. Null with none running.
+    pub turn_started_at: Option<i64>,
     /// Goes up when the chat is rebuilt or deleted. A client then drops what it holds of the chat and asks
     /// for its history again.
     pub generation: i64,
@@ -144,6 +159,15 @@ pub struct Chat {
     pub last_activity_at: i64,
     pub change: i64,
     pub extra: Map<String, Value>,
+}
+
+/// A prompt in a chat's queue. Its ID becomes the ID of the turn it starts.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct WaitingPrompt {
+    pub id: String,
+    pub text: String,
+    /// The content hashes of the images and files to send with it.
+    pub attachments: Vec<String>,
 }
 
 /// What the chat does now. `approval` and `question` are a turn that waits for the user.
@@ -325,6 +349,7 @@ pub struct ToolCall {
     pub agent_tool_id: String,
     /// Set when a subagent made the call.
     pub subagent_id: Option<String>,
+    pub subagent_title: Option<String>,
     /// As the agent gave it, like `status`. A value jdesk does not know is kept.
     pub kind: String,
     pub title: String,
@@ -372,13 +397,14 @@ pub struct Subagent {
     pub extra: Map<String, Value>,
 }
 
-/// Something the agent waits for an answer to: a row of the `approval` table or the `question` table.
+/// Permission the agent asks for. `kind`, `title`, `command` and `locations` are those of the tool call it is for,
+/// as they were when the agent asked.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
-pub struct AgentRequest {
+pub struct Approval {
     pub id: String,
     pub turn_id: String,
     pub chat_id: String,
-    /// The request's place in the chat's thread.
+    /// The approval's place in the chat's thread.
     pub position: i64,
     /// The tool call that asked.
     pub tool_call_id: Option<String>,
@@ -386,12 +412,44 @@ pub struct AgentRequest {
     pub request_id: Value,
     /// Set when a subagent asked.
     pub subagent_id: Option<String>,
-    /// The choices of an approval, or the form of a question.
+    pub subagent_title: Option<String>,
+    /// As the agent gave it.
+    pub kind: String,
+    pub title: String,
+    /// The whole command, for a call that runs one and says which.
+    pub command: Option<String>,
+    pub locations: Vec<String>,
+    /// The choices, as ACP gives them: `{ "optionId", "name", "kind" }`.
     pub options: Value,
     pub asked_at: i64,
     pub answered_at: Option<i64>,
-    /// The ID of the chosen option, or a question's `{ "action": "accept", "content": { ... } }` or
-    /// `{ "action": "decline" }`. `"cancelled"` when the turn ended first.
+    /// The ID of the chosen option. `"cancelled"` when the turn ended first.
+    pub answer: Option<Value>,
+    pub change: i64,
+    pub extra: Map<String, Value>,
+}
+
+/// A question the agent asks, as a form.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+pub struct Question {
+    pub id: String,
+    pub turn_id: String,
+    pub chat_id: String,
+    /// The question's place in the chat's thread.
+    pub position: i64,
+    /// The tool call that asked.
+    pub tool_call_id: Option<String>,
+    /// The JSON-RPC ID the answer goes back to.
+    pub request_id: Value,
+    /// Set when a subagent asked.
+    pub subagent_id: Option<String>,
+    pub subagent_title: Option<String>,
+    pub message: String,
+    /// The form's JSON schema. Its properties keep the agent's order.
+    pub options: Value,
+    pub asked_at: i64,
+    pub answered_at: Option<i64>,
+    /// `{ "action": "accept", "content": { ... } }` or `{ "action": "decline" }`. `"cancelled"` when the turn ended first.
     pub answer: Option<Value>,
     pub change: i64,
     pub extra: Map<String, Value>,
@@ -412,7 +470,7 @@ pub struct Usage {
     pub extra: Map<String, Value>,
 }
 
-/// A prompt that waits to be sent. When it is sent, the row goes and its ID becomes the turn's.
+/// A prompt that waits to be sent. The row goes when it is sent or taken out of the queue.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 pub struct QueuedPrompt {
     pub id: String,
@@ -423,8 +481,6 @@ pub struct QueuedPrompt {
     /// The content hashes of the images and files to send with the prompt.
     pub attachments: Vec<String>,
     pub created_at: i64,
-    /// Set when the user took the prompt out of the queue. The row then has no text.
-    pub removed_at: Option<i64>,
     pub change: i64,
     pub extra: Map<String, Value>,
 }

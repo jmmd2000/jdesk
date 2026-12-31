@@ -9,11 +9,12 @@ use jdesk_core::api::{
     ErrorBody, ErrorCode, ErrorData, ErrorMessage, HelloParams, HelloReply, HelperEvent,
     HelperMessage, Method, Protocol, ReplyMessage, RequestID, RequestMessage,
 };
+use jdesk_store::ListPlace;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use tokio::sync::broadcast::Receiver;
-use tokio::sync::broadcast::error::RecvError;
+use tokio::sync::broadcast::error::{RecvError, TryRecvError};
 use tokio::time::{Instant, interval_at};
 
 use super::Api;
@@ -48,7 +49,14 @@ pub async fn talk(mut socket: WebSocket, api: Arc<Api>, sessions: Vec<Session>) 
     loop {
         let text = tokio::select! {
             received = socket.recv() => match received {
-                Some(Ok(Message::Text(text))) => answer(&api, &sessions, &text).await,
+                Some(Ok(Message::Text(text))) => {
+                    let reply = answer(&api, &sessions, &text).await;
+                    // What the request changed goes first, so the client has the rows that the reply is about.
+                    if send_waiting(&mut socket, &mut events).await.is_err() {
+                        return;
+                    }
+                    reply
+                }
                 Some(Ok(Message::Close(_)) | Err(_)) | None => return,
                 Some(Ok(Message::Binary(_) | Message::Ping(_) | Message::Pong(_))) => continue,
             },
@@ -62,6 +70,22 @@ pub async fn talk(mut socket: WebSocket, api: Arc<Api>, sessions: Vec<Session>) 
         if socket.send(Message::text(text)).await.is_err() {
             return;
         }
+    }
+}
+
+/// Sends the events that are there now, without waiting for another.
+async fn send_waiting(
+    socket: &mut WebSocket,
+    events: &mut Receiver<Arc<HelperMessage>>,
+) -> Result<(), axum::Error> {
+    loop {
+        let text = match events.try_recv() {
+            Ok(message) => to_text(message.as_ref()),
+            Err(TryRecvError::Lagged(_)) => to_text(&HelperMessage::new(HelperEvent::Behind)),
+            // The main loop sees a closed channel too.
+            Err(TryRecvError::Empty | TryRecvError::Closed) => return Ok(()),
+        };
+        socket.send(Message::text(text)).await?;
     }
 }
 
@@ -138,9 +162,10 @@ async fn call(
         ChatsListParams::NAME => {
             let params: ChatsListParams = params(request)?;
             let limit = page_size(params.limit, USUAL_PAGE)?;
+            let after = list_place(params.after.as_deref())?;
             let read = api
                 .readers
-                .read(move |reader| reader.chats(params.before.as_ref(), limit));
+                .read(move |reader| reader.chats(after.as_ref(), limit));
             let reply = read.await.map_err(|error| failed(api, &error))?;
             result::<ChatsListParams>(api, &reply)
         }
@@ -217,6 +242,20 @@ pub(super) fn params<Params: DeserializeOwned>(
     };
     serde_json::from_value(params)
         .map_err(|error| ApiError::new(ErrorCode::BadParams, error.to_string()))
+}
+
+/// Reads the place that a page starts after. `None` for the first page.
+fn list_place(cursor: Option<&str>) -> Result<Option<ListPlace>, ApiError> {
+    let Some(cursor) = cursor else {
+        return Ok(None);
+    };
+    match ListPlace::from_cursor(cursor) {
+        Some(place) => Ok(Some(place)),
+        None => Err(ApiError::new(
+            ErrorCode::BadParams,
+            "`after` is not the `next` of a page",
+        )),
+    }
 }
 
 fn page_size(asked: Option<u32>, usual: u32) -> Result<u32, ApiError> {

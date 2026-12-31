@@ -1,6 +1,6 @@
 // Generated from the Rust types by `pnpm types`. Do not edit.
 
-export const API_VERSION = 2;
+export const API_VERSION = 3;
 
 /** Each method's parameters and the `result` of its reply. */
 export interface Methods {
@@ -41,31 +41,27 @@ export type HelloReply = {
 /** Asks for a page of the chats that are not archived, the latest activity first. */
 export type ChatsListParams = {
   /** The `next` of the page before. Leave it out for the first page. */
-  before?: ChatPlace | null;
+  after?: string | null;
   /** From 1 to 200. 50 when left out. */
   limit?: number | null;
 };
 
-/** A chat's place in the list. */
-export type ChatPlace = { last_activity_at: number; id: string };
-
 export type ChatsListReply = {
   /** The change number of the snapshot the page was read from. */
   change: number;
-  chats: Array<Chat>;
   /**
-   * What each chat's state is read from: its newest segment, its newest turn with that turn's segment,
+   * The chats in order. After them come each chat's newest segment, its newest turn with that turn's segment,
    * and its approvals and questions that wait for an answer.
    */
-  related: Array<Row>;
+  rows: Array<Row>;
   /** Where the next page starts. Null on the last page. */
-  next: ChatPlace | null;
+  next: string | null;
 };
 
 /** Asks for a page of one chat's thread, newest first. */
 export type ChatHistoryParams = {
   chat_id: string;
-  /** The `next` of the page before: only rows at a lower position. Leave it out for the newest page. */
+  /** The `before` of the page before: only rows at a lower position. Leave it out for the newest page. */
   before?: number | null;
   /** From 1 to 200. 50 when left out. */
   limit?: number | null;
@@ -74,15 +70,13 @@ export type ChatHistoryParams = {
 export type ChatHistoryReply = {
   /** The change number of the snapshot the page was read from. */
   change: number;
-  /** Messages, tool calls, approvals and questions, by position with the newest first. */
-  rows: Array<Row>;
   /**
-   * The turns that `rows` belong to, with their segments, subagents and usage.
-   * A turn that spans two pages comes with both.
+   * Messages, tool calls, approvals and questions, by position with the newest first. After them come the turns
+   * they belong to, with their segments, subagents and usage. A turn that spans two pages comes with both.
    */
-  related: Array<Row>;
+  rows: Array<Row>;
   /** Where the next page starts. Null once the start of the chat is reached. */
-  next: number | null;
+  before: number | null;
 };
 
 /** Asks for a page of the rows written after a change number, the oldest change first. */
@@ -224,8 +218,8 @@ export type Stream = {
 };
 
 /**
- * A chat was rebuilt or deleted. The client drops the rows it holds of the chat, except the chat's own row
- * and its queued prompts, and then asks for `chat.history` again. It does the same when `changes.since`
+ * A chat was rebuilt or deleted. The client drops the rows it holds of the chat, except the chat's own row,
+ * and then asks for `chat.history` again. It does the same when `changes.since`
  * brings a chat's row with a new `generation`, once it has the last page.
  */
 export type Gone = { chat_id: string; generation: number; change: number };
@@ -238,11 +232,14 @@ export type Row =
   | { table: "message"; row: Message }
   | { table: "tool_call"; row: ToolCall }
   | { table: "subagent"; row: Subagent }
-  | { table: "approval"; row: AgentRequest }
-  | { table: "question"; row: AgentRequest }
-  | { table: "usage"; row: Usage }
-  | { table: "queued_prompt"; row: QueuedPrompt };
+  | { table: "approval"; row: Approval }
+  | { table: "question"; row: Question }
+  | { table: "usage"; row: Usage };
 
+/**
+ * `agent`, `queue` and `turn_started_at` are read from other tables with the row. The store sends the chat again
+ * when they change.
+ */
 export type Chat = {
   id: string;
   /** Null for a chat in no project. */
@@ -271,6 +268,14 @@ export type Chat = {
   /** True while the waiting prompts stay in the queue until the user sends them. */
   queue_held: boolean;
   queue_held_reason: HoldReason | null;
+  /** One line on what the chat does now, or did last. */
+  activity: string | null;
+  /** The agent of the newest segment. Null for a chat with no segment. */
+  agent: Agent | null;
+  /** The prompts that wait to be sent, in order. */
+  queue: Array<WaitingPrompt>;
+  /** When the running turn started. Null with none running. */
+  turn_started_at: number | null;
   /**
    * Goes up when the chat is rebuilt or deleted. A client then drops what it holds of the chat and asks
    * for its history again.
@@ -280,6 +285,14 @@ export type Chat = {
   last_activity_at: number;
   change: number;
   extra: { [key in string]: JsonValue };
+};
+
+/** A prompt in a chat's queue. Its ID becomes the ID of the turn it starts. */
+export type WaitingPrompt = {
+  id: string;
+  text: string;
+  /** The content hashes of the images and files to send with it. */
+  attachments: Array<string>;
 };
 
 /** What the chat does now. `approval` and `question` are a turn that waits for the user. */
@@ -394,6 +407,7 @@ export type ToolCall = {
   agent_tool_id: string;
   /** Set when a subagent made the call. */
   subagent_id: string | null;
+  subagent_title: string | null;
   /** As the agent gave it, like `status`. A value jdesk does not know is kept. */
   kind: string;
   title: string;
@@ -435,12 +449,15 @@ export type Subagent = {
   extra: { [key in string]: JsonValue };
 };
 
-/** Something the agent waits for an answer to: a row of the `approval` table or the `question` table. */
-export type AgentRequest = {
+/**
+ * Permission the agent asks for. `kind`, `title`, `command` and `locations` are those of the tool call it is for,
+ * as they were when the agent asked.
+ */
+export type Approval = {
   id: string;
   turn_id: string;
   chat_id: string;
-  /** The request's place in the chat's thread. */
+  /** The approval's place in the chat's thread. */
   position: number;
   /** The tool call that asked. */
   tool_call_id: string | null;
@@ -448,14 +465,43 @@ export type AgentRequest = {
   request_id: JsonValue;
   /** Set when a subagent asked. */
   subagent_id: string | null;
-  /** The choices of an approval, or the form of a question. */
+  subagent_title: string | null;
+  /** As the agent gave it. */
+  kind: string;
+  title: string;
+  /** The whole command, for a call that runs one and says which. */
+  command: string | null;
+  locations: Array<string>;
+  /** The choices, as ACP gives them: `{ "optionId", "name", "kind" }`. */
   options: JsonValue;
   asked_at: number;
   answered_at: number | null;
-  /**
-   * The ID of the chosen option, or a question's `{ "action": "accept", "content": { ... } }` or
-   * `{ "action": "decline" }`. `"cancelled"` when the turn ended first.
-   */
+  /** The ID of the chosen option. `"cancelled"` when the turn ended first. */
+  answer: JsonValue | null;
+  change: number;
+  extra: { [key in string]: JsonValue };
+};
+
+/** A question the agent asks, as a form. */
+export type Question = {
+  id: string;
+  turn_id: string;
+  chat_id: string;
+  /** The question's place in the chat's thread. */
+  position: number;
+  /** The tool call that asked. */
+  tool_call_id: string | null;
+  /** The JSON-RPC ID the answer goes back to. */
+  request_id: JsonValue;
+  /** Set when a subagent asked. */
+  subagent_id: string | null;
+  subagent_title: string | null;
+  message: string;
+  /** The form's JSON schema. Its properties keep the agent's order. */
+  options: JsonValue;
+  asked_at: number;
+  answered_at: number | null;
+  /** `{ "action": "accept", "content": { ... } }` or `{ "action": "decline" }`. `"cancelled"` when the turn ended first. */
   answer: JsonValue | null;
   change: number;
   extra: { [key in string]: JsonValue };
@@ -471,22 +517,6 @@ export type Usage = {
   tokens: JsonValue | null;
   /** What the session has cost up to this turn, in the currency that `extra` names. */
   cost: number | null;
-  change: number;
-  extra: { [key in string]: JsonValue };
-};
-
-/** A prompt that waits to be sent. When it is sent, the row goes and its ID becomes the turn's. */
-export type QueuedPrompt = {
-  id: string;
-  chat_id: string;
-  /** The prompt's place in the chat's queue. */
-  position: number;
-  text: string;
-  /** The content hashes of the images and files to send with the prompt. */
-  attachments: Array<string>;
-  created_at: number;
-  /** Set when the user took the prompt out of the queue. The row then has no text. */
-  removed_at: number | null;
   change: number;
   extra: { [key in string]: JsonValue };
 };

@@ -95,6 +95,8 @@ pub struct ToolCallChange {
     pub status: Option<String>,
     pub locations: Option<Vec<String>>,
     pub input: Option<String>,
+    /// The command that the input names, for a tool that runs one.
+    pub command: Option<String>,
     pub output: Option<String>,
     pub diffs: Option<Vec<WholeDiff>>,
     pub images: Vec<Image>,
@@ -200,6 +202,8 @@ pub struct NewRequest {
     pub agent_tool_id: Option<String>,
     /// What the request says about that tool call. The agent may not have sent the call before.
     pub tool_call: Option<ToolCallChange>,
+    /// The text of a question. An approval has none.
+    pub message: Option<String>,
     /// The choices of an approval, or the form of a question.
     pub options: Value,
     pub extra: Map<String, Value>,
@@ -271,6 +275,10 @@ pub enum RecordWrite {
     TakePrompt {
         prompt_id: String,
         message: Patch,
+    },
+    /// Takes a prompt out of the queue for good.
+    DropPrompt {
+        prompt_id: String,
     },
     /// New text at the end of a message that is still being written.
     AppendText {

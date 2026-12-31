@@ -195,7 +195,7 @@ pub struct SignIn {
 
 impl SignIn {
     pub fn hello(&self) -> Value {
-        json!({ "api_version": 2, "page_secret": self.page_secret })
+        json!({ "api_version": 3, "page_secret": self.page_secret })
     }
 }
 
@@ -241,16 +241,25 @@ impl Client {
 
     /// Sends a request and returns its reply, passing over the helper's own messages.
     pub fn ask(&mut self, method: &str, params: Value) -> Value {
+        self.ask_and_hear(method, params).0
+    }
+
+    /// Sends a request and returns its reply, with the rows of every `changed` that came before it.
+    pub fn ask_and_hear(&mut self, method: &str, params: Value) -> (Value, Vec<Value>) {
         self.last_id += 1;
         let request =
             json!({ "jsonrpc": "2.0", "id": self.last_id, "method": method, "params": params });
         self.socket
             .send(Message::text(request.to_string()))
             .unwrap();
+        let mut rows = Vec::new();
         loop {
             let message = self.next().unwrap();
             if message["id"] == self.last_id {
-                return message;
+                return (message, rows);
+            }
+            if message["method"] == "changed" {
+                rows.extend(message["params"]["rows"].as_array().unwrap().clone());
             }
         }
     }

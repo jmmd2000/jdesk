@@ -3,10 +3,11 @@
 use std::collections::BTreeSet;
 use std::time::Duration;
 
-use jdesk_core::api::{ChangesSinceReply, ChatHistoryReply, ChatPlace, ChatsListReply};
-use jdesk_core::record::{AgentRequest, Chat, QueuedPrompt, Row, Segment, Table};
+use jdesk_core::api::{ChangesSinceReply, ChatHistoryReply, ChatsListReply};
+use jdesk_core::record::{Chat, QueuedPrompt, Row, Segment, Table};
 use jdesk_core::recorder::NextPositions;
 use rusqlite::{Connection, OpenFlags, OptionalExtension};
+use serde_json::Value;
 
 use crate::database::meta_time;
 use crate::tables::{TABLES, THREAD_TABLES, read_rows};
@@ -32,6 +33,36 @@ pub struct ResumePoint {
     pub next_queue_position: i64,
     /// One more than the highest line number that a row of the segment was made from.
     pub line_after_rows: i64,
+}
+
+/// Where a page of a list that is ordered by time ended: the time and the ID of its last row.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ListPlace {
+    pub at: i64,
+    pub id: String,
+}
+
+impl ListPlace {
+    /// Reads what `to_cursor` gave. `None` for any other text.
+    pub fn from_cursor(cursor: &str) -> Option<ListPlace> {
+        let (at, id) = cursor.split_once(' ')?;
+        Some(ListPlace {
+            at: at.parse().ok()?,
+            id: id.to_string(),
+        })
+    }
+
+    fn to_cursor(&self) -> String {
+        format!("{} {}", self.at, self.id)
+    }
+}
+
+/// What an answer to an approval or a question is checked against.
+#[derive(Debug, Clone, PartialEq)]
+pub struct OpenRequest {
+    pub chat_id: String,
+    pub answered_at: Option<i64>,
+    pub options: Value,
 }
 
 /// A read-only connection to the database.
@@ -81,25 +112,25 @@ impl Reader {
         Ok(rows.collect::<Result<Vec<TableSize>, rusqlite::Error>>()?)
     }
 
-    /// A page of the chats that are not archived, the latest activity first, starting after `before`.
+    /// A page of the chats that are not archived, the latest activity first, starting after `after`.
     pub fn chats(
         &mut self,
-        before: Option<&ChatPlace>,
+        after: Option<&ListPlace>,
         limit: u32,
     ) -> Result<ChatsListReply, StoreError> {
         let snapshot = self.connection.transaction()?;
-        let newest = ChatPlace {
-            last_activity_at: i64::MAX,
+        let newest = ListPlace {
+            at: i64::MAX,
             id: String::new(),
         };
-        let before = before.unwrap_or(&newest);
+        let after = after.unwrap_or(&newest);
         // One more than the page holds, to see whether another page follows.
         let mut chats: Vec<Chat> = read_rows(
             &snapshot,
             Table::Chat,
             "WHERE archived_at IS NULL AND (last_activity_at, id) < (?1, ?2)
              ORDER BY last_activity_at DESC, id DESC LIMIT ?3",
-            (before.last_activity_at, &before.id, limit + 1),
+            (after.at, &after.id, limit + 1),
         )?
         .into_iter()
         .filter_map(|row| match row {
@@ -110,9 +141,12 @@ impl Reader {
 
         let more = chats.len() > limit as usize;
         chats.truncate(limit as usize);
-        let next = chats.last().filter(|_| more).map(|chat| ChatPlace {
-            last_activity_at: chat.last_activity_at,
-            id: chat.id.clone(),
+        let next = chats.last().filter(|_| more).map(|chat| {
+            let place = ListPlace {
+                at: chat.last_activity_at,
+                id: chat.id.clone(),
+            };
+            place.to_cursor()
         });
         let mut related = Vec::new();
         for chat in &chats {
@@ -120,8 +154,7 @@ impl Reader {
         }
         Ok(ChatsListReply {
             change: change_number(&snapshot)?,
-            chats,
-            related,
+            rows: chats.into_iter().map(Row::Chat).chain(related).collect(),
             next,
         })
     }
@@ -169,11 +202,11 @@ impl Reader {
                 .then_some(lowest),
             None => None,
         };
+        rows.extend(turns_of_rows(&snapshot, &rows)?);
         Ok(Some(ChatHistoryReply {
             change: change_number(&snapshot)?,
-            related: turns_of_rows(&snapshot, &rows)?,
             rows,
-            next,
+            before: next,
         }))
     }
 
@@ -213,7 +246,7 @@ impl Reader {
         let queue = read_rows(
             &snapshot,
             Table::QueuedPrompt,
-            "WHERE chat_id = ?1 AND removed_at IS NULL ORDER BY position",
+            "WHERE chat_id = ?1 ORDER BY position",
             [chat_id],
         )?
         .into_iter()
@@ -240,10 +273,19 @@ impl Reader {
         &mut self,
         table: Table,
         id: &str,
-    ) -> Result<Option<AgentRequest>, StoreError> {
+    ) -> Result<Option<OpenRequest>, StoreError> {
         let row = read_rows(&self.connection, table, "WHERE id = ?1", [id])?.pop();
         Ok(match row {
-            Some(Row::Approval(request) | Row::Question(request)) => Some(request),
+            Some(Row::Approval(row)) => Some(OpenRequest {
+                chat_id: row.chat_id,
+                answered_at: row.answered_at,
+                options: row.options,
+            }),
+            Some(Row::Question(row)) => Some(OpenRequest {
+                chat_id: row.chat_id,
+                answered_at: row.answered_at,
+                options: row.options,
+            }),
             _ => None,
         })
     }
@@ -307,7 +349,7 @@ fn union_of(tables: &[Table], query: impl Fn(&str) -> String) -> String {
 }
 
 /// The rows a chat's state is read from: its newest segment, its newest turn with that turn's segment,
-/// its open approvals and questions, and its prompts that wait to be sent.
+/// and its open approvals and questions.
 fn state_of_chat(connection: &Connection, chat_id: &str) -> Result<Vec<Row>, StoreError> {
     let turn = read_rows(
         connection,
@@ -336,12 +378,6 @@ fn state_of_chat(connection: &Connection, chat_id: &str) -> Result<Vec<Row>, Sto
             [chat_id],
         )?);
     }
-    rows.extend(read_rows(
-        connection,
-        Table::QueuedPrompt,
-        "WHERE chat_id = ?1 AND removed_at IS NULL ORDER BY position",
-        [chat_id],
-    )?);
     Ok(rows)
 }
 
@@ -408,7 +444,8 @@ mod tests {
             Row::Message(row) => &row.id,
             Row::ToolCall(row) => &row.id,
             Row::Subagent(row) => &row.id,
-            Row::Approval(row) | Row::Question(row) => &row.id,
+            Row::Approval(row) => &row.id,
+            Row::Question(row) => &row.id,
             Row::Usage(row) => &row.id,
             Row::QueuedPrompt(row) => &row.id,
         }
@@ -469,30 +506,16 @@ mod tests {
             ),
             approval("one-open", "one", "one-second", 3),
             queued_prompt("one-waiting", "one", 1),
-            queued_prompt("one-removed", "one", 2),
-            patch(
-                Table::QueuedPrompt,
-                "one-removed",
-                json!({ "removed_at": 9 }),
-            ),
         ]);
 
         let page = reader.chats(None, 10).unwrap();
 
-        let listed: Vec<&str> = page.chats.iter().map(|chat| chat.id.as_str()).collect();
-        assert_eq!(listed, ["two", "one"]);
         assert_eq!(
-            ids(&page.related),
-            [
-                "one-old",
-                "one-new",
-                "one-second",
-                "one-open",
-                "one-waiting"
-            ]
+            ids(&page.rows),
+            ["two", "one", "one-old", "one-new", "one-second", "one-open"]
         );
         assert_eq!(page.next, None);
-        assert_eq!(page.change, 15);
+        assert_eq!(page.change, 13);
     }
 
     #[test]
@@ -513,14 +536,12 @@ mod tests {
         ]);
 
         let newest = reader.history("one", None, 1).unwrap().unwrap();
-        assert_eq!(ids(&newest.rows), ["m2"]);
-        assert_eq!(ids(&newest.related), ["s", "t2", "child"]);
-        assert_eq!(newest.next, Some(2));
+        assert_eq!(ids(&newest.rows), ["m2", "s", "t2", "child"]);
+        assert_eq!(newest.before, Some(2));
 
-        let oldest = reader.history("one", newest.next, 1).unwrap().unwrap();
-        assert_eq!(ids(&oldest.rows), ["m1"]);
-        assert_eq!(ids(&oldest.related), ["s", "t1", "u1"]);
-        assert_eq!(oldest.next, None);
+        let oldest = reader.history("one", newest.before, 1).unwrap().unwrap();
+        assert_eq!(ids(&oldest.rows), ["m1", "s", "t1", "u1"]);
+        assert_eq!(oldest.before, None);
     }
 
     #[test]
@@ -528,7 +549,7 @@ mod tests {
         let (_parent, _database, mut reader) = store_with(&[chat("one", 1)]);
         assert_eq!(reader.history("none", None, 10).unwrap(), None);
         let page = reader.history("one", None, 10).unwrap().unwrap();
-        assert_eq!((page.rows.len(), page.next), (0, None));
+        assert_eq!((page.rows.len(), page.before), (0, None));
     }
 
     #[test]
@@ -544,8 +565,6 @@ mod tests {
             tool_call("c", "one", "t2", 6),
             queued_prompt("later", "one", 2),
             queued_prompt("first", "one", 1),
-            queued_prompt("removed", "one", 3),
-            patch(Table::QueuedPrompt, "removed", json!({ "removed_at": 9 })),
         ]);
 
         let resume = reader.resume_point("one").unwrap().unwrap();
@@ -557,7 +576,7 @@ mod tests {
             .map(|prompt| prompt.id.as_str())
             .collect();
         assert_eq!(queue, ["first", "later"]);
-        assert_eq!(resume.next_queue_position, 4);
+        assert_eq!(resume.next_queue_position, 3);
         assert_eq!(reader.resume_point("none").unwrap(), None);
     }
 
@@ -629,12 +648,14 @@ mod tests {
             let mut before = None;
             loop {
                 let page = reader.history("one", before, limit).unwrap().unwrap();
-                walked.extend(page.rows.iter().map(|row| (row.thread_position().unwrap(), id(row).to_string())));
-                before = page.next;
+                let in_thread: Vec<(i64, String)> = page.rows.iter().filter_map(|row| Some((row.thread_position()?, id(row).to_string()))).collect();
+                let count = in_thread.len();
+                walked.extend(in_thread);
+                before = page.before;
                 if before.is_none() {
                     break;
                 }
-                prop_assert!(page.rows.len() >= limit as usize);
+                prop_assert!(count >= limit as usize);
             }
 
             prop_assert!(walked.is_sorted_by(|earlier, later| earlier.0 >= later.0));
@@ -649,14 +670,17 @@ mod tests {
             let (_parent, _database, mut reader) = store_with(&chats);
 
             let mut walked = Vec::new();
-            let mut before = None;
+            let mut after = None;
             loop {
-                let page = reader.chats(before.as_ref(), limit).unwrap();
-                walked.extend(page.chats.into_iter().map(|chat| (chat.last_activity_at, chat.id)));
-                before = page.next;
-                if before.is_none() {
+                let page = reader.chats(after.as_ref(), limit).unwrap();
+                walked.extend(page.rows.into_iter().filter_map(|row| match row {
+                    Row::Chat(chat) => Some((chat.last_activity_at, chat.id)),
+                    _ => None,
+                }));
+                let Some(next) = page.next else {
                     break;
-                }
+                };
+                after = Some(ListPlace::from_cursor(&next).unwrap());
             }
 
             let mut expected: Vec<(i64, String)> = times.iter().enumerate().map(|(index, time)| (*time, format!("chat-{index:02}"))).collect();

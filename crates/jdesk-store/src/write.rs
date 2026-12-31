@@ -1,6 +1,6 @@
 //! Writes to the record tables.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 use jdesk_core::api::Gone;
 use jdesk_core::record::{Patch, Row, Table};
@@ -19,7 +19,7 @@ pub const LARGEST_WRITE: usize = 200;
 #[derive(Debug, Clone, PartialEq)]
 pub struct Written {
     pub change: i64,
-    /// Each row the write touched, as it is now.
+    /// Each row the write touched, as it is now. A queued prompt shows in its chat's row.
     pub rows: Vec<Row>,
     /// The chats whose generation the write changed.
     pub gone: Vec<Gone>,
@@ -29,16 +29,19 @@ impl Database {
     /// Applies the patches in order as one write, all or none. It raises the change number by one and stamps each row.
     /// A row can only point at a row that exists or that an earlier patch creates.
     pub fn write(&mut self, patches: &[Patch]) -> Result<Written, StoreError> {
-        self.write_and_take(patches, &[])
+        if patches.is_empty() {
+            return Err(StoreError::WriteSize(0));
+        }
+        self.write_and_drop(patches, &[])
     }
 
-    /// Writes, and deletes the queued prompts that the write turns into messages.
-    pub(crate) fn write_and_take(
+    /// Writes, and deletes prompts from the queue. The patches may be none.
+    pub(crate) fn write_and_drop(
         &mut self,
         patches: &[Patch],
-        taken_prompts: &[String],
+        prompts_to_drop: &[String],
     ) -> Result<Written, StoreError> {
-        if patches.is_empty() || patches.len() > LARGEST_WRITE {
+        if patches.len() > LARGEST_WRITE {
             return Err(StoreError::WriteSize(patches.len()));
         }
 
@@ -52,8 +55,15 @@ impl Database {
             }
             apply(&transaction, patch, change)?;
         }
-        for prompt_id in taken_prompts {
+        let chats_with_new_queue = chats_of_prompts(&transaction, patches, prompts_to_drop)?;
+        for prompt_id in prompts_to_drop {
             transaction.execute("DELETE FROM queued_prompt WHERE id = ?1", [prompt_id])?;
+        }
+        for chat_id in &chats_with_new_queue {
+            transaction.execute(
+                "UPDATE chat SET change = ?2 WHERE id = ?1",
+                (chat_id, change),
+            )?;
         }
         transaction.execute(
             "INSERT INTO meta (key, value) VALUES ('change', ?1) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
@@ -67,14 +77,14 @@ impl Database {
             let patched_again = patches[index + 1..]
                 .iter()
                 .any(|later| later.table == patch.table && later.id == patch.id);
-            if !patched_again {
-                rows.extend(read_rows(
-                    &transaction,
-                    patch.table,
-                    "WHERE id = ?1",
-                    [&patch.id],
-                )?);
+            let is_read_below =
+                patch.table == Table::Chat && chats_with_new_queue.contains(&patch.id);
+            if !patched_again && !is_read_below {
+                rows.extend(read_row(&transaction, patch.table, &patch.id)?);
             }
+        }
+        for chat_id in &chats_with_new_queue {
+            rows.extend(read_row(&transaction, Table::Chat, chat_id)?);
         }
         for row in &rows {
             check_content(&transaction, row)?;
@@ -90,8 +100,37 @@ impl Database {
             }
         }
         transaction.commit()?;
+        rows.retain(|row| !matches!(row, Row::QueuedPrompt(_)));
         Ok(Written { change, rows, gone })
     }
+}
+
+fn read_row(connection: &Connection, table: Table, id: &str) -> Result<Vec<Row>, StoreError> {
+    read_rows(connection, table, "WHERE id = ?1", [id])
+}
+
+/// The chats whose queue a write changes. Call it before the prompts are deleted.
+fn chats_of_prompts(
+    connection: &Connection,
+    patches: &[Patch],
+    prompts_to_drop: &[String],
+) -> Result<BTreeSet<String>, StoreError> {
+    let patched = patches
+        .iter()
+        .filter(|patch| patch.table == Table::QueuedPrompt)
+        .map(|patch| &patch.id);
+    let mut chats = BTreeSet::new();
+    for prompt_id in patched.chain(prompts_to_drop) {
+        let chat_id: Option<String> = connection
+            .query_row(
+                "SELECT chat_id FROM queued_prompt WHERE id = ?1",
+                [prompt_id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        chats.extend(chat_id);
+    }
+    Ok(chats)
 }
 
 /// Fails when the row names a content file that the store does not have.
@@ -208,7 +247,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::testing::{chat, folder, message, patch, segment, turn};
+    use crate::testing::{chat, folder, message, patch, queued_prompt, segment, turn};
     use crate::{DataFolder, Reader};
 
     fn open(folder: &DataFolder) -> (Database, Reader) {
@@ -307,7 +346,7 @@ mod tests {
         }
 
         assert_eq!(reader.change().unwrap(), 0);
-        assert!(reader.chats(None, 10).unwrap().chats.is_empty());
+        assert!(reader.chats(None, 10).unwrap().rows.is_empty());
     }
 
     #[test]
@@ -343,6 +382,30 @@ mod tests {
                 change: 3
             }]
         );
+    }
+
+    #[test]
+    fn a_change_to_the_queue_sends_the_chat_with_its_queue_and_nothing_else() {
+        let parent = tempfile::tempdir().unwrap();
+        let (mut database, _) = open(&folder(&parent));
+        database.write(&[chat("one", 1), chat("two", 1)]).unwrap();
+        let queue = |written: &Written| match written.rows.as_slice() {
+            [Row::Chat(chat)] => {
+                assert_eq!((chat.id.as_str(), chat.change), ("one", written.change));
+                let ids = chat.queue.iter().map(|prompt| prompt.id.clone());
+                ids.collect::<Vec<String>>()
+            }
+            other => panic!("not the chat alone: {other:?}"),
+        };
+
+        // The order is that of the positions.
+        let added = [queued_prompt("b", "one", 2), queued_prompt("a", "one", 1)];
+        assert_eq!(queue(&database.write(&added).unwrap()), ["a", "b"]);
+        let dropped = database.write_and_drop(&[], &["a".to_string()]).unwrap();
+        assert_eq!(queue(&dropped), ["b"]);
+        let title = [patch(Table::Chat, "one", json!({ "title": "Lists" }))];
+        let both = database.write_and_drop(&title, &["b".to_string()]).unwrap();
+        assert_eq!(queue(&both), Vec::<String>::new());
     }
 
     #[test]
