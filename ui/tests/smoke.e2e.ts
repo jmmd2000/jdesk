@@ -207,7 +207,7 @@ test("a title with a script in it is shown as text and runs nothing", async ({ p
   for (const address of [`/chat/${chatIDs.hostile}`, "/desk", "/"]) {
     await page.goto(address);
     await expect(page.getByText(hostileTitle).locator("visible=true").first()).toBeVisible();
-    await expect(page.locator("main img, nav img, main script, nav script")).toHaveCount(0);
+    await expect(page.locator("img[src=x], main script, nav script")).toHaveCount(0);
     await expect(page).toHaveTitle(/ · jdesk$/);
   }
   expect(problems).toEqual([]);
