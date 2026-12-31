@@ -51,7 +51,7 @@ The cookie alone does not open the API. A web server that was sent the cookie ca
 
 `POST /content` needs it too, in the header `X-Page-Secret`. `GET /content/<hash>` needs the cookie alone, because an `<img>` can't send a header. The hash is of the file's bytes, so a server that has the cookie can't guess one.
 
-A browser that has the cookie and has lost the secret, such as after its site data was cleared, signs in again with `jdesk open`. The new session replaces the cookie.
+A browser that has the cookie and has lost the secret, such as after its site data was cleared, signs in again with `jdesk open`. The new session replaces the cookie, and the helper forgets the session of the old one.
 
 ## Header checks
 
