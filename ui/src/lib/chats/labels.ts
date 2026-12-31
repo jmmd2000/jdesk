@@ -6,6 +6,13 @@ export const agentNames: Record<Agent, string> = {
   antigravity: "Antigravity",
 };
 
+/** The company that a text for each agent goes to. */
+export const vendorNames: Record<Agent, string> = {
+  claude: "Anthropic",
+  codex: "OpenAI",
+  antigravity: "Google",
+};
+
 export function chatTitle(chat: ChatRow): string {
   return chat.title_by_user || chat.title || "New chat";
 }

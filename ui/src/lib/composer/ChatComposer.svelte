@@ -1,13 +1,14 @@
 <script lang="ts">
   import { agentNames } from "$lib/chats/labels";
-  import { modelName, withSession, type PickedModel } from "$lib/chats/models";
+  import { withSession, type PickedModel } from "$lib/chats/models";
   import { waitingMessages } from "$lib/chats/queue";
   import Button from "$lib/components/Button.svelte";
   import Icon from "$lib/components/Icon.svelte";
-  import Notice from "$lib/components/Notice.svelte";
   import { describeProblem } from "$lib/data/problems";
   import { helper } from "$lib/helper.svelte";
-  import type { Agent, ChatRow } from "$lib/messages/rows";
+  import { Handover } from "$lib/handover/handover.svelte";
+  import HandoverCard from "$lib/handover/HandoverCard.svelte";
+  import type { ChatRow } from "$lib/messages/rows";
   import { FolderTrust } from "$lib/trust/folderTrust.svelte";
   import TrustQuestion from "$lib/trust/TrustQuestion.svelte";
   import { agentList } from "./agentList.svelte";
@@ -21,14 +22,16 @@
 
   const trust = new FolderTrust();
   let problem = $state<string | null>(null);
-  /** A model of another agent that was picked. */
-  let handover = $state.raw<{ agent: Agent; model: string | null } | null>(null);
+  // A message box belongs to one chat for as long as it exists.
+  // svelte-ignore state_referenced_locally
+  const handover = new Handover(chat.id);
 
   const rows = $derived(helper.rows.chatRows(chat.id));
   const waiting = $derived(waitingMessages(chat, rows));
   const session = $derived(rows.segments.at(-1));
-  const options = $derived(session?.options);
-  const agents = $derived(chat.agent ? withSession(agentList.agents, chat.agent, options) : agentList.agents);
+  const agents = $derived(chat.agent ? withSession(agentList.agents, chat.agent, session?.options) : agentList.agents);
+  /** Until its session is open, an agent offers what it did in its last one. */
+  const options = $derived(agents.find(choice => choice.agent === chat.agent)?.options);
   const isStopping = $derived(chat.state === "stopping");
   // Only the state when the chat opens matters.
   // svelte-ignore state_referenced_locally
@@ -43,9 +46,14 @@
   }
 
   function pickModel({ agent, model }: PickedModel): void {
-    handover = agent === chat.agent ? null : { agent, model };
-    if (handover || model === null) return;
-    void run(helper.actions.setOption(chat.id, "model", model));
+    problem = null;
+    handover.close();
+    if (agent !== chat.agent) {
+      if (chat.state === "idle") void handover.open({ agent, model });
+      else problem = "A turn is still running. Hand over when it ends.";
+      return;
+    }
+    if (model !== null) void run(helper.actions.setOption(chat.id, "model", model));
   }
 
   /** Sending can wake a sleeping chat, and its folder is checked again at each start. */
@@ -79,14 +87,7 @@
 <div class="composer">
   <div class="column">
     <TrustQuestion {trust} />
-    {#if handover && chat.agent}
-      <div class="handover">
-        <Notice title="Handover to {agentNames[handover.agent]}">
-          {modelName(agents, handover)} runs in {agentNames[handover.agent]}, so the chat would continue there. For now it stays in {agentNames[chat.agent]}.
-          {#snippet footer()}<Button onclick={() => (handover = null)}>Close</Button>{/snippet}
-        </Notice>
-      </div>
-    {/if}
+    <HandoverCard {handover} {agents} />
     {#if waiting}
       <Queue {waiting} release={() => run(release())} remove={promptID => run(helper.actions.removePrompt(chat.id, promptID))} />
     {/if}
@@ -125,9 +126,5 @@
 
   .column {
     max-width: 800px;
-  }
-
-  .handover {
-    margin-bottom: 8px;
   }
 </style>

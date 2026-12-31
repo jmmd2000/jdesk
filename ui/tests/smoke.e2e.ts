@@ -182,19 +182,62 @@ test("a title with a script in it is shown as text and runs nothing", async ({ p
 /** The smallest PNG: one pixel. */
 const pixel = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
 
-test("a model is picked, and one that another agent runs leaves the chat where it is", async ({ page }) => {
+test("a model of the chat's own agent and an effort are picked", async ({ page }) => {
   await page.goto(`/chat/${chatIDs.guide}`);
   await page.getByRole("button", { name: "Model: Opus 5.6, Claude Code" }).click();
   await expectNoSidewaysScroll(page);
   await page.getByRole("menuitemradio", { name: "Haiku 5.5" }).click();
-  await page.getByRole("button", { name: "Model: Haiku 5.5, Claude Code" }).click();
-  await page.getByRole("menuitemradio", { name: "Gemini 3 Pro" }).click();
-  await expect(page.getByRole("region", { name: "Handover to Antigravity" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Model: Haiku 5.5, Claude Code" })).toBeVisible();
 
   await page.getByRole("button", { name: /^Effort/ }).click();
   await page.getByRole("menuitemradio", { name: "Low" }).click();
   await expect(page.getByRole("button", { name: "Effort: Low" })).toBeVisible();
+  expect(problems).toEqual([]);
+});
+
+test("a chat gets a note, and is handed over once the text that goes out was shown", async ({ page }) => {
+  await page.goto(`/chat/${chatIDs.handedOver}`);
+  await page.getByRole("button", { name: "Panels" }).click();
+  const note = page.getByRole("region", { name: "Note" });
+  await expect(note.getByText("No note yet")).toBeVisible();
+  await note.getByRole("button", { name: "Write" }).click();
+  await expect(note.getByText("Writing")).toBeVisible();
+  await expect(note.getByRole("term")).toHaveText(["Done", "Decided", "Left"]);
+  await expect(note.getByText("Writing")).toBeHidden();
+  await page.getByRole("button", { name: "Close" }).click();
+  await expect(page.locator(".prompt")).toHaveCount(2);
+
+  const pick = async () => {
+    await page.getByRole("button", { name: /^Model/ }).click();
+    await page.getByRole("menuitemradio", { name: "Gemini 3 Pro" }).click();
+  };
+  const card = page.getByRole("region", { name: "Hand over to Antigravity" });
+  await pick();
+  await expect(card).toContainText("A page that shows the log.");
+  await expect(card).toContainText("1 secret hidden");
+  await expect(card).not.toContainText("sk-example");
+  await expectNoSidewaysScroll(page);
+  await card.getByRole("button", { name: "Cancel" }).click();
+  await expect(card).toBeHidden();
+  await expect(page.getByRole("button", { name: /^Model: .*, Claude Code$/ })).toBeVisible();
+
+  // The text is out of date once another message is in, so the first yes shows the new one.
+  await pick();
+  await expect(card).toContainText("Write the log every hour.");
+  await page.getByLabel("Message").fill("Trim the wick.");
+  await page.getByRole("button", { name: "Send" }).click();
+  await expect(page.getByText("Done. The lamp is trimmed").last()).toBeVisible();
+  await expect(page.getByRole("button", { name: "Stop" })).toBeHidden();
+  await card.getByRole("button", { name: "Hand over" }).click();
+  await expect(card).toContainText("Trim the wick.");
+  await card.getByRole("button", { name: "Hand over" }).click();
+  await expect(page.getByText("Continued in Antigravity")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Model: Gemini 3 Pro, Antigravity" })).toBeVisible();
+
+  await page.getByLabel("Message").fill("Carry on.");
+  await page.getByRole("button", { name: "Send" }).click();
+  await page.getByRole("button", { name: "Handover" }).click();
+  await expect(page.locator(".handover")).toContainText("Trim the wick.");
   expect(problems).toEqual([]);
 });
 
