@@ -33,6 +33,8 @@ A fourth crate, `fake-agent`, is a program for the tests. It speaks ACP and does
 
 [Agents](agents.md) says how each agent is started and what it does in its own way.
 
+`desktop/` holds the Windows window, a crate outside the workspace. It uses none of the others. See [The window](window.md).
+
 A folder beside the crates, `adapters/`, is a pnpm package that pins the adapters for Claude and Codex. It holds no code.
 
 ## What the helper does at start

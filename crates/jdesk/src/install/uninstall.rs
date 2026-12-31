@@ -53,6 +53,9 @@ pub fn uninstall() -> Result<(), HelperError> {
         "Left alone: the data in {}, and the backup folder if you set one",
         places.data.display()
     );
+    println!(
+        "If you installed the jdesk window, remove it in Windows, under Settings, Apps, Installed apps"
+    );
     Ok(())
 }
 

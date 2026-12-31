@@ -57,6 +57,8 @@ make install BACKUP='X:\jdesk backup'
 
 The install refuses while a chat is working, because it restarts the helper and that ends every agent. `jdesk status` shows which chats work.
 
+To install the [window](#the-window) too, add `WINDOW=yes`. Its installer starts at the end.
+
 The WSL setting takes effect when WSL next starts: after `wsl --shutdown` in PowerShell, or after a restart of Windows.
 
 ### Changes to the PC
@@ -75,9 +77,29 @@ The WSL setting takes effect when WSL next starts: after `wsl --shutdown` in Pow
 | The backup folder, which only the owner's Windows account can open                                                                          | Leaves it, with the backups                                                             |
 | The installer's record and scripts in `~/.local/lib/jdesk`                                                                                  | Deletes them last                                                                       |
 
-The data in `~/.local/share/jdesk` stays after an uninstall.
+The data in `~/.local/share/jdesk` stays after an uninstall. The window has an uninstaller of its own, in Windows.
 
 An install or uninstall that stops half way can be run again.
+
+### The window
+
+The [window](window.md) is a Windows program with an installer. To build it you need these in Windows:
+
+- Rust 1.94 or newer, with the C++ tools of Visual Studio and the Windows SDK.
+- Tauri's command line: `cargo install tauri-cli --version 2.13.0 --locked`.
+
+```bash
+make install WINDOW=yes
+```
+
+This builds the installer after the helper is in place, and starts it. `pnpm build:window` only builds it and prints where it is. The build copies `desktop/` to `%LOCALAPPDATA%\jdesk-window-build` and works there. On its first run, Tauri downloads the installer maker NSIS to `%LOCALAPPDATA%\tauri`.
+
+- The installer is for the current Windows user, and needs no administrator.
+- It is not signed. Windows SmartScreen can warn that the publisher is unknown. "More info" then "Run anyway" starts it.
+- It puts the program in `%LOCALAPPDATA%\jdesk` and an entry in the Start menu, and adds the program to the user's list of installed apps. When Windows has no WebView2, it downloads it.
+- A newer installer replaces the program.
+
+To remove the window, open Settings in Windows, then Apps, then Installed apps, and uninstall jdesk. Its uninstaller asks whether to delete the window's data too, which is its sign-in, size and place. `make uninstall` leaves the window alone and says this.
 
 ### Going back
 
@@ -236,10 +258,12 @@ Run these from the repo root. `make <name>` runs the same command. `make install
 | ----------------------- | -------------------------------------------------------------------------------- |
 | `pnpm build`            | `cargo build --release` for the workspace, then the interface's build            |
 | `pnpm build:adapters`   | Copies the pinned adapters into `build/adapters`, for the installer              |
+| `pnpm build:window`     | Builds the installer of the window, with the Rust of Windows                     |
 | `pnpm dev`              | Vite's development server for the interface, on port 48601                       |
 | `pnpm fake-helper`      | The fake helper, on port 48610                                                   |
 | `pnpm test-helper`      | A real helper with the fake agent, in a temporary folder                         |
 | `pnpm lint`             | Clippy with warnings as errors, then ESLint                                      |
+| `pnpm lint:window`      | Clippy on the window's crate, with the Rust of Windows                           |
 | `pnpm format`           | rustfmt, then Prettier, then ESLint's fixes                                      |
 | `pnpm format:check`     | The same three, changing nothing                                                 |
 | `pnpm types`            | Writes the interface's API types from the Rust types                             |
@@ -247,7 +271,8 @@ Run these from the repo root. `make <name>` runs the same command. `make install
 | `pnpm test:unit`        | The tests beside the code                                                        |
 | `pnpm test:integration` | The tests that run the helper as a process                                       |
 | `pnpm test:e2e`         | Playwright's tests of the built interface, with the fake helper and the real one |
-| `pnpm test`             | Every tier                                                                       |
+| `pnpm test`             | Every tier but the window's                                                      |
+| `pnpm test:window`      | The unit tests of the window's crate, with the Rust of Windows                   |
 | `pnpm test:claude`      | The tests against the real Claude. They use its plan                             |
 | `pnpm deadcode`         | knip, which lists unused files, exports and packages                             |
 
@@ -278,7 +303,7 @@ With no list set, the check prints a line and lets the commit through.
 
 ## Tests
 
-Three tiers run with `pnpm test`, and a fourth only by hand. `.github/workflows/ci.yml` runs the three on GitHub, with the format, lint, type and audit checks, for each push to `main` and each pull request.
+Three tiers run with `pnpm test`, and a fourth only by hand. `.github/workflows/ci.yml` runs the three on GitHub, with the format, lint, type and audit checks, for each push to `main` and each pull request. A second job on Windows lints, tests and builds the window.
 
 - **Unit tests** sit beside the code, in Rust and in the interface, and run in the commit hook. One of them starts a systemd scope of its own. The backup keep rule and the three paged reads also have property tests, which check them against made-up dates and rows.
 - **Integration tests** are in `crates/jdesk/tests`. Each starts `jdesk serve` as a process on a data folder in a temporary place and on any free port, then stops it. The API tests write their rows through `helper.sock`, which only a test instance allows. They stay out of the commit hook.
@@ -286,6 +311,7 @@ Three tiers run with `pnpm test`, and a fourth only by hand. `.github/workflows/
   - `fake-helper` serves the interface from the fake helper on port 48620. It opens every kind of chat at 390 pixels, and tests approvals, the sandbox of HTML artefacts and the sign-in. It fails on a page error, a break of the content policy or sideways scroll.
   - `real-helper` is `ui/tests/realHelper`. Each test starts `jdesk serve` as a test instance with the fake agent, on free ports and a temporary data folder. It signs in with `jdesk open`, and fails if a scope or a process is left at its end. Run it alone with `pnpm --filter jdesk-ui exec playwright test --project real-helper`.
 
+- **The window's tests** sit beside its code. They run with `pnpm test:window`, or on Windows with `cargo test --lib` in `desktop/`. They open no window and need no WSL. No hook runs them.
 - **Tests against the real Claude** are in `crates/jdesk/tests/real_claude.rs`. See below.
 
 `agents.rs`, `chats.rs` and `waking.rs` run chats against `crates/fake-agent`. The test sets `JDESK_FAKE_AGENT`, and each chat's folder holds a `fake-agent.json` that says what the agent does for each prompt. Each such test starts real systemd scopes, named `jdesk-test-<hash>-...`, and fails if a scope or a process is left at its end. They need a systemd user instance, which WSL has when systemd is on.

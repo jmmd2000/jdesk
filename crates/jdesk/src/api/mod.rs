@@ -122,14 +122,16 @@ struct StartQuery {
 async fn start(
     State(api): State<Arc<Api>>,
     Query(query): Query<StartQuery>,
+    headers: HeaderMap,
 ) -> Result<Response, ServerError> {
     let not_kept: [(HeaderName, &str); 2] = [
         (header::CACHE_CONTROL, "no-store"),
         (header::REFERRER_POLICY, "no-referrer"),
     ];
+    let replaced = sign_in::cookie_values(&headers, api.port);
     let session = api
         .sign_in
-        .use_start_token(&query.token, clock::now_milliseconds())
+        .use_start_token(&query.token, &replaced, clock::now_milliseconds())
         .map_err(|error| ServerError::log(&api, &error))?;
     let Some(session) = session else {
         let text =

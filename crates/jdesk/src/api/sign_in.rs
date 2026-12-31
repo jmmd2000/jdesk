@@ -90,9 +90,11 @@ impl SignIn {
     }
 
     /// Swaps a start token for a new session. `None` when the start token is unknown, used or too old.
+    /// `replaced` holds the cookies the browser had until now. Their sessions end, because the new cookie takes their place.
     pub fn use_start_token(
         &self,
         token: &str,
+        replaced: &[&str],
         now: i64,
     ) -> Result<Option<NewSession>, HelperError> {
         let mut tokens = self.tokens();
@@ -108,8 +110,10 @@ impl SignIn {
             cookie: random::token()?,
             page_secret: random::token()?,
         };
+        let replaced: Vec<String> = replaced.iter().map(|cookie| hash(cookie)).collect();
         let mut sessions = tokens.sessions.clone();
-        sessions.retain(|session| session.expires_at > now);
+        sessions
+            .retain(|session| session.expires_at > now && !replaced.contains(&session.cookie_hash));
         sessions.push(Session {
             cookie_hash: hash(&session.cookie),
             page_secret_hash: hash(&session.page_secret),
@@ -204,7 +208,7 @@ mod tests {
         let sign_in = open(directory.path());
         let sign_in_once = || {
             let start = sign_in.new_start_token(NOW).unwrap();
-            sign_in.use_start_token(&start, NOW).unwrap().unwrap()
+            sign_in.use_start_token(&start, &[], NOW).unwrap().unwrap()
         };
         let (one, other) = (sign_in_once(), sign_in_once());
 
@@ -222,16 +226,41 @@ mod tests {
     }
 
     #[test]
+    fn a_new_sign_in_ends_only_the_session_it_replaces() {
+        let directory = tempfile::tempdir().unwrap();
+        let sign_in = open(directory.path());
+        let sign_in_with = |cookies: &[&str]| {
+            let start = sign_in.new_start_token(NOW).unwrap();
+            let session = sign_in.use_start_token(&start, cookies, NOW).unwrap();
+            session.unwrap()
+        };
+        let (first, other) = (sign_in_with(&[]), sign_in_with(&[]));
+
+        assert_eq!(
+            sign_in
+                .use_start_token("made up", &[&first.cookie], NOW)
+                .unwrap(),
+            None
+        );
+        assert!(knows(&sign_in, &first, NOW));
+
+        let second = sign_in_with(&["from another page", &first.cookie]);
+        assert!(!knows(&sign_in, &first, NOW));
+        assert!(knows(&sign_in, &second, NOW));
+        assert!(knows(&sign_in, &other, NOW));
+    }
+
+    #[test]
     fn a_start_token_works_once() {
         let directory = tempfile::tempdir().unwrap();
         let sign_in = open(directory.path());
         let start = sign_in.new_start_token(NOW).unwrap();
 
-        assert_eq!(sign_in.use_start_token("made up", NOW).unwrap(), None);
-        let session = sign_in.use_start_token(&start, NOW).unwrap().unwrap();
+        assert_eq!(sign_in.use_start_token("made up", &[], NOW).unwrap(), None);
+        let session = sign_in.use_start_token(&start, &[], NOW).unwrap().unwrap();
         assert!(knows(&sign_in, &session, NOW));
         assert_eq!(sign_in.sessions_of(&[&start], NOW), []);
-        assert_eq!(sign_in.use_start_token(&start, NOW).unwrap(), None);
+        assert_eq!(sign_in.use_start_token(&start, &[], NOW).unwrap(), None);
     }
 
     #[test]
@@ -241,10 +270,10 @@ mod tests {
 
         let late = sign_in.new_start_token(NOW).unwrap();
         let after = NOW + START_TOKEN_LASTS_MILLISECONDS;
-        assert_eq!(sign_in.use_start_token(&late, after).unwrap(), None);
+        assert_eq!(sign_in.use_start_token(&late, &[], after).unwrap(), None);
 
         let start = sign_in.new_start_token(NOW).unwrap();
-        let session = sign_in.use_start_token(&start, NOW).unwrap().unwrap();
+        let session = sign_in.use_start_token(&start, &[], NOW).unwrap().unwrap();
         let last_moment = NOW + SIGN_IN_LASTS_SECONDS * 1000 - 1;
         assert!(knows(&sign_in, &session, last_moment));
         assert!(!knows(&sign_in, &session, last_moment + 1));
@@ -257,7 +286,10 @@ mod tests {
         let first_run = open(directory.path());
         let sign_in_once = || {
             let start = first_run.new_start_token(NOW).unwrap();
-            first_run.use_start_token(&start, NOW).unwrap().unwrap()
+            first_run
+                .use_start_token(&start, &[], NOW)
+                .unwrap()
+                .unwrap()
         };
         let sessions = [sign_in_once(), sign_in_once()];
 
@@ -284,7 +316,7 @@ mod tests {
             assert!(log.contains("sign in again"), "the log: {log}");
 
             let start = sign_in.new_start_token(NOW).unwrap();
-            let session = sign_in.use_start_token(&start, NOW).unwrap().unwrap();
+            let session = sign_in.use_start_token(&start, &[], NOW).unwrap().unwrap();
             assert!(knows(&open(directory.path()), &session, NOW));
             fs::remove_file(directory.path().join("helper.log")).unwrap();
         }
