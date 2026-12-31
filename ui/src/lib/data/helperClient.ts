@@ -18,7 +18,7 @@ const heartbeatLimit = 15_000;
 const retryDelay = 2_000;
 
 /**
- * - `outdated`: the helper speaks another version of the API, so the page has to be loaded again.
+ * - `outdated`: the helper speaks another version of the API. The page is older, and has to be loaded again, or the helper is older, and has to be restarted.
  * - `signedOut`: the helper doesn't know this browser, so the user has to sign in again.
  */
 export type ConnectionStatus = "connecting" | "ready" | "unreachable" | "outdated" | "signedOut";

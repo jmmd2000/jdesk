@@ -10,7 +10,7 @@
 <div>
   {#if status === "outdated"}
     <Notice title="jdesk was updated">
-      This page is from the version before.
+      The page and the helper are not the same version. Reload the page. If this message stays, restart the helper.
       {#snippet footer()}<Button onclick={() => location.reload()}>Reload</Button>{/snippet}
     </Notice>
   {:else if status === "signedOut"}
