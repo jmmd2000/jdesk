@@ -164,6 +164,20 @@ JDESK_INSTANCE=daily jdesk rebuild <chat>
 - A chat is refused when lines of its trace are gone, or when a part of it came from outside.
 - A turn that a crash of the helper cut short may get another end time, because the trace does not have it.
 
+## Updating an adapter
+
+```bash
+scripts/update-adapter claude 1.2.3
+```
+
+This pins the Claude adapter at that version in the repo, installs it and runs [the tests against the real Claude](#the-real-claude) with it, which use the plan.
+
+- When a test fails, the old version is put back.
+- When all pass, commit `adapters/package.json` and `pnpm-lock.yaml`. `make install` then gives the new version to the daily copy, and keeps the one before it.
+- `scripts/update-adapter back` puts back the version from before the last update.
+- pnpm takes no version that is less than a day old.
+- The Codex adapter can't be updated this way yet, because no test runs the real Codex.
+
 ## Commands
 
 Run these from the repo root. `make <name>` runs the same command. `make install` and `make uninstall` have no `pnpm` form.
@@ -220,6 +234,8 @@ Two tiers run with `pnpm test`, and a third only by hand.
 `agents.rs`, `chats.rs` and `waking.rs` run chats against `crates/fake-agent`. The test sets `JDESK_FAKE_AGENT`, and each chat's folder holds a `fake-agent.json` that says what the agent does for each prompt. Each such test starts real systemd scopes, named `jdesk-test-<hash>-...`, and fails if a scope or a process is left at its end. They need a systemd user instance, which WSL has when systemd is on.
 
 The installer's tests run it in a scratch home folder. Their `PATH` holds only fake versions of `systemctl`, `loginctl`, `wslpath` and `powershell.exe`, which record how they were called. They run the daily instance, so their data folder is named `jdesk` inside a temporary folder. The scripts for Windows have no tests.
+
+`update_adapter.rs` runs `scripts/update-adapter` in a made-up repo, with packages from a small server of its own. It needs `pnpm` on the `PATH`.
 
 Every other test uses a temporary folder whose name ends in `_test`. No test can open the daily or the development data, because the helper refuses a folder that does not fit its instance.
 

@@ -175,7 +175,7 @@ A subagent's calls arrive in the chat's session. Their IDs have the form `<subag
 
 ## Adapters
 
-Claude and Codex speak ACP through adapters, which are npm packages. `adapters/package.json` pins both at exact versions, and `pnpm install` fetches them with the repo's other packages. pnpm takes no version that is less than a day old.
+Claude and Codex speak ACP through adapters, which are npm packages. `adapters/package.json` pins both at exact versions, and `pnpm install` fetches them with the repo's other packages. pnpm takes no version that is less than a day old. [Operations](operations.md#updating-an-adapter) has the command that moves the Claude one to another version.
 
 | Package                                 | Version | Engine it carries        |
 | --------------------------------------- | ------- | ------------------------ |

@@ -1,0 +1,61 @@
+#!/bin/sh
+# Moves the Claude adapter to another version and runs the tests against the real Claude with it.
+# A version that fails a test is put back at once. After one that passes, the old one can still be put back.
+#
+#   scripts/update-adapter claude 1.2.3
+#   scripts/update-adapter back
+set -e
+cd "$(dirname "$0")/.."
+
+before=build/adapter-before-update
+files="adapters/package.json pnpm-lock.yaml"
+
+put_back() {
+  for file in $files; do
+    cp "$before/$(basename "$file")" "$file"
+  done
+  pnpm install --frozen-lockfile
+}
+
+case "$1" in
+  back)
+    if [ ! -d "$before" ]; then
+      echo "No update has been made here, so there is nothing to put back."
+      exit 1
+    fi
+    put_back
+    echo "Put the version from before the last update back."
+    exit 0
+    ;;
+  claude) package=@agentclientprotocol/claude-agent-acp ;;
+  codex)
+    echo "Nothing tests the Codex adapter against the real Codex yet, so it can't be updated this way."
+    exit 1
+    ;;
+  *)
+    echo "Usage: scripts/update-adapter claude <version>, or scripts/update-adapter back"
+    exit 2
+    ;;
+esac
+
+version=$2
+if ! echo "$version" | grep -q -E -x '[0-9]+\.[0-9]+\.[0-9]+'; then
+  echo "Give the whole version, such as 1.2.3."
+  exit 2
+fi
+
+rm -rf "$before"
+mkdir -p "$before"
+for file in $files; do
+  cp "$file" "$before/"
+done
+trap 'put_back; exit 1' INT TERM
+
+if pnpm --filter ./adapters add --save-exact "$package@$version" && pnpm test:claude; then
+  echo "$package is at $version, and its tests pass. Commit adapters/package.json and pnpm-lock.yaml."
+  echo "To go back: scripts/update-adapter back"
+else
+  put_back
+  echo "$package can't move to $version, so the old version is back."
+  exit 1
+fi
