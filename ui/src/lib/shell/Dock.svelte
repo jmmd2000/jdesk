@@ -1,5 +1,4 @@
 <script lang="ts">
-  import Hills from "$lib/components/Hills.svelte";
   import DockPanels from "./DockPanels.svelte";
   import { shownPanels, type DockSide } from "./layout";
   import { panelDrag } from "./panelDrag.svelte";
@@ -15,7 +14,6 @@
 <aside class={[side, { isTarget: panelDrag.lifted, isWide: panelLayout.wideDock === side }]} aria-label={names[side]} data-dock={side}>
   <DockPanels {side} />
   {#if isEmpty}<p>{names[side]}</p>{/if}
-  {#if side === "right" && panelLayout.wideDock !== side}<div class="hills"><Hills left="(100vw - var(--right-dock-width))" /></div>{/if}
 </aside>
 
 <style>
@@ -41,13 +39,6 @@
     & > :global(section:first-child) {
       border-top: 0;
     }
-  }
-
-  .hills {
-    flex: 1 1 0;
-    min-height: 0;
-    display: flex;
-    flex-direction: column;
   }
 
   .bottom {
@@ -92,10 +83,6 @@
       & > :global(section ~ section) {
         border-left: 1px solid var(--border);
       }
-    }
-
-    .hills {
-      display: none;
     }
   }
 

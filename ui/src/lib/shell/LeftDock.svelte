@@ -6,7 +6,6 @@
   import { waitingChats } from "$lib/chats/waiting";
   import Badge from "$lib/components/Badge.svelte";
   import Button from "$lib/components/Button.svelte";
-  import Hills from "$lib/components/Hills.svelte";
   import Icon from "$lib/components/Icon.svelte";
   import Logo from "$lib/components/Logo.svelte";
   import { helper } from "$lib/helper.svelte";
@@ -89,7 +88,6 @@
       <DockPanels side="left" />
     {/if}
   {/if}
-  {#if panelLayout.wideDock !== "left"}<div class="hills"><Hills /></div>{/if}
 </nav>
 
 <style>
@@ -269,17 +267,6 @@
       &[aria-current="page"] {
         background: none;
       }
-    }
-  }
-
-  .hills {
-    flex: 1 1 0;
-    min-height: 0;
-    display: flex;
-    flex-direction: column;
-
-    @media (width < 720px) {
-      display: none;
     }
   }
 </style>

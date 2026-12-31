@@ -139,20 +139,21 @@ export const approvalOptions: Record<Agent, ApprovalOption[]> = {
 
 export const commands: Record<Agent, SlashCommand[]> = {
   claude: [
-    { name: "compact", description: "Shorten the chat so far and keep a summary", input: { hint: "[what to keep]" } },
-    { name: "code-review", description: "Review the changes for mistakes", input: null },
-    { name: "init", description: "Write a file that describes the project", input: null },
-    { name: "log-tide", description: "Write today's tides to the log, with the height at each station and the time of the next high water", input: null },
-    { name: "review", description: "Review a pull request", input: { hint: "[number]" } },
+    { name: "compact", description: "Shorten the chat so far and keep a summary", source: "agent", input: { hint: "[what to keep]" } },
+    { name: "code-review", description: "Review the changes for mistakes", source: "agent", input: null },
+    { name: "init", description: "Write a file that describes the project", source: "agent", input: null },
+    { name: "log-tide", description: "Write today's tides to the log, with the height at each station and the time of the next high water", source: "user", input: null },
+    { name: "boats:fold", description: "Fold a paper boat from a sheet of any size", source: "plugin", input: null },
+    { name: "review", description: "Review a pull request", source: "agent", input: { hint: "[number]" } },
   ],
   codex: [
-    { name: "plan", description: "Turn plan mode on", input: null },
-    { name: "mcp", description: "Show the MCP servers, or connect them again", input: { hint: "[reconnect]" } },
-    { name: "skills", description: "List the skills", input: null },
+    { name: "plan", description: "Turn plan mode on", source: "agent", input: null },
+    { name: "mcp", description: "Show the MCP servers, or connect them again", source: "agent", input: { hint: "[reconnect]" } },
+    { name: "skills", description: "List the skills", source: "agent", input: null },
   ],
   antigravity: [
-    { name: "goal", description: "Run until a goal is reached", input: null },
-    { name: "compact", description: "Shorten the chat so far", input: null },
+    { name: "goal", description: "Run until a goal is reached", source: "agent", input: null },
+    { name: "compact", description: "Shorten the chat so far", source: "agent", input: null },
   ],
 };
 

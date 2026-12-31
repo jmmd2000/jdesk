@@ -123,6 +123,7 @@ fn main() {
     print_type::<OptionKind>(&config);
     print_type::<SessionOptions>(&config);
     print_type::<OptionChoice>(&config);
+    print_type::<CommandSource>(&config);
     print_type::<SlashCommand>(&config);
     print_type::<CommandInput>(&config);
     print_type::<Agent>(&config);

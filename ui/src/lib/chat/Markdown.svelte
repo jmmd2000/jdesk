@@ -11,7 +11,7 @@
 <style>
   div {
     line-height: 1.65;
-    max-width: 80ch;
+    max-width: 110ch;
     overflow-wrap: anywhere;
 
     @media (width < 720px) {
@@ -20,7 +20,7 @@
 
     & :global {
       & > * + * {
-        margin-top: 10px;
+        margin-top: 14px;
       }
 
       h1,
@@ -29,7 +29,7 @@
       h4,
       h5,
       h6 {
-        margin-top: 20px;
+        margin-top: 24px;
         font-size: 14px;
         font-weight: 600;
         line-height: 1.5;
@@ -79,7 +79,7 @@
       li + li,
       li > ul,
       li > ol {
-        margin-top: 4px;
+        margin-top: 6px;
       }
 
       li::marker {

@@ -1,14 +1,17 @@
 <script lang="ts">
   import { findTypedWord, replaceTypedWord, suggestCommands, suggestFiles } from "$lib/chats/suggestions";
-  import Icon from "$lib/components/Icon.svelte";
+  import AgentMark from "$lib/components/AgentMark.svelte";
+  import Icon, { type IconName } from "$lib/components/Icon.svelte";
   import { describeProblem } from "$lib/data/problems";
   import { helper } from "$lib/helper.svelte";
-  import type { SlashCommand } from "$lib/messages/rows";
+  import type { Agent, SlashCommand } from "$lib/messages/rows";
 
   interface Props {
     text: string;
     cursor: number;
     commands: SlashCommand[];
+    /** Whose commands they are. */
+    agent: Agent | null;
     /** The folder whose files are listed. */
     folder: string;
     listID: string;
@@ -18,7 +21,7 @@
   }
 
   /** The commands or the files that fit the word at the cursor. The keys stay in the message box, which passes them on to `handleKey`. */
-  let { text, cursor, commands, folder, listID, activeID = $bindable(), pick }: Props = $props();
+  let { text, cursor, commands, agent, folder, listID, activeID = $bindable(), pick }: Props = $props();
 
   let files = $state.raw<string[]>([]);
   let isCut = $state(false);
@@ -36,6 +39,12 @@
     if (word.type === "command") return suggestCommands(commands, word.query);
     return isFileList ? suggestFiles(files, word.query) : [];
   });
+  /** The sources with an icon of their own. A command of any other source has the agent's logo. */
+  const sourceIcons: Partial<Record<SlashCommand["source"], { icon: IconName; label: string }>> = {
+    user: { icon: "person", label: "Your skill" },
+    project: { icon: "folder", label: "This project's skill" },
+    plugin: { icon: "plug", label: "From a plugin" },
+  };
   const optionID = (index: number) => `${listID}-${index}`;
 
   $effect(() => {
@@ -96,7 +105,8 @@
         <!-- The focus stays in the message box, where the keys are read. -->
         <!-- svelte-ignore a11y_click_events_have_key_events -->
         <li id={optionID(index)} role="option" aria-selected={index === activeIndex} onmousedown={event => event.preventDefault()} onclick={() => pickAt(index)}>
-          {#if wordType === "file"}<Icon name="file" />{/if}<b>{suggestion.label}</b>{#if suggestion.note}<span>{suggestion.note}</span>{/if}
+          {#if suggestion.source === null}<Icon name="file" />{:else}{@const own = sourceIcons[suggestion.source]}{#if own}<span class="source" title={own.label}><Icon name={own.icon} /></span
+              >{:else if agent}<AgentMark {agent} />{/if}{/if}<b>{suggestion.label}</b>{#if suggestion.note}<span>{suggestion.note}</span>{/if}
         </li>
       {/each}
     </ul>
@@ -150,8 +160,16 @@
     }
   }
 
+  .source {
+    flex: none;
+    width: 14px;
+    display: grid;
+    place-items: center;
+    overflow: visible;
+  }
+
   b,
-  span {
+  span:not(.source) {
     overflow: hidden;
     text-overflow: ellipsis;
   }

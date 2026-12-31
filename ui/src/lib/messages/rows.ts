@@ -85,7 +85,8 @@ export type Option = z.infer<typeof option>;
 export const sessionOptions = z.object({ models: z.array(option), efforts: z.array(option), modes: z.array(option) });
 
 /** A slash command as ACP gives it. `input` has a hint for what can follow the name. */
-export const slashCommand = z.object({ name: z.string(), description: z.string(), input: z.object({ hint: z.string() }).nullish() });
+export const commandSource = z.enum(["user", "project", "plugin", "account", "skill", "agent"]);
+export const slashCommand = z.object({ name: z.string(), description: z.string(), source: commandSource.default("agent"), input: z.object({ hint: z.string() }).nullish() });
 export type SlashCommand = z.infer<typeof slashCommand>;
 
 /** `options` and `commands` are null until the agent's session is open. `read_short` is true when the agent gave a history without its first message. */

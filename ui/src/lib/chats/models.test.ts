@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import type { AgentChoice } from "$lib/messages/replies";
 import type { Agent } from "$lib/messages/rows";
-import { modelGroups, modelName, withSession } from "./models";
+import { favouriteKey, modelGroups, modelName, splitFavourites, withSession } from "./models";
 
 function agentChoice(agent: Agent, models: Record<string, string>, columns: Partial<AgentChoice> = {}): AgentChoice {
   const options = { models: Object.entries(models).map(([value, name]) => ({ value, name })), efforts: [], modes: [] };
@@ -28,6 +28,15 @@ describe("the groups of models", () => {
     const agents = [agentChoice("codex", {}), { ...antigravity, is_available: false }];
     expect(outline(agents, { agent: "codex", model: null }, false)).toEqual(["codex (): Default model*", "antigravity (Not installed): "]);
   });
+});
+
+test("a favourite leaves its own group, and only under the agent it was marked for", () => {
+  const groups = modelGroups([claude, antigravity], { agent: "claude", model: "opus" }, true);
+  const split = splitFavourites(groups, new Set([favouriteKey("antigravity", "shared"), favouriteKey("claude", "gone")]));
+  expect(split.favourites.map(({ agent, note, model }) => [agent, note, model.name])).toEqual([["antigravity", "Hands over", "Sonnet"]]);
+  expect(split.groups.map(group => group.models.map(model => model.name))).toEqual([["Opus", "Sonnet"], ["Gemini"]]);
+  const all = splitFavourites(groups, new Set(["opus", "shared"].map(model => favouriteKey("claude", model))));
+  expect(all.groups.map(group => group.agent)).toEqual(["antigravity"]);
 });
 
 test("a model is named by its own agent, and by its value when it is no longer offered", () => {

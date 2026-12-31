@@ -88,7 +88,7 @@
   <div class="where"><FolderPicker {folder} bind:isOpen={isFolderOpen} choose={pickFolder} /></div>
   {#if note && project}<NoteCard {note} projectName={project.name} remove={() => (removedNoteID = note.id)} />{/if}
   <TrustQuestion {trust} />
-  <Composer {draftKey} placeholder="What should {agentNames[agent]} do?" commands={choice?.commands ?? []} {folder} hasFocus send={start} bind:problem>
+  <Composer {draftKey} placeholder="What should {agentNames[agent]} do?" commands={choice?.commands ?? []} {agent} {folder} hasFocus send={start} bind:problem>
     {#snippet pickers()}
       <ModelPicker {agents} chosen={{ agent, model }} hasStarted={false} choose={pickModel} />
       <OptionPicker label="Effort" options={choice?.options.efforts ?? []} chosen={effort} suffix="effort" choose={value => (pickedEffort = value)} />
@@ -100,7 +100,7 @@
 <style>
   .start {
     width: 100%;
-    max-width: 688px;
+    max-width: clamp(688px, 48cqw, 928px);
     margin: auto;
     padding: 24px 24px 140px;
 

@@ -226,6 +226,7 @@ The message box has one picker each for the model, the effort and the mode. What
 - The model picker lists every model under the agent that runs it. The other agents' models come from `agents.list`, which holds what each agent offered in its last session.
 - Picking a model of the chat's own agent changes the model. Picking one that another agent runs starts a [handover](#handover).
 - In a new chat the picked model decides the agent. An agent that has not listed its models yet offers "Default model". The list is read again when the helper sends `agents_changed`.
+- A star, or F on the keyboard, makes a model a favourite. Favourites are the first group. The browser keeps them.
 - An agent that offers no effort levels or no modes gets no picker for them.
 
 ## Handover
@@ -289,6 +290,7 @@ An agent can start a whole chat in another agent. The chat it starts is a child:
 
 `findTypedWord` reads the word at the cursor. A `/` at the start of the message lists the agent's commands, and an `@` after a space lists the files in the chat's folder.
 
+- With only `/` typed, the commands are sorted by where they come from: the user's own skills, the project's, plain skills, plugins, those of the account, and what is built into the agent. Once more is typed the best match comes first. The user's own skills, the project's and a plugin's each have an icon, and any other command has the agent's logo. The helper reads the source from the marks an agent leaves. Claude marks a skill's source, Codex marks only that it is a skill, and Antigravity marks nothing.
 - The arrow keys move, Enter and Tab pick, and Escape closes the list until the next letter.
 - A picked command stays in the box, so more can be typed after it. It is sent as the text of a message, such as `/review 12`. Enter sends a command that is typed in full.
 - The files are read each time an `@` is typed and filtered in the interface. A picked file is written as `@src/queue.ts`, or `@"docs/night log.md"` when the path has a space.
@@ -513,7 +515,7 @@ Scripts are off until they are allowed for that artefact. The choice covers all 
 
 - Colours are custom properties in `tokens.css`, each with a light and a dark value in `light-dark()`. The theme follows the system.
 - Inter and Geist Mono come from Fontsource packages and are built into the app. Both have the SIL Open Font License, which allows bundling.
-- Icons are drawn in `Icon.svelte`. An agent is shown by the first letter of its name.
+- Icons are drawn in `Icon.svelte`. An agent is shown by the logo of its models: Claude, GPT or Gemini. The files are in `lib/assets/agents`, and the last two come from LobeHub Icons, under the MIT licence. The logos are trademarks of their owners.
 - The app's icons are drawn from `static/icon.svg` with `pnpm --filter jdesk-ui draw:icons`.
 - `hills.png` is the dithered picture behind empty space. `pnpm --filter jdesk-ui draw:hills` draws it again. It is used as a mask, so its colour comes from the theme.
 

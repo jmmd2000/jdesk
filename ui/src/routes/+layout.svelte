@@ -106,6 +106,7 @@
 
   main {
     min-height: 0;
+    container-type: inline-size;
     display: flex;
     flex-direction: column;
   }

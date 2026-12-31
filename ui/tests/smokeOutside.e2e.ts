@@ -78,10 +78,10 @@ test("a search snippet and a session's title with a script in them are shown as 
   const results = page.locator("[data-results]");
   await page.getByLabel("Find").fill("sheet too.");
   await expect(results.getByRole("region", { name: "Messages" }).getByRole("link")).toContainText(`<img src="x" onerror="document.title='run'">`);
-  await expect(page.locator("nav img, nav script")).toHaveCount(0);
+  await expect(page.locator("nav img:not([src*='/_app/immutable/']), nav script")).toHaveCount(0);
   await page.getByLabel("Find").fill("Kites");
   await expect(results.getByText(hostileSessionTitle)).toBeVisible();
-  await expect(page.locator("nav img, nav script")).toHaveCount(0);
+  await expect(page.locator("nav img:not([src*='/_app/immutable/']), nav script")).toHaveCount(0);
   await results.getByText(hostileSessionTitle).click();
   await expect(page.getByRole("heading", { name: hostileSessionTitle })).toBeVisible();
   await expect(page.locator("main img, main script")).toHaveCount(0);

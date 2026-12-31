@@ -137,6 +137,8 @@ fn choices_of(option: &Value) -> Vec<OptionChoice> {
 pub struct SlashCommand {
     pub name: String,
     pub description: String,
+    #[serde(default)]
+    pub source: CommandSource,
     /// Null for a command that takes no text after its name.
     pub input: Option<CommandInput>,
 }
@@ -146,16 +148,59 @@ pub struct CommandInput {
     pub hint: String,
 }
 
+/// Where a command comes from, as far as the agent tells.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum CommandSource {
+    /// A skill in the user's own folder.
+    User,
+    /// A skill of the project that the chat is in.
+    Project,
+    /// A skill that a plugin brings.
+    Plugin,
+    /// A skill that comes with the user's account.
+    Account,
+    /// A skill with no word on where it is from.
+    Skill,
+    /// Built into the agent, or not told apart from what is.
+    #[default]
+    Agent,
+}
+
+/// The source of a command, and its description without the mark that told it.
+/// Claude ends a skill's description with its source. Codex starts a skill's name with `$`. Both name a plugin's skills `plugin:skill`.
+fn command_source<'a>(name: &str, description: &'a str) -> (CommandSource, &'a str) {
+    let marks = [
+        (" (user)", CommandSource::User),
+        (" (project)", CommandSource::Project),
+        (" (claude.ai sync)", CommandSource::Account),
+    ];
+    for (mark, source) in marks {
+        if let Some(description) = description.strip_suffix(mark) {
+            return (source, description);
+        }
+    }
+    let source = if name.contains(':') {
+        CommandSource::Plugin
+    } else if name.starts_with('$') {
+        CommandSource::Skill
+    } else {
+        CommandSource::Agent
+    };
+    (source, description)
+}
+
 /// Reads an agent's `availableCommands`. A command with no name is left out.
 pub fn slash_commands(commands: &Value) -> Vec<SlashCommand> {
     let read = |command: &Value| {
         let hint = command["input"]["hint"].as_str();
+        let name = command["name"].as_str()?;
+        let description = command["description"].as_str().unwrap_or_default();
+        let (source, description) = command_source(name, description);
         Some(SlashCommand {
-            name: command["name"].as_str()?.to_string(),
-            description: command["description"]
-                .as_str()
-                .unwrap_or_default()
-                .to_string(),
+            name: name.to_string(),
+            description: description.to_string(),
+            source,
             input: hint.map(|hint| CommandInput {
                 hint: hint.to_string(),
             }),
@@ -228,5 +273,57 @@ mod tests {
         assert_eq!(names, ["plan", "review", "init"]);
         assert_eq!(commands[1].input.as_ref().unwrap().hint, "[number]");
         assert_eq!((&commands[0].input, &commands[2].input), (&None, &None));
+    }
+
+    #[test]
+    fn a_command_tells_where_it_is_from() {
+        let read = |name: &str, description: &str| {
+            let command = json!([{ "name": name, "description": description }]);
+            let command = slash_commands(&command).remove(0);
+            (command.source, command.description)
+        };
+        let expected = [
+            (
+                "tides",
+                "Log tides (user)",
+                CommandSource::User,
+                "Log tides",
+            ),
+            (
+                "deploy",
+                "Ship it (project)",
+                CommandSource::Project,
+                "Ship it",
+            ),
+            (
+                "maps",
+                "Draw (claude.ai sync)",
+                CommandSource::Account,
+                "Draw",
+            ),
+            ("boats:fold", "Fold", CommandSource::Plugin, "Fold"),
+            ("$boats:fold", "Fold", CommandSource::Plugin, "Fold"),
+            ("$fold", "Fold", CommandSource::Skill, "Fold"),
+            (
+                "compact",
+                "Shorten (user) chats",
+                CommandSource::Agent,
+                "Shorten (user) chats",
+            ),
+        ];
+        for (name, given, source, description) in expected {
+            assert_eq!(
+                read(name, given),
+                (source, description.to_string()),
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_command_that_was_stored_with_no_source_still_reads() {
+        let stored = json!({ "name": "plan", "description": "", "input": null });
+        let command: SlashCommand = serde_json::from_value(stored).unwrap();
+        assert_eq!(command.source, CommandSource::Agent);
     }
 }
