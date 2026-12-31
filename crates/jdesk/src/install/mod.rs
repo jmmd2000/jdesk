@@ -199,7 +199,7 @@ fn start_windows_task(
 
     if !wait_until(SESSION_LIMIT, || places.session_file.exists()) {
         println!(
-            "Warning: the Windows task has not reached WSL, so agents can't start Windows programs yet."
+            "Warning: the Windows task has not opened its WSL session yet. Until it does, agents can't start Windows programs, and WSL may stop when the last terminal closes. The helper needs no restart once it has."
         );
         println!(r"Its log is %LOCALAPPDATA%\jdesk\start-wsl.log");
     }

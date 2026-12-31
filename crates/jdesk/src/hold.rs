@@ -1,7 +1,8 @@
 //! `jdesk hold`: starts the helper from a WSL session and keeps that session open.
 //!
 //! The Windows start task runs it. While it runs, WSL keeps the distro up. A session gets a few variables
-//! from WSL that a service does not, so they go to the service in a file before the helper starts.
+//! from WSL that a service does not, so they go to the service in a file before the helper starts. A helper that
+//! already runs reads the file again when it needs them.
 
 use std::fs;
 use std::path::{Path, PathBuf};

@@ -13,6 +13,7 @@ use std::time::Duration;
 use tokio::process::Command;
 
 use crate::clock;
+use crate::environment_file;
 use crate::error::HelperError;
 use crate::private_file;
 
@@ -42,6 +43,39 @@ impl Environment {
             .map(|folder| Path::new(folder).join(name))
             .find(|candidate| is_program(candidate))
     }
+
+    /// The variables to start an agent with: these, with those of the WSL session that is open now.
+    ///
+    /// `session_file` is the file `jdesk hold` writes. A new session replaces it while the helper runs, and a
+    /// Windows program can only be started through a session that is open. So it is read at each call.
+    /// The session's folders go at the end of `PATH`, for a helper that started before there was a session.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "the helper starts no agent yet")
+    )]
+    pub fn for_agent(&self, session_file: &Path) -> HashMap<String, String> {
+        let mut variables = self.variables.clone();
+        let Ok(text) = fs::read_to_string(session_file) else {
+            return variables;
+        };
+        let mut session = environment_file::variables(&text);
+        let own_path = variables.get("PATH").cloned().unwrap_or_default();
+        let session_path = session.remove("PATH").unwrap_or_default();
+        variables.extend(session);
+        variables.insert("PATH".to_string(), join_paths(&own_path, &session_path));
+        variables
+    }
+}
+
+/// The folders of both, in order and each once.
+fn join_paths(first: &str, second: &str) -> String {
+    let mut folders = Vec::new();
+    for folder in first.split(':').chain(second.split(':')) {
+        if !folder.is_empty() && !folders.contains(&folder) {
+            folders.push(folder);
+        }
+    }
+    folders.join(":")
 }
 
 fn is_program(path: &Path) -> bool {
@@ -169,6 +203,36 @@ mod tests {
         };
         assert_eq!(environment.find_program("agent"), Some(tools.join("agent")));
         assert_eq!(environment.find_program("missing"), None);
+    }
+
+    #[test]
+    fn an_agent_gets_the_session_that_is_open_when_it_starts() {
+        let directory = tempfile::tempdir().unwrap();
+        let session_file = directory.path().join("windows.env");
+        let write_session = |socket: &str| {
+            let text = environment_file::line("WSL_INTEROP", socket)
+                + &environment_file::line("PATH", "/usr/bin:/mnt/c/Program Files/One");
+            fs::write(&session_file, text).unwrap();
+        };
+        let environment = Environment {
+            variables: HashMap::from([
+                ("PATH".to_string(), "/home/tools:/usr/bin".to_string()),
+                ("WSL_INTEROP".to_string(), "/run/WSL/old".to_string()),
+                ("LANG".to_string(), "en_IE.UTF-8".to_string()),
+            ]),
+        };
+        assert_eq!(environment.for_agent(&session_file), environment.variables);
+
+        for socket in ["/run/WSL/1_interop", "/run/WSL/2_interop"] {
+            write_session(socket);
+            let variables = environment.for_agent(&session_file);
+            assert_eq!(variables["WSL_INTEROP"], socket);
+            assert_eq!(variables["LANG"], "en_IE.UTF-8");
+            assert_eq!(
+                variables["PATH"],
+                "/home/tools:/usr/bin:/mnt/c/Program Files/One"
+            );
+        }
     }
 
     #[tokio::test]

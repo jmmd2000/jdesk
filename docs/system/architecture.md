@@ -140,6 +140,8 @@ sequenceDiagram
 
 `windows.env` holds three variables that WSL gives to a session and not to a service. `WSL_INTEROP` and `WSL_DISTRO_NAME` let a Linux program start a Windows one, and `PATH` holds the Windows folders. The helper's login shell adds its own folders to that `PATH`.
 
+A new session, such as after a sign-out, writes the file again while the helper runs. systemd reads it only when the helper starts, so the helper has code that reads it again at the start of each agent. No agent starts yet.
+
 The unit has no `[Install]` section, so systemd does not start the helper at boot. A helper started at boot would run before `windows.env` exists.
 
 `jdesk hold` ends when a newer session has replaced `windows.env`, or when the uninstaller has removed it.
