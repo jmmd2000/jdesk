@@ -1,16 +1,12 @@
 import type { ChatRows } from "$lib/data/rowStore";
 import type { ChatRow, QueuedPrompt, TurnRow } from "$lib/messages/rows";
+import { newestTurn, ownTurns } from "./turns";
 
 export interface WaitingMessages {
   /** They stay until they are sent by hand. */
   isHeld: boolean;
   label: string;
   prompts: QueuedPrompt[];
-}
-
-function newestTurn({ segments, turns }: ChatRows): TurnRow | undefined {
-  const segmentIDs = new Set(segments.map(segment => segment.id));
-  return [...turns.values()].filter(turn => segmentIDs.has(turn.segment_id)).reduce<TurnRow | undefined>((newest, turn) => (newest && newest.started_at >= turn.started_at ? newest : turn), undefined);
 }
 
 function heldLabel(chat: ChatRow, turn: TurnRow | undefined): string {
@@ -25,5 +21,5 @@ function heldLabel(chat: ChatRow, turn: TurnRow | undefined): string {
 export function waitingMessages(chat: ChatRow, rows: ChatRows): WaitingMessages | null {
   if (chat.queue.length === 0) return null;
   if (!chat.queue_held) return { isHeld: false, label: "Waiting to send", prompts: chat.queue };
-  return { isHeld: true, label: heldLabel(chat, newestTurn(rows)), prompts: chat.queue };
+  return { isHeld: true, label: heldLabel(chat, newestTurn(ownTurns(rows))), prompts: chat.queue };
 }

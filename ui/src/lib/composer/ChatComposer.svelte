@@ -2,6 +2,7 @@
   import { agentNames } from "$lib/chats/labels";
   import { withSession, type PickedModel } from "$lib/chats/models";
   import { waitingMessages } from "$lib/chats/queue";
+  import { findRunningTurn } from "$lib/chats/turns";
   import Button from "$lib/components/Button.svelte";
   import Icon from "$lib/components/Icon.svelte";
   import { describeProblem } from "$lib/data/problems";
@@ -33,6 +34,9 @@
   /** Until its session is open, an agent offers what it did in its last one. */
   const options = $derived(agents.find(choice => choice.agent === chat.agent)?.options);
   const isStopping = $derived(chat.state === "stopping");
+  const runningTurnID = $derived(findRunningTurn(rows)?.id ?? null);
+  /** A turn runs and its row is not in yet, so it can't be named. */
+  const isTurnUnknown = $derived(runningTurnID === null && chat.turn_started_at !== null);
   // Only the state when the chat opens matters.
   // svelte-ignore state_referenced_locally
   const hasFocus = helper.rows.openRequests(chat.id).length === 0;
@@ -107,7 +111,9 @@
       {/snippet}
       {#snippet actions()}
         {#if chat.state !== "idle"}
-          <Button isSquare aria-label={isStopping ? "Stopping" : "Stop"} disabled={isStopping} onclick={() => run(helper.actions.cancelTurn(chat.id))}><Icon name="stop" /></Button>
+          <Button isSquare aria-label={isStopping ? "Stopping" : "Stop"} disabled={isStopping || isTurnUnknown} onclick={() => run(helper.actions.cancelTurn(chat.id, runningTurnID))}
+            ><Icon name="stop" /></Button
+          >
         {/if}
       {/snippet}
     </Composer>

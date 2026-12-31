@@ -187,7 +187,7 @@ stateDiagram-v2
   Sent --> [*]
 ```
 
-Stop asks the helper to cancel the turn. The chat shows "Stopping" until the turn has ended, then "Cancelled".
+Stop asks the helper to cancel the turn on screen, by its ID, so a click that comes late can't stop the next turn. With no turn running it sends null, which stops what a turn left in the background. The chat shows "Stopping" until the turn has ended, then "Cancelled".
 
 ## Pickers
 

@@ -46,7 +46,7 @@ const contentTypes: Record<string, string> = {
 interface Request {
   id: number;
   method: string;
-  params: { api_version?: number; page_secret?: string | null; change?: number; before?: number | null; limit?: number } & Partial<TextParams> & {
+  params: { turn_id?: string | null; api_version?: number; page_secret?: string | null; change?: number; before?: number | null; limit?: number } & Partial<TextParams> & {
       agent?: Agent;
       answer?: QuestionAnswer;
       attachments?: Attachment[];
@@ -202,7 +202,7 @@ const actions: Record<string, Action> = {
     checkIdle(record, chat_id);
     record.updateChat(chat_id, { archived_at: archived ? Date.now() : null });
   },
-  "chat.cancel": (turns, { chat_id = "" }) => turns.cancel(chat_id),
+  "chat.cancel": (turns, { chat_id = "", turn_id }) => turns.cancel(chat_id, turn_id),
   "chat.setOption": (_, { chat_id = "", option = "mode", value }, record) => record.updateChat(chat_id, { [option]: value }),
   "chat.handover": (_, { chat_id = "", agent = "claude", model, preview_id = "" }, record) => handOver(record, chat_id, { agent, model, previewID: preview_id }),
   "note.write": (turns, { chat_id = "" }) => turns.writeNote(chat_id),

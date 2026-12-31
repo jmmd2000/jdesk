@@ -21,9 +21,9 @@
 
   /** An approval with no clear way to say no is refused by stopping its turn. */
   function refuse(): Promise<void> {
-    const { id, chat_id: chatID } = request.row;
+    const { id, chat_id: chatID, turn_id: turnID } = request.row;
     if (request.type === "question") return helper.actions.answerQuestion(id, { action: "decline" });
-    return refusal ? helper.actions.answerApproval(id, refusal.optionId) : helper.actions.cancelTurn(chatID);
+    return refusal ? helper.actions.answerApproval(id, refusal.optionId) : helper.actions.cancelTurn(chatID, turnID);
   }
 
   function label(): string {

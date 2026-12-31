@@ -68,8 +68,9 @@ export class HelperActions {
     await this.client.request("chat.releaseQueue", { chat_id: chatID }, doneReply);
   }
 
-  async cancelTurn(chatID: string): Promise<void> {
-    await this.client.request("chat.cancel", { chat_id: chatID }, doneReply);
+  /** Stops one turn, so a click that comes late can't stop the next one. Null stops what a turn left running in the background. */
+  async cancelTurn(chatID: string, turnID: string | null): Promise<void> {
+    await this.client.request("chat.cancel", { chat_id: chatID, turn_id: turnID }, doneReply);
   }
 
   async setOption(chatID: string, option: "model" | "effort" | "mode", value: string): Promise<void> {

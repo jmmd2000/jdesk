@@ -93,9 +93,11 @@ export class FakeTurns {
     this.record.save({ table: "message", row });
   }
 
-  cancel(chatID: string): void {
+  /** A turn has to be named. None of the made-up agents leaves work in the background, which null stands for. */
+  cancel(chatID: string, turnID: string | null | undefined): void {
+    if (turnID === undefined) throw new ApiError("bad_params");
     const chat = this.record.findChat(chatID);
-    if (chat.state === "idle" || chat.state === "stopping") throw new ApiError("not_running");
+    if (this.record.findRunningTurn(chatID)?.id !== turnID || chat.state === "idle" || chat.state === "stopping") throw new ApiError("not_running");
     clearInterval(this.typing.get(chatID));
     this.closeRequests(chatID);
     this.record.updateChat(chatID, { state: "stopping" });
