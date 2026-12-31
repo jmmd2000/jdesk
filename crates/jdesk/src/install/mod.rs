@@ -182,11 +182,12 @@ fn place_program(built: &Built, places: &Places, record: &mut Record) -> Result<
 /// Linger lets the user's services run when no terminal is open.
 fn turn_linger_on(places: &Places, record: &mut Record) -> Result<(), HelperError> {
     let user = user_name()?;
+    // It fails for a user who is not logged in, as is usual in WSL, unless linger is on.
     let linger = command::run(
         "loginctl",
         &["show-user", &user, "--property=Linger", "--value"],
-    )?;
-    if linger == "yes" {
+    );
+    if linger.is_ok_and(|linger| linger == "yes") {
         return Ok(());
     }
     record.linger_turned_on = true;

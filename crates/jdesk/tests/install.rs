@@ -44,7 +44,7 @@ esac
 
 const LOGINCTL: &str = r#"
 case "$1" in
-  show-user) if [ -f "$ROOT/linger" ]; then echo yes; else echo no; fi ;;
+  show-user) if [ -f "$ROOT/linger" ]; then echo yes; else echo 'User ID 1000 is not logged in or lingering' >&2; exit 1; fi ;;
   enable-linger) : > "$ROOT/linger" ;;
   disable-linger) /usr/bin/rm "$ROOT/linger" ;;
 esac
