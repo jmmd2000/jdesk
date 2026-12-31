@@ -516,10 +516,7 @@ impl Chat<'_> {
             Phase::Stopping {
                 step: CancelStep::CancelSent,
                 since,
-            } if self.has_passed(CANCEL_LIMIT, since) => {
-                self.effects.push(Effect::CloseInput);
-                self.stop(CancelStep::InputClosed);
-            }
+            } if self.has_passed(CANCEL_LIMIT, since) => self.cancel_limit_passed(),
             Phase::Stopping {
                 step: CancelStep::InputClosed,
                 since,
@@ -527,6 +524,24 @@ impl Chat<'_> {
             Phase::Running => self.tick_turn(),
             _ => {}
         }
+    }
+
+    /// Nothing says that a late turn has ended when the agent sends no mark. With no tool call left running,
+    /// it counts as ended by the cancel.
+    fn cancel_limit_passed(&mut self) {
+        let has_quietly_ended = self.state.turn.as_ref().is_some_and(|turn| {
+            self.late_turn_has_no_mark(turn.kind) && turn.tools_running.is_empty()
+        });
+        if has_quietly_ended {
+            self.late_turn_ended();
+            return;
+        }
+        self.effects.push(Effect::CloseInput);
+        self.stop(CancelStep::InputClosed);
+    }
+
+    fn late_turn_has_no_mark(&self, kind: TurnKind) -> bool {
+        kind == TurnKind::Late && !self.limits.agent_marks_late_turn_end
     }
 
     /// Restarts every timer, so that none fires for the time the PC slept. The turn goes on.
@@ -547,7 +562,7 @@ impl Chat<'_> {
             return;
         };
         let is_waiting = turn.tools_running.is_empty() && self.state.open_requests.is_empty();
-        let ends_by_silence = turn.kind == TurnKind::Late && !self.limits.agent_marks_late_turn_end;
+        let ends_by_silence = self.late_turn_has_no_mark(turn.kind);
 
         if is_waiting && ends_by_silence && self.has_passed(LATE_TURN_SILENCE, turn.last_update) {
             self.late_turn_ended();

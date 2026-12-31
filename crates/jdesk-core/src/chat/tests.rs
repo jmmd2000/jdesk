@@ -856,6 +856,26 @@ fn tick_when_a_cancel_was_ignored() {
     );
 }
 
+/// No reply and no mark will ever say that such a turn has ended.
+#[test]
+fn tick_after_a_cancel_of_a_late_turn_that_gets_no_end_mark() {
+    let state = ChatState {
+        phase: stopping(CancelStep::CancelSent).phase,
+        ..running_late()
+    };
+    assert_eq!(tick(&state, 9, 0, &UNMARKED).effects, []);
+    let step = tick(&state, 10, 0, &UNMARKED);
+    assert_eq!(step.state.phase, Phase::Idle);
+    assert_eq!(closed(&step).status, TurnStatus::Cancelled);
+    assert_eq!(closed(&step).cancel_step, Some(CancelStep::CancelSent));
+    assert_eq!(actions(&step), []);
+
+    let still_works = with_tool(state.clone(), "tool");
+    for (state, limits) in [(&still_works, &UNMARKED), (&state, &LIMITS)] {
+        assert_eq!(tick(state, 10, 0, limits).effects, [Effect::CloseInput]);
+    }
+}
+
 #[test]
 fn tick_when_closing_the_input_did_nothing() {
     let state = stopping(CancelStep::InputClosed);

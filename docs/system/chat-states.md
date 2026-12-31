@@ -91,6 +91,8 @@ flowchart LR
 
 The turn's end or the agent's exit stops the steps early. The turn's row keeps the step that ended it.
 
+A late turn of an agent that sends no end mark has nothing to report its end. After the first 10 s it is closed as cancelled, unless a tool call still runs.
+
 A cancel with no turn open is taken only when the scope is busy. It ends the scope, and with it the background command and the agent.
 
 ## Time
