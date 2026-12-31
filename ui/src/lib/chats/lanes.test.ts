@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import type { MessageRow, SubagentRow, ToolCallRow } from "$lib/messages/rows";
 import { childChat } from "$lib/messages/testRows";
-import { findAnswer, groupByPrompt, laneEntries, laneWork, subagentLine, subagentStatus, subagentTitle, turnLanes } from "./lanes";
+import { busyFirst, findAnswer, groupByPrompt, laneEntries, laneWork, subagentLine, subagentStatus, subagentTitle, turnLanes } from "./lanes";
 
 function message(id: string, position: number, columns: Partial<MessageRow> = {}): MessageRow {
   return { id, change: 1, turn_id: "turn", chat_id: "chat", position, role: "agent", subagent_id: null, text: id, attachments: [], final: true, ...columns };
@@ -41,6 +41,15 @@ test("each row goes to the lane of its own subagent, in the turn that started it
   const lanes = turnLanes("turn", rows);
   expect(lanes.map(lane => lane.id)).toEqual(["early", "child", "late"]);
   expect(lanes.map(lane => (lane.type === "subagent" ? [...lane.work.steps.map(step => step.key), lane.work.answer].filter(Boolean) : []))).toEqual([[], [], ["call", "inner"]]);
+});
+
+test("a lane at work comes before every one that is done, and the newest comes first", () => {
+  const rows = {
+    ...{ segments: [], turns: new Map(), approvals: [], questions: [], messages: [], toolCalls: [] },
+    subagents: [subagent("done", { started_at: 1 }), subagent("busy", { state: "running", started_at: 2, ended_at: null }), subagent("later", { started_at: 8 })],
+    children: [childChat("busyChild", { parent_turn_id: "turn", status: "running", started_at: 5, ended_at: null })],
+  };
+  expect(busyFirst(turnLanes("turn", rows)).map(lane => lane.id)).toEqual(["busyChild", "busy", "later", "done"]);
 });
 
 test("children are compared only when they have the same prompt from the same turn", () => {

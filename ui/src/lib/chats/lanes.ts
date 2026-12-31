@@ -80,6 +80,13 @@ export function chatLanes({ subagents, children, messages, toolCalls, turns, seg
   return lanes.sort((first, second) => laneStatus(first).startedAt - laneStatus(second).startedAt);
 }
 
+/** Those at work first, then the others. In both, the newest is first. */
+export function busyFirst(lanes: Lane[]): Lane[] {
+  const byStart = lanes.toSorted((first, second) => laneStatus(second).startedAt - laneStatus(first).startedAt);
+  const isBusy = (lane: Lane) => laneStatus(lane).endedAt === null;
+  return [...byStart.filter(isBusy), ...byStart.filter(lane => !isBusy(lane))];
+}
+
 /** The lanes that one turn started. */
 export function turnLanes(turnID: string, rows: LaneRows): Lane[] {
   return chatLanes({
