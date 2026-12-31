@@ -263,6 +263,7 @@ fn the_command_carries_the_settings_of_the_adapter() {
     let config: Value = serde_json::from_str(&command.environment["CODEX_CONFIG"]).unwrap();
     let names = json!(["CLAUDE.md"]);
     assert_eq!(config["project_doc_fallback_filenames"], names);
+    assert_eq!(config["features"]["default_mode_request_user_input"], true);
 }
 
 #[test]

@@ -100,7 +100,7 @@
 <style>
   .board {
     padding: 24px;
-    /* The hills show under the board and not behind its text. */
+    /* The clouds show under the board and not behind its text. */
     background: var(--background);
     display: grid;
     grid-template-columns: minmax(0, 1fr);

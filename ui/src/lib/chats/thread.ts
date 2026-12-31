@@ -152,7 +152,7 @@ function workInOrder(messages: MessageRow[], toolCalls: ToolCallRow[], placed: {
 }
 
 function turnItems(loaded: LoadedTurn, rows: ChatRows, { isStopping, keptIDs }: ThreadOptions): ThreadItem[] {
-  const { id, turn, messages, toolCalls, approvals } = loaded;
+  const { id, turn, messages, toolCalls, approvals, questions } = loaded;
   const lanes = turnLanes(id, { ...rows, messages, toolCalls });
   // A call that was denied didn't run. Its approval says so.
   const deniedIDs = new Set(approvals.filter(approval => approvalOutcome(approval).isDenied).map(approval => approval.tool_call_id));
@@ -163,8 +163,8 @@ function turnItems(loaded: LoadedTurn, rows: ChatRows, { isStopping, keptIDs }: 
   const isLive = turn?.status === "running";
   const unfinished = isLive ? ownCalls.filter(isRunning) : [];
   const finished = ownCalls.filter(toolCall => !unfinished.includes(toolCall));
-  // A call that waits for an approval is drawn by the approval.
-  const waitingIDs = new Set(approvals.filter(approval => approval.answered_at === null).map(approval => approval.tool_call_id));
+  // A call that waits for an answer is drawn by its approval or its question.
+  const waitingIDs = new Set([...approvals, ...questions].filter(request => request.answered_at === null).map(request => request.tool_call_id));
   const running = unfinished.filter(toolCall => !waitingIDs.has(toolCall.id));
   const requests = requestItems(loaded, keptIDs);
   const openRequests = requests.filter(item => !isAnswered(item));

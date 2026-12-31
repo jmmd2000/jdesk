@@ -165,6 +165,15 @@ describe("a turn", () => {
     expect(outline(rows({ segments, turns: [turn("one", "only", { status: "running" })], toolCalls, approvals }), true)).toEqual(["runningTool other", "approval ask"]);
   });
 
+  test("a question that waits stands in for its call", () => {
+    const toolCalls = [toolCall("asking", "one", 1, { ended_at: null })];
+    const row = {
+      ...{ id: "which", change: 1, turn_id: "one", chat_id: "chat", position: 2, tool_call_id: "asking", subagent_title: null },
+      ...{ asked_at: 0, answered_at: null, message: "Which?", options: {}, answer: null },
+    };
+    expect(outline(rows({ segments, turns: [turn("one", "only", { status: "running" })], toolCalls, questions: [row] }), true)).toEqual(["question which"]);
+  });
+
   test("an approval that was allowed goes when its turn is over, and one that was denied stays in place of its call", () => {
     const approvals = [approval("allowed", 1, { answered_at: 1, answer: "yes" }), approval("denied", 2, { answered_at: 1, answer: "no", tool_call_id: "refused" })];
     const toolCalls = [toolCall("refused", "one", 3)];

@@ -40,7 +40,7 @@
 <style>
   .board {
     padding: 24px;
-    /* The hills show under the board and not behind its text. */
+    /* The clouds show under the board and not behind its text. */
     background: var(--background);
 
     @media (width < 720px) {
