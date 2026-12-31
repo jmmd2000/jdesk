@@ -1,11 +1,11 @@
 import { z } from "zod";
-import { uncheckedRow } from "./rows";
+import { agent, mode, uncheckedRow } from "./rows";
 
 // The helper's replies to requests. Every read carries the change number of the snapshot it was made from.
 
 export const helloReply = z.object({ version: z.string(), change: z.number().int() });
 
-/** A page of `chat` and `project` rows. `next` is the cursor of the next page, and null on the last one. */
+/** A page of `chat` and `project` rows, with the approvals and questions of those chats that wait for an answer. `next` is the cursor of the next page, and null on the last one. */
 export const chatsListReply = z.object({
   change: z.number().int(),
   rows: z.array(uncheckedRow),
@@ -26,3 +26,21 @@ export const changesSinceReply = z.object({
   gone: z.array(z.string()),
   more: z.boolean(),
 });
+
+/** The reply to a request that only does something. */
+export const doneReply = z.object({});
+
+export const startReply = z.object({ chat_id: z.string() });
+
+/** `modes` is what the agent offered in its last session, and empty before the first one. `mode` is the one a new chat gets. */
+const agentChoice = z.object({ agent, is_available: z.boolean(), modes: z.array(mode), mode: z.string().nullable() });
+export type AgentChoice = z.infer<typeof agentChoice>;
+
+export const agentsListReply = z.object({ agents: z.array(agentChoice) });
+
+/** Something a folder makes an agent run without asking. `file` is where the folder says so. */
+const folderRun = z.object({ kind: z.enum(["hook", "mcp_server"]), runs: z.string(), file: z.string() });
+
+/** `folder` is the full path. `listed` stands for the exact list, so a yes can't cover one that changed since. */
+export const folderInspectReply = z.object({ folder: z.string(), runs: z.array(folderRun), listed: z.string() });
+export type FolderInspection = z.infer<typeof folderInspectReply>;

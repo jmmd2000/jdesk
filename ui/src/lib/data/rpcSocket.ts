@@ -1,8 +1,15 @@
 import { envelope } from "$lib/messages/envelope";
 
-/** The helper answered a request with an error. */
+/** The helper answered a request with an error. `code` names the problem, when the helper gave it a name. */
 export class RequestError extends Error {
   override name = "RequestError";
+
+  constructor(
+    message: string,
+    readonly code?: string
+  ) {
+    super(message);
+  }
 }
 
 /** The connection ended before the helper answered. */
@@ -36,12 +43,15 @@ function parseJSON(text: unknown): unknown {
 export class RpcSocket {
   private readonly pending = new Map<number, PendingRequest>();
   private nextID = 1;
+  private isOpen = false;
   private isClosed = false;
 
   constructor(private readonly options: RpcSocketOptions) {
     const { socket } = options;
     socket.addEventListener("open", () => {
-      if (!this.isClosed) options.onOpen();
+      if (this.isClosed) return;
+      this.isOpen = true;
+      options.onOpen();
     });
     socket.addEventListener("message", event => {
       if (!this.isClosed) this.receive(event.data);
@@ -50,7 +60,7 @@ export class RpcSocket {
   }
 
   request(method: string, params: object): Promise<unknown> {
-    if (this.isClosed) return Promise.reject(new ConnectionLostError(method));
+    if (!this.isOpen || this.isClosed) return Promise.reject(new ConnectionLostError(method));
     const id = this.nextID++;
     return new Promise((resolve, reject) => {
       this.pending.set(id, { resolve, reject });
@@ -81,7 +91,7 @@ export class RpcSocket {
     const request = this.pending.get(message.data.id);
     if (!request) return;
     this.pending.delete(message.data.id);
-    if ("error" in message.data) request.reject(new RequestError(message.data.error.message));
+    if ("error" in message.data) request.reject(new RequestError(message.data.error.message, message.data.error.data?.code));
     else request.resolve(message.data.result);
   }
 }

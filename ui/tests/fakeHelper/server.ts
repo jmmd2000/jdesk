@@ -3,16 +3,17 @@ import { readFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import path from "node:path";
 import { WebSocketServer, type WebSocket } from "ws";
-import { fillRecord, liveReply, liveReplyID, saveLiveReply } from "./chats.ts";
+import type { Agent, QuestionAnswer } from "../../src/lib/messages/rows.ts";
+import { agentChoices, homeFolder, inspectFolder, modes } from "./agents.ts";
+import { ApiError } from "./apiError.ts";
+import { chatIDs, fillRecord, liveReply } from "./chats.ts";
 import { FakeRecord } from "./record.ts";
+import { FakeTurns } from "./turns.ts";
 
 // A stand-in for the helper: the API over a WebSocket, and the built interface with a strict content policy.
 // It is for tests and for looking at the interface. It checks no sign-in and is not part of the build.
 
 const heartbeatInterval = 5_000;
-const wordInterval = 120;
-/** The whole row of a growing reply is sent once for this many words. */
-const wordsPerSave = 3;
 
 const buildFolder = path.join(import.meta.dirname, "../../build");
 const contentTypes: Record<string, string> = {
@@ -21,14 +22,17 @@ const contentTypes: Record<string, string> = {
   ".js": "text/javascript",
   ".png": "image/png",
   ".svg": "image/svg+xml",
+  ".webmanifest": "application/manifest+json",
   ".woff2": "font/woff2",
 };
 
 interface Request {
   id: number;
   method: string;
-  params: { change?: number; chat_id?: string; before?: number | null; limit?: number };
+  params: { change?: number; before?: number | null; limit?: number } & Partial<TextParams> & { agent?: Agent; mode?: string | null; answer?: QuestionAnswer };
 }
+
+type TextParams = Record<"id" | "chat_id" | "prompt_id" | "option_id" | "folder" | "listed" | "text" | "value", string>;
 
 /** SvelteKit puts an element with this style attribute in every page. It reads out the new page's title to a screen reader. */
 const announcerStyleHash = "sha256-S8qMpvofolR8Mpjy4kQvEm7m1q8clzU4dfDH0AmvZjo=";
@@ -40,7 +44,7 @@ function contentPolicy(page: string): string {
     "default-src 'none'",
     `script-src 'self' ${scripts.join(" ")}`,
     `style-src-attr 'unsafe-hashes' '${announcerStyleHash}'`,
-    ...["style-src 'self'", "img-src 'self'", "font-src 'self'", "connect-src 'self'"],
+    ...["style-src 'self'", "img-src 'self'", "font-src 'self'", "connect-src 'self'", "manifest-src 'self'"],
     ...["base-uri 'none'", "form-action 'none'", "frame-ancestors 'none'"],
   ].join("; ");
 }
@@ -61,7 +65,43 @@ async function serveFile(request: IncomingMessage, response: ServerResponse): Pr
   }
 }
 
-function answer(record: FakeRecord, { method, params }: Request): object {
+/** The folders someone said yes to, with the list they saw. */
+const trusted = new Map<string, string>();
+
+function fullPath(folder: string): string {
+  return folder.replace(/^~(?=\/|$)/, homeFolder).replace(/(?<=.)\/$/, "");
+}
+
+function checkTrust(folder: string, agent: Agent): void {
+  const { runs, listed } = inspectFolder(folder, agent);
+  if (runs.length > 0 && trusted.get(`${agent} ${folder}`) !== listed) throw new ApiError("folder_not_trusted");
+}
+
+/** Every made-up folder is in the home folder. */
+function checkFolder(folder: string): string {
+  const path = fullPath(folder);
+  if (!path.startsWith(homeFolder)) throw new ApiError("folder_missing");
+  return path;
+}
+
+function startChat(record: FakeRecord, turns: FakeTurns, { folder = "", agent = "claude", mode = null, text = "" }: Request["params"]): object {
+  const path = checkFolder(folder);
+  checkTrust(path, agent);
+  const id = turns.newID("chat");
+  const project = record.list("project").find(row => row.path === path);
+  record.save({ table: "segment", row: { id: `${id}-segment`, chat_id: id, position: 0, agent, hidden: false, options: { modes: modes[agent] }, started_at: Date.now() } });
+  record.save({
+    table: "chat",
+    row: {
+      ...{ id, project_id: project?.id ?? null, folder: path, title: text.slice(0, 60), title_by_user: null, origin: "jdesk", archived_at: null, last_error: null },
+      ...{ last_activity_at: Date.now(), seen_change: 0, mode, state: "idle", agent, queue: [], queue_held: false, activity: null, turn_started_at: null },
+    },
+  });
+  turns.submit(id, text);
+  return { chat_id: id };
+}
+
+function read(record: FakeRecord, { method, params }: Request): object | undefined {
   const limit = params.limit ?? 100;
   switch (method) {
     case "hello":
@@ -69,52 +109,66 @@ function answer(record: FakeRecord, { method, params }: Request): object {
     case "chats.list":
       return { change: record.change, rows: record.listChats(), next: null };
     case "chat.history":
-      if (!record.hasChat(params.chat_id ?? "")) throw new Error("No such chat");
+      record.findChat(params.chat_id ?? "");
       return { change: record.change, ...record.historyPage(params.chat_id ?? "", params.before ?? null, limit) };
     case "changes.since":
       return { ...record.changedSince(params.change ?? 0, limit), gone: [] };
+    case "agents.list":
+      return { agents: agentChoices };
+    case "folder.inspect":
+      return inspectFolder(checkFolder(params.folder ?? ""), params.agent ?? "claude");
     default:
-      throw new Error(`Unknown method ${method}`);
+      return undefined;
   }
 }
 
-/** Adds a word to the live reply at a time. The turn stays running when the text is all there. */
-function growReply(record: FakeRecord, broadcast: (method: string, params: object) => void): void {
-  const words = liveReply.split(/(?<=\s)/);
-  let text = "";
-  let count = 0;
-  const timer = setInterval(() => {
-    const word = words[count];
-    broadcast("stream", { id: liveReplyID, offset: text.length, text: word });
-    text += word;
-    count += 1;
-    const isLast = count === words.length;
-    if (isLast || count % wordsPerSave === 0) broadcast("changed", { rows: [saveLiveReply(record, text, isLast)] });
-    if (isLast) clearInterval(timer);
-  }, wordInterval);
+type Action = (turns: FakeTurns, params: Request["params"], record: FakeRecord) => void;
+
+/** The requests that only do something. */
+const actions: Record<string, Action> = {
+  "chat.prompt": (turns, { chat_id = "", text = "" }) => turns.submit(chat_id, text),
+  "chat.removePrompt": (turns, { chat_id = "", prompt_id = "" }) => turns.removePrompt(chat_id, prompt_id),
+  "chat.releaseQueue": (turns, { chat_id = "" }) => turns.releaseQueue(chat_id),
+  "chat.cancel": (turns, { chat_id = "" }) => turns.cancel(chat_id),
+  "chat.setOption": (_, { chat_id = "", value }, record) => record.updateChat(chat_id, { mode: value }),
+  "chat.seen": (_, { chat_id = "", change }, record) => record.updateChat(chat_id, { seen_change: change }),
+  "approval.answer": (turns, { id = "", option_id = "" }) => turns.answerApproval(id, option_id),
+  "question.answer": (turns, { id = "", answer = { action: "decline" } }) => turns.answerQuestion(id, answer),
+  "folder.trust": (_, { agent, folder, listed = "" }) => trusted.set(`${agent} ${folder}`, listed),
+};
+
+function act(record: FakeRecord, turns: FakeTurns, { method, params }: Request): object {
+  if (method === "chat.start") return startChat(record, turns, params);
+  const action = actions[method];
+  if (!action) throw new Error(`Unknown method ${method}`);
+  action(turns, params, record);
+  return {};
 }
 
 export function startFakeHelper(port: number): Server {
   const record = new FakeRecord();
   fillRecord(record, Date.now());
-  saveLiveReply(record, "", false);
 
   const server = createServer((request, response) => void serveFile(request, response));
   const sockets = new WebSocketServer({ server, path: "/api" });
   const send = (socket: WebSocket, message: object) => socket.send(JSON.stringify({ jsonrpc: "2.0", ...message }));
   const broadcast = (method: string, params: object) => sockets.clients.forEach(socket => send(socket, { method, params }));
+  record.onSave = row => broadcast("changed", { rows: [row] });
+  const turns = new FakeTurns(record, message => broadcast("stream", message));
 
   sockets.on("connection", socket => {
     socket.on("message", data => {
       const request: Request = JSON.parse(String(data));
       try {
-        send(socket, { id: request.id, result: answer(record, request) });
+        send(socket, { id: request.id, result: read(record, request) ?? act(record, turns, request) });
       } catch (error) {
-        send(socket, { id: request.id, error: { code: -32000, message: String(error) } });
+        const code = error instanceof ApiError ? { data: { code: error.code } } : {};
+        send(socket, { id: request.id, error: { code: -32000, message: String(error), ...code } });
       }
     });
   });
-  sockets.once("connection", () => growReply(record, broadcast));
+  // The turn stays running when the text is all there.
+  sockets.once("connection", () => turns.type(chatIDs.liveTurn, liveReply, () => undefined));
   setInterval(() => broadcast("heartbeat", {}), heartbeatInterval);
   return server.listen(port, "127.0.0.1");
 }

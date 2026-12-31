@@ -1,0 +1,208 @@
+import type { ApprovalRow, MessageRow, QuestionAnswer, QuestionRow, ToolCallRow, TurnRow } from "../../src/lib/messages/rows.ts";
+import { approvalOptions } from "./agents.ts";
+import { ApiError } from "./apiError.ts";
+import { baitChatID } from "./chats.ts";
+import type { FakeRecord } from "./record.ts";
+
+// Made-up agents that answer. What a prompt says decides what its turn does:
+// "command" asks for approval, "choose" asks a question, "wait" runs until it is stopped, and "fail" ends badly.
+
+const wordInterval = 60;
+/** The whole row of a growing reply is sent once for this many words. */
+const wordsPerSave = 3;
+const cancelDelay = 1_500;
+
+const calendarForm = {
+  type: "object",
+  properties: {
+    question_0: {
+      type: "string",
+      title: "Calendar",
+      oneOf: [
+        { const: "North wall", title: "North wall", description: "Prunes a week later." },
+        { const: "South wall", title: "South wall", description: "Prunes at the first thaw." },
+      ],
+    },
+    question_0_custom: { type: "string", title: "Other", description: "Type your own answer, or add a note to the option you chose above (optional)." },
+  },
+};
+
+type Stream = (message: { id: string; offset: number; text: string }) => void;
+
+/** Runs the turns of the made-up chats, with the queue rules of the real helper. */
+export class FakeTurns {
+  private readonly record: FakeRecord;
+  private readonly stream: Stream;
+  /** The timer that types a chat's reply. */
+  private readonly typing = new Map<string, ReturnType<typeof setInterval>>();
+  private count = 0;
+
+  constructor(record: FakeRecord, stream: Stream) {
+    this.record = record;
+    this.stream = stream;
+  }
+
+  newID(name: string): string {
+    this.count += 1;
+    return `${name}-${this.count}`;
+  }
+
+  submit(chatID: string, text: string): void {
+    const { queue } = this.record.findChat(chatID);
+    this.record.updateChat(chatID, { queue: [...queue, { id: this.newID("prompt"), text }], last_activity_at: Date.now() });
+    this.sendNext(chatID);
+  }
+
+  removePrompt(chatID: string, promptID: string): void {
+    const queue = this.record.findChat(chatID).queue.filter(prompt => prompt.id !== promptID);
+    this.record.updateChat(chatID, { queue, queue_held: this.record.findChat(chatID).queue_held && queue.length > 0 });
+  }
+
+  releaseQueue(chatID: string): void {
+    this.record.updateChat(chatID, { queue_held: false });
+    this.sendNext(chatID);
+  }
+
+  cancel(chatID: string): void {
+    const chat = this.record.findChat(chatID);
+    if (chat.state === "idle" || chat.state === "stopping") throw new ApiError("not_running");
+    clearInterval(this.typing.get(chatID));
+    this.closeRequests(chatID);
+    this.record.updateChat(chatID, { state: "stopping" });
+    setTimeout(() => this.closeTurn(chatID, { status: "cancelled" }), cancelDelay);
+  }
+
+  answerApproval(id: string, optionID: string): void {
+    const approval = this.record.list("approval").find(row => row.id === id);
+    if (!approval || approval.answered_at !== null) throw new ApiError("already_answered");
+    // Another window answers this chat's approval just before the one that asks.
+    const isLate = approval.chat_id === baitChatID;
+    this.record.save({ table: "approval", row: { ...approval, answered_at: Date.now(), answer: isLate ? "allow-once" : optionID } });
+    this.carryOn(approval, "That is done, and nothing else needed changing.");
+    if (isLate) throw new ApiError("already_answered");
+  }
+
+  answerQuestion(id: string, answer: QuestionAnswer): void {
+    const question = this.record.list("question").find(row => row.id === id);
+    if (!question || question.answered_at !== null) throw new ApiError("already_answered");
+    this.record.save({ table: "question", row: { ...question, answered_at: Date.now(), answer } });
+    this.carryOn(question, answer.action === "accept" ? "Thanks. I'll go with that." : "Then I'll leave both calendars as they are.");
+  }
+
+  /** Types a reply a word at a time. */
+  type(chatID: string, text: string, whenDone: () => void): void {
+    const id = this.newID("reply");
+    const turnID = this.record.findRunningTurn(chatID)?.id ?? "";
+    const row: Omit<MessageRow, "change" | "text" | "final"> = { id, turn_id: turnID, chat_id: chatID, position: this.record.nextPosition(chatID), role: "agent", subagent_id: null };
+    const words = text.split(/(?<=\s)/);
+    let typed = "";
+    let count = 0;
+    this.record.save({ table: "message", row: { ...row, text: "", final: false } });
+    const timer = setInterval(() => {
+      const word = words[count];
+      this.stream({ id, offset: typed.length, text: word });
+      typed += word;
+      count += 1;
+      const isLast = count === words.length;
+      if (isLast || count % wordsPerSave === 0) this.record.save({ table: "message", row: { ...row, text: typed, final: isLast } });
+      if (!isLast) return;
+      clearInterval(timer);
+      this.record.updateChat(chatID, { activity: text.split("\n")[0] });
+      whenDone();
+    }, wordInterval);
+    this.typing.set(chatID, timer);
+  }
+
+  /** Sends the first message that waits, if the chat is free and the queue is not held. */
+  private sendNext(chatID: string): void {
+    const chat = this.record.findChat(chatID);
+    const [prompt, ...rest] = chat.queue;
+    if (!prompt || chat.state !== "idle" || chat.queue_held) return;
+    const now = Date.now();
+    this.record.updateChat(chatID, { queue: rest, state: "working", turn_started_at: now, last_activity_at: now });
+    this.record.save({ table: "turn", row: { id: prompt.id, segment_id: this.record.findSegment(chatID).id, status: "running", stalled: false, error: null, started_at: now } });
+    this.record.save({
+      table: "message",
+      row: { id: `${prompt.id}-text`, turn_id: prompt.id, chat_id: chatID, position: this.record.nextPosition(chatID), role: "user", subagent_id: null, text: prompt.text, final: true },
+    });
+    this.play(chatID, prompt.id, prompt.text.toLowerCase());
+  }
+
+  private play(chatID: string, turnID: string, text: string): void {
+    if (text.includes("command")) return this.type(chatID, "I need to run one command for that.", () => this.askApproval(chatID, turnID));
+    if (text.includes("choose")) return this.type(chatID, "There are two calendars.", () => this.askQuestion(chatID, turnID));
+    if (text.includes("wait")) return this.type(chatID, "I'll watch the tide until you stop me.", () => this.startCall(chatID, turnID, "watch-tide --station 4"));
+    if (text.includes("fail")) return this.type(chatID, "Starting now.", () => this.closeTurn(chatID, { status: "failed", error: "The agent's plan limit was reached. It resets at 19:00." }));
+    this.type(chatID, "Done. The lamp is trimmed, the log is written and the bell is ready.", () => this.closeTurn(chatID, { status: "ended" }));
+  }
+
+  private startCall(chatID: string, turnID: string, title: string): ToolCallRow["id"] {
+    const id = this.newID("call");
+    this.record.save({
+      table: "tool_call",
+      row: {
+        ...{ id, turn_id: turnID, chat_id: chatID, position: this.record.nextPosition(chatID), subagent_id: null, kind: "execute", title, status: "in_progress" },
+        ...{ locations: [], long_running: false, started_at: Date.now(), ended_at: null },
+      },
+    });
+    this.record.updateChat(chatID, { activity: title });
+    return id;
+  }
+
+  private askApproval(chatID: string, turnID: string): void {
+    const command = "npm run trim-lamp -- --wick 3";
+    const toolCallID = this.startCall(chatID, turnID, command);
+    const { agent } = this.record.findChat(chatID);
+    this.record.save({
+      table: "approval",
+      row: {
+        ...{ id: this.newID("approval"), turn_id: turnID, chat_id: chatID, position: this.record.nextPosition(chatID), tool_call_id: toolCallID, subagent_title: null },
+        ...{ kind: "execute", title: command, command, locations: [], options: approvalOptions[agent ?? "claude"], asked_at: Date.now(), answered_at: null, answer: null },
+      },
+    });
+    this.record.updateChat(chatID, { state: "approval" });
+  }
+
+  private askQuestion(chatID: string, turnID: string): void {
+    this.record.save({
+      table: "question",
+      row: {
+        ...{ id: this.newID("question"), turn_id: turnID, chat_id: chatID, position: this.record.nextPosition(chatID), tool_call_id: null, subagent_title: null },
+        ...{ message: "Which calendar is right?", options: calendarForm, asked_at: Date.now(), answered_at: null, answer: null },
+      },
+    });
+    this.record.updateChat(chatID, { state: "question" });
+  }
+
+  private carryOn(request: ApprovalRow | QuestionRow, reply: string): void {
+    this.endCalls(request.turn_id);
+    this.record.updateChat(request.chat_id, { state: "working" });
+    this.type(request.chat_id, reply, () => this.closeTurn(request.chat_id, { status: "ended" }));
+  }
+
+  private endCalls(turnID: string): void {
+    for (const call of this.record.list("tool_call")) {
+      if (call.turn_id === turnID && call.ended_at === null) this.record.save({ table: "tool_call", row: { ...call, status: "completed", ended_at: Date.now() } });
+    }
+  }
+
+  private closeRequests(chatID: string): void {
+    const closed = { answered_at: Date.now(), answer: "cancelled" } as const;
+    for (const approval of this.record.list("approval")) {
+      if (approval.chat_id === chatID && approval.answered_at === null) this.record.save({ table: "approval", row: { ...approval, ...closed } });
+    }
+    for (const question of this.record.list("question")) {
+      if (question.chat_id === chatID && question.answered_at === null) this.record.save({ table: "question", row: { ...question, ...closed } });
+    }
+  }
+
+  private closeTurn(chatID: string, ending: { status: TurnRow["status"]; error?: string }): void {
+    const turn = this.record.findRunningTurn(chatID);
+    if (!turn) return;
+    this.endCalls(turn.id);
+    this.record.save({ table: "turn", row: { ...turn, status: ending.status, error: ending.error ?? null } });
+    const { queue } = this.record.findChat(chatID);
+    this.record.updateChat(chatID, { state: "idle", turn_started_at: null, last_activity_at: Date.now(), queue_held: ending.status !== "ended" && queue.length > 0 });
+    this.sendNext(chatID);
+  }
+}

@@ -1,10 +1,10 @@
 import { describe, expect, test } from "vitest";
 import type { ChatRows } from "$lib/data/rowStore";
-import type { Agent, MessageRow, SegmentRow, ToolCallRow, TurnRow } from "$lib/messages/rows";
+import type { Agent, ApprovalRow, MessageRow, SegmentRow, ToolCallRow, TurnRow } from "$lib/messages/rows";
 import { buildThread } from "./thread";
 
 function segment(id: string, position: number, agent: Agent, columns: Partial<SegmentRow> = {}): SegmentRow {
-  return { id, change: 1, chat_id: "chat", position, agent, hidden: false, started_at: 0, ...columns };
+  return { id, change: 1, chat_id: "chat", position, agent, hidden: false, options: null, started_at: 0, ...columns };
 }
 
 function turn(id: string, segmentID: string, columns: Partial<TurnRow> = {}): TurnRow {
@@ -23,8 +23,9 @@ function toolCall(id: string, turnID: string, position: number, columns: Partial
   };
 }
 
-function rows(parts: { segments: SegmentRow[]; turns: TurnRow[]; messages?: MessageRow[]; toolCalls?: ToolCallRow[] }): ChatRows {
-  return { segments: parts.segments, turns: new Map(parts.turns.map(row => [row.id, row])), messages: parts.messages ?? [], toolCalls: parts.toolCalls ?? [] };
+function rows(parts: { segments: SegmentRow[]; turns: TurnRow[]; messages?: MessageRow[]; toolCalls?: ToolCallRow[]; approvals?: ApprovalRow[] }): ChatRows {
+  const turns = new Map(parts.turns.map(row => [row.id, row]));
+  return { segments: parts.segments, turns, messages: parts.messages ?? [], toolCalls: parts.toolCalls ?? [], approvals: parts.approvals ?? [], questions: [] };
 }
 
 function outline(chatRows: ChatRows, hasOlder = false): string[] {

@@ -1,0 +1,11 @@
+import type { ChatRow } from "./rows";
+
+/** A chat for a test, with nothing going on in it. */
+export function chatRow(columns: Partial<ChatRow> = {}): ChatRow {
+  return {
+    ...{ id: "chat-1", change: 1, project_id: null, folder: "/srv/garden", title: "Watering plan", title_by_user: null },
+    ...{ origin: "jdesk", archived_at: null, last_error: null, last_activity_at: 0, seen_change: 0, mode: null },
+    ...{ state: "idle", agent: "codex", queue: [], queue_held: false, activity: null, turn_started_at: null },
+    ...columns,
+  };
+}

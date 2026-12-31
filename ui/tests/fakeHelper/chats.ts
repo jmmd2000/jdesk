@@ -1,4 +1,5 @@
-import type { Agent, ChatRow, TurnRow } from "../../src/lib/messages/rows.ts";
+import type { Agent, ApprovalRow, ChatRow, QuestionRow, TurnRow } from "../../src/lib/messages/rows.ts";
+import { approvalOptions, homeFolder, modes } from "./agents.ts";
 import type { FakeRecord } from "./record.ts";
 
 // Made-up projects and chats. None of them is real.
@@ -10,7 +11,10 @@ type Step =
   | { thought: string }
   | { reply: string }
   /** `seconds` is how long the call took. With none, it is still running. */
-  | { kind: string; title: string; file?: string; seconds?: number; isLong?: boolean; subagent?: string };
+  | { kind: string; title: string; file?: string; seconds?: number; isLong?: boolean; subagent?: string }
+  /** The approval is for the call before it. */
+  | { approval: Pick<ApprovalRow, "kind" | "title" | "command" | "locations"> }
+  | { question: Pick<QuestionRow, "message" | "options"> };
 
 interface FakeTurn {
   prompt: string;
@@ -28,11 +32,20 @@ interface FakeChat {
   age: number;
   state?: ChatRow["state"];
   origin?: ChatRow["origin"];
+  activity?: string;
+  /** Messages that wait. They are held when no turn runs. */
+  queue?: string[];
   segments: { agent: Agent; age: number; turns: FakeTurn[] }[];
 }
 
-export const chatIDs = { tideAlerts: "tide-alerts", liveTurn: "chart-export", long: "station-names", planLimit: "harvest-totals" };
-export const liveReplyID = "chart-export-live-reply";
+/** Another window answers the approval of this chat first. */
+export const baitChatID = "fog-bell";
+export const chatIDs = {
+  ...{ tideAlerts: "tide-alerts", liveTurn: "chart-export", long: "station-names", planLimit: "harvest-totals" },
+  ...{ pruning: "pruning-dates", guide: "keeper-guide", hostile: "hostile", bait: baitChatID },
+};
+/** HTML that would run a script, as a title from an agent. */
+export const hostileTitle = `<img src="x" onerror="document.title='run'"><script>document.title='run'</script>`;
 export const liveReply = `The export now writes one file per station. I'm checking three things before I call it done:
 
 - **Column order** matches the old export, so saved spreadsheets still open.
@@ -82,6 +95,7 @@ const chats: FakeChat[] = [
             steps: [
               { reply: "I'll add it beside the existing queue tests. It needs the new `attempts` column, so the test database has to be migrated first." },
               { kind: "execute", title: "npm run migrate -- --database lighthouse_test" },
+              { approval: { kind: "execute", title: "npm run migrate", command: "npm run migrate -- --database lighthouse_test", locations: [] } },
             ],
           },
         ],
@@ -94,6 +108,8 @@ const chats: FakeChat[] = [
     project: "lighthouse",
     age: 1 * minute,
     state: "working",
+    activity: "Edit writer.ts",
+    queue: ["Then run the whole suite once more."],
     segments: [
       {
         agent: "claude",
@@ -118,6 +134,7 @@ const chats: FakeChat[] = [
     title: "Keeper's guide",
     project: "lighthouse",
     age: 90 * minute,
+    activity: "The guide is in docs/keeper.md",
     segments: [
       {
         agent: "claude",
@@ -134,9 +151,36 @@ const chats: FakeChat[] = [
     state: "question",
     segments: [
       {
-        agent: "antigravity",
+        agent: "claude",
         age: 30 * minute,
-        turns: [{ prompt: "Work out pruning dates for the pear trees.", status: "running", steps: [{ reply: "Two calendars in the repo disagree. Which one is right?" }] }],
+        turns: [
+          {
+            prompt: "Work out pruning dates for the pear trees.",
+            status: "running",
+            steps: [
+              { reply: "Two calendars in the repo disagree, so I need to know which one to follow." },
+              {
+                question: {
+                  message: "Which calendar is right for the pear trees?",
+                  options: {
+                    type: "object",
+                    properties: {
+                      question_0: {
+                        type: "string",
+                        title: "Calendar",
+                        oneOf: [
+                          { const: "North wall", title: "North wall", description: "Prunes a week later." },
+                          { const: "South wall", title: "South wall", description: "Prunes at the first thaw." },
+                        ],
+                      },
+                      question_0_custom: { type: "string", title: "Other", description: "Type your own answer, or add a note to the option you chose above (optional)." },
+                    },
+                  },
+                },
+              },
+            ],
+          },
+        ],
       },
     ],
   },
@@ -145,6 +189,8 @@ const chats: FakeChat[] = [
     title: "Harvest totals with a name that is far too long to fit",
     project: "orchard",
     age: 2 * day,
+    activity: "Row 4 has two baskets with one number",
+    queue: ["Leave row 4 out, and carry on.", "Then write the totals to totals.csv."],
     segments: [
       {
         agent: "claude",
@@ -166,6 +212,7 @@ const chats: FakeChat[] = [
     title: "Station names",
     project: "paper-boats",
     age: 3 * day,
+    activity: "Station 60 is spelled the same in both lists",
     segments: [
       {
         agent: "codex",
@@ -188,6 +235,50 @@ const chats: FakeChat[] = [
     origin: "outside",
     segments: [
       { agent: "claude", age: 4 * day, turns: [{ prompt: "Why does the folding test fail now and then?", steps: [{ reply: "Two boats share one sheet, so the order of the tests matters." }] }] },
+    ],
+  },
+  {
+    id: chatIDs.bait,
+    title: "Fog bell",
+    project: "lighthouse",
+    age: 12 * minute,
+    state: "approval",
+    segments: [
+      {
+        agent: "claude",
+        age: 15 * minute,
+        turns: [
+          {
+            prompt: "Ring the bell every two minutes in fog.",
+            status: "running",
+            steps: [
+              { reply: "The timer needs a new setting." },
+              { kind: "edit", title: "Edit bell.toml", file: "config/bell.toml" },
+              { approval: { kind: "edit", title: "Edit bell.toml", command: null, locations: ["config/bell.toml"] } },
+            ],
+          },
+        ],
+      },
+    ],
+  },
+  {
+    id: chatIDs.hostile,
+    title: hostileTitle,
+    project: "paper-boats",
+    age: 13 * minute,
+    state: "approval",
+    segments: [
+      {
+        agent: "codex",
+        age: 14 * minute,
+        turns: [
+          {
+            prompt: "Read the page about paper boats.",
+            status: "running",
+            steps: [{ kind: "fetch", title: hostileTitle }, { approval: { kind: "fetch", title: hostileTitle, command: null, locations: [] } }],
+          },
+        ],
+      },
     ],
   },
   {
@@ -246,8 +337,17 @@ export function lampRange(order: number, height: number): number { return Math.r
   },
 ];
 
-function saveTurn(record: FakeRecord, place: { chatID: string; segmentID: string; turnID: string; position: number; startedAt: number }, turn: FakeTurn): number {
-  const { chatID, segmentID, turnID, startedAt } = place;
+interface TurnPlace {
+  chatID: string;
+  agent: Agent;
+  segmentID: string;
+  turnID: string;
+  position: number;
+  startedAt: number;
+}
+
+function saveTurn(record: FakeRecord, place: TurnPlace, turn: FakeTurn): number {
+  const { chatID, agent, segmentID, turnID, startedAt } = place;
   let { position } = place;
   record.save({
     table: "turn",
@@ -264,6 +364,22 @@ function saveTurn(record: FakeRecord, place: { chatID: string; segmentID: string
   for (const step of turn.steps) {
     if ("thought" in step) saveMessage("thought", step.thought);
     else if ("reply" in step) saveMessage("agent", step.reply);
+    else if ("approval" in step)
+      record.save({
+        table: "approval",
+        row: {
+          ...{ id: `${turnID}-${position}`, turn_id: turnID, chat_id: chatID, position: position++, tool_call_id: `${turnID}-${position - 2}`, subagent_title: null },
+          ...{ ...step.approval, options: approvalOptions[agent], asked_at: startedAt, answered_at: null, answer: null },
+        },
+      });
+    else if ("question" in step)
+      record.save({
+        table: "question",
+        row: {
+          ...{ id: `${turnID}-${position}`, turn_id: turnID, chat_id: chatID, position: position++, tool_call_id: null, subagent_title: null },
+          ...{ ...step.question, asked_at: startedAt, answered_at: null, answer: null },
+        },
+      });
     else
       record.save({
         table: "tool_call",
@@ -284,36 +400,29 @@ function saveChat(record: FakeRecord, chat: FakeChat, now: number): void {
     const segmentID = `${chat.id}-segment-${segmentIndex}`;
     record.save({
       table: "segment",
-      row: { id: segmentID, chat_id: chat.id, position: segmentIndex, agent: segment.agent, hidden: false, started_at: now - segment.age },
+      row: { id: segmentID, chat_id: chat.id, position: segmentIndex, agent: segment.agent, hidden: false, options: { modes: modes[segment.agent] }, started_at: now - segment.age },
     });
     segment.turns.forEach((turn, turnIndex) => {
       // A running turn started a moment ago, so its clock shows a short time.
       const startedAt = turn.status === "running" ? now - 42_000 : now - segment.age;
-      position = saveTurn(record, { chatID: chat.id, segmentID, turnID: `${segmentID}-turn-${turnIndex}`, position, startedAt }, turn);
+      position = saveTurn(record, { chatID: chat.id, agent: segment.agent, segmentID, turnID: `${segmentID}-turn-${turnIndex}`, position, startedAt }, turn);
     });
   });
+  const agent = chat.segments.at(-1)?.agent ?? null;
+  const isIdle = chat.state === undefined;
+  const queue = (chat.queue ?? []).map((text, index) => ({ id: `${chat.id}-waiting-${index}`, text }));
   record.save({
     table: "chat",
     row: {
-      ...{ id: chat.id, project_id: chat.project, folder: `/home/keeper/${chat.project ?? "notes"}`, title: chat.title, title_by_user: null },
-      ...{ origin: chat.origin ?? "jdesk", archived_at: null, last_error: null, last_activity_at: now - chat.age },
-      ...{ state: chat.state ?? "idle", agent: chat.segments.at(-1)?.agent ?? null },
+      ...{ id: chat.id, project_id: chat.project, folder: `${homeFolder}/${chat.project ?? "notes"}`, title: chat.title, title_by_user: null },
+      ...{ origin: chat.origin ?? "jdesk", archived_at: null, last_error: null, last_activity_at: now - chat.age, seen_change: 0 },
+      ...{ state: chat.state ?? "idle", agent, mode: agent === null ? null : (modes[agent][0]?.value ?? null) },
+      ...{ queue, queue_held: isIdle && queue.length > 0, activity: chat.activity ?? null, turn_started_at: isIdle ? null : now - 42_000 },
     },
   });
 }
 
 export function fillRecord(record: FakeRecord, now: number): void {
-  for (const project of projects) record.save({ table: "project", row: { id: project, name: project } });
+  for (const project of projects) record.save({ table: "project", row: { id: project, name: project, path: `${homeFolder}/${project}` } });
   for (const chat of chats) saveChat(record, chat, now);
-}
-
-/** The reply that grows while someone watches. */
-export function saveLiveReply(record: FakeRecord, text: string, isFinal: boolean) {
-  return record.save({
-    table: "message",
-    row: {
-      ...{ id: liveReplyID, turn_id: `${chatIDs.liveTurn}-segment-0-turn-0`, chat_id: chatIDs.liveTurn, position: 100 },
-      ...{ role: "agent", subagent_id: null, text, final: isFinal },
-    },
-  });
 }

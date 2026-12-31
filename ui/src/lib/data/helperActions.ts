@@ -1,0 +1,67 @@
+import { agentsListReply, doneReply, folderInspectReply, startReply, type AgentChoice, type FolderInspection } from "$lib/messages/replies";
+import type { Agent, QuestionAnswer } from "$lib/messages/rows";
+import type { HelperClient } from "./helperClient";
+
+interface NewChat {
+  folder: string;
+  agent: Agent;
+  /** Null for the agent's own default. */
+  mode: string | null;
+  text: string;
+}
+
+/** What the person using the app can ask the helper to do. Each one fails with a `RequestError` or a `ConnectionLostError`. */
+export class HelperActions {
+  constructor(private readonly client: HelperClient) {}
+
+  async listAgents(): Promise<AgentChoice[]> {
+    const reply = await this.client.request("agents.list", {}, agentsListReply);
+    return reply.agents;
+  }
+
+  /** Starts a chat with its first message and returns the chat's ID. */
+  async startChat(chat: NewChat): Promise<string> {
+    const reply = await this.client.request("chat.start", chat, startReply);
+    return reply.chat_id;
+  }
+
+  async sendPrompt(chatID: string, text: string): Promise<void> {
+    await this.client.request("chat.prompt", { chat_id: chatID, text }, doneReply);
+  }
+
+  async removePrompt(chatID: string, promptID: string): Promise<void> {
+    await this.client.request("chat.removePrompt", { chat_id: chatID, prompt_id: promptID }, doneReply);
+  }
+
+  async releaseQueue(chatID: string): Promise<void> {
+    await this.client.request("chat.releaseQueue", { chat_id: chatID }, doneReply);
+  }
+
+  async cancelTurn(chatID: string): Promise<void> {
+    await this.client.request("chat.cancel", { chat_id: chatID }, doneReply);
+  }
+
+  async setMode(chatID: string, mode: string): Promise<void> {
+    await this.client.request("chat.setOption", { chat_id: chatID, option: "mode", value: mode }, doneReply);
+  }
+
+  async markSeen(chatID: string, change: number): Promise<void> {
+    await this.client.request("chat.seen", { chat_id: chatID, change }, doneReply);
+  }
+
+  async answerApproval(approvalID: string, optionID: string): Promise<void> {
+    await this.client.request("approval.answer", { id: approvalID, option_id: optionID }, doneReply);
+  }
+
+  async answerQuestion(questionID: string, answer: QuestionAnswer): Promise<void> {
+    await this.client.request("question.answer", { id: questionID, answer }, doneReply);
+  }
+
+  async inspectFolder(folder: string, agent: Agent): Promise<FolderInspection> {
+    return this.client.request("folder.inspect", { folder, agent }, folderInspectReply);
+  }
+
+  async trustFolder(inspection: FolderInspection, agent: Agent): Promise<void> {
+    await this.client.request("folder.trust", { folder: inspection.folder, agent, listed: inspection.listed }, doneReply);
+  }
+}

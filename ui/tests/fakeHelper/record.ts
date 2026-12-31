@@ -1,6 +1,7 @@
-import type { ChatRow, MessageRow, ProjectRow, SegmentRow, TableRow, ToolCallRow, TurnRow } from "../../src/lib/messages/rows.ts";
+import type { ApprovalRow, ChatRow, MessageRow, ProjectRow, QuestionRow, SegmentRow, TableRow, ToolCallRow, TurnRow } from "../../src/lib/messages/rows.ts";
 
-type PositionedRow = Extract<TableRow, { table: "message" | "tool_call" }>;
+type PositionedRow = Extract<TableRow, { table: "message" | "tool_call" | "approval" | "question" }>;
+type RowOf<Table extends TableRow["table"]> = Extract<TableRow, { table: Table }>["row"];
 type Columns<Row> = Omit<Row, "change">;
 
 export interface HistoryPage {
@@ -8,12 +9,20 @@ export interface HistoryPage {
   before: number | null;
 }
 
+const positionedTables = new Set(["message", "tool_call", "approval", "question"]);
+
+function isPositioned(entry: TableRow): entry is PositionedRow {
+  return positionedTables.has(entry.table);
+}
+
 /** The fake helper's tables, in memory. Each write raises the change number, as in the real helper. */
 export class FakeRecord {
   private readonly rows = new Map<string, TableRow>();
   change = 0;
+  /** Called with each row that is written, as it goes over the connection. */
+  onSave: (row: TableRow) => void = () => undefined;
 
-  /** Adds a row or replaces it, and returns it as it goes over the connection. */
+  /** Adds a row or replaces it. */
   save(
     entry:
       | { table: "chat"; row: Columns<ChatRow> }
@@ -22,26 +31,62 @@ export class FakeRecord {
       | { table: "turn"; row: Columns<TurnRow> }
       | { table: "message"; row: Columns<MessageRow> }
       | { table: "tool_call"; row: Columns<ToolCallRow> }
-  ): TableRow {
+      | { table: "approval"; row: Columns<ApprovalRow> }
+      | { table: "question"; row: Columns<QuestionRow> }
+  ): void {
     this.change += 1;
     const saved = { table: entry.table, row: { ...entry.row, change: this.change } } as TableRow;
     this.rows.set(`${entry.table} ${entry.row.id}`, saved);
-    return saved;
+    this.onSave(saved);
   }
 
+  /** The rows of one table. */
+  list<Table extends TableRow["table"]>(table: Table): RowOf<Table>[] {
+    return [...this.rows.values()].filter(entry => entry.table === table).map(entry => entry.row as RowOf<Table>);
+  }
+
+  findChat(chatID: string): ChatRow {
+    const chat = this.list("chat").find(row => row.id === chatID);
+    if (!chat) throw new Error("No such chat");
+    return chat;
+  }
+
+  updateChat(chatID: string, columns: Partial<Columns<ChatRow>>): void {
+    this.save({ table: "chat", row: { ...this.findChat(chatID), ...columns } });
+  }
+
+  findSegment(chatID: string): SegmentRow {
+    const segment = this.list("segment").findLast(row => row.chat_id === chatID);
+    if (!segment) throw new Error("No such segment");
+    return segment;
+  }
+
+  findRunningTurn(chatID: string): TurnRow | undefined {
+    const segmentIDs = new Set(
+      this.list("segment")
+        .filter(segment => segment.chat_id === chatID)
+        .map(segment => segment.id)
+    );
+    return this.list("turn").find(turn => segmentIDs.has(turn.segment_id) && turn.status === "running");
+  }
+
+  /** The place after the last row of a chat's thread. */
+  nextPosition(chatID: string): number {
+    return this.positionedRows(chatID).reduce((last, entry) => Math.max(last, entry.row.position), 0) + 1;
+  }
+
+  /** The chats and projects, and what the chats wait for. */
   listChats(): TableRow[] {
-    return [...this.rows.values()].filter(entry => entry.table === "chat" || entry.table === "project");
-  }
-
-  hasChat(chatID: string): boolean {
-    return this.rows.has(`chat ${chatID}`);
+    return [...this.rows.values()].filter(entry => {
+      if (entry.table === "approval" || entry.table === "question") return entry.row.answered_at === null;
+      return entry.table === "chat" || entry.table === "project";
+    });
   }
 
   /** The newest rows before a position, with their turns and segments. */
   historyPage(chatID: string, before: number | null, limit: number): HistoryPage {
-    const earlier = [...this.rows.values()]
-      .filter((entry): entry is PositionedRow => entry.table === "message" || entry.table === "tool_call")
-      .filter(entry => entry.row.chat_id === chatID && (before === null || entry.row.position < before))
+    const earlier = this.positionedRows(chatID)
+      .filter(entry => before === null || entry.row.position < before)
       .sort((first, second) => second.row.position - first.row.position);
     const page = earlier.slice(0, limit);
     const turnIDs = new Set(page.map(entry => entry.row.turn_id));
@@ -55,5 +100,9 @@ export class FakeRecord {
     const page = newer.slice(0, limit);
     const hasMore = newer.length > limit;
     return { rows: page, change: hasMore ? (page.at(-1)?.row.change ?? change) : this.change, more: hasMore };
+  }
+
+  private positionedRows(chatID: string): PositionedRow[] {
+    return [...this.rows.values()].filter(isPositioned).filter(entry => entry.row.chat_id === chatID);
   }
 }

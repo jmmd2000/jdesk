@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi, type Mock } from "vitest";
+import { chatRow } from "$lib/messages/testRows";
 import { HelperClient } from "./helperClient";
 import { RowStore } from "./rowStore";
 
@@ -40,20 +41,7 @@ class TestSocket extends EventTarget {
   }
 }
 
-const chat = {
-  id: "chat-1",
-  change: 5,
-  project_id: null,
-  folder: "/srv/garden",
-  title: "Watering plan",
-  title_by_user: null,
-  origin: "jdesk",
-  archived_at: null,
-  last_error: null,
-  last_activity_at: 0,
-  state: "idle",
-  agent: "codex",
-};
+const chat = chatRow({ change: 5 });
 const message = { id: "message-1", change: 5, turn_id: "turn-1", chat_id: "chat-1", position: 1, role: "agent", subagent_id: null, text: "Twice a week", final: true };
 
 let sockets: TestSocket[];

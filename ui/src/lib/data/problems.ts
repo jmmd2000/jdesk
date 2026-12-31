@@ -1,0 +1,22 @@
+import { ConnectionLostError, RequestError } from "./rpcSocket";
+
+const problems: Record<string, string> = {
+  already_answered: "Already answered",
+  agent_unavailable: "The agent isn't installed",
+  folder_changed: "The folder changed. Check the list again",
+  folder_missing: "Folder not found",
+  live_limit: "Too many chats are awake",
+  not_running: "The turn has ended",
+};
+
+/** Whether the helper gave this name to the problem. */
+export function hasCode(error: unknown, code: string): boolean {
+  return error instanceof RequestError && error.code === code;
+}
+
+/** A failed request in words. The helper's own message stands in for a problem with no words here. */
+export function describeProblem(error: unknown): string {
+  if (error instanceof ConnectionLostError) return "Can't reach the helper";
+  if (error instanceof RequestError) return problems[error.code ?? ""] ?? error.message;
+  return "The helper's answer could not be read";
+}

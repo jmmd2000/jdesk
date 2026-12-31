@@ -6,10 +6,21 @@ import { z } from "zod";
 /** The columns every row has. `change` is the helper-wide change number of the row's last write. */
 const rowBase = z.object({ id: z.string(), change: z.number().int() });
 
-const agent = z.enum(["claude", "codex", "antigravity"]);
+export const agent = z.enum(["claude", "codex", "antigravity"]);
 export type Agent = z.infer<typeof agent>;
 
-/** `state` and `agent` are worked out by the helper: what the chat is doing, and the agent of its newest segment. */
+/** A message that waits in the helper. Its ID becomes the ID of the turn it starts. */
+const queuedPrompt = z.object({ id: z.string(), text: z.string() });
+export type QueuedPrompt = z.infer<typeof queuedPrompt>;
+
+/**
+ * The helper works out some columns that are not in its table:
+ * - `state`: what the chat is doing.
+ * - `agent`: the agent of its newest segment.
+ * - `queue`: the messages that wait, in order. `queue_held` means they stay until they are sent by hand.
+ * - `activity`: one line on what the chat is doing or did last.
+ * - `turn_started_at`: when the running turn started.
+ */
 const chatRow = rowBase.extend({
   project_id: z.string().nullable(),
   folder: z.string(),
@@ -19,19 +30,31 @@ const chatRow = rowBase.extend({
   archived_at: z.number().nullable(),
   last_error: z.string().nullable(),
   last_activity_at: z.number(),
-  state: z.enum(["approval", "question", "working", "idle"]),
+  seen_change: z.number().int(),
+  mode: z.string().nullable(),
+  state: z.enum(["approval", "question", "working", "stopping", "idle"]),
   agent: agent.nullable(),
+  queue: z.array(queuedPrompt),
+  queue_held: z.boolean(),
+  activity: z.string().nullable(),
+  turn_started_at: z.number().nullable(),
 });
 export type ChatRow = z.infer<typeof chatRow>;
 
-const projectRow = rowBase.extend({ name: z.string() });
+const projectRow = rowBase.extend({ name: z.string(), path: z.string().nullable() });
 export type ProjectRow = z.infer<typeof projectRow>;
 
+/** A permission mode as the agent offers it. */
+export const mode = z.object({ value: z.string(), name: z.string() });
+export type Mode = z.infer<typeof mode>;
+
+/** `options` is null until the agent's session is open. */
 const segmentRow = rowBase.extend({
   chat_id: z.string(),
   position: z.number().int(),
   agent,
   hidden: z.boolean(),
+  options: z.object({ modes: z.array(mode) }).nullable(),
   started_at: z.number(),
 });
 export type SegmentRow = z.infer<typeof segmentRow>;
@@ -72,6 +95,44 @@ const toolCallRow = rowBase.extend({
 });
 export type ToolCallRow = z.infer<typeof toolCallRow>;
 
+/** What an approval and a question share. `subagent_title` is the name of the subagent that asks. */
+const requestRow = rowBase.extend({
+  turn_id: z.string(),
+  chat_id: z.string(),
+  position: z.number().int(),
+  tool_call_id: z.string().nullable(),
+  subagent_title: z.string().nullable(),
+  asked_at: z.number(),
+  answered_at: z.number().nullable(),
+});
+
+/** One way to answer an approval, as the agent sent it. An unknown `kind` is allowed. */
+const approvalOption = z.object({ optionId: z.string(), name: z.string(), kind: z.string() });
+export type ApprovalOption = z.infer<typeof approvalOption>;
+
+/** `kind`, `title`, `command` and `locations` come from the tool call it is for. `answer` is an option's ID, or "cancelled". */
+const approvalRow = requestRow.extend({
+  kind: z.string(),
+  title: z.string(),
+  command: z.string().nullable(),
+  locations: z.array(z.string()),
+  options: z.array(approvalOption),
+  answer: z.string().nullable(),
+});
+export type ApprovalRow = z.infer<typeof approvalRow>;
+
+/** An answer to a question, in the shape ACP gives it. */
+const questionAnswer = z.discriminatedUnion("action", [z.object({ action: z.literal("accept"), content: z.record(z.string(), z.unknown()) }), z.object({ action: z.literal("decline") })]);
+export type QuestionAnswer = z.infer<typeof questionAnswer>;
+
+/** `options` is the form's JSON schema. `readForm` checks it. */
+const questionRow = requestRow.extend({
+  message: z.string(),
+  options: z.unknown(),
+  answer: z.union([questionAnswer, z.literal("cancelled")]).nullable(),
+});
+export type QuestionRow = z.infer<typeof questionRow>;
+
 /** A row on its way to the interface, with the table it belongs to. */
 export const tableRow = z.discriminatedUnion("table", [
   z.object({ table: z.literal("chat"), row: chatRow }),
@@ -80,10 +141,12 @@ export const tableRow = z.discriminatedUnion("table", [
   z.object({ table: z.literal("turn"), row: turnRow }),
   z.object({ table: z.literal("message"), row: messageRow }),
   z.object({ table: z.literal("tool_call"), row: toolCallRow }),
+  z.object({ table: z.literal("approval"), row: approvalRow }),
+  z.object({ table: z.literal("question"), row: questionRow }),
 ]);
 export type TableRow = z.infer<typeof tableRow>;
 
-export const drawnTables: ReadonlySet<string> = new Set<TableRow["table"]>(["chat", "project", "segment", "turn", "message", "tool_call"]);
+export const drawnTables: ReadonlySet<string> = new Set<TableRow["table"]>(["chat", "project", "segment", "turn", "message", "tool_call", "approval", "question"]);
 
 /** A row before its columns are checked. The helper also sends rows of tables the interface doesn't draw. */
 export const uncheckedRow = z.object({ table: z.string(), row: z.unknown() });

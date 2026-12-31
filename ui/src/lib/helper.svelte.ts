@@ -1,4 +1,5 @@
 import { createSubscriber } from "svelte/reactivity";
+import { HelperActions } from "$lib/data/helperActions";
 import { HelperClient } from "$lib/data/helperClient";
 import { RowStore } from "$lib/data/rowStore";
 
@@ -22,6 +23,7 @@ export const helper = {
     watchRows();
     return store;
   },
+  actions: new HelperActions(client),
   start: () => client.start(),
   stop: () => client.stop(),
   openChat: (chatID: string) => client.openChat(chatID),

@@ -1,5 +1,5 @@
 import type { StreamMessage } from "$lib/messages/notifications";
-import type { ChatRow, MessageRow, ProjectRow, SegmentRow, TableRow, ToolCallRow, TurnRow } from "$lib/messages/rows";
+import type { ApprovalRow, ChatRow, MessageRow, ProjectRow, QuestionRow, SegmentRow, TableRow, ToolCallRow, TurnRow } from "$lib/messages/rows";
 import { Listeners } from "./listeners";
 
 /** How much of one chat's history is held. */
@@ -16,7 +16,12 @@ export interface ChatRows {
   turns: Map<string, TurnRow>;
   messages: MessageRow[];
   toolCalls: ToolCallRow[];
+  approvals: ApprovalRow[];
+  questions: QuestionRow[];
 }
+
+/** An approval or a question that waits for an answer. */
+export type OpenRequest = { type: "approval"; row: ApprovalRow } | { type: "question"; row: QuestionRow };
 
 /** Puts a row in its table, unless the copy held is as new. */
 function keepNewer<Row extends { id: string; change: number }>(table: Map<string, Row>, row: Row): void {
@@ -33,6 +38,8 @@ export class RowStore {
   private readonly turns = new Map<string, TurnRow>();
   private readonly messages = new Map<string, MessageRow>();
   private readonly toolCalls = new Map<string, ToolCallRow>();
+  private readonly approvals = new Map<string, ApprovalRow>();
+  private readonly questions = new Map<string, QuestionRow>();
   private readonly histories = new Map<string, ChatHistory>();
   private readonly listeners = new Listeners();
 
@@ -48,6 +55,10 @@ export class RowStore {
     return this.chats.get(chatID);
   }
 
+  listProjects(): ProjectRow[] {
+    return [...this.projects.values()];
+  }
+
   findProject(projectID: string | null): ProjectRow | undefined {
     return projectID === null ? undefined : this.projects.get(projectID);
   }
@@ -61,7 +72,10 @@ export class RowStore {
     this.listeners.notify();
   }
 
-  /** Messages and tool calls are kept only for a chat whose history is held. The rest are read when their chat is opened. */
+  /**
+   * Messages and tool calls are kept only for a chat whose history is held. The rest are read when their chat is opened.
+   * An approval or a question is always kept, because the Desk shows the open ones of every chat.
+   */
   apply(rows: TableRow[]): void {
     for (const row of rows) this.keep(row);
     this.listeners.notify();
@@ -83,6 +97,10 @@ export class RowStore {
       case "tool_call":
         if (this.histories.has(entry.row.chat_id)) keepNewer(this.toolCalls, entry.row);
         return;
+      case "approval":
+        return keepNewer(this.approvals, entry.row);
+      case "question":
+        return keepNewer(this.questions, entry.row);
     }
   }
 
@@ -110,7 +128,25 @@ export class RowStore {
       turns: this.turns,
       messages: [...this.messages.values()].filter(isLoaded).sort(byPosition),
       toolCalls: [...this.toolCalls.values()].filter(isLoaded).sort(byPosition),
+      approvals: [...this.approvals.values()].filter(isLoaded).sort(byPosition),
+      questions: [...this.questions.values()].filter(isLoaded).sort(byPosition),
     };
+  }
+
+  /** What a chat waits for, oldest first. */
+  openRequests(chatID: string): OpenRequest[] {
+    const isOpen = (row: { chat_id: string; answered_at: number | null }) => row.chat_id === chatID && row.answered_at === null;
+    const approvals = [...this.approvals.values()].filter(isOpen).map((row): OpenRequest => ({ type: "approval", row }));
+    const questions = [...this.questions.values()].filter(isOpen).map((row): OpenRequest => ({ type: "question", row }));
+    return [...approvals, ...questions].sort((first, second) => first.row.position - second.row.position);
+  }
+
+  /** The highest change number among the rows of a chat's thread. The chat's own row is left out, because marking a chat as seen changes it. */
+  latestChange(chatID: string): number {
+    const { segments, turns, messages, toolCalls, approvals, questions } = this.chatRows(chatID);
+    const segmentIDs = new Set(segments.map(segment => segment.id));
+    const ownTurns = [...turns.values()].filter(turn => segmentIDs.has(turn.segment_id));
+    return [...ownTurns, ...messages, ...toolCalls, ...approvals, ...questions].reduce((latest, row) => Math.max(latest, row.change), 0);
   }
 
   dropChat(chatID: string): void {
@@ -119,13 +155,15 @@ export class RowStore {
     for (const segmentID of segmentIDs) this.segments.delete(segmentID);
     for (const message of this.messages.values()) if (message.chat_id === chatID) this.messages.delete(message.id);
     for (const toolCall of this.toolCalls.values()) if (toolCall.chat_id === chatID) this.toolCalls.delete(toolCall.id);
+    for (const approval of this.approvals.values()) if (approval.chat_id === chatID) this.approvals.delete(approval.id);
+    for (const question of this.questions.values()) if (question.chat_id === chatID) this.questions.delete(question.id);
     this.histories.delete(chatID);
     this.chats.delete(chatID);
     this.listeners.notify();
   }
 
   clear(): void {
-    for (const table of [this.chats, this.projects, this.segments, this.turns, this.messages, this.toolCalls, this.histories]) table.clear();
+    for (const table of [this.chats, this.projects, this.segments, this.turns, this.messages, this.toolCalls, this.approvals, this.questions, this.histories]) table.clear();
     this.listeners.notify();
   }
 }

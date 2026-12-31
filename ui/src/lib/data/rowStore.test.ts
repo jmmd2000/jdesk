@@ -1,6 +1,7 @@
 import fc from "fast-check";
 import { describe, expect, test } from "vitest";
 import type { MessageRow, TableRow } from "$lib/messages/rows";
+import { chatRow } from "$lib/messages/testRows";
 import { RowStore } from "./rowStore";
 
 function messageRow(columns: Partial<MessageRow> = {}): TableRow {
@@ -55,7 +56,7 @@ describe("rows", () => {
   test("dropping a chat drops its rows and leaves the others", () => {
     const store = storeWithChat();
     store.setHistory("chat-2", { status: "ready", before: null });
-    const segment = { change: 1, position: 0, agent: "codex", hidden: false, started_at: 0 } as const;
+    const segment = { change: 1, position: 0, agent: "codex", hidden: false, options: null, started_at: 0 } as const;
     const turn = { change: 1, status: "ended", stalled: false, error: null, started_at: 0 } as const;
     store.apply([
       { table: "segment", row: { ...segment, id: "segment-1", chat_id: "chat-1" } },
@@ -71,6 +72,27 @@ describe("rows", () => {
     expect(store.chatRows("chat-1").segments).toEqual([]);
     expect([...store.chatRows("chat-2").turns.keys()]).toEqual(["turn-2"]);
     expect(store.chatRows("chat-2").messages.map(message => message.id)).toEqual(["two"]);
+  });
+});
+
+describe("approvals", () => {
+  const approval = {
+    ...{ id: "approval-1", change: 7, turn_id: "turn-1", chat_id: "chat-1", position: 2, tool_call_id: null, subagent_title: null },
+    ...{ asked_at: 0, answered_at: null, kind: "execute", title: "ls", command: "ls", locations: [], options: [], answer: null },
+  };
+
+  test("one that waits is held for a chat that is not opened, until it is answered", () => {
+    const store = new RowStore();
+    store.apply([{ table: "approval", row: approval }]);
+    expect(store.openRequests("chat-1").map(request => request.row.id)).toEqual(["approval-1"]);
+    store.apply([{ table: "approval", row: { ...approval, change: 8, answered_at: 1, answer: "allow" } }]);
+    expect(store.openRequests("chat-1")).toEqual([]);
+  });
+
+  test("a chat's latest change leaves out its own row, which changes each time it is marked as seen", () => {
+    const store = storeWithChat();
+    store.apply([messageRow({ change: 5 }), { table: "approval", row: approval }, { table: "chat", row: chatRow({ change: 20 }) }]);
+    expect(store.latestChange("chat-1")).toBe(7);
   });
 });
 

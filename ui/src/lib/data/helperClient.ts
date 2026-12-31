@@ -90,6 +90,12 @@ export class HelperClient {
     }
   }
 
+  /** Sends a request and checks its reply. It fails at once while there is no connection. */
+  async request<Reply>(method: string, params: object, schema: z.ZodType<Reply>): Promise<Reply> {
+    if (!this.connection) throw new ConnectionLostError(method);
+    return schema.parse(await this.connection.request(method, params));
+  }
+
   private setStatus(status: ConnectionStatus): void {
     if (status === this.currentStatus) return;
     this.currentStatus = status;
@@ -259,11 +265,6 @@ export class HelperClient {
     } catch (error) {
       if (!(error instanceof ConnectionLostError)) this.options.report("The chats could not be loaded", error);
     }
-  }
-
-  private async request<Reply>(method: string, params: object, schema: z.ZodType<Reply>): Promise<Reply> {
-    if (!this.connection) throw new ConnectionLostError(method);
-    return schema.parse(await this.connection.request(method, params));
   }
 
   private check<Message>(method: string, schema: z.ZodType<Message>, params: unknown): Message | undefined {
