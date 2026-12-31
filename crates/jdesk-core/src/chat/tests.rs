@@ -1651,6 +1651,20 @@ fn a_turn_that_ends_before_the_answer_sends_nothing_until_the_answer_is_there() 
 }
 
 #[test]
+fn an_answer_goes_out_when_the_agent_never_says_whether_it_took_a_message() {
+    let state = with_question(running());
+    let state = take(&state, question_answered(filled()), 1).state;
+    let state = sends(&state, "b", &TAKING).state;
+    let ended = take(&state, prompt_ended(Some("end_turn"), None), 2);
+    assert_eq!(sent_turns(&ended), Vec::<String>::new());
+
+    let step = take(&ended.state, Event::Tick, 12);
+    assert_eq!(sent_turns(&step), [answer_prompt_id(&question_id())]);
+    assert_eq!(step.state.queue, ["b"]);
+    assert_eq!(step.state.queue_held, Some(HoldReason::TurnFailed));
+}
+
+#[test]
 fn a_refused_message_waits_for_the_end_of_the_turn() {
     let state = sends(&running(), "b", &TAKING).state;
     for event in [
