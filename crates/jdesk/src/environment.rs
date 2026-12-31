@@ -15,6 +15,7 @@ use tokio::process::Command;
 use crate::clock;
 use crate::environment_file;
 use crate::error::HelperError;
+use crate::hold;
 use crate::private_file;
 
 /// The variables of a login shell. It can hold secrets, so it is never logged.
@@ -81,6 +82,8 @@ impl Environment {
         let Ok(text) = fs::read_to_string(session_file) else {
             return variables;
         };
+        // One from the start of the helper can name a session that has closed.
+        variables.remove(hold::SESSION);
         let mut session = environment_file::variables(&text);
         let own_path = variables.get("PATH").cloned().unwrap_or_default();
         let session_path = session.remove("PATH").unwrap_or_default();

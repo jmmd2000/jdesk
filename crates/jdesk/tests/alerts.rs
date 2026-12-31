@@ -26,6 +26,8 @@ const LONG_ENOUGH: Duration = Duration::from_millis(4500);
 const STAND_IN: &str = r#"
 folder=$(dirname "$0")
 case "$*" in
+  *WriteAllBytes*) base64 -d > "$folder/icon.png"; echo registered >> "$folder/app" ;;
+  *Remove-Item*) echo removed >> "$folder/app" ;;
   *SetThreadExecutionState*)
     echo start >> "$folder/awake"
     cat > /dev/null
@@ -57,7 +59,16 @@ impl Alerted {
         settings.push(("JDESK_FAKE_POWERSHELL", program));
         settings.push(("JDESK_LIVE_LIMIT", "3".to_string()));
         let desk = Desk::open_with(settings);
-        Alerted { desk, folder }
+        let mut alerted = Alerted { desk, folder };
+        alerted.turn_alerts(json!({ "needs_answer": true, "finished": true, "failed": true }));
+        alerted
+    }
+
+    fn turn_alerts(&mut self, alerts: Value) {
+        let mut settings = self.desk.client.result("settings.get", json!({}))["settings"].clone();
+        settings["alerts"] = alerts;
+        let params = json!({ "settings": settings });
+        self.desk.client.result("settings.set", params);
     }
 
     fn alerts(&self) -> Vec<Value> {
@@ -101,6 +112,23 @@ fn script() -> Value {
         "Wait": [says("Yes."), "wait_for_cancel", { "end": { "stopReason": "cancelled" } }],
         "Break": [{ "fail": { "code": -32000, "message": "Overloaded" } }],
     }})
+}
+
+#[test]
+fn windows_knows_of_jdesk_while_any_alert_is_on() {
+    let mut alerted = Alerted::open();
+    let app = alerted.folder.path().join("app");
+    let is_said = |expected: &'static str| {
+        let app = app.clone();
+        move |_: &mut Desk| text(&app) == expected
+    };
+    alerted.desk.wait_until(is_said("registered\n"));
+    let icon = fs::read(alerted.folder.path().join("icon.png")).unwrap();
+    assert!(icon.starts_with(b"\x89PNG"));
+
+    alerted.turn_alerts(json!({ "needs_answer": true, "finished": false, "failed": false }));
+    alerted.turn_alerts(json!({ "needs_answer": false, "finished": false, "failed": false }));
+    alerted.desk.wait_until(is_said("registered\nremoved\n"));
 }
 
 #[test]
@@ -207,7 +235,8 @@ fn a_summary_gives_no_alert_and_does_not_keep_the_pc_awake() {
     let settings = vec![("FAKE_AGENT_HOME", home.path().display().to_string())];
     let mut alerted = Alerted::open_with(settings);
     let model = json!({ "agent": "codex", "model": "large" });
-    let chosen = json!({ "settings": { "summaries": { "model": model } } });
+    let alerts = json!({ "finished": true });
+    let chosen = json!({ "settings": { "summaries": { "model": model }, "alerts": alerts } });
     alerted.desk.client.result("settings.set", chosen);
     let id = alerted.desk.start_chat(&script(), "Hello");
     alerted.wait_for_alerts(1);
@@ -246,15 +275,14 @@ fn the_script_that_keeps_the_pc_awake_ends_with_a_helper_that_crashes() {
 #[test]
 fn status_says_why_no_alert_can_be_sent() {
     let mut without = Desk::open();
+    assert!(!without.status().contains("Alerts can't be sent"));
+    let on = json!({ "settings": { "alerts": { "needs_answer": true } } });
+    without.client.result("settings.set", on);
     assert!(
         without
             .status()
             .contains("Alerts can't be sent: powershell.exe was not found.")
     );
-    let off = json!({ "needs_answer": false, "finished": false, "failed": false });
-    let off = json!({ "settings": { "alerts": off } });
-    without.client.result("settings.set", off);
-    assert!(!without.status().contains("Alerts can't be sent"));
     without.close();
 
     let mut alerted = Alerted::open();

@@ -12,7 +12,8 @@ import { writeFolder, type Script } from "./script.ts";
 const repo = path.join(import.meta.dirname, "../../..");
 const programs = path.join(repo, "target/debug");
 const builtInterface = path.join(repo, "ui/build");
-const startLimit = 30_000;
+/** A helper that starts on a new folder waits for the disk about 50 times, which is slow while other builds write. */
+export const startLimit = 60_000;
 const usualPath = "/usr/bin:/bin";
 /** Stands in for powershell.exe. It keeps each alert that it is given in a file, and the script that keeps the PC awake waits for its end. */
 const powerShell = `#!/bin/sh

@@ -1,7 +1,6 @@
 //! Runs the scripts that change the Windows side, for the installer and for the choice of a backup folder.
 
 use std::collections::HashMap;
-use std::fs;
 use std::path::{Path, PathBuf};
 
 use super::folders::{linux_path, windows_path};
@@ -14,10 +13,7 @@ pub const TASK_NAME: &str = "jdesk helper";
 
 const REGISTER_START_TASK: &str = "register-start-task.ps1";
 const REMOVE_START_TASK: &str = "remove-start-task.ps1";
-/// The app that the alerts come from. `show-alert.ps1` has the same ID.
-const ALERTS_APP_ID: &str = "dev.jdesk.helper";
-
-const REGISTER_ALERTS: &str = "register-alerts.ps1";
+const READ_START_TASK: &str = "read-start-task.ps1";
 const REMOVE_ALERTS: &str = "remove-alerts.ps1";
 const REMOVE_TASK_FILES: &str = "remove-task-files.ps1";
 const CREATE_BACKUP_FOLDER: &str = "create-backup-folder.ps1";
@@ -38,8 +34,8 @@ const SCRIPTS: [(&str, &str); 8] = [
         include_str!("../../../../packaging/windows/remove-start-task.ps1"),
     ),
     (
-        REGISTER_ALERTS,
-        include_str!("../../../../packaging/windows/register-alerts.ps1"),
+        READ_START_TASK,
+        include_str!("../../../../packaging/windows/read-start-task.ps1"),
     ),
     (
         REMOVE_ALERTS,
@@ -59,8 +55,6 @@ const SCRIPTS: [(&str, &str); 8] = [
     ),
 ];
 
-const ALERT_ICON: &[u8] = include_bytes!("../../../../ui/static/icon-192.png");
-
 /// The scripts, written to a folder that Windows can read.
 pub struct Scripts {
     folder: PathBuf,
@@ -73,8 +67,6 @@ impl Scripts {
         for (name, text) in SCRIPTS {
             files::write(&folder.join(name), text)?;
         }
-        let icon = folder.join("alert-icon.png");
-        fs::write(&icon, ALERT_ICON).map_err(HelperError::io("write", &icon))?;
         Ok(Scripts {
             folder,
             environment: None,
@@ -115,14 +107,14 @@ impl Scripts {
         Ok(())
     }
 
-    /// Gives the alerts the name and the icon of jdesk.
-    pub fn register_alerts(&self) -> Result<(), HelperError> {
-        self.run(REGISTER_ALERTS, &["-AppID", ALERTS_APP_ID])?;
-        Ok(())
+    /// Whether Windows has the start task.
+    pub fn has_start_task(&self) -> Result<bool, HelperError> {
+        let state = self.run(READ_START_TASK, &["-TaskName", TASK_NAME])?;
+        Ok(!state.is_empty())
     }
 
     pub fn remove_alerts(&self) -> Result<(), HelperError> {
-        self.run(REMOVE_ALERTS, &["-AppID", ALERTS_APP_ID])?;
+        self.run(REMOVE_ALERTS, &[])?;
         Ok(())
     }
 
@@ -136,6 +128,14 @@ impl Scripts {
     pub fn create_backup_folder(&self, folder: &str) -> Result<(), HelperError> {
         self.run(CREATE_BACKUP_FOLDER, &["-Folder", folder])?;
         Ok(())
+    }
+
+    /// The log of the start task, as a path WSL can open.
+    pub fn start_log_file(&self) -> Result<PathBuf, HelperError> {
+        let ask = "[Console]::OutputEncoding = [Text.Encoding]::UTF8; [Environment]::GetFolderPath('LocalApplicationData')";
+        let arguments = ["-NoProfile", "-NonInteractive", "-Command", ask];
+        let folder = command::run_with("powershell.exe", &arguments, self.environment.as_ref())?;
+        Ok(linux_path(&folder)?.join("jdesk/start-wsl.log"))
     }
 
     /// Runs a script and returns what it prints.
@@ -152,28 +152,6 @@ impl Scripts {
         all.extend(arguments);
         command::run_with("powershell.exe", &all, self.environment.as_ref())
     }
-}
-
-/// The Windows user's `.wslconfig`, as a path WSL can open.
-pub fn wsl_config_file() -> Result<PathBuf, HelperError> {
-    Ok(user_folder("UserProfile")?.join(".wslconfig"))
-}
-
-/// The log of the start task, as a path WSL can open.
-pub fn start_log_file() -> Result<PathBuf, HelperError> {
-    Ok(user_folder("LocalApplicationData")?.join("jdesk/start-wsl.log"))
-}
-
-/// A folder of the Windows user, by the name that .NET has for it.
-fn user_folder(name: &str) -> Result<PathBuf, HelperError> {
-    let script = format!(
-        "[Console]::OutputEncoding = [Text.Encoding]::UTF8; [Environment]::GetFolderPath('{name}')"
-    );
-    let folder = command::run(
-        "powershell.exe",
-        &["-NoProfile", "-NonInteractive", "-Command", &script],
-    )?;
-    linux_path(&folder)
 }
 
 /// Whether the start task can name the distro to wsl.exe, which takes no quotes around the name.
@@ -230,11 +208,5 @@ mod tests {
         assert_eq!(start_error(&format!("{first}{second}{running}")), expected);
         assert_eq!(start_error(running), None);
         assert_eq!(start_error(""), None);
-    }
-
-    #[test]
-    fn the_alerts_use_the_app_that_the_install_registers() {
-        let script = include_str!("../../../../packaging/windows/show-alert.ps1");
-        assert!(script.contains(&format!("'{ALERTS_APP_ID}'")));
     }
 }

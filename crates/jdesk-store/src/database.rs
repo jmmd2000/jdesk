@@ -42,6 +42,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("migrations/0030_messages_only.sql"),
     include_str!("migrations/0031_introduction.sql"),
     include_str!("migrations/0032_server_image.sql"),
+    include_str!("migrations/0033_alerts.sql"),
 ];
 
 /// A single value the helper keeps about itself, in the `meta` table.
@@ -270,6 +271,36 @@ mod tests {
             .query_row("PRAGMA user_version", [], |row| row.get(0))
             .unwrap();
         assert_eq!(version, 1);
+    }
+
+    #[test]
+    fn alerts_stay_on_in_a_database_that_was_used_and_are_off_in_a_new_one() {
+        let alerts_after = |fill: &dyn Fn(&Database)| {
+            let parent = tempfile::tempdir().unwrap();
+            let folder = test_folder(&parent);
+            fill(&Database::open_with(&folder, &MIGRATIONS[..32]).unwrap());
+            Database::open(&folder).unwrap();
+            let settings = crate::Reader::open(&folder).unwrap().settings().unwrap();
+            let alerts = settings.alerts;
+            [alerts.needs_answer, alerts.finished, alerts.failed]
+        };
+        let used = |database: &Database| {
+            database.set_meta_time(MetaKey::RunningSince, 7).unwrap();
+        };
+        let saved = |text: &str| {
+            let text = text.to_string();
+            move |database: &Database| {
+                used(database);
+                let sql = "INSERT INTO settings (id, settings) VALUES (1, ?1)";
+                database.connection.execute(sql, [&text]).unwrap();
+            }
+        };
+
+        assert_eq!(alerts_after(&|_| {}), [false; 3]);
+        assert_eq!(alerts_after(&used), [true; 3]);
+        assert_eq!(alerts_after(&saved(r#"{"keep_awake":false}"#)), [true; 3]);
+        let chosen = r#"{"alerts":{"needs_answer":true,"finished":false,"failed":false}}"#;
+        assert_eq!(alerts_after(&saved(chosen)), [true, false, false]);
     }
 
     #[test]

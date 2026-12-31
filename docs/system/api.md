@@ -86,6 +86,8 @@ The first message must be `hello`. After an error to it, the helper closes the s
 | `backup.setFolder`      | `folder`                                                                                                    | `old_folder`                                                      |
 | `backup.run`            | None                                                                                                        | Nothing                                                           |
 | `backup.access`         | None                                                                                                        | `others`                                                          |
+| `background.get`        | None                                                                                                        | `is_on`, `problem`                                                |
+| `background.set`        | `is_on`                                                                                                     | `is_on`, `problem`                                                |
 | `screen.set`            | `chat_id` or null                                                                                           | Nothing                                                           |
 | `agents.check`          | `agent`                                                                                                     | Nothing                                                           |
 | `setup.get`             | Nothing                                                                                                     | `agents`                                                          |
@@ -187,6 +189,7 @@ What the user has chosen for every window.
 - **`backup.setFolder`** has the backups go to another folder, once it has passed the checks. `folder` is a Linux path or a Windows one, and null is the one inside the data folder. A folder that can't be used gets `backup_folder_refused`, with the reason in words.
 - **`backup.run`** makes a backup, also with the daily one off. The reply comes at once. `is_running` in `settings.get` says how it goes, and `settings_changed` that it has started or ended.
 - **`backup.access`** gives the other Windows accounts that can open the folder. It is null when that can't be told.
+- **`background.get`** tells whether Windows has the task that keeps jdesk running. `problem` says why the task holds no session. **`background.set`** adds the task or takes it away, which can take half a minute, and gives the same reply. Only the installed copy lists the two methods in `hello`. A failure gets `background_failed`, with the reason in words.
 
 ### MCP servers
 
@@ -306,6 +309,7 @@ An error has a JSON-RPC number, a message in words and a stable `data.code`.
 | `turn_running`          | -32000 | The chat works or waits for an answer                                       |
 | `summaries_off`         | -32000 | Summaries are off in the settings                                           |
 | `backup_folder_refused` | -32000 | The folder can't take the backups. The message says why                     |
+| `background_failed`     | -32000 | Windows did not add, take away or show the task. The message says why       |
 | `nothing_said`          | -32000 | The chat has no message, so there is nothing to sum up                      |
 | `session_gone`          | -32000 | The agent no longer has the session from outside                            |
 | `open_elsewhere`        | -32000 | Another program has the chat's session open, or nothing could tell          |

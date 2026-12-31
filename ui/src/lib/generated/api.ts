@@ -58,6 +58,8 @@ export interface Methods {
   "backup.setFolder": { params: BackupSetFolderParams; result: BackupSetFolderReply };
   "backup.run": { params: BackupRunParams; result: Done };
   "backup.access": { params: BackupAccessParams; result: BackupAccessReply };
+  "background.get": { params: BackgroundGetParams; result: BackgroundReply };
+  "background.set": { params: BackgroundSetParams; result: BackgroundReply };
   "screen.set": { params: ScreenSetParams; result: Done };
   "agents.check": { params: AgentsCheckParams; result: Done };
   "setup.get": { params: SetupGetParams; result: SetupGetReply };
@@ -762,7 +764,7 @@ export type Settings = {
   subagents_in_other_agents: boolean | null;
 };
 
-/** Which news of a chat becomes a Windows alert. */
+/** Which news of a chat becomes a Windows alert. None does until the user turns it on. */
 export type AlertSettings = {
   needs_answer: boolean;
   finished: boolean;
@@ -819,6 +821,19 @@ export type BackupAccessReply = {
   /** The other Windows accounts. Null when that can't be told. */
   others: Array<string> | null;
 };
+
+/** Asks whether jdesk keeps running with no window open, as Windows has it. Only the installed copy answers it. */
+export type BackgroundGetParams = Record<symbol, never>;
+
+export type BackgroundReply = {
+  /** Whether the Windows task is there. */
+  is_on: boolean;
+  /** Why the task doesn't do its work. */
+  problem: string | null;
+};
+
+/** Adds the Windows task or takes it away. It can take half a minute, until the task runs. */
+export type BackgroundSetParams = { is_on: boolean };
 
 export type ChosenModel = {
   agent: Agent;
@@ -933,6 +948,7 @@ export type ErrorCode =
   | "session_gone"
   | "summaries_off"
   | "backup_folder_refused"
+  | "background_failed"
   | "nothing_said"
   | "read_only"
   | "internal";

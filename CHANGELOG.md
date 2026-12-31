@@ -18,7 +18,8 @@ The first release.
 - One list of MCP servers for every agent, and a panel with the tools that a chat has called.
 - A check of the instructions, skills and MCP servers that each agent has.
 - How much of each plan's limits is gone, and when they reset.
-- Windows alerts when a chat needs an answer, finishes, fails or stalls. The PC stays awake while a chat works.
+- Windows alerts when a chat needs an answer, finishes, fails or stalls. They are off until you turn them on. The PC stays awake while a chat works.
 - A window for Windows, with the number of chats that wait on its taskbar icon.
 - A backup once a day to a folder you choose, and a copy of the database before each update.
-- An installer for WSL that starts jdesk with Windows, and an uninstaller that reverses what it changed and keeps the chats.
+- An installer for WSL that changes nothing in Windows but the backup folder, and an uninstaller that reverses what it changed and keeps the chats.
+- A switch that keeps jdesk running with no window open, from the Windows sign-in on. It is off until you turn it on.

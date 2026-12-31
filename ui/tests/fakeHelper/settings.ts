@@ -1,4 +1,4 @@
-import type { BackupState, Settings, SettingsGetReply } from "../../src/lib/generated/api.ts";
+import type { BackgroundReply, BackupState, Settings, SettingsGetReply } from "../../src/lib/generated/api.ts";
 import { homeFolder } from "./agents.ts";
 import { ApiError } from "./apiError.ts";
 
@@ -55,4 +55,21 @@ export function backUp(tell: () => void): void {
 /** One folder can be opened by another account. */
 export function backupAccess(): string[] {
   return backup.folder.includes("shared") ? ["PC\\Keeper", "BUILTIN\\Users"] : [];
+}
+
+const backgroundTime = 1_500;
+let background: BackgroundReply = { is_on: false, problem: null };
+let timesOn = 0;
+
+export function readBackground(): BackgroundReply {
+  return background;
+}
+
+/** The second time that it is turned on, the task fails. */
+export async function turnBackground(isOn: boolean): Promise<BackgroundReply> {
+  await new Promise(resolve => setTimeout(resolve, backgroundTime));
+  if (isOn) timesOn += 1;
+  const problem = isOn && timesOn === 2 ? "There is no distribution with the supplied name. Error code: Wsl/Service/WSL_E_DISTRO_NOT_FOUND" : null;
+  background = { is_on: isOn, problem };
+  return background;
 }

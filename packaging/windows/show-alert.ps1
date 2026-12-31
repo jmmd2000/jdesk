@@ -4,7 +4,7 @@
 $ErrorActionPreference = 'Stop'
 
 $OwnAppID = 'dev.jdesk.helper'
-# Alerts need an app that Windows knows. PowerShell stands in until make install has registered jdesk.
+# Alerts need an app that Windows knows. PowerShell stands in while jdesk is not registered.
 $PowerShellAppID = '{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe'
 
 try {

@@ -5,8 +5,8 @@ use crate::computer::{Computer, Output, RunError};
 use crate::problem::Problem;
 
 const WSL: &str = "wsl.exe";
-/// Prints a start address. `--exec` starts no shell, so the path hangs off the home folder that `--cd ~` opens.
-const OPEN: [&str; 7] = [
+/// Prints a start address, and first starts a helper that doesn't run. `--exec` starts no shell, so the path hangs off the home folder that `--cd ~` opens.
+const OPEN: [&str; 8] = [
     "--cd",
     "~",
     "--exec",
@@ -14,10 +14,10 @@ const OPEN: [&str; 7] = [
     "JDESK_INSTANCE=daily",
     ".local/bin/jdesk",
     "open",
+    "--wait=0",
 ];
-const START_SERVICE: [&str; 5] = ["--exec", "systemctl", "--user", "start", "jdesk.service"];
 const TASKS: &str = "schtasks.exe";
-/// The task that the helper's install registers. It keeps WSL running after the window has closed.
+/// The task that keeps WSL running after the window has closed. It is there when the user has turned the background on.
 const START_TASK: [&str; 3] = ["/run", "/tn", "jdesk helper"];
 /// What `env` answers when the program is not there.
 const NO_SUCH_PROGRAM: i32 = 127;
@@ -74,32 +74,17 @@ fn ask(computer: &impl Computer) -> Result<Answer, Problem> {
     Err(Problem::WslFailed { details })
 }
 
-/// Starts the task, then the service. A task that already runs doesn't start a service that was stopped.
+/// Starts the task, in case it was stopped, and asks until the helper answers.
 fn start(computer: &impl Computer) -> Result<StartAddress, Problem> {
-    let task = computer
-        .run(TASKS, &START_TASK)
-        .map_err(|error| Problem::NotInstalled {
-            details: format!("{TASKS}: {error}"),
-        })?;
-    if task.code != Some(0) {
-        return Err(Problem::NotInstalled {
-            details: words_of(&task),
-        });
-    }
+    // It fails when there is no task, which is the usual case.
+    let _ = computer.run(TASKS, &START_TASK);
 
-    let mut has_started = false;
     let mut last_words = String::new();
     for _ in 0..START_TRIES {
         // The user's systemd can still be on its way just after WSL has started, so a failure is tried again.
-        if !has_started {
-            let service = run_in_wsl(computer, &START_SERVICE)?;
-            has_started = service.code == Some(0);
-            last_words = words_of(&service);
-        }
         match ask(computer)? {
             Answer::Address(address) => return Ok(address),
-            Answer::Silent { details } if has_started => last_words = details,
-            Answer::Silent { .. } => {}
+            Answer::Silent { details } => last_words = details,
         }
         computer.pause();
     }
@@ -210,57 +195,46 @@ mod tests {
         assert_eq!(connect(&computer).unwrap().port(), 4820);
         assert_eq!(
             *computer.calls.borrow(),
-            ["wsl.exe --cd ~ --exec /usr/bin/env JDESK_INSTANCE=daily .local/bin/jdesk open"]
+            [
+                "wsl.exe --cd ~ --exec /usr/bin/env JDESK_INSTANCE=daily .local/bin/jdesk open --wait=0"
+            ]
         );
     }
 
     #[test]
-    fn a_stopped_helper_is_started_once_and_waited_for() {
-        let computer = FakeComputer::with([
-            Ok(silent()),
-            Ok(done()),
-            Ok(output(1, "", "no bus yet")),
-            Ok(silent()),
-            Ok(done()),
-            Ok(silent()),
-            Ok(address()),
-        ]);
-        assert!(connect(&computer).is_ok());
-        assert_eq!(computer.calls_of("schtasks.exe"), 1);
-        assert_eq!(computer.calls_of("systemctl"), 2);
-        assert_eq!(computer.pauses.get(), 2);
+    fn a_stopped_helper_is_asked_until_it_answers_with_or_without_a_task() {
+        let no_task = output(1, "", "ERROR: The system cannot find the file specified.");
+        for task in [done(), no_task] {
+            let computer = FakeComputer::with([
+                Ok(silent()),
+                Ok(task),
+                Ok(silent()),
+                Ok(silent()),
+                Ok(address()),
+            ]);
+            assert!(connect(&computer).is_ok());
+            assert_eq!(computer.calls_of("schtasks.exe"), 1);
+            assert_eq!(computer.pauses.get(), 2);
+        }
     }
 
     #[test]
     fn a_helper_that_never_answers_gives_its_last_words() {
-        let mut computer = FakeComputer::with([Ok(silent()), Ok(done()), Ok(done())]);
-        computer.last_answer = Some(silent());
+        let mut computer = FakeComputer::with([Ok(silent()), Ok(done())]);
+        computer.last_answer = Some(output(1, "", "jdesk: systemd doesn't run"));
         let Err(Problem::DidNotStart { details }) = connect(&computer) else {
             panic!("the helper started");
         };
-        assert!(details.contains("no jdesk is running"));
+        assert_eq!(details, "jdesk: systemd doesn't run");
         assert_eq!(computer.pauses.get(), START_TRIES);
     }
 
     #[test]
-    fn a_service_that_fails_says_why() {
-        let mut computer = FakeComputer::with([Ok(silent()), Ok(done())]);
-        computer.last_answer = Some(output(5, "", "jdesk: not found"));
-        let Err(Problem::DidNotStart { details }) = connect(&computer) else {
-            panic!("the helper started");
-        };
-        assert_eq!(details, "jdesk: not found");
-    }
-
-    #[test]
-    fn a_missing_program_or_task_means_not_installed() {
+    fn a_missing_program_means_not_installed() {
         let no_program = output(127, "", "/usr/bin/env: no such file");
-        let no_task = output(1, "", "ERROR: The system cannot find the file specified.");
-        for answers in [vec![Ok(no_program)], vec![Ok(silent()), Ok(no_task)]] {
-            let computer = FakeComputer::with(answers);
-            let result = connect(&computer);
-            assert!(matches!(result, Err(Problem::NotInstalled { .. })));
-        }
+        let computer = FakeComputer::with([Ok(no_program)]);
+        let result = connect(&computer);
+        assert!(matches!(result, Err(Problem::NotInstalled { .. })));
     }
 
     #[test]

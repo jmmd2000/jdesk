@@ -16,12 +16,15 @@ use crate::backup_access::Access;
 use crate::backup_folder::FolderRefusal;
 use crate::backups::Backups;
 use crate::config::BACKUP_VARIABLE;
+use crate::install::Places;
 use crate::limits::FixedLimits;
 
 /// What the methods need beside the database.
 pub struct SettingsPlace {
     pub limits: FixedLimits,
     pub backups: Arc<Backups>,
+    /// Where the installed copy is. `None` for a helper that no install has put in place.
+    pub installed: Option<Places>,
     /// Held from the write until the chats have the new limits, so that two saves can't mix.
     pub changing: Mutex<()>,
 }
@@ -47,6 +50,7 @@ pub async fn call(api: &Api, request: &RequestMessage) -> Result<Value, ApiError
                 .set_limits(idle, place.limits.live_limit(&settings));
             api.chats.read_older_chats(settings.reads_older_chats());
             api.windows.choose(settings);
+            tokio::spawn(api.windows.clone().match_registration());
             api.writer.tell(HelperEvent::SettingsChanged);
             result::<SettingsSetParams>(api, &Done {})
         }

@@ -16,8 +16,17 @@ pub struct Record {
     pub linger_turned_on: bool,
     /// True when an older installer wrote `JDESK_BACKUP`.
     pub backup_set: bool,
-    /// The edit to `.wslconfig`. `None` when the idle shutdown was already off.
+    /// The edit that an older install made to `.wslconfig`.
     pub wsl_config: Option<WslConfigEdit>,
+    /// Whether the start task was set up. A record without it is of an older install, which always did that.
+    #[serde(default = "always")]
+    pub in_background: bool,
+    /// The distro that the start task starts.
+    pub distribution: Option<String>,
+}
+
+fn always() -> bool {
+    true
 }
 
 #[derive(Debug, Serialize, Deserialize)]

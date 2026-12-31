@@ -274,3 +274,4 @@ A page is cut at a position or at a change number, never between two rows that s
 | `0030_messages_only.sql`      | `segment.messages_only` and `outside_session.updated_when_failed`                        |
 | `0031_introduction.sql`       | `segment.introduction`                                                                   |
 | `0032_server_image.sql`       | `server_image`                                                                           |
+| `0033_alerts.sql`             | Keeps the alerts on in a database that was used, because they are off by default now     |
