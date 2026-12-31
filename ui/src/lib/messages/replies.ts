@@ -87,7 +87,7 @@ export const chatPreviewHandoverReply = z.object({ text: z.string(), hidden_coun
 export type HandoverPreview = z.infer<typeof chatPreviewHandoverReply>;
 
 /**
- * A message that holds the text looked for.
+ * A message that has the words looked for.
  * - `position`: the message's own, so the chat can be loaded as far as it.
  * - `agent`: the one its part of the chat ran in.
  * - `subagent_id`: the subagent whose message it is.

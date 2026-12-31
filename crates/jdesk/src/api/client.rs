@@ -10,7 +10,7 @@ use jdesk_core::api::{
     ChatHistoryReply, ChatsListParams, Done, ErrorBody, ErrorCode, ErrorData, ErrorMessage,
     HelloParams, HelloReply, HelperEvent, HelperMessage, LayoutGetParams, LayoutGetReply,
     LayoutSetParams, METHODS, Method, Protocol, ReplyMessage, RequestID, RequestMessage,
-    UsageGetParams, UsageGetReply,
+    SearchFindParams, UsageGetParams, UsageGetReply,
 };
 use jdesk_core::record::{Layout, Patch, Table};
 use jdesk_store::ListPlace;
@@ -220,6 +220,16 @@ async fn call(
                 .read(move |reader| reader.changes(params.change, limit));
             let reply = read.await.map_err(|error| failed(api, &error))?;
             result::<ChangesSinceParams>(api, &reply)
+        }
+        SearchFindParams::NAME => {
+            let SearchFindParams { text, limit } = params(request)?;
+            let limit = page_size(limit, USUAL_PAGE)?;
+            let hidden_folder = api.hidden_folder.clone();
+            let read = api
+                .readers
+                .read(move |reader| reader.find_text(&text, limit, hidden_folder.as_deref()));
+            let reply = read.await.map_err(|error| failed(api, &error))?;
+            result::<SearchFindParams>(api, &reply)
         }
         UsageGetParams::NAME => {
             let reply = usage(api, params(request)?).await?;

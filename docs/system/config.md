@@ -62,6 +62,7 @@ Only its owner can read the folder.
 | Path                     | What it is                                                                                          |
 | ------------------------ | --------------------------------------------------------------------------------------------------- |
 | `jdesk.sqlite`           | The database                                                                                        |
+| `search.sqlite`          | The index of the search. It is made again at the next start when it is gone                         |
 | `content/`               | Large content, in files named by their hash                                                         |
 | `artefacts/`             | The files that agents make to be looked at, in a folder for each chat                               |
 | `spool/`                 | Long messages still being written, and content files half written                                   |

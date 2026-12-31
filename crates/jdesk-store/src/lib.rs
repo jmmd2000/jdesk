@@ -18,6 +18,7 @@ mod projects;
 mod read;
 mod rebuild;
 mod record_writer;
+mod search;
 mod sizes;
 mod stop;
 mod tables;

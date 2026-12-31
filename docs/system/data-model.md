@@ -154,6 +154,17 @@ An image that is not valid base64 is left out. The trace has what the agent sent
 
 **Sweep.** One sweep deletes. It removes a file that no row names and that was last saved over an hour ago. A file that a client uploaded is left for a day, because it may belong to a prompt that is still being written. A save of content that already has a file sets the file's time to now. A lock keeps a save and a sweep apart. The helper runs the sweep once an hour.
 
+## Search
+
+`search.sqlite` is an index of what the user and the agents said, made with SQLite's FTS5. What an agent thought and the text of a handover are not in it.
+
+- The connection that writes has it attached. Triggers on `message` change it in the same write as the row. A message is indexed once it is complete.
+- Secrets are hidden before a text is indexed, so the file has none and a secret can't be looked for.
+- Only what is in the message's row is indexed. That is the first 4 KB of a message over 256 KB.
+- A word is a run of letters and digits, and its case and accents don't count. `src/list.rs` means three words in a row.
+
+`search_progress` has the change number up to which every message is in the index. SQLite saves the two files one after the other, so a crash can leave the index behind. When the database is opened, the index gets what it lacks. It is made anew when it is missing, broken, of another version or ahead of the database, as after an older database was put back. No backup has it.
+
 ## Traces
 
 The raw lines of a segment are kept in `trace/<chat>/`. Only the owner can read them.

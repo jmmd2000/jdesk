@@ -29,6 +29,7 @@ fn main() {
     print_method::<ArtefactSetScriptsParams>(&config);
     print_method::<ChangesSinceParams>(&config);
     print_method::<UsageGetParams>(&config);
+    print_method::<SearchFindParams>(&config);
     print_method::<LayoutGetParams>(&config);
     print_method::<LayoutSetParams>(&config);
     print_method::<AgentsListParams>(&config);
@@ -65,6 +66,11 @@ fn main() {
     print_type::<ArtefactSetScriptsParams>(&config);
     print_type::<ChangesSinceParams>(&config);
     print_type::<ChangesSinceReply>(&config);
+    print_type::<SearchFindParams>(&config);
+    print_type::<SearchFindReply>(&config);
+    print_type::<SearchResult>(&config);
+    print_type::<SearchHit>(&config);
+    print_type::<SnippetPiece>(&config);
     print_type::<UsageGetParams>(&config);
     print_type::<UsageGetReply>(&config);
     print_type::<QuotaMeter>(&config);

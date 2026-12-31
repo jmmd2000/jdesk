@@ -89,6 +89,11 @@ impl DataFolder {
         self.root.join("jdesk.sqlite")
     }
 
+    /// The index of the search. It can be made again from the database.
+    pub fn search_file(&self) -> PathBuf {
+        self.root.join("search.sqlite")
+    }
+
     pub fn backups(&self) -> PathBuf {
         self.root.join("backups")
     }

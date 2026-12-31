@@ -84,6 +84,9 @@ pub struct OpenRequest {
 /// Each read of rows sees one snapshot and gives its change number. A page's `limit` is at least 1.
 pub struct Reader {
     pub(crate) connection: Connection,
+    pub(crate) folder: DataFolder,
+    /// Whether the index of the search is attached. It is when it is first needed.
+    pub(crate) has_search: bool,
 }
 
 impl Reader {
@@ -92,7 +95,11 @@ impl Reader {
         let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX;
         let connection = Connection::open_with_flags(folder.database_file(), flags)?;
         connection.busy_timeout(Duration::from_secs(5))?;
-        Ok(Reader { connection })
+        Ok(Reader {
+            connection,
+            folder: folder.clone(),
+            has_search: false,
+        })
     }
 
     /// Fails when the database can't answer the smallest question.

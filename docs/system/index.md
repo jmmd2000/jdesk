@@ -5,7 +5,7 @@ tags: [ai_made, jdesk, docs]
 
 # jdesk system docs
 
-jdesk is a desktop app for chatting with Claude Code, Codex and Antigravity from one window. A helper written in Rust runs as a service in WSL, and an interface built with SvelteKit runs in a browser. The helper keeps a database with backups, serves the interface and answers its API. It can run a chat, and the only agent it can start so far is the fake one of the tests. The interface starts chats, sends messages, answers approvals and questions, and shows usage, changed files and artefacts in panels that can be moved. It also has notes and an archive. Its handovers, subagents, chats from outside jdesk, search and set-up check have only the fake helper to answer them so far.
+jdesk is a desktop app for chatting with Claude Code, Codex and Antigravity from one window. A helper written in Rust runs as a service in WSL, and an interface built with SvelteKit runs in a browser. The helper keeps a database with backups, serves the interface and answers its API. It can run a chat, and the only agent it can start so far is the fake one of the tests. The interface starts chats, sends messages, answers approvals and questions, and shows usage, changed files and artefacts in panels that can be moved. It also has notes, search and an archive. Its handovers, subagents, chats from outside jdesk and set-up check have only the fake helper to answer them so far.
 
 These docs describe the commit before the one that last changed them (2026-12-31, version 0.1.0). Where the code and an older doc disagree, the code wins.
 

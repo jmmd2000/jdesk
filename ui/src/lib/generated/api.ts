@@ -15,6 +15,7 @@ export interface Methods {
   "artefact.setScripts": { params: ArtefactSetScriptsParams; result: Done };
   "changes.since": { params: ChangesSinceParams; result: ChangesSinceReply };
   "usage.get": { params: UsageGetParams; result: UsageGetReply };
+  "search.find": { params: SearchFindParams; result: SearchFindReply };
   "layout.get": { params: LayoutGetParams; result: LayoutGetReply };
   "layout.set": { params: LayoutSetParams; result: Done };
   "agents.list": { params: AgentsListParams; result: AgentsListReply };
@@ -162,6 +163,49 @@ export type ChangesSinceReply = {
   /** True when there are later changes to ask for now. */
   more: boolean;
 };
+
+/**
+ * Looks for messages of the user and of the agents that have every word of a text. The last word may be the start of a
+ * longer one.
+ */
+export type SearchFindParams = {
+  text: string;
+  /** How many chats to give, from 1 to 200. 50 when left out. */
+  limit?: number | null;
+};
+
+export type SearchFindReply = {
+  /** The chats with a match, the latest activity first. Those that are archived are in it too. */
+  results: Array<SearchResult>;
+  /** True when more chats match. */
+  more: boolean;
+};
+
+export type SearchResult = {
+  chat_id: string;
+  /** How many of the chat's messages match. */
+  count: number;
+  /** The newest of them, three at most. */
+  hits: Array<SearchHit>;
+};
+
+/** A message that matches. */
+export type SearchHit = {
+  message_id: string;
+  /** The message's place in the chat's thread. */
+  position: number;
+  role: Role;
+  /** The agent of the segment that the message is in. */
+  agent: Agent;
+  /** Set when a subagent wrote the message. */
+  subagent_id: string | null;
+  /** When the message's turn started. */
+  at: number;
+  /** The words around the first matches, with secrets hidden. */
+  snippet: Array<SnippetPiece>;
+};
+
+export type SnippetPiece = { text: string; is_match: boolean };
 
 /** Asks for the figures of every plan, and for what one chat has used. */
 export type UsageGetParams = { chat_id?: string | null };

@@ -391,6 +391,31 @@ fn the_layout_is_one_row_that_every_client_gets_before_the_reply() {
     assert_eq!(kept["layout"]["layout"], layout(json!(["usage"])));
 }
 
+#[test]
+fn a_search_names_the_chat_and_the_message_and_shows_the_words_around_the_match() {
+    let helper = Helper::start();
+    write_chat(&helper);
+    let mut finished = message("m1", 3, "Turn the compost first");
+    finished["fields"]["final"] = json!(true);
+    helper.write(&[finished, message("m2", 4, "The compost that is still")]);
+    let mut client = helper.connect();
+
+    let found = client.result("search.find", json!({ "text": "compost" }));
+    let snippet = json!([
+        { "text": "Turn the ", "is_match": false },
+        { "text": "compost", "is_match": true },
+        { "text": " first", "is_match": false },
+    ]);
+    let hit = json!({
+        "message_id": "m1", "position": 3, "role": "agent", "agent": "claude", "subagent_id": null, "at": 1,
+        "snippet": snippet,
+    });
+    let result = json!({ "chat_id": "chat", "count": 1, "hits": [hit] });
+    assert_eq!(found, json!({ "results": [result], "more": false }));
+    let refused = client.ask("search.find", json!({ "text": "compost", "limit": 0 }));
+    assert_eq!(refused["error"]["data"]["code"], "bad_params");
+}
+
 /// A client that was away while a chat was rebuilt. The rebuild's rows come before the chat's new generation,
 /// so dropping the chat's rows alone would lose them.
 #[test]

@@ -182,6 +182,10 @@ fn a_rebuilt_chat_has_the_rows_that_the_live_one_made() {
         assert_eq!(live, rebuilt);
     }
     assert_eq!(live.len(), rebuilt.len());
+    let found = desk
+        .client
+        .result("search.find", json!({ "text": "Waiting" }));
+    assert_eq!(found["results"][0]["count"], 1);
     assert_eq!(desk.chat(&id)["generation"], generation + 1);
     let copies = fs::read_dir(desk.helper.data().join("backups/before-change")).unwrap();
     assert_eq!(copies.count(), 1);

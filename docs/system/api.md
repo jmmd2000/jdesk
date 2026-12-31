@@ -43,6 +43,7 @@ The first message must be `hello`. After an error to it, the helper closes the s
 | `artefact.open`       | `artefact_id`, `position`                                                                                | `address`                                               |
 | `artefact.setScripts` | `artefact_id`, `allowed`                                                                                 | Nothing                                                 |
 | `changes.since`       | `change`, and optional `limit`                                                                           | `change`, `rows`, `gone`, `more`                        |
+| `search.find`         | `text`, optional `limit`                                                                                 | `results`, `more`                                       |
 | `usage.get`           | `chat_id` or null                                                                                        | `quota`, `chat`                                         |
 | `layout.get`          | None                                                                                                     | `layout`                                                |
 | `layout.set`          | `layout`                                                                                                 | Nothing                                                 |
@@ -141,6 +142,15 @@ A folder is a full path, or one that starts with `~`.
 ### Usage figures
 
 `usage.get` gives the newest figure of each meter of each plan, and what one chat has used. An agent that tells of its plan only when it is asked is asked in the background when its figures are old, and `quota_changed` follows. See [Agents](agents.md#quota-1). `context_used` and `context_size` are of the chat's newest turn that has them. `tokens` adds up every turn, by agent. `input` counts what was read for the first time, also what was then written to the cache. `cached` counts what came from the cache.
+
+### Search
+
+`search.find` looks for messages of the user and of the agents that have every word of the text, in any order. The last word may be the start of a longer one. See [Search](data-model.md#search) for what a word is. Titles are not searched, because a client has them all.
+
+- `results` has the chats with a match, archived ones too, the latest activity first. `limit` is how many, and `more` says that others match.
+- `count` is how many messages of the chat match, and `hits` has the newest three.
+- `snippet` is the words around the match in pieces, with `is_match` true for those that match. Secrets are hidden in it.
+- `at` is when the message's turn started.
 
 ### Messages from the helper
 

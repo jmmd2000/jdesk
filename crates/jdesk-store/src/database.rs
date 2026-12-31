@@ -68,7 +68,9 @@ impl Database {
     /// Opens the database in `folder`, creating it when it is missing, and brings its schema up to date.
     /// Copies the database first when a migration is about to change an existing one.
     pub fn open(folder: &DataFolder) -> Result<Database, StoreError> {
-        Database::open_with(folder, MIGRATIONS)
+        let mut database = Database::open_with(folder, MIGRATIONS)?;
+        database.open_search(folder)?;
+        Ok(database)
     }
 
     /// Opens another connection to a database that `open` has brought up to date. It is for slow work: once the sign

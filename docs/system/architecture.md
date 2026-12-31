@@ -86,6 +86,8 @@ flowchart LR
   writer -- "changed, stream, gone" --> client
   readers --> database[(jdesk.sqlite)]
   writer --> database
+  writer --> index[(search.sqlite)]
+  readers --> index
 ```
 
 The writer thread writes the record. It takes one command at a time, so each write has its own change number, and every client is told of the writes in that order.
@@ -171,8 +173,9 @@ An agent that works beside the chats, such as one that is asked for its models o
 | `quota`                | Reads the figures of a plan                                                  |
 | `project`              | The one form of a repo's remote address                                      |
 | `trust`                | Reads the hooks and servers in a settings file                               |
+| `note`                 | What an agent is asked for a note                                            |
 | `handover`             | The text that tells a new session what was said before it                    |
-| `secrets`              | Hides secrets in text that is about to be sent                               |
+| `secrets`              | Hides secrets in a handover, a note and the search                           |
 | `replay`               | Runs a trace through the rules again, for a rebuild                          |
 | `translate`            | Reads the standard ACP messages                                              |
 | `line`                 | A line from an agent, its row IDs, and the requests that wait for a reply    |
@@ -196,6 +199,7 @@ An agent that works beside the chats, such as one that is asked for its models o
 | `artefacts`             | The artefacts and their versions                                     |
 | `usage`                 | The plans' figures, and what a chat has used                         |
 | `trace`                 | The raw lines of each segment                                        |
+| `search`                | The index of the messages, and the search in it                      |
 | `read`                  | The read-only connection: pages of rows, and table sizes             |
 | `sizes`                 | Folder sizes and free space                                          |
 | `stop`                  | The sign that asks slow work to stop                                 |

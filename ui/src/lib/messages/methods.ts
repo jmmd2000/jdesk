@@ -35,7 +35,6 @@ export interface PlannedParams {
   "outside.read": { id: string };
   "outside.follow": { chat_id: string | null };
   "outside.fork": { chat_id: string };
-  "search.find": { text: string; limit: number };
   "setup.get": Record<never, never>;
 }
 

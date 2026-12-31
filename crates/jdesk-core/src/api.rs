@@ -9,7 +9,7 @@ use ts_rs::TS;
 use crate::attachment::Attachment;
 use crate::options::{OptionKind, SessionOptions, SlashCommand};
 use crate::quota::QuotaMeter;
-use crate::record::{Agent, Layout, PanelLayout, Row};
+use crate::record::{Agent, Layout, PanelLayout, Role, Row};
 use crate::trust::FolderRun;
 
 /// Goes up when a message or a row changes in a way that breaks an older interface.
@@ -22,7 +22,7 @@ pub trait Method {
 }
 
 /// Every method that the helper answers. One that is not in the list is an unknown one.
-pub const METHODS: [&str; 28] = [
+pub const METHODS: [&str; 29] = [
     HelloParams::NAME,
     ChatsListParams::NAME,
     ChatHistoryParams::NAME,
@@ -51,6 +51,7 @@ pub const METHODS: [&str; 28] = [
     ApprovalAnswerParams::NAME,
     QuestionAnswerParams::NAME,
     NoteWriteParams::NAME,
+    SearchFindParams::NAME,
 ];
 
 /// The protocol's own version, `"2.0"` in every message.
@@ -418,6 +419,62 @@ pub struct ChangesSinceReply {
 impl Method for ChangesSinceParams {
     const NAME: &'static str = "changes.since";
     type Reply = ChangesSinceReply;
+}
+
+/// Looks for messages of the user and of the agents that have every word of a text. The last word may be the start of a
+/// longer one.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct SearchFindParams {
+    pub text: String,
+    /// How many chats to give, from 1 to 200. 50 when left out.
+    #[ts(optional = nullable)]
+    pub limit: Option<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+pub struct SearchFindReply {
+    /// The chats with a match, the latest activity first. Those that are archived are in it too.
+    pub results: Vec<SearchResult>,
+    /// True when more chats match.
+    pub more: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+pub struct SearchResult {
+    pub chat_id: String,
+    /// How many of the chat's messages match.
+    pub count: i64,
+    /// The newest of them, three at most.
+    pub hits: Vec<SearchHit>,
+}
+
+/// A message that matches.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+pub struct SearchHit {
+    pub message_id: String,
+    /// The message's place in the chat's thread.
+    pub position: i64,
+    pub role: Role,
+    /// The agent of the segment that the message is in.
+    pub agent: Agent,
+    /// Set when a subagent wrote the message.
+    pub subagent_id: Option<String>,
+    /// When the message's turn started.
+    pub at: i64,
+    /// The words around the first matches, with secrets hidden.
+    pub snippet: Vec<SnippetPiece>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+pub struct SnippetPiece {
+    pub text: String,
+    pub is_match: bool,
+}
+
+impl Method for SearchFindParams {
+    const NAME: &'static str = "search.find";
+    type Reply = SearchFindReply;
 }
 
 /// Asks for the saved layout of the panels.
