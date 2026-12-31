@@ -2,7 +2,7 @@
 
 How to try jdesk, and how to make the skills, instructions and MCP servers you have now work in every agent. You can follow it yourself or [give it to an agent](#for-an-agent).
 
-jdesk runs the CLIs you already use: Claude Code, Codex and Antigravity. It uses their sign-ins and their settings, and moves nothing. One of the three is enough to start.
+jdesk runs the CLIs you already use: Claude Code, Codex and Antigravity. It uses their sign-ins and their settings, and moves nothing. One of the three is enough to start, and one that you install later is found without a restart.
 
 ## Requirements
 
@@ -125,14 +125,17 @@ The daily copy has its own chats. Those of the copy you tried stay in `~/.local/
 
 ## Problems
 
-| What you see                                                             | Cause and fix                                                                                                                                        |
-| ------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| "The '…' model is not supported when using Codex with a ChatGPT account" | Your plan can't use the model named in `~/.codex/config.toml`. Pick another in the model picker, or change the `model` line                          |
-| An agent is "Not installed"                                              | Its program is not on the `PATH` of your login shell inside WSL, or `pnpm install` has not fetched its adapter                                       |
-| A skill is missing from the `/` list                                     | It is not in a folder that this agent reads, or the session started before it was added                                                              |
-| Claude Code says "Unable to read managed policy settings"                | WSL has lost its connection to the C drive: `ls /mnt/c` fails. Run `wsl --shutdown` in PowerShell, which ends everything in WSL, then open WSL again |
-| "This start address has been used or is too old"                         | Print a new one with `open`                                                                                                                          |
-| The helper says that a port is in use                                    | Another copy runs already. `JDESK_INSTANCE=dev cargo run -p jdesk -- status` shows it                                                                |
+| What you see                                                             | Cause and fix                                                                                                                                                                                |
+| ------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| "The '…' model is not supported when using Codex with a ChatGPT account" | Your plan can't use the model named in `~/.codex/config.toml`. Pick another in the model picker, or change the `model` line                                                                  |
+| An agent is "Not installed"                                              | Its program is not on the `PATH` of your login shell inside WSL, nor in `~/.local/bin`. A program on a Windows drive does not count. Press "Check" on the Settings page after you install it |
+| An agent needs a newer version                                           | It is older than its adapter takes. The Settings page has the command that updates it                                                                                                        |
+| "Node not found"                                                         | `node` is not on the `PATH` of your login shell inside WSL                                                                                                                                   |
+| "Adapter not installed"                                                  | `pnpm install` has not fetched it, or `JDESK_ADAPTERS` is not set                                                                                                                            |
+| A skill is missing from the `/` list                                     | It is not in a folder that this agent reads, or the session started before it was added                                                                                                      |
+| Claude Code says "Unable to read managed policy settings"                | WSL has lost its connection to the C drive: `ls /mnt/c` fails. Run `wsl --shutdown` in PowerShell, which ends everything in WSL, then open WSL again                                         |
+| "This start address has been used or is too old"                         | Print a new one with `open`                                                                                                                                                                  |
+| The helper says that a port is in use                                    | Another copy runs already. `JDESK_INSTANCE=dev cargo run -p jdesk -- status` shows it                                                                                                        |
 
 ## For an agent
 

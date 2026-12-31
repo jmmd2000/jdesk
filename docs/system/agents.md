@@ -7,7 +7,7 @@ tags: [ai_made, jdesk, docs]
 
 Each agent is an implementation of the `Agent` trait in `crates/jdesk-core/src/agent.rs`. The trait holds what differs between agents, and it reads no file and starts no process. Each process of a chat gets an agent value of its own, because the value remembers what it hears.
 
-`crates/jdesk/src/chats/agents.rs` picks the agent by the chat's `agent`. An agent whose program or adapter is missing is marked as not available in `agents.list`. The others and every stored chat still work.
+`crates/jdesk/src/chats/agents.rs` picks the agent by the chat's `agent`. An agent that can't be started is marked as not available in `agents.list`, with the [reason](#the-users-own-programs). The others and every stored chat still work.
 
 | Agent              | Reads                                                                             |
 | ------------------ | --------------------------------------------------------------------------------- |
@@ -254,14 +254,36 @@ The call to `invoke_subagent` makes the row, with the role as its title, and the
 
 Claude and Codex speak ACP through adapters, which are npm packages. `adapters/package.json` pins both at exact versions, and `pnpm install` fetches them with the repo's other packages. pnpm takes no version that is less than a day old. [Operations](operations.md#updating-an-adapter) has the command that moves the Claude one to another version.
 
-| Package                                 | Version | Engine it carries        |
-| --------------------------------------- | ------- | ------------------------ |
-| `@agentclientprotocol/claude-agent-acp` | 0.120.1 | Claude Agent SDK 0.3.355 |
-| `@agentclientprotocol/codex-acp`        | 2.18.0  | Codex 0.180.0            |
-
-Each adapter carries its own engine and does not use a `claude` or `codex` command that is installed on the PC. So an update of that command changes nothing in jdesk, and the engine changes only with the adapter. Each segment records both versions, in `adapter_version` and `engine_version`.
+| Package                                 | Version | Made for            | Oldest it takes | Variable with the program |
+| --------------------------------------- | ------- | ------------------- | --------------- | ------------------------- |
+| `@agentclientprotocol/claude-agent-acp` | 0.120.1 | Claude Code 2.1.355 | 2.1.327         | `CLAUDE_CODE_EXECUTABLE`  |
+| `@agentclientprotocol/codex-acp`        | 2.18.0  | Codex 0.180.0       | 0.166.0         | `CODEX_PATH`              |
 
 `JDESK_ADAPTERS` names the folder whose `node_modules` holds them. `node` comes from the login shell's `PATH`.
+
+npm offers a copy of each agent with its adapter, as optional packages. `ignoredOptionalDependencies` in `pnpm-workspace.yaml` keeps them out.
+
+### The user's own programs
+
+jdesk runs the `claude`, `codex` and `agy` that the user installed. `find_agent` in `environment.rs` looks for all three in the same way: on the login shell's `PATH`, then in `~/.local/bin`. It passes over the drives of Windows, because a program there runs in Windows. The path is that of the link and not of what the link leads to, so an update of the agent takes effect at the next start of a chat's agent.
+
+`agents.rs` compares the version that `claude --version` or `codex --version` prints with two others. Both come from the installed packages:
+
+- **The oldest that the adapter takes** is in the adapter's own `package.json`. An older agent is not started.
+- **The one that the adapter was made for** is in the `package.json` of the package it depends on. It is the version that jdesk was tested with. A newer agent runs, and the Settings page names the tested version.
+
+A version is asked for once for each file. An agent that does not tell its version is started. Antigravity has no adapter, so its version is not compared.
+
+| `problem`       | Reason                                         |
+| --------------- | ---------------------------------------------- |
+| `not_installed` | The program was not found                      |
+| `no_node`       | `node` is not on the `PATH`                    |
+| `no_adapter`    | The adapter was not found                      |
+| `too_old`       | The adapter needs a newer version of the agent |
+
+**An agent that is installed later** is found with no restart. The programs are looked for at each request. While an agent or Node is missing, `agents.list` has the login shell read again in the background, once a minute at most, because its `PATH` can be another one by then. `agents.check` reads it at once.
+
+Each segment records the version of the adapter in `adapter_version` and that of the agent in `engine_version`.
 
 Some of what the helper reads belongs to the adapters and not to ACP, so a new version can change it: `_session/read`, the `_meta` fields and `cumulativeUsage`. The same goes for the fields of `claude agents --json` and for Codex's `thread_active_writer`. [Chats from outside](flows/outside-chats.md#a-prompt) has what they are for.
 
