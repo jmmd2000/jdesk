@@ -10,7 +10,8 @@ use serde_json::json;
 
 use super::super::error::ChatError;
 use super::super::{Services, patch};
-use super::seat::{Lease, Urgency};
+use super::Urgency;
+use super::seat::Lease;
 use crate::acp::{Pages, refused};
 use crate::error::HelperError;
 use crate::projects;
@@ -21,15 +22,14 @@ const METHOD_NOT_FOUND: i32 = -32601;
 /// Asks the agent for its sessions and saves what is new. An agent that can't list them has none.
 pub async fn list(services: &Services, kind: Agent, urgency: Urgency) -> Result<(), ChatError> {
     let seat = services.outside.seat(kind);
-    let lease = match urgency {
+    let mut lease = match urgency {
         Urgency::Background => seat.wait(services).await?,
-        Urgency::UserWaits => seat.take(services, urgency).await?,
+        Urgency::UserWaits => seat.take(services).await?,
     };
-    let mut lease = lease.ok_or(ChatError::Stopping)?;
     let listed = ask(&mut lease).await?;
     // It holds the agent until the list is saved, so that a session that is read meanwhile is not set back.
     save(services, kind, listed).await?;
-    // The next agent may need its place.
+    // The next agent may need its memory.
     lease.leave().await?;
     Ok(())
 }

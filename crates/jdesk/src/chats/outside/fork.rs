@@ -9,7 +9,6 @@ use serde_json::json;
 use super::super::error::ChatError;
 use super::super::{Services, patch};
 use super::read::catch_up;
-use super::seat::Urgency;
 use crate::clock;
 use crate::random;
 
@@ -30,8 +29,7 @@ pub async fn fork(services: &Services, chat_id: &str) -> Result<(), ChatError> {
     // The copy has everything up to now, so the chat has to have it too. Nothing else reads the session until the new
     // segment is there.
     if chat.segment.source == SegmentSource::Read {
-        let lease = seat.take(services, Urgency::UserWaits).await?;
-        let mut lease = lease.ok_or(ChatError::Stopping)?;
+        let mut lease = seat.take(services).await?;
         let (chat, session) = find(services, chat_id).await?;
         let now = clock::now_milliseconds();
         catch_up(services, &mut lease, &session, &chat.segment, now).await?;

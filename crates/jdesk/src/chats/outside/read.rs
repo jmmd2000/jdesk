@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 use super::super::error::ChatError;
 use super::super::{Services, agents, patch};
 use super::list;
-use super::seat::{Answered, Lease, Seat, Urgency};
+use super::seat::{Answered, Lease, Seat};
 use crate::acp::{AgentError, error_value, refused};
 use crate::clock;
 use crate::error::HelperError;
@@ -32,8 +32,7 @@ struct History {
 pub async fn read(services: &Services, id: &str) -> Result<String, ChatError> {
     let session = find(services, id).await?.ok_or(ChatError::SessionGone)?;
     let seat = services.outside.seat(session.agent);
-    let lease = seat.take(services, Urgency::UserWaits).await?;
-    let mut lease = lease.ok_or(ChatError::Stopping)?;
+    let mut lease = seat.take(services).await?;
     // Another one may have brought it in while this one waited for the agent.
     let session = find(services, id).await?.ok_or(ChatError::SessionGone)?;
     bring_in(services, &mut lease, session).await
@@ -112,8 +111,7 @@ async fn read_waiting(
 
 /// The agent is free again between two reads, for a user who waits.
 async fn read_due(services: &Services, seat: &Seat, id: &str) -> Result<(), ChatError> {
-    let lease = seat.wait(services).await?;
-    let mut lease = lease.ok_or(ChatError::Stopping)?;
+    let mut lease = seat.wait(services).await?;
     if let Some(session) = find(services, id).await? {
         bring_in(services, &mut lease, session).await?;
     }

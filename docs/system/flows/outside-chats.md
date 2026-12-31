@@ -35,7 +35,7 @@ sequenceDiagram
 
 ## The list
 
-Each agent is asked for its sessions when a client opens the chat list, once an hour while a client is connected, and on `outside.refresh`. Only one agent is asked at a time. It takes a place among the chats that are awake, and gives it back when a chat waits for one.
+Each agent is asked for its sessions when a client opens the chat list, once an hour while a client is connected, and on `outside.refresh`. Only one agent is asked at a time. It takes none of the places of the chats that are awake, so a chat never waits for it. It starts only while 1.3 GB of memory is free, as a chat does.
 
 These sessions are left out:
 

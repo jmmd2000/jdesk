@@ -9,7 +9,6 @@ use tokio::sync::oneshot;
 use super::super::Services;
 use super::super::error::ChatError;
 use super::read::catch_up;
-use super::seat::Urgency;
 use crate::clock;
 
 const READ_EVERY: Duration = Duration::from_secs(2);
@@ -61,9 +60,7 @@ async fn read_once(services: &Services, chat_id: &str) -> Result<bool, ChatError
         return Ok(false);
     }
     let seat = services.outside.seat(session.agent);
-    let Some(mut lease) = seat.take(services, Urgency::Background).await? else {
-        return Ok(true);
-    };
+    let mut lease = seat.take(services).await?;
     // Another read may have moved the cursor while this one waited for the agent.
     let (Some(chat), Some(session)) = services.readers.read(find).await? else {
         return Ok(false);

@@ -1,7 +1,7 @@
 //! Which chats are awake, and which one sleeps when another needs its place.
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -21,8 +21,6 @@ pub struct Places {
     awake: Mutex<HashMap<String, Awake>>,
     /// Set when the helper stops.
     is_closed: AtomicBool,
-    /// How many chats wait for a place.
-    waiting: AtomicUsize,
     /// Told of every change that may free a place.
     changed: Notify,
     /// Puts a chat to sleep, if it is still idle when it hears of it. Gives false when the chat can't hear it now.
@@ -57,22 +55,6 @@ pub struct SidePlace {
     pub name: String,
 }
 
-/// Counts as one chat that waits, until it is dropped.
-struct Waiting<'a>(&'a AtomicUsize);
-
-impl Waiting<'_> {
-    fn new(count: &AtomicUsize) -> Waiting<'_> {
-        count.fetch_add(1, Ordering::Relaxed);
-        Waiting(count)
-    }
-}
-
-impl Drop for Waiting<'_> {
-    fn drop(&mut self) {
-        self.0.fetch_sub(1, Ordering::Relaxed);
-    }
-}
-
 impl Drop for SidePlace {
     fn drop(&mut self) {
         self.places.give_back(&self.name);
@@ -89,7 +71,6 @@ impl Places {
             limit,
             awake: Mutex::new(HashMap::new()),
             is_closed: AtomicBool::new(false),
-            waiting: AtomicUsize::new(0),
             changed: Notify::new(),
             ask_to_sleep,
             free_memory,
@@ -104,10 +85,7 @@ impl Places {
             match self.try_take(chat_id) {
                 Outcome::Taken => return Ok(()),
                 Outcome::Refused(error) => return Err(error),
-                Outcome::Wait => {
-                    let _waiting = Waiting::new(&self.waiting);
-                    changed.await;
-                }
+                Outcome::Wait => changed.await,
             }
         }
     }
@@ -115,7 +93,7 @@ impl Places {
     /// Takes a place for work beside the chats, if one is free. No chat goes to sleep for it. The place is given back
     /// when the result is dropped, and a chat that needs it meanwhile waits for that.
     pub fn take_free(self: &Arc<Self>, name: &str) -> Option<SidePlace> {
-        if self.is_closed() || self.is_wanted() {
+        if self.is_closed() {
             return None;
         }
         let mut awake = self.lock();
@@ -135,29 +113,12 @@ impl Places {
         })
     }
 
-    /// Takes a place for work beside the chats that the user waits for. An idle chat goes to sleep for it.
-    pub async fn take_beside(self: &Arc<Self>, name: &str) -> Result<SidePlace, ChatError> {
-        self.take(name).await?;
-        if let Some(place) = self.lock().get_mut(name) {
-            place.is_asked_to_sleep = true;
-        }
-        Ok(SidePlace {
-            places: Arc::clone(self),
-            name: name.to_string(),
-        })
-    }
-
-    /// Whether a chat waits for a place. Work beside the chats that goes on for long gives its own back then.
-    pub fn is_wanted(&self) -> bool {
-        self.waiting.load(Ordering::Relaxed) > 0
-    }
-
     fn has_room(&self, awake: &HashMap<String, Awake>) -> bool {
         awake.len() < self.limit && self.has_memory()
     }
 
-    /// Without a figure the limit alone decides.
-    fn has_memory(&self) -> bool {
+    /// Whether another agent can start as far as memory goes. Without a figure the limit alone decides.
+    pub fn has_memory(&self) -> bool {
         (self.free_memory)().is_none_or(|free| free >= CHAT_BYTES + RESERVE_BYTES)
     }
 

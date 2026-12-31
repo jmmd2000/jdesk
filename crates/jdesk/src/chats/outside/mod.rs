@@ -18,7 +18,7 @@ use jdesk_core::outside::is_inside;
 use jdesk_core::record::Agent;
 use jdesk_store::DataFolder;
 
-use self::seat::{Seat, Urgency};
+use self::seat::Seat;
 use super::Services;
 
 pub use self::follow::{Following, follow};
@@ -27,6 +27,15 @@ pub use self::read::read;
 
 /// How old the list may be when a client opens the chat list.
 const OLDEST_LIST: Duration = Duration::from_secs(60 * 60);
+
+/// What happens to a list when too little memory is free.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Urgency {
+    /// It waits.
+    Background,
+    /// It fails.
+    UserWaits,
+}
 
 /// Which folders' sessions are listed.
 #[derive(Debug, Clone, Default)]

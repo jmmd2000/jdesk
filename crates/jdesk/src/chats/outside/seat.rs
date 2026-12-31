@@ -1,5 +1,7 @@
 //! The process that an agent is asked in about sessions from outside. It is apart from the chats' own, because an agent
 //! refuses to read a session that is open on the same connection.
+//!
+//! It takes none of the places of the chats, so a chat never waits for it. It starts only while there is memory for it.
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -14,15 +16,13 @@ use tokio::sync::{Mutex, OwnedMutexGuard};
 
 use super::super::Services;
 use super::super::error::ChatError;
-use super::super::places::SidePlace;
 use crate::acp::{AgentError, SideAgent};
 use crate::error::HelperError;
 
 /// How long the process stays with nothing to do. It is longer than the pause between two reads of a chat that is followed.
 const IDLE_LIMIT: Duration = Duration::from_secs(5);
-
-/// How long work in the background waits before it looks for a free place again.
-const PLACE_PAUSE: Duration = Duration::from_secs(2);
+/// How long work in the background waits before it looks for free memory again.
+const MEMORY_PAUSE: Duration = Duration::from_secs(2);
 
 /// Holds the agent's process while there is one. One question is asked at a time.
 pub struct Seat {
@@ -34,16 +34,7 @@ pub struct Seat {
 
 pub struct Seated {
     agent: SideAgent,
-    place: SidePlace,
     used_at: Instant,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Urgency {
-    /// Takes a place only when one is free.
-    Background,
-    /// An idle chat goes to sleep when there is no free place.
-    UserWaits,
 }
 
 /// The agent, ready to be asked. Nobody else asks it until this is dropped.
@@ -67,29 +58,33 @@ impl Seat {
         }
     }
 
-    /// Starts the agent if it is not there. `None` when no place is free for work in the background.
-    pub async fn take(
-        &self,
-        services: &Services,
-        urgency: Urgency,
-    ) -> Result<Option<Lease>, ChatError> {
+    /// Starts the agent if it is not there. Fails when too little memory is free, and when the helper stops.
+    pub async fn take(&self, services: &Services) -> Result<Lease, ChatError> {
         let agent = services.agent(self.kind)?;
         let mut seated = self.hold().await;
         if seated.is_none() {
-            let name = format!("outside-{}", self.kind.name());
-            let place = match urgency {
-                Urgency::UserWaits => services.places.take_beside(&name).await?,
-                Urgency::Background => match services.places.take_free(&name) {
-                    Some(place) => place,
-                    None => return Ok(None),
-                },
-            };
-            let started = start(services, Arc::clone(&agent), place).await?;
+            if services.places.is_closed() {
+                return Err(ChatError::Stopping);
+            }
+            if !services.places.has_memory() {
+                return Err(ChatError::LowMemory);
+            }
+            let started = start(services, Arc::clone(&agent)).await?;
             let can_read = can_read_sessions(&started.agent.initialized);
             self.can_read.store(can_read, Ordering::Relaxed);
             *seated = Some(started);
         }
-        Ok(Some(Lease { agent, seated }))
+        Ok(Lease { agent, seated })
+    }
+
+    /// Does the same for work in the background, which waits until there is memory.
+    pub async fn wait(&self, services: &Services) -> Result<Lease, ChatError> {
+        loop {
+            match self.take(services).await {
+                Err(ChatError::LowMemory) => tokio::time::sleep(MEMORY_PAUSE).await,
+                taken => return taken,
+            }
+        }
     }
 
     /// Whether the agent gives a session's history without opening it. False until it has started once.
@@ -97,30 +92,19 @@ impl Seat {
         self.can_read.load(Ordering::Relaxed)
     }
 
-    /// Starts the agent if it is not there, once a place is free. `None` when the helper stops.
-    pub async fn wait(&self, services: &Services) -> Result<Option<Lease>, ChatError> {
-        while !services.places.is_closed() {
-            if let Some(lease) = self.take(services, Urgency::Background).await? {
-                return Ok(Some(lease));
-            }
-            tokio::time::sleep(PLACE_PAUSE).await;
-        }
-        Ok(None)
-    }
-
     /// Keeps everybody else from asking the agent. It starts nothing.
     pub async fn hold(&self) -> OwnedMutexGuard<Option<Seated>> {
         Arc::clone(&self.seated).lock_owned().await
     }
 
-    /// Ends the process when it has had nothing to do for a while, or when a chat waits for its place.
+    /// Ends the process when it has had nothing to do for a while.
     pub fn leave_when_idle(&self, services: &Arc<Services>) {
         let Ok(mut seated) = Arc::clone(&self.seated).try_lock_owned() else {
             return;
         };
-        let is_due = seated.as_ref().is_some_and(|seated| {
-            seated.used_at.elapsed() >= IDLE_LIMIT || services.places.is_wanted()
-        });
+        let is_due = seated
+            .as_ref()
+            .is_some_and(|seated| seated.used_at.elapsed() >= IDLE_LIMIT);
         if is_due {
             let services = Arc::clone(services);
             tokio::spawn(async move {
@@ -133,30 +117,24 @@ impl Seat {
     }
 }
 
-async fn start(
-    services: &Services,
-    agent: Arc<dyn AgentRules>,
-    place: SidePlace,
-) -> Result<Seated, ChatError> {
+async fn start(services: &Services, agent: Arc<dyn AgentRules>) -> Result<Seated, ChatError> {
+    let name = format!("outside-{}", agent.kind().name());
     let folder = services
         .data
-        .open_empty_folder(&place.name)
+        .open_empty_folder(&name)
         .map_err(HelperError::Store)?;
-    let start = services.side_start(agent, &place.name, folder);
+    let start = services.side_start(agent, &name, folder);
     Ok(Seated {
         agent: SideAgent::start(start).await?,
-        place,
         used_at: Instant::now(),
     })
 }
 
 async fn leave(seated: &mut Option<Seated>) -> Result<(), HelperError> {
-    let Some(Seated { agent, place, .. }) = seated.take() else {
-        return Ok(());
-    };
-    let ended = agent.end(None).await;
-    drop(place);
-    ended
+    match seated.take() {
+        Some(seated) => seated.agent.end(None).await,
+        None => Ok(()),
+    }
 }
 
 impl Lease {

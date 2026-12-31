@@ -121,7 +121,7 @@ A chat takes a place before it wakes. There are `JDESK_LIVE_LIMIT` places, and a
 
 A chat that has been idle for `JDESK_IDLE_MINUTES` goes to sleep too.
 
-An agent that works beside the chats, such as one that is asked for its models or its plan, takes a place too. It takes only a free one, and no chat goes to sleep for it. A chat that needs the place meanwhile waits until the agent is done. The one exception is a session from outside that the user opens: an idle chat goes to sleep for that.
+An agent that works beside the chats, such as one that is asked for its models or its plan, takes a place too. It takes only a free one, and no chat goes to sleep for it. A chat that needs the place meanwhile waits until the agent is done. The agent that is asked for [chats from outside](flows/outside-chats.md) takes no place, because that can take long.
 
 ## Modules
 
