@@ -234,6 +234,11 @@
       box-shadow: 0 0 0 3px color-mix(in oklab, var(--agent-colour, var(--accent)) 18%, transparent);
     }
 
+    /* The buttons have no room beside the pickers. */
+    @container (width < 460px) {
+      grid-template: "files files" auto "text actions" auto "pickers pickers" auto / minmax(0, 1fr) auto;
+    }
+
     @media (width < 720px) {
       padding: 4px 4px 4px 14px;
       grid-template: "files files" auto "text actions" auto "pickers pickers" auto / minmax(0, 1fr) auto;

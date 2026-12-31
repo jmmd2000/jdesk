@@ -56,7 +56,7 @@
   }
 </script>
 
-<div id={setUpAnchor} bind:this={place}>
+<div class="setUp" id={setUpAnchor} bind:this={place}>
   <SettingsSection title="Set-up">
     {#if problem}
       <Notice title="The set-up didn't load">
@@ -97,6 +97,10 @@
 </div>
 
 <style>
+  .setUp {
+    scroll-margin-top: 24px;
+  }
+
   .board {
     display: grid;
     grid-template-columns: minmax(0, 1fr);

@@ -2,9 +2,10 @@
   import Icon from "$lib/components/Icon.svelte";
   import { contentAddress } from "$lib/data/content";
   import type { ArtefactRow, ArtefactVersionRow } from "$lib/messages/rows";
-  import { chooseDisplay } from "./display";
+  import { chooseDisplay, pagePictureLimit } from "./display";
+  import PagePicture from "./PagePicture.svelte";
 
-  /** A small picture of an image, and a plain sheet for anything else. */
+  /** A small picture of an image or a page, and a plain sheet for anything else. */
   let { artefact, version }: { artefact: ArtefactRow; version: ArtefactVersionRow } = $props();
 
   const display = $derived(chooseDisplay(artefact.kind, version.size));
@@ -17,11 +18,13 @@
     <span class="icon"><Icon name="file" /></span>
   {:else}
     <i></i><i></i><i></i><i></i>
+    {#if display === "page" && version.size <= pagePictureLimit}{#key version.id}<PagePicture {artefact} {version} />{/key}{/if}
   {/if}
 </span>
 
 <style>
   .thumb {
+    position: relative;
     height: 100%;
     padding: 7px;
     border: 1px solid var(--border);
