@@ -1,172 +1,19 @@
 use std::path::Path;
-use std::time::Duration;
 
 use proptest::prelude::*;
-use serde_json::Map;
+use serde_json::{Map, json};
 
 use super::*;
-use crate::agent::read_line;
-use crate::change::{Answer, RecordWrite, RequestKind};
-use crate::chat::{
-    ChatState, Clocks, Effect, Event, Limits, Phase, StartOptions, SteadyTime, WallTime, step,
-};
-use crate::line::LinePlace;
+use crate::change::{Answer, RequestKind};
+use crate::chat::{Effect, Event, Phase};
 use crate::record::Table;
-use crate::recorder::{NextPositions, Recorder};
+use crate::testing::{Row, Thread, raw, update_line};
 
 const MAIN: &str = "main-session";
 const CHILD: &str = "child-session";
 const LAUNCH: &str = "toolu_launch";
 
-/// A chat that hears lines from Claude, and the rows they make.
-struct Thread {
-    agent: ClaudeAgent,
-    sent: SentRequests,
-    state: ChatState,
-    recorder: Recorder,
-    line: i64,
-    rows: Vec<Row>,
-}
-
-struct Row {
-    table: Table,
-    id: String,
-    fields: Map<String, Value>,
-    text: String,
-}
-
-impl Thread {
-    /// A chat whose agent is ready and has no prompt.
-    fn idle() -> Thread {
-        let next = NextPositions { thread: 1, turn: 1 };
-        let mut thread = Thread {
-            agent: ClaudeAgent::new(Path::new("/opt/adapters")),
-            sent: SentRequests::default(),
-            state: ChatState::asleep(Vec::new()),
-            recorder: Recorder::new("chat".to_string(), "seg".to_string(), next),
-            line: 0,
-            rows: Vec::new(),
-        };
-        thread.take(Event::StartAsked(StartOptions {
-            mode: "default".to_string(),
-            model: None,
-            effort: None,
-        }));
-        thread.take(Event::AgentReady { process: 1 });
-        thread
-    }
-
-    /// A chat that has sent a prompt and waits for the reply.
-    fn prompted() -> Thread {
-        let mut thread = Thread::idle();
-        thread.take(Event::PromptSubmitted {
-            prompt_id: "prompt".to_string(),
-        });
-        thread
-            .sent
-            .note_sent(r#"{"id":"p-1","method":"session/prompt"}"#);
-        thread
-    }
-
-    fn take(&mut self, event: Event) -> Vec<Effect> {
-        let limits = Limits {
-            stall: Duration::from_secs(300),
-            long_running: Duration::from_secs(900),
-            agent_marks_late_turn_end: self.agent.marks_late_turn_end(),
-        };
-        let now = Clocks {
-            steady: SteadyTime(self.line * 100),
-            wall: WallTime(1_800_000_000_000 + self.line * 100),
-        };
-        let step = step(&self.state, event, now, &limits).unwrap();
-        self.state = step.state;
-        for effect in &step.effects {
-            if let Effect::Write(write) = effect {
-                for write in self.recorder.record(write) {
-                    self.save(write);
-                }
-            }
-        }
-        step.effects
-    }
-
-    fn hear(&mut self, message: &Value) -> Vec<Effect> {
-        self.line += 1;
-        let place = LinePlace {
-            segment_id: "seg".to_string(),
-            number: self.line,
-        };
-        let line = RawLine::new(place, &message.to_string());
-        let mut effects = Vec::new();
-        for event in read_line(&self.agent, &line, &mut self.sent, 1) {
-            effects.extend(self.take(event));
-        }
-        effects
-    }
-
-    fn update(&mut self, session_id: &str, update: Value) {
-        self.hear(&update_line(session_id, update));
-    }
-
-    fn save(&mut self, write: RecordWrite) {
-        match write {
-            RecordWrite::Row(patch) => {
-                let row = self.row_mut(patch.table, &patch.id);
-                for (name, value) in patch.fields {
-                    row.fields.insert(name, value);
-                }
-            }
-            RecordWrite::AppendText { message_id, text } => {
-                self.row_mut(Table::Message, &message_id)
-                    .text
-                    .push_str(&text);
-            }
-            RecordWrite::ToolInput { id, text } | RecordWrite::ToolOutput { id, text } => {
-                self.row_mut(Table::ToolCall, &id).text.push_str(&text);
-            }
-            _ => {}
-        }
-    }
-
-    fn row_mut(&mut self, table: Table, id: &str) -> &mut Row {
-        let known = self
-            .rows
-            .iter()
-            .position(|row| row.table == table && row.id == id);
-        let index = known.unwrap_or_else(|| {
-            self.rows.push(Row {
-                table,
-                id: id.to_string(),
-                fields: Map::new(),
-                text: String::new(),
-            });
-            self.rows.len() - 1
-        });
-        &mut self.rows[index]
-    }
-
-    fn rows(&self, table: Table) -> Vec<&Row> {
-        self.rows.iter().filter(|row| row.table == table).collect()
-    }
-}
-
 // Lines
-
-fn update_line(session_id: &str, update: Value) -> Value {
-    json!({
-        "jsonrpc": "2.0",
-        "method": "session/update",
-        "params": { "sessionId": session_id, "update": update },
-    })
-}
-
-fn raw(message: &Value) -> RawLine {
-    let place = LinePlace {
-        segment_id: "seg".to_string(),
-        number: 1,
-    };
-    RawLine::new(place, &message.to_string())
-}
 
 fn agent() -> ClaudeAgent {
     ClaudeAgent::new(Path::new("/opt/adapters"))
@@ -254,7 +101,7 @@ fn end_mark() -> Value {
 
 #[test]
 fn a_subagent_with_its_own_session_has_its_prompt_its_work_and_its_answer() {
-    let mut thread = Thread::prompted();
+    let mut thread = Thread::prompted(agent());
     thread.update(MAIN, subagent_starts());
     for line in session_message(LAUNCH, MAIN, CHILD, "Count them.") {
         thread.hear(&line);
@@ -305,7 +152,7 @@ fn a_subagent_with_its_own_session_has_its_prompt_its_work_and_its_answer() {
 
 #[test]
 fn a_subagent_inside_its_parents_session_fills_the_same_rows() {
-    let mut thread = Thread::prompted();
+    let mut thread = Thread::prompted(agent());
     thread.update(MAIN, tool_call("Agent", LAUNCH, None));
     thread.update(
         MAIN,
@@ -368,7 +215,7 @@ fn a_subagent_inside_its_parents_session_fills_the_same_rows() {
 
 #[test]
 fn a_subagents_settings_do_not_replace_the_chats() {
-    let mut thread = Thread::prompted();
+    let mut thread = Thread::prompted(agent());
     let options = |model: &str| {
         json!({
             "sessionUpdate": "config_option_update",
@@ -390,7 +237,7 @@ fn a_subagents_settings_do_not_replace_the_chats() {
 
 #[test]
 fn a_subagent_of_a_subagent_names_its_parent() {
-    let mut thread = Thread::prompted();
+    let mut thread = Thread::prompted(agent());
     thread.update(MAIN, subagent_starts());
     thread.update(
         CHILD,
@@ -437,7 +284,7 @@ proptest! {
     /// Whatever the order, each word reaches a row, and what a subagent says of its session never reaches the chat's.
     #[test]
     fn nothing_a_subagent_says_is_lost_or_lands_on_the_chat(lines in some_lines()) {
-        let mut thread = Thread::prompted();
+        let mut thread = Thread::prompted(agent());
         thread.update(MAIN, subagent_starts());
         for (index, (kind, in_child)) in lines.into_iter().enumerate() {
             let word = format!("word-{index}-end");
@@ -470,7 +317,7 @@ proptest! {
 
 #[test]
 fn work_that_claude_starts_by_itself_is_a_turn_that_ends_with_its_mark() {
-    let mut thread = Thread::idle();
+    let mut thread = Thread::idle(agent());
     // The figures come first, and don't open a turn.
     let figures = json!({ "sessionUpdate": "usage_update", "used": 5000, "size": 200_000 });
     thread.update(MAIN, figures.clone());
@@ -495,7 +342,7 @@ fn work_that_claude_starts_by_itself_is_a_turn_that_ends_with_its_mark() {
 
 #[test]
 fn the_mark_does_not_end_the_turn_of_a_prompt() {
-    let mut thread = Thread::prompted();
+    let mut thread = Thread::prompted(agent());
     thread.update(MAIN, end_mark());
     assert_eq!(thread.state.phase, Phase::Running);
     thread.hear(&json!({ "id": "p-1", "result": { "stopReason": "end_turn" } }));
@@ -504,7 +351,7 @@ fn the_mark_does_not_end_the_turn_of_a_prompt() {
 
 #[test]
 fn a_question_is_answered_with_the_values_of_its_form() {
-    let mut thread = Thread::prompted();
+    let mut thread = Thread::prompted(agent());
     thread.update(MAIN, tool_call("AskUserQuestion", "toolu_1", None));
     let form = json!({
         "type": "object",
@@ -548,7 +395,7 @@ fn a_question_is_answered_with_the_values_of_its_form() {
 
 #[test]
 fn fields_of_claudes_own_stay_with_the_usage() {
-    let mut thread = Thread::prompted();
+    let mut thread = Thread::prompted(agent());
     let own = json!({
         "_claude/rateLimit": { "rateLimitType": "five_hour", "utilization": 0.2 },
         "_claude/madeUp": [1, 2],

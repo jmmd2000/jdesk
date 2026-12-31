@@ -8,8 +8,9 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::{Mutex, PoisonError};
 
-use serde_json::{Value, json};
+use serde_json::Value;
 
+use crate::adapter::{adapter_command, reads_sessions, with_cursors};
 use crate::agent::{
     Account, Agent, AgentCommand, SessionSettings, SignIn, StandardAgent, Translated,
 };
@@ -17,8 +18,6 @@ use crate::line::{RawLine, SentRequests};
 use crate::quota::QuotaPool;
 use crate::record::Agent as AgentKind;
 use subagents::Subagents;
-
-const ADAPTER: &str = "node_modules/@agentclientprotocol/claude-agent-acp/dist/index.js";
 
 /// The agent of one chat. It remembers the chat's subagents, so each chat needs its own.
 #[derive(Debug)]
@@ -34,11 +33,7 @@ impl ClaudeAgent {
         ClaudeAgent {
             standard: StandardAgent {
                 kind: AgentKind::Claude,
-                command: AgentCommand {
-                    program: "node".to_string(),
-                    arguments: vec![adapters.join(ADAPTER).display().to_string()],
-                    environment: BTreeMap::new(),
-                },
+                command: adapter_command(adapters, "claude-agent-acp", BTreeMap::new()),
             },
             subagents: Mutex::default(),
         }
@@ -55,9 +50,7 @@ impl Agent for ClaudeAgent {
     }
 
     fn client_capabilities(&self) -> Value {
-        let mut capabilities = self.standard.client_capabilities();
-        capabilities["session"] = json!({ "cursors": {} });
-        capabilities
+        with_cursors(self.standard.client_capabilities())
     }
 
     fn sign_in(&self, status: Option<&Value>) -> SignIn {
@@ -102,7 +95,7 @@ impl Agent for ClaudeAgent {
     }
 
     fn reads_outside_chats(&self, initialized: &Value) -> bool {
-        initialized["_meta"]["sessionRead"]["supported"] == true
+        reads_sessions(initialized)
     }
 
     /// The two settings files hold hooks, and `.mcp.json` names MCP servers.
