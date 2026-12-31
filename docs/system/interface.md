@@ -393,6 +393,7 @@ A panel is one component that draws itself inside `Panel`. There are six: Chats,
 
 - A finger drags by the handle only, so the rest of a header still scrolls. Escape puts a dragged panel back.
 - While a panel is dragged, every dock is open to take it.
+- The inner edge of a side dock changes its width: drag it, use the left and right keys on it, or double-click it to put the first width back. The helper keeps the width with the layout. An open artefact sets the width of its dock by itself.
 - The right and bottom docks close when they have no panel to show. The left dock stays, because it holds the way to the Desk.
 - Under 1100 pixels the right dock lies under the main area.
 
@@ -426,6 +427,8 @@ A phone uses the same layout. The column has the panels of the left dock, then t
 ## Usage
 
 The panel asks for `usage.get` when it opens, when another chat is opened, and when a turn starts, waits or ends in any chat. It asks again when the helper sends `quota_changed`.
+
+The open chat comes first, then each agent's plan. The mark on a plan's bar is how much of its time has passed. A bar that is past its mark runs out before it resets, at the rate so far.
 
 - Each agent's windows are shown as the vendor reports them, with the percent used and when each resets. From 80% a window is amber.
 - A window is named by its length, such as "5 hours". When an agent has two of one length, the vendor's own labels are used.
