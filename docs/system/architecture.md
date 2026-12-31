@@ -7,7 +7,7 @@ tags: [ai_made, jdesk, docs]
 
 jdesk has two halves: a helper and an interface.
 
-- The **helper** is a Rust program. It runs as a user service in WSL. It keeps the record, serves the interface and answers its API. It will start the agents.
+- The **helper** is a Rust program. It runs as a user service in WSL. It keeps the record, starts the agents, serves the interface and answers its API.
 - The **interface** is a SvelteKit app built to static files. It draws everything and knows nothing about any agent's own formats.
 
 ## Crates
@@ -31,7 +31,7 @@ A fourth crate, `fake-agent`, is a program for the tests. It speaks ACP and does
 | `jdesk-store` | library | The database, content files, traces and backups     | Plain blocking calls. Uses `jdesk-core` for the record types |
 | `jdesk`       | program | Start-up, the agents, the API and the command line  | The only crate with an async runtime                         |
 
-The helper does not use the chat logic, the traces or the content files yet.
+The agents' own adapters are not built. Only a test, which has a fake agent, can start a chat.
 
 ## What the helper does at start
 
@@ -45,7 +45,9 @@ flowchart TD
   crashed -- no --> shell
   check --> shell[Read the login shell's environment]
   shell --> socket[Open the local socket and the port]
-  socket --> threads[Start the writer thread and the API]
+  socket --> cut[Mark what was running as cut short]
+  cut --> scopes[End the agents an earlier run left]
+  scopes --> threads[Start the API]
   threads --> ready[Ready]
 ```
 
@@ -55,46 +57,74 @@ Once ready, the helper wakes every hour. It deletes content files that no row na
 
 The helper stops with an error if the writer thread or the API ends by itself. systemd then starts it again.
 
-On SIGTERM or SIGINT the helper clears its "running" mark and stops. A start that finds the mark still set knows the last run crashed.
+On SIGTERM or SIGINT the helper ends every agent, waits up to 5 seconds for the chats to save their turns as cut short, clears its "running" mark and stops. A start that finds the mark still set knows the last run crashed.
 
 ## Threads
 
 ```mermaid
 flowchart LR
   client[Client task, one per browser tab] -- read --> readers[Up to four read-only connections]
-  upkeep[Hourly timer] -- "backup, check" --> writer[Writer thread]
-  writer -- "changed, gone" --> client
+  client -- "start, prompt, cancel, answer" --> chat[Chat task, one per chat]
+  tick[One-second timer] -- "tick, sleep" --> chat
+  chat <--> connection["Connection to the agent (acp)"]
+  chat -- "writes" --> writer[Writer thread]
+  upkeep[Hourly timer] -- "sweep, backup, check" --> writer
+  writer -- "changed, stream, gone" --> client
   readers --> database[(jdesk.sqlite)]
   writer --> database
 ```
 
 One thread owns the only connection that writes. It takes one command at a time, so each write has its own change number, and every client is told of the writes in that order. A backup and the weekly check run there too, and a write waits until they end.
 
+A chat gets its task when it is first asked for something after a start of the helper, and keeps it while it sleeps. The task owns the chat's state. It takes one event at a time and carries out the effects in order. Requests come in on one queue and the agent's events on another. An agent with 256 events waiting is held up until the chat has caught up.
+
 Reads run on blocking threads, at most four at a time. The rest of the helper runs on one async thread.
+
+## Agent processes
+
+Each chat that is awake has one agent process, in a systemd scope of its own. The scope holds every process the agent starts, also one that leaves the agent's process group. It does not hold what an agent starts through systemd or Docker.
+
+- **Start.** `systemd-run --user --scope` puts itself in a new scope and then becomes the agent. The helper's pipes lead straight to the agent, and the program and its arguments go as a list.
+- **Name.** `jdesk-<instance>-<chat>-<process number>.scope`. The instance is `daily`, `dev`, or `test-` and a hash of the data folder. A helper ends only scopes with its own instance in the name.
+- **Environment.** The login shell's, with the variables of the WSL session that is open now, and without any `JDESK_` variable.
+- **Memory.** The agent has an `oom_score_adj` of 800, so when memory runs out Linux ends an agent before the helper.
+- **End.** The agent is asked to close its session, its input is closed and the scope is stopped. A process still there after 5 seconds is killed.
+
+The helper offers an agent no access to files and no terminal in `initialize`, so an agent's commands run in its own scope.
+
+**A busy scope.** The processes in the scope before the first prompt are the agent's own. A process that comes later and is still there with no turn open makes the scope busy, and the chat counts as working. The helper looks once a second and goes by two looks that agree.
+
+## Chats that are awake
+
+A chat takes a place before it wakes. There are `JDESK_LIVE_LIMIT` places, and a start also needs 1.3 GB of free memory: 300 MB for the chat and 1 GB in reserve. When either is short, the idle chat used least recently goes to sleep first. With no idle chat, the start is refused with `live_limit` or `low_memory`, and nothing is saved.
+
+A chat that has been idle for `JDESK_IDLE_MINUTES` goes to sleep too.
 
 ## Modules
 
-| Module in `jdesk` | Job                                                                                             |
-| ----------------- | ----------------------------------------------------------------------------------------------- |
-| `config`          | Reads and checks the settings                                                                   |
-| `environment`     | Asks the login shell for its environment, between two markers, and finds programs on its `PATH` |
-| `lock`            | The lock that keeps one helper to a data folder                                                 |
-| `log`             | The helper's log file, with a size limit                                                        |
-| `crash`           | Writes a record of each panic                                                                   |
-| `serve`           | Start-up and the clean stop                                                                     |
-| `upkeep`          | The daily backup and the weekly check                                                           |
-| `writer`          | The writer thread, and the messages it sends to every client                                    |
-| `readers`         | The read-only connections                                                                       |
-| `api`             | The HTTP server: header checks, sign-in, health, the interface's files and the WebSocket        |
-| `control`         | The local socket's messages, and how a command sends one                                        |
-| `control_server`  | The helper's answers on the local socket                                                        |
-| `scope`           | Tells whether a process runs inside a chat's scope                                              |
-| `private_file`    | Writes a file only its owner can read                                                           |
-| `random`          | Makes the random tokens and IDs                                                                 |
-| `status`          | What `jdesk status` reports, and its warnings                                                   |
-| `backup_access`   | Reads who can open a backup folder on a Windows drive                                           |
-| `hold`            | Passes a WSL session's variables to the service, starts it and keeps the session open           |
-| `install`         | `jdesk install` and `jdesk uninstall`, with the record of what was changed                      |
+| Module in `jdesk` | Job                                                                                                       |
+| ----------------- | --------------------------------------------------------------------------------------------------------- |
+| `config`          | Reads and checks the settings                                                                             |
+| `environment`     | Asks the login shell for its environment, between two markers, and finds programs on its `PATH`           |
+| `lock`            | The lock that keeps one helper to a data folder                                                           |
+| `log`             | The helper's log file, with a size limit                                                                  |
+| `crash`           | Writes a record of each panic                                                                             |
+| `serve`           | Start-up and the clean stop                                                                               |
+| `upkeep`          | The hourly sweep, the daily backup and the weekly check                                                   |
+| `writer`          | The writer thread, and the messages it sends to every client                                              |
+| `chats`           | The supervisor: the task of each chat, the places for chats that are awake, and the tick                  |
+| `acp`             | One connection to one agent: starts the process, opens the session, traces each line and gives its events |
+| `readers`         | The read-only connections                                                                                 |
+| `api`             | The HTTP server: header checks, sign-in, health, the interface's files and the WebSocket                  |
+| `control`         | The local socket's messages, and how a command sends one                                                  |
+| `control_server`  | The helper's answers on the local socket                                                                  |
+| `scope`           | Names, ends and watches the scopes, and tells whether a process runs inside one                           |
+| `private_file`    | Writes a file only its owner can read                                                                     |
+| `random`          | Makes the random tokens and IDs                                                                           |
+| `status`          | What `jdesk status` reports, and its warnings                                                             |
+| `backup_access`   | Reads who can open a backup folder on a Windows drive                                                     |
+| `hold`            | Passes a WSL session's variables to the service, starts it and keeps the session open                     |
+| `install`         | `jdesk install` and `jdesk uninstall`, with the record of what was changed                                |
 
 | Module in `jdesk-core` | Job                                                                          |
 | ---------------------- | ---------------------------------------------------------------------------- |
@@ -143,7 +173,7 @@ sequenceDiagram
 
 `windows.env` holds three variables that WSL gives to a session and not to a service. `WSL_INTEROP` and `WSL_DISTRO_NAME` let a Linux program start a Windows one, and `PATH` holds the Windows folders. The helper's login shell adds its own folders to that `PATH`.
 
-A new session, such as after a sign-out, writes the file again while the helper runs. systemd reads it only when the helper starts, so the helper has code that reads it again at the start of each agent. No agent starts yet.
+A new session, such as after a sign-out, writes the file again while the helper runs. systemd reads it only when the helper starts, so the helper reads it again at the start of each agent.
 
 The unit has no `[Install]` section, so systemd does not start the helper at boot. A helper started at boot would run before `windows.env` exists.
 

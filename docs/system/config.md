@@ -7,15 +7,19 @@ tags: [ai_made, jdesk, docs]
 
 The helper reads its settings from the environment once, when it starts. A missing or wrong value stops it with a message that names the variable. `.env.example` lists them all.
 
-| Variable          | Needed                | Meaning                                                                                                                                                          |
-| ----------------- | --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `JDESK_INSTANCE`  | Always                | Which copy this is: `daily`, `dev` or `test`                                                                                                                     |
-| `JDESK_DATA`      | For the test instance | The data folder, as an absolute path of 95 characters or fewer                                                                                                   |
-| `JDESK_BACKUP`    | No                    | Where the daily backup goes. With none set, it stays inside the data folder                                                                                      |
-| `JDESK_PORT`      | No                    | The port on `127.0.0.1`. See the table of instances for the defaults                                                                                             |
-| `JDESK_INTERFACE` | No                    | The folder of the built interface, as an absolute path. The daily instance uses `~/.local/lib/jdesk/interface`. The others serve no interface when it is not set |
-| `SHELL`           | No                    | The login shell to read the environment from. `/bin/sh` when it is not set                                                                                       |
-| `HOME`            | For the defaults      | Used to find the default folders                                                                                                                                 |
+| Variable              | Needed                | Meaning                                                                                                                                                          |
+| --------------------- | --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `JDESK_INSTANCE`      | Always                | Which copy this is: `daily`, `dev` or `test`                                                                                                                     |
+| `JDESK_DATA`          | For the test instance | The data folder, as an absolute path of 95 characters or fewer                                                                                                   |
+| `JDESK_BACKUP`        | No                    | Where the daily backup goes. With none set, it stays inside the data folder                                                                                      |
+| `JDESK_PORT`          | No                    | The port on `127.0.0.1`. See the table of instances for the defaults                                                                                             |
+| `JDESK_INTERFACE`     | No                    | The folder of the built interface, as an absolute path. The daily instance uses `~/.local/lib/jdesk/interface`. The others serve no interface when it is not set |
+| `JDESK_LIVE_LIMIT`    | No                    | The most chats that may have an agent running at once. 3 when it is not set                                                                                      |
+| `JDESK_IDLE_MINUTES`  | No                    | How long a chat does nothing before its agent is stopped. The next prompt starts it again. 20 when it is not set. A fraction works                               |
+| `JDESK_STALL_MINUTES` | No                    | How long a turn has no news before it is marked as stalled. 5 when it is not set. A fraction works                                                               |
+| `JDESK_FAKE_AGENT`    | No                    | A program that stands in for every agent, as an absolute path. Only the test instance takes it                                                                   |
+| `SHELL`               | No                    | The login shell to read the environment from. `/bin/sh` when it is not set                                                                                       |
+| `HOME`                | For the defaults      | Used to find the default folders                                                                                                                                 |
 
 ## Settings of the installed copy
 

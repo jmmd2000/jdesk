@@ -105,6 +105,8 @@ A large field is a file named by its SHA-256 hash, at `content/ab/cd/<hash>`. Th
 
 A message still being written stays in its row up to 256 KB. Past that, the whole text goes to a file in `spool/`, and each new piece is added to it. When the message is complete, the file is hashed and moved to `content/`. A spool file that a crash left is moved there at the next start.
 
+An image that is not valid base64 is left out. The trace has what the agent sent.
+
 **Order.** A file is written under another name, saved to disk and renamed. Its `content` row follows, then the row that names it. So a crash can leave a file that no row names, and never a row that names a missing file.
 
 **Sweep.** One sweep deletes. It removes a file that no row names and that was last saved over an hour ago. A save of content that already has a file sets the file's time to now. A lock keeps a save and a sweep apart. The helper runs the sweep once an hour.

@@ -7,7 +7,7 @@ tags: [ai_made, jdesk, docs]
 
 A chat is moved by one function, `step`, in `crates/jdesk-core/src/chat/`. It takes the chat's state, an event, the time and the limits. It gives a new state and a list of effects. It reads no clock and does no input or output, so a test can put a chat in any state and see what comes back.
 
-The program does not call it yet. It has no agents to run.
+The task of each chat calls it. [One turn](flows/one-turn.md) shows the way from a prompt to a reply.
 
 An event that a caller sent can be refused. A refused event changes nothing, and the caller gets the reason.
 
@@ -116,7 +116,7 @@ A tick does the first of these that applies:
 3. A prompt turn has had no news for the stall time, with no tool call running and no request open: it is marked `stalled`. The next update clears the mark, and so does the end of the turn.
 4. A tool call has run for the long-running time: it is marked `long_running`.
 
-The stall time and the long-running time are parameters.
+The stall time is `JDESK_STALL_MINUTES`. The long-running time is 15 minutes.
 
 ## From a line to a row
 

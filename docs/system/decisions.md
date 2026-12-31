@@ -53,6 +53,21 @@ Turned down: a WebSocket crate alone. The helper also serves files, a sign-in an
 
 Turned down: a JSON Schema from Rust and TypeScript from that. It is two steps and two tools for the same types.
 
+## Each agent runs in a systemd scope
+
+A scope is a Linux control group. Stopping it ends every process the agent started, also one that has left the agent's process group. `systemd-run --scope` starts the agent as the helper's own child, so its pipes and its exit code come straight to the helper, and it works from a user service with no terminal.
+
+Turned down:
+
+- A process group. A command that starts its own session is not in it.
+- The D-Bus call that makes a scope for a process that already runs. It needs a D-Bus library, and the agent could start a process before it is in its scope.
+
+## The trace is read before the ACP crate
+
+The `agent-client-protocol` crate gives requests their IDs and joins replies to them. It drops a kind of update and a field that it has no type for. So the helper reads each raw line itself for the record, and passes the same line to the crate.
+
+Turned down: a client without the crate. It would do again what the official crate does.
+
 ## Patches name fields as text
 
 A patch is a table, an ID and a map of fields. The writer refuses a field the table does not have, and reads each row back into its Rust type before it keeps the write.

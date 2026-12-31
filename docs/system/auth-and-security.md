@@ -75,6 +75,6 @@ The interface's files and `/health` need no cookie. They hold nothing private.
 
 ## Start addresses and chat scopes
 
-`jdesk open` talks to the helper over `helper.sock`. The helper asks the kernel which process is calling and reads that process's control group. It refuses when the group is inside a scope named `jdesk-<instance>-<chat>-<number>.scope`, or when it can't read the group. No agent runs in jdesk yet, so nothing makes such a scope today.
+`jdesk open` talks to the helper over `helper.sock`. The helper asks the kernel which process is calling and reads that process's control group. It refuses when the group is inside a scope named `jdesk-<instance>-<chat>-<number>.scope`, or when it can't read the group.
 
 The socket also takes made-up rows for the tests. Only a test instance accepts them.

@@ -39,7 +39,7 @@ JDESK_INSTANCE=dev cargo run -p jdesk -- open
 
 It works once, within 5 minutes. The installed copy's command is `JDESK_INSTANCE=daily jdesk open`.
 
-`status` prints the address, the size of the database and its tables, the backups and the logs, the free space, the last backup and check, the programs found on the login shell's `PATH`, and any warnings. It needs a running helper.
+`status` prints the address, the size of the database and its tables, the backups and the logs, the free space, the last backup and check, the programs found on the login shell's `PATH`, the chats that are awake and whether each is working, and any warnings. It needs a running helper.
 
 When the backup folder is on a Windows drive, `status` also reads the folder's permissions and warns if another account can open it.
 
@@ -54,6 +54,8 @@ make install BACKUP='X:\jdesk backup'
 ```
 
 `BACKUP` is a full Windows path to a folder that is new, empty or holds only jdesk's own backups. Put it on another physical disk from the one that holds WSL, and put that disk's drive letter in place of `X`. Two drive letters can be on one disk. The install warns when it can tell that the folder and WSL share a disk, and carries on. A later install without `BACKUP` keeps the folder already set. With none ever set, the backups stay inside the data folder.
+
+The install refuses while a chat is working, because it restarts the helper and that ends every agent. `jdesk status` shows which chats work.
 
 The WSL setting takes effect when WSL next starts: after `wsl --shutdown` in PowerShell, or after a restart of Windows.
 
@@ -124,6 +126,23 @@ The log holds each start and stop, and what `wsl.exe` and `jdesk hold` printed. 
 
 The task starts WSL again 10 seconds after `wsl --shutdown`. Stop the task first when WSL must stay down.
 
+### Agents
+
+Each chat that is awake has its agent in a systemd scope. List them, with the processes in each:
+
+```bash
+systemctl --user list-units 'jdesk-daily-*.scope'
+systemctl --user status 'jdesk-daily-*.scope'
+```
+
+The helper ends them all when it stops, and at a start it ends any that a crash left. A turn that ran is then marked as cut short, and the next prompt wakes the chat.
+
+A chat's raw lines are in `~/.local/share/jdesk/trace/<chat>/`. The file of a chat that sleeps is compressed:
+
+```bash
+zstdcat ~/.local/share/jdesk/trace/<chat>/<segment>.jsonl.zst
+```
+
 ## Commands
 
 Run these from the repo root. `make <name>` runs the same command. `make install` and `make uninstall` have no `pnpm` form.
@@ -172,6 +191,8 @@ Two tiers exist.
 
 - **Unit tests** sit beside the code and run in the commit hook. The backup keep rule and the three paged reads also have property tests, which check them against made-up dates and rows.
 - **Integration tests** are in `crates/jdesk/tests`. Each starts `jdesk serve` as a process on a data folder in a temporary place and on any free port, then stops it. The API tests write their rows through `helper.sock`, which only a test instance allows. They stay out of the commit hook.
+
+`chats.rs` and `waking.rs` run chats against `crates/fake-agent`. The test sets `JDESK_FAKE_AGENT`, and each chat's folder holds a `fake-agent.json` that says what the agent does for each prompt. Each such test starts real systemd scopes, named `jdesk-test-<hash>-...`, and fails if a scope or a process is left at its end. They need a systemd user instance, which WSL has when systemd is on.
 
 The installer's tests run it in a scratch home folder. Their `PATH` holds only fake versions of `systemctl`, `loginctl`, `wslpath` and `powershell.exe`, which record how they were called. They run the daily instance, so their data folder is named `jdesk` inside a temporary folder. The scripts for Windows have no tests.
 
