@@ -157,6 +157,8 @@ A chat opens at its end and stays there while it grows. Scrolling near the top l
 
 The chat list, the Desk, the search page and the archive show the marks of every agent in `chat.agents`, three at most. They share the place of one mark, so every title starts at the same line. The current one is at the lower right.
 
+The row of a chat in the list lights up once, in the agent's colour, when its turn ends while another page is open. `finishedChats` finds these by the state that a chat had before, so a chat that is loaded for the first time doesn't count. With reduced motion nothing lights up.
+
 ## Chats from outside
 
 A chat that was started outside jdesk, such as in a terminal, is in the chat list beside jdesk's own. Each agent lists its sessions, and the helper sends one `outside_session` row for each. A session with no `chat_id` is not a chat yet.

@@ -10,6 +10,7 @@
   import ContextMenu, { type MenuPlace } from "$lib/components/ContextMenu.svelte";
   import Icon from "$lib/components/Icon.svelte";
   import { helper } from "$lib/helper.svelte";
+  import { finishedTurns } from "./finishedTurns.svelte";
 
   interface Props {
     entry: ListEntry;
@@ -35,8 +36,15 @@
   }
 </script>
 
-<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- entryAddress resolves it -->
-<a data-entry={entry.id} oncontextmenu={openMenu} href={entryAddress(entry)} aria-current={page.params.id === entry.id ? "page" : undefined} class={{ outside: entry.mark !== null, hasTwoLines }}>
+<!-- eslint-disable svelte/no-navigation-without-resolve -- entryAddress resolves it -->
+<a
+  data-entry={entry.id}
+  oncontextmenu={openMenu}
+  href={entryAddress(entry)}
+  aria-current={page.params.id === entry.id ? "page" : undefined}
+  class={{ outside: entry.mark !== null, hasTwoLines, isLit: finishedTurns.isLit(entry.id) }}
+  style:--agent-colour={entry.agents.length > 0 ? `var(--agent-${entry.agents[0]})` : null}
+>
   <span class="mark"><AgentStack agents={entry.agents} /></span>
   <span class="title">{entry.title}</span>
   <span class="end">
@@ -53,6 +61,7 @@
   </span>
   {#if hasTwoLines}<small>{chatPlace(entry, helper.rows.findProject(entry.projectID))}</small>{/if}
 </a>
+<!-- eslint-enable svelte/no-navigation-without-resolve -->
 {#if menuPlace}<ContextMenu label="Chat" items={menuItems} place={menuPlace} close={() => (menuPlace = null)} />{/if}
 
 <style>
@@ -75,6 +84,12 @@
     &[aria-current="page"] {
       background: var(--fill);
       font-weight: 500;
+    }
+
+    &.isLit {
+      @media (prefers-reduced-motion: no-preference) {
+        animation: fade 1600ms var(--ease);
+      }
     }
 
     &.outside {
@@ -101,6 +116,12 @@
       &.hasTwoLines {
         height: 56px;
       }
+    }
+  }
+
+  @keyframes fade {
+    from {
+      background: color-mix(in oklab, var(--agent-colour, var(--accent)) 42%, transparent);
     }
   }
 

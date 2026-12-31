@@ -19,6 +19,7 @@
   import Dock from "$lib/shell/Dock.svelte";
   import DockEdge from "$lib/shell/DockEdge.svelte";
   import EmptyMain from "$lib/shell/EmptyMain.svelte";
+  import { finishedTurns } from "$lib/shell/finishedTurns.svelte";
   import LeftDock from "$lib/shell/LeftDock.svelte";
   import LiftedPanel from "$lib/shell/LiftedPanel.svelte";
   import { serverImages } from "$lib/mcp/serverImages.svelte";
@@ -62,6 +63,8 @@
   $effect(() => {
     if (helper.summariesVersion > 0 && helper.offers("summaries")) void summaryWork.load();
   });
+
+  $effect(() => finishedTurns.follow(helper.rows.listChats(), page.params.id));
 
   const lookedAtID = $derived(lookedAt.chatID);
 
