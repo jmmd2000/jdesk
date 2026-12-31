@@ -87,7 +87,7 @@ mv ~/.local/bin/jdesk.previous ~/.local/bin/jdesk \
   && systemctl --user restart jdesk.service
 ```
 
-A retry after a failed start keeps that same previous program and interface. If the previous program says the database is from a newer version, stop the service and replace `jdesk.sqlite` with the newest file in `backups/before-change/`.
+The previous program is always one that has worked. A retry after a failed start keeps the same one, and a first install that fails has none. If the previous program says the database is from a newer version, stop the service and replace `jdesk.sqlite` with the newest file in `backups/before-change/`.
 
 ### Stopping and starting
 

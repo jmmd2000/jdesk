@@ -75,7 +75,7 @@ pub fn install(
     Ok(())
 }
 
-/// Moves the old program and interface aside and the new ones in. A running helper keeps its old program
+/// Puts the new program and interface in, and keeps the old ones beside them if they worked. A running helper keeps its old program
 /// until it restarts. The two go together, because an interface speaks to its own version of the helper.
 fn place_program_and_interface(
     interface: &Path,
@@ -90,11 +90,12 @@ fn place_program_and_interface(
     files::remove_folder_if_present(&new_interface)?;
     files::copy_folder(interface, &new_interface)?;
 
-    // After a failed start the ones in place are broken, so the previous ones are still the way back.
-    let keep_older = !record.last_start_worked && places.previous_program.exists();
+    // The way back leads only to a program that has worked. After a failed start, the ones in place are dropped,
+    // and any previous ones stay.
+    let old_ones_worked = record.last_start_worked;
     record.last_start_worked = false;
     record.save(&places.record)?;
-    if !keep_older {
+    if old_ones_worked {
         files::remove_folder_if_present(&places.previous_interface)?;
         files::rename_if_present(&places.program, &places.previous_program)?;
         files::rename_if_present(&places.interface, &places.previous_interface)?;

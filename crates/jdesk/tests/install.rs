@@ -344,6 +344,21 @@ fn a_failed_start_prints_the_way_back_and_a_retry_keeps_it() {
 }
 
 #[test]
+fn a_program_that_never_started_is_not_kept_as_the_way_back() {
+    let computer = Computer::new();
+    // A folder in the database's place stops the helper from starting.
+    fs::create_dir_all(computer.path(DATA).join("jdesk.sqlite")).unwrap();
+
+    for _ in 0..2 {
+        let output = computer.try_install(&["--wait", "1"]);
+        assert!(!output.status.success());
+        assert!(error_text(&output).contains("no previous program"));
+        assert!(!computer.path(PREVIOUS).exists());
+        assert!(!computer.path(PREVIOUS_INTERFACE).exists());
+    }
+}
+
+#[test]
 fn make_passes_the_backup_folder_on_as_it_was_typed() {
     let computer = Computer::new();
     // One line for each argument.
