@@ -24,7 +24,7 @@ pub trait Method {
 }
 
 /// Every method that the helper answers. One that is not in the list is an unknown one.
-pub const METHODS: [&str; 43] = [
+pub const METHODS: [&str; 44] = [
     HelloParams::NAME,
     ChatsListParams::NAME,
     ChatHistoryParams::NAME,
@@ -68,6 +68,7 @@ pub const METHODS: [&str; 43] = [
     SettingsGetParams::NAME,
     SettingsSetParams::NAME,
     AgentsCheckParams::NAME,
+    SetupGetParams::NAME,
 ];
 
 /// The protocol's own version, `"2.0"` in every message.
@@ -1111,4 +1112,67 @@ pub struct OutsideForkParams {
 impl Method for OutsideForkParams {
     const NAME: &'static str = "outside.fork";
     type Reply = Done;
+}
+
+/// Asks what the user has set up in each agent. It reads the agents' own files and changes nothing. No text of them is in
+/// the reply, and neither is a header or a variable of a server.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct SetupGetParams {}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+pub struct SetupGetReply {
+    /// The agents that are installed.
+    pub agents: Vec<AgentSetup>,
+}
+
+/// What every chat with the agent starts with. What a chat's folder adds is not in it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+pub struct AgentSetup {
+    pub agent: Agent,
+    pub instructions: Instructions,
+    /// The names of the user's own skills, in order.
+    pub skills: Vec<String>,
+    pub servers: Vec<SetupServer>,
+    /// Whether a rule or a hook of the agent asks before a push or refuses it.
+    pub has_push_guard: bool,
+}
+
+/// The file with the user's own instructions.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+pub struct Instructions {
+    /// It starts with `~`. For a file that is missing, where it would be.
+    pub path: String,
+    pub state: InstructionsState,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum InstructionsState {
+    /// It says the same as that of the first agent that has one.
+    Ok,
+    Differs,
+    Missing,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+pub struct SetupServer {
+    pub name: String,
+    pub from: ServerSource,
+    /// Whether jdesk hands it over with a token. It is false for a server of the agent's own, where nothing looks for one.
+    pub has_token: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum ServerSource {
+    /// The agent's own config names it.
+    Agent,
+    /// jdesk hands it over when a chat starts.
+    Jdesk,
+}
+
+impl Method for SetupGetParams {
+    const NAME: &'static str = "setup.get";
+    type Reply = SetupGetReply;
 }

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { resolve } from "$app/paths";
   import { showUnseen } from "$lib/chats/approvals";
-  import { chatLanes, laneStatus, type Lane } from "$lib/chats/lanes";
+  import { busyFirst, chatLanes, laneStatus, type Lane } from "$lib/chats/lanes";
   import AgentMark from "$lib/components/AgentMark.svelte";
   import Button from "$lib/components/Button.svelte";
   import { helper } from "$lib/helper.svelte";
@@ -18,7 +18,7 @@
   const cards = $derived.by(() => {
     if (chatID === undefined || status !== "ready") return [];
     const address = (lane: Lane) => (lane.type === "child" ? resolve("/chat/[id]", { id: lane.id }) : laneAddress(chatID, lane.id));
-    return chatLanes(helper.rows.chatRows(chatID)).map(lane => ({ id: lane.id, agent: lane.agent, address: address(lane), status: laneStatus(lane), ...describeLane(lane) }));
+    return busyFirst(chatLanes(helper.rows.chatRows(chatID))).map(lane => ({ id: lane.id, agent: lane.agent, address: address(lane), status: laneStatus(lane), ...describeLane(lane) }));
   });
 
   $effect(() => {

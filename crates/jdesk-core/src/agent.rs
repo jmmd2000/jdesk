@@ -13,6 +13,7 @@ use crate::options::OptionChoice;
 use crate::own_server::{OwnServer, ServerFiles, own_servers_in_json};
 use crate::quota::MeterNews;
 use crate::record::Agent as AgentKind;
+use crate::setup::SetupFiles;
 use crate::translate::translate_standard;
 use crate::trust::{RunKind, runs_in_json};
 
@@ -80,6 +81,9 @@ pub trait Agent: Send + Sync {
     /// Where the user's own skills are, as paths from the home folder. Each skill is a folder there. Empty for an agent
     /// that tells by itself which commands are the user's skills.
     fn skill_folders(&self) -> &[&'static str];
+
+    /// Where the user's own set-up of the agent is. `None` for an agent of which nothing is known.
+    fn setup_files(&self) -> Option<SetupFiles>;
 
     /// The files that can make this agent run something without asking, as paths from the working folder.
     fn trust_files(&self) -> &[&'static str];
@@ -333,6 +337,10 @@ impl Agent for StandardAgent {
 
     fn skill_folders(&self) -> &[&'static str] {
         &[]
+    }
+
+    fn setup_files(&self) -> Option<SetupFiles> {
+        None
     }
 
     fn trust_files(&self) -> &[&'static str] {

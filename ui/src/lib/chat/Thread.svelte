@@ -46,7 +46,7 @@
     {:else if item.type === "shortened"}
       <TurnStatus label="The history starts part-way" />
     {:else if item.type === "prompt" || item.type === "handover" || item.type === "reply" || item.type === "thoughts"}
-      <MessageView {item} handoverLabel={hasNote && item.key === firstHandover ? "Note" : "Handover"} />
+      <MessageView {item} isWanted={item.key === wantedMessageKey} handoverLabel={hasNote && item.key === firstHandover ? "Note" : "Handover"} />
     {:else if item.type === "tools"}
       <ToolGroup toolCalls={item.toolCalls} wantedCallID={item.key === wantedKey ? wantedCall?.id : undefined} />
     {:else if item.type === "lanes"}

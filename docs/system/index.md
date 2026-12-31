@@ -5,7 +5,7 @@ tags: [ai_made, jdesk, docs]
 
 # jdesk system docs
 
-jdesk is a desktop app for chatting with Claude Code, Codex and Antigravity from one window. A helper written in Rust runs as a service in WSL, and an interface built with SvelteKit runs in a browser or in a window of its own. The helper keeps a database with backups, serves the interface and answers its API. It can run a chat in each of the three agents. The interface starts chats, sends messages, answers approvals and questions, and shows usage, changed files and artefacts in panels that can be moved. It also has notes, handovers, search, an archive and the chats that were started outside jdesk. Its set-up check has only the fake helper to answer it so far.
+jdesk is a desktop app for chatting with Claude Code, Codex and Antigravity from one window. A helper written in Rust runs as a service in WSL, and an interface built with SvelteKit runs in a browser or in a window of its own. The helper keeps a database with backups, serves the interface and answers its API. It can run a chat in each of the three agents. The interface starts chats, sends messages, answers approvals and questions, and shows usage, changed files and artefacts in panels that can be moved. It also has notes, handovers, search, an archive, the chats that were started outside jdesk and a check of what each agent has set up.
 
 These docs describe the commit before the one that last changed them (2026-12-31, version 0.1.0). Where the code and an older doc disagree, the code wins.
 
@@ -42,7 +42,7 @@ The interface talks only to the helper. The helper uses the two libraries, and t
 - [Interface](interface.md): the folders, the connection, the rows, the thread, chats from outside, the archive, search, the set-up check, messages, approvals and questions, the Desk, the panels, usage, changes, artefacts, how HTML artefacts are kept apart and the content policy.
 - [Data model](data-model.md): the tables, how rows are written and read, and the migrations.
 - [Chat states](chat-states.md): the phases of a chat, its rules, and the way from an agent's line to a row.
-- [Agents](agents.md): what the standard agent covers, what each of the three adds, sign-in, modes and the pinned adapters.
+- [Agents](agents.md): what the standard agent covers, what each of the three adds, sign-in, modes, the user's set-up and the pinned adapters.
 - [MCP servers](mcp-servers.md): the list that every agent gets, what an agent has already, and where the tokens are.
 - [API](api.md): the routes, and every message on the WebSocket.
 - [Auth and security](auth-and-security.md): sign-in, the cookie, the header checks and the content policy.

@@ -94,6 +94,17 @@ export function listPlans(quota: QuotaMeter[], now: number): Plan[] {
     .filter(plan => plan.lines.length > 0);
 }
 
+/** The plans that are open at first: those that the chat and its subagents use. All of them are when no chat says which. */
+export function openAgents(chatAgent: Agent | null, laneAgents: (Agent | null)[]): Agent[] {
+  const used = [chatAgent, ...laneAgents];
+  return used.some(agent => agent !== null) ? agentOrder.filter(agent => used.includes(agent)) : agentOrder;
+}
+
+/** The line that says the most about a closed plan: the one with the highest percentage. */
+export function highestLine({ lines }: Plan): PlanLine {
+  return lines.reduce((highest, line) => ((line.percent ?? -1) > (highest.percent ?? -1) ? line : highest));
+}
+
 /** The age of the oldest figure, so that none is older than the panel says. */
 export function oldestReport(quota: QuotaMeter[]): number | null {
   return quota.length === 0 ? null : Math.min(...quota.map(meter => meter.seen_at));

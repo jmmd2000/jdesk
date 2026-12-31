@@ -48,6 +48,7 @@ export interface Methods {
   "settings.get": { params: SettingsGetParams; result: SettingsGetReply };
   "settings.set": { params: SettingsSetParams; result: Done };
   "agents.check": { params: AgentsCheckParams; result: Done };
+  "setup.get": { params: SetupGetParams; result: SetupGetReply };
 }
 
 /** The first message on every connection. */
@@ -600,6 +601,46 @@ export type SharedMode = "ask" | "edits" | "auto" | "full" | "plan";
 
 /** Has an agent open a session with no prompt, to see whether its sign-in works. `agents.list` then has the answer. */
 export type AgentsCheckParams = { agent: Agent };
+
+/**
+ * Asks what the user has set up in each agent. It reads the agents' own files and changes nothing. No text of them is in
+ * the reply, and neither is a header or a variable of a server.
+ */
+export type SetupGetParams = Record<symbol, never>;
+
+export type SetupGetReply = {
+  /** The agents that are installed. */
+  agents: Array<AgentSetup>;
+};
+
+/** What every chat with the agent starts with. What a chat's folder adds is not in it. */
+export type AgentSetup = {
+  agent: Agent;
+  instructions: Instructions;
+  /** The names of the user's own skills, in order. */
+  skills: Array<string>;
+  servers: Array<SetupServer>;
+  /** Whether a rule or a hook of the agent asks before a push or refuses it. */
+  has_push_guard: boolean;
+};
+
+/** The file with the user's own instructions. */
+export type Instructions = {
+  /** It starts with `~`. For a file that is missing, where it would be. */
+  path: string;
+  state: InstructionsState;
+};
+
+export type InstructionsState = "ok" | "differs" | "missing";
+
+export type SetupServer = {
+  name: string;
+  from: ServerSource;
+  /** Whether jdesk hands it over with a token. It is false for a server of the agent's own, where nothing looks for one. */
+  has_token: boolean;
+};
+
+export type ServerSource = "agent" | "jdesk";
 
 /** The protocol's own version, `"2.0"` in every message. */
 export type Protocol = "2.0";

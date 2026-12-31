@@ -279,6 +279,12 @@ export class RowStore {
     return this.toolCalls.get(toolCallID);
   }
 
+  /** Whether the times of a turn are known. The history of a session from outside jdesk has none, so its rows have the time of the session. */
+  hasTimes(turnID: string): boolean {
+    const segmentID = this.turns.get(turnID)?.segment_id ?? "";
+    return (this.segments.get(segmentID)?.source ?? "live") === "live";
+  }
+
   /** What a chat and its children wait for, oldest first. */
   openRequests(chatID: string): OpenRequest[] {
     const chatIDs = new Set([chatID, ...this.childChats(chatID).map(child => child.id)]);

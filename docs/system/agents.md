@@ -111,6 +111,22 @@ A slash command can be a skill that the user made. Claude ends the description o
 
 When an agent marks its skills with `$`, a command without it is something else, even with the same name.
 
+## The user's set-up
+
+`setup_files` in the trait names what `setup.get` reads of each agent, as paths from the home folder. The parsers are in `crates/jdesk-core/src/setup.rs`. No file with a sign-in is opened.
+
+| Item         | Claude                  | Codex                                      | Antigravity                                      |
+| ------------ | ----------------------- | ------------------------------------------ | ------------------------------------------------ |
+| Instructions | `.claude/CLAUDE.md`     | `.codex/AGENTS.md`                         | `.gemini/GEMINI.md`, or else `.gemini/AGENTS.md` |
+| Skills       | `.claude/skills`        | The folders [above](#the-users-own-skills) | The folders [above](#the-users-own-skills)       |
+| MCP servers  | `.claude.json`          | `.codex/config.toml`                       | `.gemini/config/mcp_config.json`                 |
+| Push guard   | `.claude/settings.json` | `.codex/rules/*.rules`                     | `.gemini/policies/*.toml`                        |
+
+- **Instructions.** A line such as `@notes/style.md` pulls another file into Claude's. Another agent's text is the same when it equals Claude's as it is written, or with those files written out. Only Markdown files are opened for this. Empty lines don't count.
+- **Skills.** A skill is a folder with a `SKILL.md`. Skills that come with a plugin are not looked for.
+- **MCP servers.** Only their names are used. The servers of a chat's folder are not in the check.
+- **Push guard.** For Codex and Antigravity it is a rule that covers every push and asks or refuses. For Claude it is such a rule, or a `PreToolUse` hook for shell commands that looks for the word `push`, itself or in a script that it names. The check says that a guard is there. It does not say that the guard works, and another rule can still let a push through.
+
 ## Subagents with a session of their own
 
 Claude and Codex report a subagent this way when the client declares `subagents`.

@@ -19,6 +19,7 @@ use crate::options::OptionChoice;
 use crate::own_server::{OwnServer, ServerFiles};
 use crate::quota::MeterNews;
 use crate::record::Agent as AgentKind;
+use crate::setup::{GuardFiles, SetupFiles, guard_in_claude_settings};
 use crate::trust::RunKind;
 use subagents::Subagents;
 
@@ -156,6 +157,18 @@ impl Agent for ClaudeAgent {
     /// Claude ends the description of a skill with where it is from.
     fn skill_folders(&self) -> &[&'static str] {
         self.standard.skill_folders()
+    }
+
+    fn setup_files(&self) -> Option<SetupFiles> {
+        Some(SetupFiles {
+            instructions: &[".claude/CLAUDE.md"],
+            skills: &[".claude/skills"],
+            guard: GuardFiles {
+                path: ".claude/settings.json",
+                ending: "",
+                read: guard_in_claude_settings,
+            },
+        })
     }
 
     fn trust_files(&self) -> &[&'static str] {

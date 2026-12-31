@@ -29,6 +29,7 @@ mod readers;
 mod scope;
 mod serve;
 mod servers;
+mod setup;
 mod skills;
 mod status;
 mod trust;

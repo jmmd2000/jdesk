@@ -4,9 +4,14 @@
   import { clock } from "$lib/clock.svelte";
 
   let { status }: { status: LaneStatus } = $props();
+
+  /** The history of a chat from outside jdesk has no times, and then a subagent starts and ends at the same one. */
+  const isTimed = $derived(status.endedAt !== status.startedAt);
 </script>
 
-<span class={status.tone}>{status.label} · {formatDuration((status.endedAt ?? clock.now) - status.startedAt)}</span>
+<span class={status.tone}
+  >{status.label}{#if isTimed}&nbsp;· {formatDuration((status.endedAt ?? clock.now) - status.startedAt)}{/if}</span
+>
 
 <style>
   span {

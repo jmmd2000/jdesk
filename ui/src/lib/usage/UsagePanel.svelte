@@ -1,16 +1,18 @@
 <script lang="ts">
   import { agentNames, chatTitle } from "$lib/chats/labels";
+  import { chatLanes } from "$lib/chats/lanes";
   import { formatWhen } from "$lib/chats/times";
   import { clock } from "$lib/clock.svelte";
   import AgentMark from "$lib/components/AgentMark.svelte";
   import Icon from "$lib/components/Icon.svelte";
   import { helper } from "$lib/helper.svelte";
   import Panel from "$lib/shell/Panel.svelte";
+  import type { Agent } from "$lib/messages/rows";
   import { openChat } from "$lib/shell/openChat.svelte";
   import { panelLayout } from "$lib/shell/panelLayout.svelte";
   import ChatUsage from "./ChatUsage.svelte";
   import Meter from "./Meter.svelte";
-  import { listPlans, oldestReport, vendorPages } from "./plans";
+  import { highestLine, listPlans, oldestReport, openAgents, vendorPages } from "./plans";
   import { usageFigures } from "./usageFigures.svelte";
 
   const chat = $derived(openChat.row);
@@ -19,6 +21,20 @@
   const plans = $derived(listPlans(quota, clock.minute));
   const reportedAt = $derived(oldestReport(quota));
   const chatUsage = $derived(chat && usageFigures.chatID === chat.id ? usageFigures.usage?.chat : null);
+
+  const usedAgents = $derived(
+    chat
+      ? openAgents(
+          chat.agent,
+          chatLanes(helper.rows.chatRows(chat.id)).map(lane => lane.agent)
+        )
+      : openAgents(null, [])
+  );
+  /** What was opened or closed with a click. It is empty again in another chat. */
+  let clicked = $derived.by<Partial<Record<Agent, boolean>>>(() => {
+    void chatID;
+    return {};
+  });
 
   /** The agents report their figures as a turn runs and when it ends, in any chat. */
   const busyChats = $derived(
@@ -45,24 +61,34 @@
       {#if chat && chatUsage}<div class="chat"><ChatUsage title={chatTitle(chat)} usage={chatUsage} /></div>{/if}
       <div class="plans">
         {#each plans as plan (plan.agent)}
-          <section aria-label={agentNames[plan.agent]}>
+          {@const isOpen = clicked[plan.agent] ?? usedAgents.includes(plan.agent)}
+          {@const highest = highestLine(plan)}
+          <section class={{ isOpen }} aria-label={agentNames[plan.agent]}>
             <h3>
-              <AgentMark agent={plan.agent} />{agentNames[plan.agent]}
-              <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- the address is outside the app -->
-              <a href={vendorPages[plan.agent].address} target="_blank" rel="noreferrer" title={vendorPages[plan.agent].label} aria-label={vendorPages[plan.agent].label}
-                ><Icon name="outside" size={14} /></a
-              >
+              <button type="button" aria-expanded={isOpen} onclick={() => (clicked = { ...clicked, [plan.agent]: !isOpen })}>
+                <AgentMark agent={plan.agent} />{agentNames[plan.agent]}
+                <span class={["arrow", { isOpen }]}><Icon name="right" size={14} /></span>
+                {#if !isOpen}<span class="highest">{highest.percent === null ? highest.ending : `${highest.percent}%`}</span>{/if}
+              </button>
+              {#if isOpen}
+                <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- the address is outside the app -->
+                <a href={vendorPages[plan.agent].address} target="_blank" rel="noreferrer" title={vendorPages[plan.agent].label} aria-label={vendorPages[plan.agent].label}
+                  ><Icon name="outside" size={14} /></a
+                >
+              {/if}
             </h3>
-            {#each plan.lines as line (line.key)}
-              <Meter
-                label={line.label}
-                percent={line.percent}
-                isFull={line.isUsedUp}
-                isNear={line.isNear}
-                detail={line.ending}
-                mark={line.passed === null ? null : { percent: line.passed, label: `${line.passed}% of the time has passed` }}
-              />
-            {/each}
+            {#if isOpen}
+              {#each plan.lines as line (line.key)}
+                <Meter
+                  label={line.label}
+                  percent={line.percent}
+                  isFull={line.isUsedUp}
+                  isNear={line.isNear}
+                  detail={line.ending}
+                  mark={line.passed === null ? null : { percent: line.passed, label: `${line.passed}% of the time has passed` }}
+                />
+              {/each}
+            {/if}
           </section>
         {:else}
           {#if usageFigures.usage}<p>No plan figures yet</p>{/if}
@@ -86,10 +112,19 @@
     gap: 28px;
   }
 
+  .plans {
+    gap: 8px;
+    align-items: start;
+  }
+
   section {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     gap: 14px;
+
+    &.isOpen:not(:last-child) {
+      margin-bottom: 20px;
+    }
   }
 
   h3 {
@@ -106,8 +141,37 @@
     }
   }
 
-  a {
+  button {
+    min-width: 0;
+    height: 100%;
+    flex: 1;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    border-radius: var(--radius-tiny);
+  }
+
+  .arrow {
+    margin-left: -4px;
+    display: grid;
+    color: var(--text-tertiary);
+    transition: transform 160ms var(--ease);
+
+    &.isOpen {
+      transform: rotate(90deg);
+    }
+
+    button:hover & {
+      color: var(--text);
+    }
+  }
+
+  .highest {
     margin-left: auto;
+    font-variant-numeric: tabular-nums;
+  }
+
+  a {
     padding: 4px;
     border-radius: var(--radius-tiny);
     display: grid;

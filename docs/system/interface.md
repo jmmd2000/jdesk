@@ -76,7 +76,7 @@ The reply to `hello` names every method that the helper answers. `lib/data/featu
 | Set-up    | `setup.get`            | No link                                                          |
 | Subagents | `chat.subagents`       | No Subagents panel. The lanes in the thread come with the thread |
 
-The addresses `/archive`, `/set-up` and `/outside/[id]` say "Not available yet". A panel that is left out keeps its place in the layout.
+The helper that comes with this interface has them all. With another one, the addresses `/archive`, `/set-up` and `/outside/[id]` say "Not available yet". A panel that is left out keeps its place in the layout.
 
 ## Connection
 
@@ -144,7 +144,7 @@ Each message is checked with its schema. A message or a row that fails is report
 - An approval or a question that waits is a card at the end of its turn. The call it is for is not drawn beside it.
 - Once answered, it is one line. The message that an answer was sent as is not drawn beside it. When the turn ends, the line of an approval that was allowed goes, because its call is with the others. A denied one stays.
 
-A prompt is a filled bubble on the right. What the agent says is plain text on the left, and what it did is quiet lines between its texts.
+A prompt is a filled bubble on the right. What the agent says is plain text on the left, and what it did is quiet lines between its texts. A message of more than 15 lines shows its first 12, with "Show more" under them. One that a link led to is whole. Its images stand above the bubble, on the same side. A click on one opens `ImageViewer`, a dialog over the page with the other images of the message beside it. A click on the image there switches between the size of the window and its own.
 
 While an agent starts for a message, the message is drawn as sent, with "Starting" and the agent's name under it. A chat's agent is stopped after a time with nothing to do, so the first message after that waits a few seconds.
 
@@ -171,6 +171,7 @@ stateDiagram-v2
 - `chat.source` is the source of the chat's newest segment. The chat is read-only until it is `live`.
 - While a read-only chat is on screen, `outside.follow` names it, and the helper sends what another program adds. Null stops it. After a lost connection it is sent again.
 - An agent whose sessions can only be loaded, and not followed, has `updated_after_load` on its session. When `updated_at` is later, a line under the top bar offers "Bring it in". The new copy is a new segment, and the old one is hidden.
+- Its history has no times, so its tool calls show none.
 - When `read_short` is true on a segment, the chat says that its history starts part-way.
 - Reading or continuing a chat can start an agent, so it can ask for [trust in the folder](#new-chat).
 - The button in the header of the chat list sends `outside.refresh`. An agent that doesn't answer is named.
@@ -201,6 +202,7 @@ Find is in the left dock, and Ctrl K leads to it. While it holds text, the resul
 
 - `findDifferences` lists what not every agent has. A push guard that no agent has is listed too.
 - An MCP server comes from the agent's own config, or from jdesk when a chat starts. Either way the agent has it, so that is not a difference.
+- The screen has what every chat starts with. What a chat's folder adds is not in it.
 - When jdesk hands over a server with a token, the screen says that the agent may keep that token in its own files.
 
 ## Messages
@@ -283,7 +285,7 @@ A lane holds the work of one subagent. Closed, it has the subagent's title, mode
 - An approval or a question of a subagent is a card in the chat, with the subagent's title on it.
 - A turn with several lanes shows them as a map or as a list. `laneView` keeps the pick in the browser. Under 560 px there is only the list.
 - In the map each lane is a card, joined to the one that started it. `placeLanes` puts a lane one column after its parent, which `parent_subagent_id` names. The main agent has the first column. A card opens its lane under the map.
-- The Subagents panel lists every subagent of the open chat, with the same line as its lane. Of one from before the loaded pages, `prompt_start` and `answer_start` on its row give the title and the line. A link leads to the lane, and loads older pages until its turn is in.
+- The Subagents panel lists every subagent of the open chat, those at work first and then the newest, with the same line as its lane. Of one from before the loaded pages, `prompt_start` and `answer_start` on its row give the title and the line. A link leads to the lane, and loads older pages until its turn is in.
 
 ### Children in other agents
 
@@ -462,7 +464,8 @@ The open chat comes first, then each agent's plan. The mark on a plan's bar is h
 - When a window's reset time has passed since it was reported, its figure is left out until the vendor reports a new one.
 - "Updated" is the time of the oldest figure in the panel.
 - The open chat shows its context and its tokens by agent. Input counts what was read for the first time, and Cached what came from the cache.
-- Each agent links to the vendor's page. Antigravity has no usage page, so its link goes to the vendor's site.
+- In a chat, the plans of the chat's agent and of its subagents' agents are open. The others are closed to one line with the highest percentage. A click opens or closes one until another chat is opened. On a page without a chat all are open.
+- Each open plan links to the vendor's page. Antigravity has no usage page, so its link goes to the vendor's site.
 
 ## Changes
 
@@ -561,7 +564,7 @@ Vite is told never to put a small file inside the stylesheet, because the policy
 
 ## Fake helper
 
-`ui/tests/fakeHelper` serves the API and the built interface from made-up chats, one of them with a reply that grows. It has the parts that the helper doesn't have yet. Everything else is as in the helper: its methods, rows and errors are typed with the generated types, and it makes the same checks of the sign-in, `Host` and `Origin`. Its agents answer a message by a word in it:
+`ui/tests/fakeHelper` serves the API and the built interface from made-up chats, one of them with a reply that grows. Everything else is as in the helper: its methods, rows and errors are typed with the generated types, and it makes the same checks of the sign-in, `Host` and `Origin`. Its agents answer a message by a word in it:
 
 | Word in the message | The turn                                       |
 | ------------------- | ---------------------------------------------- |

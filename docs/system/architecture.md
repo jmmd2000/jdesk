@@ -141,6 +141,7 @@ An agent that works beside the chats, such as one that is asked for its models o
 | `chats`           | The supervisor: the task of each chat, the places for chats that are awake, and the tick                                                                                               |
 | `acp`             | One connection to one agent: starts the process, opens the session, traces each line and gives its events. An agent that works beside the chats has a process there too, with no trace |
 | `servers`         | The user's list of MCP servers, and what each agent gets of it. See [MCP servers](mcp-servers.md)                                                                                      |
+| `setup`           | Reads what the user has set up in each agent, for the set-up check                                                                                                                     |
 | `trust`           | Lists what a folder would make an agent run, and compares it with what the user allowed                                                                                                |
 | `git`             | Runs `git` in a folder, with a time limit                                                                                                                                              |
 | `projects`        | Finds the repo that a folder is in                                                                                                                                                     |
