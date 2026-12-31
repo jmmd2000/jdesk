@@ -169,6 +169,8 @@ pub enum ErrorCode {
     TurnRunning,
     /// The agent no longer has the session from outside jdesk.
     SessionGone,
+    /// Summaries are off in the settings.
+    SummariesOff,
     /// The chat is archived or another program runs it, so it takes no prompt.
     ReadOnly,
     /// The helper failed. Its log has the reason.

@@ -195,6 +195,7 @@ fn refusal(api: &Api, error: &ChatError) -> ApiError {
         // The chat's own task asks for these two, never a client.
         ChatError::Refused(Refused::AlreadyAwake | Refused::NotIdle) => ErrorCode::Internal,
         ChatError::Working => ErrorCode::TurnRunning,
+        ChatError::SummariesOff => ErrorCode::SummariesOff,
         ChatError::PreviewChanged => ErrorCode::PreviewChanged,
         ChatError::Archived | ChatError::NotOwn => ErrorCode::ReadOnly,
         ChatError::SessionGone => ErrorCode::SessionGone,

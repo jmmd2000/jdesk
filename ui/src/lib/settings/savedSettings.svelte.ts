@@ -9,6 +9,11 @@ class HelperSettings {
   servers = $state.raw<McpServer[] | null>(null);
   problem = $state.raw<string | null>(null);
 
+  /** False until the settings are there. */
+  get hasSummaries(): boolean {
+    return this.saved?.settings.summaries.is_on ?? false;
+  }
+
   async load(): Promise<void> {
     try {
       this.saved = await helper.actions.readSettings();

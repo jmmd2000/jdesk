@@ -344,12 +344,13 @@ sequenceDiagram
 
 ## Settings
 
-`/settings` has a section for each part, in this order: new chats, MCP servers, appearance, agents, chats and backups. The helper keeps all of it for every window, except the theme. A change is saved at once, and `settings_changed` has the other windows read it again.
+`/settings` has a section for each part, in this order: new chats, MCP servers, summaries, appearance, agents, chats and backups. The helper keeps all of it for every window, except the theme. A change is saved at once, and `settings_changed` has the other windows read it again.
 
 - **New chats:** a model with its effort level, and a mode by its shared name. An effort level belongs to a model, so it can be set only with one.
 - **MCP servers:** see [MCP servers](mcp-servers.md). A secret that is set shows as "Set", and an empty field keeps it. A command is written as one line, and a part with a space goes in quotes. `commandLine.ts` splits it.
 - **Agents:** the version, and the name of the plan when it is known. An agent that is not signed in shows the command for it, and "Check" has the helper try again.
 - **Chats:** a limit that an environment variable sets can't be changed here, and names the variable.
+- **Summaries:** off hides the Summary panel and the card over a new chat. The helper then writes none and leaves them out of a handover. What was written stays.
 - **Appearance:** `theme.svelte.ts` keeps the theme in `localStorage` and sets `data-theme` on the root. A script in `app.html` does the same before the first paint.
 
 ## New chat

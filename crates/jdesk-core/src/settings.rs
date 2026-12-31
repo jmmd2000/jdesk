@@ -17,10 +17,25 @@ const HIGHEST_LIVE_LIMIT: u32 = 20;
 #[serde(default)]
 pub struct Settings {
     pub new_chat: NewChatSettings,
+    pub summaries: SummarySettings,
     /// How many minutes a chat does nothing before it sleeps.
     pub idle_minutes: Option<u32>,
     /// How many chats may be awake at once.
     pub live_limit: Option<u32>,
+}
+
+/// The summaries of chats.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(default)]
+pub struct SummarySettings {
+    /// False when none is written, shown or sent. What was written stays.
+    pub is_on: bool,
+}
+
+impl Default for SummarySettings {
+    fn default() -> SummarySettings {
+        SummarySettings { is_on: true }
+    }
 }
 
 /// What a new chat starts with. A client puts it in `chat.start`.

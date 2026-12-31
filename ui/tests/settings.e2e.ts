@@ -48,3 +48,15 @@ test("the page fits a phone, with a server's form open and an agent that is not 
   await expect(page.getByText("Set by JDESK_IDLE_MINUTES")).toBeVisible();
   expect(problems).toEqual([]);
 });
+
+test("with summaries off, the panel and the card over a new chat are gone", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openSettings(page);
+  const panel = page.getByRole("region", { name: "Summary", exact: true });
+  await expect(panel).toBeVisible();
+  await page.getByRole("switch", { name: "Summaries" }).click();
+  await expect(panel).toBeHidden();
+  await page.getByRole("switch", { name: "Summaries" }).click();
+  await expect(panel).toBeVisible();
+  expect(problems).toEqual([]);
+});

@@ -505,6 +505,7 @@ fn number(code: ErrorCode) -> i32 {
         | ErrorCode::PreviewChanged
         | ErrorCode::TurnRunning
         | ErrorCode::SessionGone
+        | ErrorCode::SummariesOff
         | ErrorCode::ReadOnly => -32000,
     }
 }

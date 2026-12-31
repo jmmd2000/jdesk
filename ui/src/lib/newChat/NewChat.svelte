@@ -38,15 +38,11 @@
   const { agent, model, effort, mode } = $derived(startingChoice(agents, newestChat(helper.rows.listChats())?.agent, settings, picks));
   const choice = $derived(agents.find(candidate => candidate.agent === agent));
 
-  const latestSummary = $derived(project && helper.rows.newestSummary(candidate => candidate.project_id === project.id));
+  const latestSummary = $derived(helperSettings.hasSummaries && project ? helper.rows.newestSummary(candidate => candidate.project_id === project.id) : undefined);
   const summary = $derived(latestSummary?.id === removedSummaryID ? undefined : latestSummary);
 
   $effect(() => {
     if (helper.agentsVersion > 0) void loadAgents();
-  });
-
-  $effect(() => {
-    if (helper.settingsVersion > 0 && helper.offers("settings")) void helperSettings.load();
   });
 
   async function loadAgents(): Promise<void> {

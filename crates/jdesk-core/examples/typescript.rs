@@ -146,6 +146,7 @@ fn main() {
     print_type::<SettingsSetParams>(&config);
     print_type::<Settings>(&config);
     print_type::<NewChatSettings>(&config);
+    print_type::<SummarySettings>(&config);
     print_type::<ChosenModel>(&config);
     print_type::<SharedMode>(&config);
     print_type::<AgentsCheckParams>(&config);

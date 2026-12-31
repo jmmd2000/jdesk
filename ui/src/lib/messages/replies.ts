@@ -181,7 +181,11 @@ const newChatSettings = z.object({
 });
 export type NewChatSettings = z.infer<typeof newChatSettings>;
 
-const settings = z.object({ new_chat: newChatSettings, idle_minutes: z.number().nullable(), live_limit: z.number().nullable() });
+/** `is_on` is false when no summary is written, shown or sent. */
+const summarySettings = z.object({ is_on: z.boolean() });
+export type SummarySettings = z.infer<typeof summarySettings>;
+
+const settings = z.object({ new_chat: newChatSettings, summaries: summarySettings, idle_minutes: z.number().nullable(), live_limit: z.number().nullable() });
 export type Settings = z.infer<typeof settings>;
 
 /** A limit that counts now. `variable` names the environment variable that sets it, whatever the settings say. */

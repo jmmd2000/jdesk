@@ -148,3 +148,33 @@ fn a_new_chat_sends_the_summary_in_front_of_its_first_prompt() {
     assert_eq!(code(&refused), "bad_params");
     desk.close();
 }
+
+#[test]
+fn with_summaries_off_none_is_written_or_sent_and_the_old_ones_stay() {
+    let mut desk = Desk::open();
+    let id = desk.start_chat(&script(), "Count");
+    desk.wait_for_state(&id, "idle");
+    let summary = write_summary(&mut desk, &id);
+    let turn_count = desk.statuses(&id).len();
+    let to = json!({ "chat_id": id, "agent": "codex" });
+    let text = |desk: &mut Desk| {
+        let preview = desk.client.result("chat.previewHandover", to.clone());
+        preview["text"].as_str().unwrap().to_string()
+    };
+    assert!(text(&mut desk).contains("## Done"));
+
+    let set_on = |desk: &mut Desk, is_on: bool| {
+        let settings = json!({ "summaries": { "is_on": is_on } });
+        desk.client
+            .result("settings.set", json!({ "settings": settings }));
+    };
+    set_on(&mut desk, false);
+    assert!(!text(&mut desk).contains("## Done"));
+    let refused = desk.client.ask("summary.write", json!({ "chat_id": id }));
+    assert_eq!(code(&refused), "summaries_off");
+    assert_eq!(desk.statuses(&id).len(), turn_count);
+    set_on(&mut desk, true);
+    assert_eq!(desk.listed("summary"), [summary]);
+    assert!(text(&mut desk).contains("## Done"));
+    desk.close();
+}

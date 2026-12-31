@@ -15,6 +15,7 @@ const problems: Partial<Record<ErrorCode, string>> = {
   option_refused: "The agent didn't take it",
   preview_changed: "The chat changed. Read the new text",
   session_gone: "The agent no longer has this chat",
+  summaries_off: "Summaries are off in the settings",
   turn_running: "A turn is still running",
   unknown_artefact: "The artefact is gone",
   unknown_method: "Not available yet",

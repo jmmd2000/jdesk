@@ -3,7 +3,7 @@ import { homeFolder } from "./agents.ts";
 
 // The settings that the pages share. The variable for the sleep of a chat is set, as on a PC where someone tries that out.
 
-let settings: Settings = { new_chat: { model: null, effort: null, mode: "ask" }, idle_minutes: null, live_limit: null };
+let settings: Settings = { new_chat: { model: null, effort: null, mode: "ask" }, summaries: { is_on: true }, idle_minutes: null, live_limit: null };
 
 export function readSettings(now: number): SettingsGetReply {
   return {

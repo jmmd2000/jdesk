@@ -21,6 +21,7 @@
   import { dockWidth, isDockShown, type DockSide } from "$lib/shell/layout";
   import { panelDrag } from "$lib/shell/panelDrag.svelte";
   import { panelLayout } from "$lib/shell/panelLayout.svelte";
+  import { helperSettings } from "$lib/settings/savedSettings.svelte";
   import TopBar from "$lib/shell/TopBar.svelte";
 
   let { children } = $props();
@@ -33,6 +34,10 @@
   const waitingCount = $derived(waitingChats(helper.rows.listChats()).length);
 
   $effect(() => showAppBadge(waitingCount));
+
+  $effect(() => {
+    if (helper.settingsVersion > 0 && helper.offers("settings")) void helperSettings.load();
+  });
 
   /** While a panel is being moved, every dock is open to take it. */
   function isShown(side: DockSide): boolean {

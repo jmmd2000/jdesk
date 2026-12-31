@@ -574,6 +574,7 @@ export type SettingsSetParams = { settings: Settings };
 /** A field that is null has not been chosen. */
 export type Settings = {
   new_chat: NewChatSettings;
+  summaries: SummarySettings;
   /** How many minutes a chat does nothing before it sleeps. */
   idle_minutes: number | null;
   /** How many chats may be awake at once. */
@@ -587,6 +588,12 @@ export type NewChatSettings = {
   /** A level of that model. Null for that of the agent's last chat. */
   effort: string | null;
   mode: SharedMode;
+};
+
+/** The summaries of chats. */
+export type SummarySettings = {
+  /** False when none is written, shown or sent. What was written stays. */
+  is_on: boolean;
 };
 
 export type ChosenModel = {
@@ -653,6 +660,7 @@ export type ErrorCode =
   | "preview_changed"
   | "turn_running"
   | "session_gone"
+  | "summaries_off"
   | "read_only"
   | "internal";
 

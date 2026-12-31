@@ -45,6 +45,8 @@ pub enum ChatError {
     PreviewChanged,
     #[error("there is no such summary")]
     UnknownSummary,
+    #[error("summaries are off in the settings")]
+    SummariesOff,
     #[error("the prompt has no text and no attachment")]
     EmptyPrompt,
     #[error("the ID of a prompt must be a UUID in lower case")]

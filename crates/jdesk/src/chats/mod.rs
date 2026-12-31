@@ -438,6 +438,11 @@ impl Chats {
 
     /// Has the chat's agent write a summary. It wakes a chat that sleeps.
     pub async fn write_summary(&self, chat_id: &str) -> Result<(), ChatError> {
+        let readers = &self.services.readers;
+        let settings = readers.read(|reader| reader.settings()).await?;
+        if !settings.summaries.is_on {
+            return Err(ChatError::SummariesOff);
+        }
         self.ask(chat_id, |reply| Request::WriteSummary { reply })
             .await
     }

@@ -3,6 +3,7 @@ import { openArtefact } from "$lib/artefacts/openArtefact.svelte";
 import { ConnectionLostError } from "$lib/data/rpcSocket";
 import { helper } from "$lib/helper.svelte";
 import { screen } from "$lib/screen.svelte";
+import { helperSettings } from "$lib/settings/savedSettings.svelte";
 import { findDock, isDockShown, readLayout, savedPart, setFolded, type DockSide, type Layout, type PanelID } from "./layout";
 
 const retryDelay = 5_000;
@@ -10,7 +11,7 @@ const retryDelay = 5_000;
 function absentPanels(): PanelID[] {
   const absent: PanelID[] = [];
   if (!helper.offers("subagents")) absent.push("subagents");
-  if (!helper.offers("summaries")) absent.push("summary");
+  if (!helper.offers("summaries") || !helperSettings.hasSummaries) absent.push("summary");
   return absent;
 }
 

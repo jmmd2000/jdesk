@@ -262,6 +262,7 @@ An error has a JSON-RPC number, a message in words and a stable `data.code`.
 | `not_queued`         | -32000 | The prompt has left the queue                                               |
 | `preview_changed`    | -32000 | The text of the handover is not the one that was shown                      |
 | `turn_running`       | -32000 | The chat works or waits for an answer                                       |
+| `summaries_off`      | -32000 | Summaries are off in the settings                                           |
 | `session_gone`       | -32000 | The agent no longer has the session from outside                            |
 | `read_only`          | -32000 | The chat is archived or another program runs it, so it takes no prompt      |
 

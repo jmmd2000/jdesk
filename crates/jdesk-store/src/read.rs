@@ -408,11 +408,14 @@ impl Reader {
         }))
     }
 
-    /// The chat's newest summary, and what the user and the agent said last. The messages stop once they have `bytes` bytes.
+    /// The chat's newest summary, unless summaries are off, and what the user and the agent said last. The messages stop once they have `bytes` bytes.
     /// What a subagent said is left out, and so is the turn that wrote a summary.
     pub fn past(&mut self, chat_id: &str, bytes: usize) -> Result<Past, StoreError> {
+        let has_summaries = self.settings()?.summaries.is_on;
         let snapshot = self.connection.transaction()?;
-        let summary = newest_summary(&snapshot, chat_id)?.pop();
+        let summary = newest_summary(&snapshot, chat_id)?
+            .pop()
+            .filter(|_| has_summaries);
         let mut statement = snapshot.prepare_cached(
             "SELECT message.role = 'user', message.text FROM message
              JOIN turn ON turn.id = message.turn_id JOIN segment ON segment.id = turn.segment_id

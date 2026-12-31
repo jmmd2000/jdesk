@@ -13,6 +13,7 @@
   import ServersSection from "./ServersSection.svelte";
   import SettingRow from "./SettingRow.svelte";
   import SettingsSection from "./SettingsSection.svelte";
+  import SummariesSection from "./SummariesSection.svelte";
 
   const minutesInWeek = 7 * 24 * 60;
   const themes: { value: Theme; name: string }[] = [
@@ -26,9 +27,7 @@
   const problem = $derived(helperSettings.problem ?? agentProblem);
 
   $effect(() => {
-    if (helper.settingsVersion === 0) return;
-    void helperSettings.load();
-    void helperSettings.loadServers();
+    if (helper.settingsVersion > 0) void helperSettings.loadServers();
   });
 
   $effect(() => {
@@ -43,6 +42,7 @@
     {#if saved}
       <NewChatSection chosen={saved.settings.new_chat} />
       {#if helperSettings.servers}<ServersSection servers={helperSettings.servers} />{/if}
+      <SummariesSection chosen={saved.settings.summaries} />
       <SettingsSection title="Appearance">
         <SettingRow label="Theme"><Segments label="Theme" options={themes} value={themeChoice.current} onpick={theme => themeChoice.pick(theme)} /></SettingRow>
       </SettingsSection>
