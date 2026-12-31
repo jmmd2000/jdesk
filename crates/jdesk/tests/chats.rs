@@ -577,3 +577,62 @@ fn the_usage_has_the_plans_figures_and_what_the_chat_used() {
     assert_eq!(error_code(&unknown), "unknown_chat");
     desk.close();
 }
+
+const PROMPT_ID: &str = "3b1f8f0a-52c4-4a6e-9d0b-7c1e2f3a4b5d";
+
+#[test]
+fn a_prompt_sent_twice_with_one_id_is_taken_once() {
+    let mut desk = Desk::open();
+    let script = json!({ "prompts": {
+        "First": ["wait_for_cancel", { "end": { "stopReason": "cancelled" } }],
+        "Second": [says("Two."), ends()],
+    }});
+    let id = desk.start_chat(&script, "First");
+    desk.wait_for_chat(&id, |chat| chat["turn_started_at"].is_i64());
+    let second = json!({ "chat_id": id, "text": "Second", "prompt_id": PROMPT_ID });
+    assert_eq!(desk.client.result("chat.prompt", second.clone()), json!({}));
+    assert_eq!(desk.client.result("chat.prompt", second.clone()), json!({}));
+    let waiting = desk.waiting(&id);
+    assert_eq!(waiting.len(), 1);
+    assert_eq!(waiting[0]["id"], PROMPT_ID);
+
+    let turn_id = desk.rows(&id, "turn")[0]["id"].clone();
+    let cancel = json!({ "chat_id": id, "turn_id": turn_id });
+    desk.client.result("chat.cancel", cancel);
+    desk.wait_for_state(&id, "idle");
+    desk.client
+        .result("chat.releaseQueue", json!({ "chat_id": id }));
+    desk.wait_for_state(&id, "idle");
+    // It has left the queue, and is known as a turn now.
+    assert_eq!(desk.client.result("chat.prompt", second), json!({}));
+    assert_eq!(desk.waiting(&id), Vec::<Value>::new());
+    assert_eq!(desk.statuses(&id), ["cancelled", "ended"]);
+    assert_eq!(desk.rows(&id, "turn")[1]["id"], PROMPT_ID);
+
+    let other = desk.start_chat(&script, "Second");
+    for (chat_id, prompt_id) in [(&other, PROMPT_ID), (&id, "not a UUID")] {
+        let params = json!({ "chat_id": chat_id, "text": "Second", "prompt_id": prompt_id });
+        let refused = desk.client.ask("chat.prompt", params);
+        assert_eq!(error_code(&refused), "bad_params");
+    }
+    desk.wait_for_state(&other, "idle");
+    desk.close();
+}
+
+#[test]
+fn a_start_sent_twice_with_one_id_makes_one_chat() {
+    let mut desk = Desk::open();
+    let script = json!({ "prompts": { "Hello": [says("Hello."), ends()] } });
+    let folder = desk.folder("work", &script);
+    let start =
+        json!({ "folder": folder, "agent": "claude", "text": "Hello", "prompt_id": PROMPT_ID });
+    let [first, second] = desk.client.results_of_two("chat.start", start.clone());
+    assert_eq!(first, second);
+    let id = first["chat_id"].as_str().unwrap().to_string();
+
+    desk.wait_for_state(&id, "idle");
+    assert_eq!(desk.client.result("chat.start", start), first);
+    assert_eq!(desk.listed("chat").len(), 1);
+    assert_eq!(desk.messages(&id), ["user: Hello", "agent: Hello."]);
+    desk.close();
+}

@@ -30,6 +30,10 @@ pub enum ChatError {
     Stopping,
     #[error("the prompt has no text and no attachment")]
     EmptyPrompt,
+    #[error("the ID of a prompt must be a UUID in lower case")]
+    BadPromptID,
+    #[error("another chat has a prompt with this ID")]
+    PromptIDTaken,
     #[error("a prompt can have {0} attachments")]
     TooManyAttachments(usize),
     #[error("the attachment {0:?} is not in the store")]

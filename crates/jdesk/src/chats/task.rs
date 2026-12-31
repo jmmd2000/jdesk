@@ -20,7 +20,6 @@ use super::prompt::Prompt;
 use crate::acp::{self, Connection, FromAgent, LineLog, RunningAgent};
 use crate::clock;
 use crate::error::HelperError;
-use crate::random;
 use crate::scope::{self, ScopeWatch};
 
 /// The variable that names the chat's artefacts folder to its agent and to what the agent runs.
@@ -125,6 +124,7 @@ impl ChatTask {
                 .into_iter()
                 .map(|waiting| {
                     let prompt = Prompt {
+                        id: waiting.id.clone(),
                         text: waiting.text,
                         attachments: waiting.attachments,
                     };
@@ -218,12 +218,19 @@ impl ChatTask {
     }
 
     /// Puts a prompt in the queue. It wakes the chat, unless the queue is held.
+    /// A prompt that the chat has already changes nothing.
     async fn prompt(&mut self, prompt: Prompt) -> Result<(), ChatError> {
+        if let Some(chat_id) = self.services.chat_of_prompt(&prompt.id).await? {
+            if chat_id == self.id {
+                return Ok(());
+            }
+            return Err(ChatError::PromptIDTaken);
+        }
         self.check_trust().await?;
         if self.state.queue_held.is_none() {
             self.wake().await?;
         }
-        let prompt_id = random::uuid()?;
+        let prompt_id = prompt.id.clone();
         let fields = json!({
             "chat_id": self.id,
             "position": self.next_queue_position,

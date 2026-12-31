@@ -555,6 +555,9 @@ pub struct ChatStartParams {
     pub text: String,
     #[ts(optional = nullable)]
     pub attachments: Option<Vec<Attachment>>,
+    /// Makes a repeat safe: a second start with the same ID makes no chat, and gives the first one. See `chat.prompt`.
+    #[ts(optional = nullable)]
+    pub prompt_id: Option<String>,
 }
 
 /// The chat's rows have gone out in a `changed` before this.
@@ -578,6 +581,9 @@ pub struct ChatPromptParams {
     /// Files that `POST /content` took. The helper reads their type and size from the bytes.
     #[ts(optional = nullable)]
     pub attachments: Option<Vec<Attachment>>,
+    /// A UUID that the client makes, which becomes the prompt's ID. The same prompt sent again with it changes nothing.
+    #[ts(optional = nullable)]
+    pub prompt_id: Option<String>,
 }
 
 impl Method for ChatPromptParams {

@@ -280,12 +280,7 @@ impl Client {
 
     /// Sends a request and returns its reply, with the rows of every `changed` that came before it.
     pub fn ask_and_hear(&mut self, method: &str, params: Value) -> (Value, Vec<Value>) {
-        self.last_id += 1;
-        let request =
-            json!({ "jsonrpc": "2.0", "id": self.last_id, "method": method, "params": params });
-        self.socket
-            .send(Message::text(request.to_string()))
-            .unwrap();
+        self.send(method, params);
         let mut rows = Vec::new();
         loop {
             let message = self.next().unwrap();
@@ -296,6 +291,31 @@ impl Client {
                 rows.extend(message["params"]["rows"].as_array().unwrap().clone());
             }
         }
+    }
+
+    fn send(&mut self, method: &str, params: Value) {
+        self.last_id += 1;
+        let request =
+            json!({ "jsonrpc": "2.0", "id": self.last_id, "method": method, "params": params });
+        self.socket
+            .send(Message::text(request.to_string()))
+            .unwrap();
+    }
+
+    /// Sends one request twice before either is answered, and returns both results.
+    pub fn results_of_two(&mut self, method: &str, params: Value) -> [Value; 2] {
+        self.send(method, params.clone());
+        self.send(method, params);
+        let ids = [self.last_id - 1, self.last_id];
+        let mut results = [Value::Null, Value::Null];
+        while results.iter().any(Value::is_null) {
+            let message = self.next().unwrap();
+            assert!(message["error"].is_null(), "{method} failed: {message}");
+            if let Some(place) = ids.iter().position(|id| message["id"] == *id) {
+                results[place] = message["result"].clone();
+            }
+        }
+        results
     }
 
     pub fn result(&mut self, method: &str, params: Value) -> Value {

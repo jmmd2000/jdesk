@@ -57,6 +57,7 @@ pub async fn call(api: &Api, request: &RequestMessage) -> Result<Value, ApiError
         ChatPromptParams::NAME => {
             let params: ChatPromptParams = params(request)?;
             let prompt = NewPrompt {
+                id: params.prompt_id,
                 text: params.text,
                 attachments: params.attachments.unwrap_or_default(),
             };
@@ -125,6 +126,8 @@ fn refusal(api: &Api, error: &ChatError) -> ApiError {
         ChatError::ContentMissing(_) => ErrorCode::ContentMissing,
         ChatError::OptionRefused { .. } => ErrorCode::OptionRefused,
         ChatError::EmptyPrompt
+        | ChatError::BadPromptID
+        | ChatError::PromptIDTaken
         | ChatError::TooManyAttachments(_)
         | ChatError::BadAttachment { .. }
         | ChatError::NotOffered { .. }

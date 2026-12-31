@@ -289,6 +289,8 @@ export type ChatStartParams = {
   mode?: string | null;
   text: string;
   attachments?: Array<Attachment> | null;
+  /** Makes a repeat safe: a second start with the same ID makes no chat, and gives the first one. See `chat.prompt`. */
+  prompt_id?: string | null;
 };
 
 /** The chat's rows have gone out in a `changed` before this. */
@@ -301,6 +303,8 @@ export type ChatPromptParams = {
   text: string;
   /** Files that `POST /content` took. The helper reads their type and size from the bytes. */
   attachments?: Array<Attachment> | null;
+  /** A UUID that the client makes, which becomes the prompt's ID. The same prompt sent again with it changes nothing. */
+  prompt_id?: string | null;
 };
 
 /** The reply to `POST /content`. */

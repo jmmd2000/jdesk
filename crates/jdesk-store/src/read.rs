@@ -343,6 +343,22 @@ impl Reader {
         })
     }
 
+    /// The chat that has the prompt with this ID, in its queue or as the turn that the prompt became.
+    pub fn chat_of_prompt(&mut self, prompt_id: &str) -> Result<Option<String>, StoreError> {
+        let chat_id = self
+            .connection
+            .query_row(
+                "SELECT chat_id FROM queued_prompt WHERE id = ?1
+                 UNION ALL
+                 SELECT segment.chat_id FROM turn JOIN segment ON segment.id = turn.segment_id
+                 WHERE turn.id = ?1",
+                [prompt_id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        Ok(chat_id)
+    }
+
     /// The approval or the question with this ID.
     pub fn agent_request(
         &mut self,

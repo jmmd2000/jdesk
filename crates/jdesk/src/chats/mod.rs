@@ -21,7 +21,7 @@ use jdesk_core::options::{OptionKind, SessionOptions};
 use jdesk_core::record::{Agent, ChatStatus, HoldReason, Patch, Table};
 use jdesk_store::{ContentStore, DataFolder};
 use serde_json::{Value, json};
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{Mutex as AsyncMutex, mpsc, oneshot};
 use tokio::task::JoinHandle;
 use tokio::time::MissedTickBehavior;
 
@@ -90,6 +90,16 @@ pub struct Services {
     trust: Trust,
 }
 
+impl Services {
+    /// The chat that a prompt was sent to, whether the prompt still waits or not.
+    async fn chat_of_prompt(&self, prompt_id: &str) -> Result<Option<String>, HelperError> {
+        let id = prompt_id.to_string();
+        self.readers
+            .read(move |reader| reader.chat_of_prompt(&id))
+            .await
+    }
+}
+
 type Tasks = Arc<Mutex<HashMap<String, mpsc::Sender<Request>>>>;
 
 pub struct Chats {
@@ -97,6 +107,8 @@ pub struct Chats {
     idle: Duration,
     /// One for each chat that has been asked for something since the helper started.
     tasks: Tasks,
+    /// Held while a chat is made, so that a start and its repeat can't both make one.
+    starting: AsyncMutex<()>,
 }
 
 impl Chats {
@@ -130,6 +142,7 @@ impl Chats {
             services: Arc::new(services),
             idle: settings.idle,
             tasks,
+            starting: AsyncMutex::new(()),
         }
     }
 
@@ -202,12 +215,19 @@ impl Chats {
     }
 
     /// Makes a chat and sends its first prompt. Gives the chat's ID once the chat and the prompt are saved.
+    /// A start whose prompt was sent before gives the chat of that prompt.
     pub async fn start(&self, params: ChatStartParams) -> Result<String, ChatError> {
         let prompt = NewPrompt {
+            id: params.prompt_id.clone(),
             text: params.text.clone(),
             attachments: params.attachments.clone().unwrap_or_default(),
         };
         let prompt = prompt.check(&self.services.contents).await?;
+        let _starting = self.starting.lock().await;
+        if let Some(chat_id) = self.services.chat_of_prompt(&prompt.id).await? {
+            return Ok(chat_id);
+        }
+
         let folder = self.folder(&params.folder)?;
         let agent = self.agent(params.agent)?;
         if !self.services.trust.allows(agent, &folder).await? {
