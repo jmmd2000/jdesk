@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { tick } from "svelte";
+  import { page } from "$app/state";
   import { showUnseen } from "$lib/chats/approvals";
   import { agentNames } from "$lib/chats/labels";
   import Button from "$lib/components/Button.svelte";
@@ -6,14 +8,15 @@
   import { describeProblem } from "$lib/data/problems";
   import { helper } from "$lib/helper.svelte";
   import type { AgentSetup } from "$lib/messages/replies";
-  import EmptyMain from "$lib/shell/EmptyMain.svelte";
-  import TopBar from "$lib/shell/TopBar.svelte";
+  import SettingsSection from "$lib/settings/SettingsSection.svelte";
   import { findDifferences, serverNames, skillNames, type Difference } from "./differences";
   import SetUpTable, { type SetUpCell } from "./SetUpTable.svelte";
+  import { setUpAnchor } from "./setUpAnchor";
 
   /** What each agent works with, side by side. It only reads. */
   let setups = $state.raw<AgentSetup[] | null>(null);
   let problem = $state<string | null>(null);
+  let place: HTMLElement;
 
   const agents = $derived(setups?.map(setup => setup.agent) ?? []);
   const differences = $derived(findDifferences(setups ?? []));
@@ -30,7 +33,11 @@
   async function load(): Promise<void> {
     problem = null;
     try {
+      const isFirst = setups === null;
       setups = await helper.actions.readSetup();
+      await tick();
+      // The browser went to the address before the section was there.
+      if (isFirst && page.url.hash === `#${setUpAnchor}`) place.scrollIntoView();
     } catch (error) {
       problem = `${describeProblem(error)}.`;
     }
@@ -49,63 +56,58 @@
   }
 </script>
 
-<TopBar title="Set-up" />
-<EmptyMain>
-  {#if problem}
-    <div class="board">
+<div id={setUpAnchor} bind:this={place}>
+  <SettingsSection title="Set-up">
+    {#if problem}
       <Notice title="The set-up didn't load">
         {problem}
         {#snippet footer()}<Button onclick={load}>Retry</Button>{/snippet}
       </Notice>
-    </div>
-  {:else if setups}
-    <div class="board">
-      <section aria-labelledby="differences">
-        <h2 id="differences">
-          Differences {#if differences.length > 0}<span class="count">{differences.length}</span>{/if}
-        </h2>
-        {#if differences.length > 0}
-          <ul>
-            {#each differences as { kind, name, problem: found, agents: lacking } (`${kind} ${name} ${found}`)}
-              <li>
-                <span class="what"
-                  ><b>{showUnseen(name)}</b>
-                  {#if kinds[kind]}<small>{kinds[kind]}</small>{/if}</span
-                >
-                <span>{problems[found]} {names.format(lacking.map(agent => agentNames[agent]))}</span>
-              </li>
-            {/each}
-          </ul>
-        {:else}
-          <p>None</p>
-        {/if}
-      </section>
-      <SetUpTable label="General" {agents} rows={[{ name: "Instructions", cells: setups.map(instructionsCell) }]} />
-      <SetUpTable label="Skills" {agents} rows={skillNames(setups).map(name => ({ name, cells: (setups ?? []).map(setup => ({ isMissing: !setup.skills.includes(name) })) }))} />
-      <div>
-        <SetUpTable label="MCP servers" {agents} rows={serverNames(setups).map(name => ({ name, cells: (setups ?? []).map(setup => serverCell(setup, name)) }))} />
-        {#if handsOverToken}<p class="note">An agent may keep a token from jdesk in its own files.</p>{/if}
+    {:else if setups}
+      <div class="board">
+        <section aria-labelledby="differences">
+          <h3 id="differences">
+            Differences {#if differences.length > 0}<span class="count">{differences.length}</span>{/if}
+          </h3>
+          {#if differences.length > 0}
+            <ul>
+              {#each differences as { kind, name, problem: found, agents: lacking } (`${kind} ${name} ${found}`)}
+                <li>
+                  <span class="what"
+                    ><b>{showUnseen(name)}</b>
+                    {#if kinds[kind]}<small>{kinds[kind]}</small>{/if}</span
+                  >
+                  <span>{problems[found]} {names.format(lacking.map(agent => agentNames[agent]))}</span>
+                </li>
+              {/each}
+            </ul>
+          {:else}
+            <p>None</p>
+          {/if}
+        </section>
+        <SetUpTable label="General" {agents} rows={[{ name: "Instructions", cells: setups.map(instructionsCell) }]} />
+        <SetUpTable label="Skills" {agents} rows={skillNames(setups).map(name => ({ name, cells: (setups ?? []).map(setup => ({ isMissing: !setup.skills.includes(name) })) }))} />
+        <div>
+          <SetUpTable label="MCP servers" {agents} rows={serverNames(setups).map(name => ({ name, cells: (setups ?? []).map(setup => serverCell(setup, name)) }))} />
+          {#if handsOverToken}<p class="note">An agent may keep a token from jdesk in its own files.</p>{/if}
+        </div>
       </div>
-    </div>
-  {/if}
-</EmptyMain>
+    {/if}
+  </SettingsSection>
+</div>
 
 <style>
   .board {
-    padding: 24px;
-    /* The clouds show under the board and not behind its text. */
-    background: var(--background);
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     gap: 24px;
 
     @media (width < 720px) {
-      padding: 16px;
       gap: 16px;
     }
   }
 
-  h2 {
+  h3 {
     height: 20px;
     margin-bottom: 10px;
     display: flex;

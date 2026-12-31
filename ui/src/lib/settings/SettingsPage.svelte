@@ -7,6 +7,7 @@
   import { helper } from "$lib/helper.svelte";
   import { loadingChoice, type LoadingChoice } from "$lib/loading/loadingChoice.svelte";
   import { screen } from "$lib/screen.svelte";
+  import SetUpSection from "$lib/setUp/SetUpSection.svelte";
   import TopBar from "$lib/shell/TopBar.svelte";
   import { themeChoice, type Theme } from "$lib/theme.svelte";
   import AgentsSection from "./AgentsSection.svelte";
@@ -74,6 +75,7 @@
       </SettingsSection>
       <SummariesSection chosen={saved.settings.summaries} />
       <BackupsSection chosen={saved.settings.backup} backup={saved.backup} />
+      {#if helper.offers("setUp")}<SetUpSection />{/if}
       {#if !screen.isPhone}<SettingsSection title="Shortcuts"><ShortcutList /></SettingsSection>{/if}
     {/if}
   </div>

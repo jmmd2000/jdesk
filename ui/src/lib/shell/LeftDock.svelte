@@ -43,9 +43,6 @@
   {#if helper.offers("archive")}
     <a href={resolve("/archive")} aria-current={page.route.id === "/archive" ? "page" : undefined}><Icon name="archive" />Archive</a>
   {/if}
-  {#if helper.offers("setUp")}
-    <a href={resolve("/set-up")} aria-current={page.route.id === "/set-up" ? "page" : undefined}><Icon name="list" />Set-up</a>
-  {/if}
   {#if helper.offers("settings")}
     <a href={resolve("/settings")} aria-current={page.route.id === "/settings" ? "page" : undefined}><Icon name="sliders" />Settings</a>
   {/if}

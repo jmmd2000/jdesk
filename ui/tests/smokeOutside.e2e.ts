@@ -220,6 +220,7 @@ test("a chat is archived, restored and then deleted for good", async ({ page }) 
 
 test("the set-up check names what differs between the agents", async ({ page }) => {
   await page.goto("/set-up");
+  await expect(page).toHaveURL("/settings#set-up");
   await expect(page.getByRole("region", { name: "Differences" })).toContainText("Missing in Codex and Antigravity");
   await expect(page.getByText("An agent may keep a token from jdesk in its own files.")).toBeVisible();
   await expectNoSidewaysScroll(page);
