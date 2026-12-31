@@ -1,4 +1,17 @@
-import { expect, type Locator, type Page } from "@playwright/test";
+import { expect, test as base, type Locator, type Page } from "@playwright/test";
+import { API_VERSION } from "../src/lib/messages/apiVersion";
+import { startPath } from "./fakeHelper/signIns";
+
+/** A test in a browser that is signed in. */
+export const test = base.extend({
+  context: async ({ context }, use) => {
+    const page = await context.newPage();
+    await page.goto(startPath);
+    await expect(page).toHaveURL("/");
+    await page.close();
+    await use(context);
+  },
+});
 
 /** Page errors and console errors, as they come. The browser reports a break of the content policy as a console error. */
 export function watchProblems(page: Page): string[] {
@@ -21,18 +34,22 @@ export async function expectNoSidewaysScroll(page: Page): Promise<void> {
 /** Sends one request to the fake helper, as another window would. The page has to be on the interface already. */
 export function askHelper(page: Page, method: string, params: object): Promise<Record<string, unknown>> {
   return page.evaluate(
-    message =>
+    ({ hello, request }) =>
       new Promise<Record<string, unknown>>(resolve => {
         const socket = new WebSocket("/api");
-        socket.onopen = () => socket.send(JSON.stringify(message));
+        const send = (message: object) => socket.send(JSON.stringify({ jsonrpc: "2.0", ...message }));
+        socket.onopen = () => {
+          send({ id: 1, method: "hello", params: { ...hello, page_secret: localStorage.getItem("page_secret") } });
+          send({ id: 2, ...request });
+        };
         socket.onmessage = event => {
           const reply = JSON.parse(event.data);
-          if (reply.id !== message.id) return;
+          if (reply.id !== 2) return;
           socket.close();
           resolve(reply.result);
         };
       }),
-    { jsonrpc: "2.0", id: 1, method, params }
+    { hello: { api_version: API_VERSION }, request: { method, params } }
   );
 }
 

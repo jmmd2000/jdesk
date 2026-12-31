@@ -1,7 +1,7 @@
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
 import { chatIDs } from "./fakeHelper/chats";
 import { hostileSessionTitle } from "./fakeHelper/outsideChats";
-import { expectNoSidewaysScroll, watchProblems } from "./page";
+import { expectNoSidewaysScroll, watchProblems, test } from "./page";
 
 // Chats from outside jdesk, search, the archive and the set-up check.
 

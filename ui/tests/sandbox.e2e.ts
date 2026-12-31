@@ -1,11 +1,14 @@
 import { createSocket, type Socket } from "node:dgram";
 import { createServer, type Server } from "node:http";
-import { expect, test, type FrameLocator, type Page } from "@playwright/test";
+import { expect, type FrameLocator, type Page } from "@playwright/test";
 import { hostilePath, outsideAddress } from "./fakeHelper/artefacts";
 import { chatIDs, hostileTitle } from "./fakeHelper/chats";
+import { test } from "./page";
 
 // A page that an agent made can't reach the interface, the API or the network, with its scripts off or on.
 
+/** What the browser keeps for the interface. */
+let stored: Record<string, string>;
 /** What reached the outside address. */
 let outsideRequests: string[];
 let outside: Server;
@@ -34,7 +37,12 @@ test.beforeEach(async ({ page }) => {
   outsideRequests = [];
   await page.goto(`/chat/${chatIDs.hostile}`);
   await page.evaluate(() => localStorage.setItem("secret", "tide"));
+  stored = await readStorage(page);
 });
+
+function readStorage(page: Page): Promise<Record<string, string>> {
+  return page.evaluate(() => ({ ...localStorage }));
+}
 
 async function openHostilePage(page: Page): Promise<FrameLocator> {
   await page.getByRole("region", { name: "Artefacts" }).getByRole("link", { name: hostilePath }).click();
@@ -53,7 +61,7 @@ async function expectInterfaceUntouched(page: Page): Promise<void> {
   await expect(page).toHaveTitle(/ · jdesk$/);
   await expect(page.getByRole("heading", { name: hostileTitle })).toBeVisible();
   await expect(page.locator(".prompt")).toBeVisible();
-  expect(await page.evaluate(() => ({ ...localStorage }))).toEqual({ secret: "tide" });
+  expect(await readStorage(page)).toEqual(stored);
   expect(page.context().pages()).toHaveLength(1);
   expect(outsideRequests).toEqual([]);
 }
@@ -108,6 +116,6 @@ test("in its own tab a hostile page is still kept apart, and its address works o
   await tab.getByRole("link", { name: "Frame link" }).click();
   await expect(tab.getByText("Finished as null")).toBeHidden();
   expect(outsideRequests).toEqual([]);
-  expect(await page.evaluate(() => ({ ...localStorage }))).toEqual({ secret: "tide" });
+  expect(await readStorage(page)).toEqual(stored);
   await setScripts(page, "Turn off");
 });

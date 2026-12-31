@@ -23,8 +23,8 @@
 
   let { children } = $props();
 
-  const isOutdated = $derived(helper.status === "outdated");
-  const isBlocked = $derived(isOutdated || (helper.status === "unreachable" && helper.rows.listChats().length === 0));
+  const isRefused = $derived(helper.status === "outdated" || helper.status === "signedOut");
+  const isBlocked = $derived(isRefused || (helper.status === "unreachable" && helper.rows.listChats().length === 0));
   /** A phone has room for the chat list or the main area, not both. */
   const isListOnPhone = $derived(page.route.id === "/" && !isBlocked);
 
@@ -48,7 +48,7 @@
   <main>
     {#if isBlocked}
       <TopBar title="Not connected" hasBack={false} />
-      <EmptyMain><NotConnected {isOutdated} /></EmptyMain>
+      <EmptyMain><NotConnected status={helper.status} /></EmptyMain>
     {:else}
       {@render children()}
     {/if}

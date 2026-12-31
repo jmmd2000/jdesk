@@ -1,10 +1,10 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import { firstLayout } from "../src/lib/shell/layout";
 import { alertPath, reportPath } from "./fakeHelper/artefacts";
 import { chatIDs, hostileDescription, hostileTitle } from "./fakeHelper/chats";
 import { hostileLine } from "./fakeHelper/diffs";
 import { hostileFile } from "./fakeHelper/files";
-import { askHelper, clickAnswer, expectNoSidewaysScroll, watchProblems } from "./page";
+import { askHelper, clickAnswer, expectNoSidewaysScroll, watchProblems, test } from "./page";
 
 /** What went wrong in the page. */
 let problems: string[];

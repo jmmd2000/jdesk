@@ -23,6 +23,7 @@ export default defineConfig({
     strictPort: true,
     proxy: {
       "/api": { target: `http://127.0.0.1:${fakeHelperPort}`, ws: true },
+      "/start": { target: `http://127.0.0.1:${fakeHelperPort}` },
       "/content": { target: `http://127.0.0.1:${fakeHelperPort}` },
     },
   },

@@ -99,7 +99,7 @@ pnpm fake-helper
 pnpm dev
 ```
 
-Then open `http://localhost:48601`.
+Then open `http://localhost:48601/start?token=fake`.
 
 ## Commands
 

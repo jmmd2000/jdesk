@@ -7,6 +7,7 @@ const problems: Record<string, string> = {
   folder_changed: "The folder changed. Check the list again",
   folder_missing: "Folder not found",
   live_limit: "Too many chats are awake",
+  not_signed_in: "Not signed in. Run jdesk open",
   not_running: "The turn has ended",
   preview_changed: "The chat changed. Read the new text",
   session_gone: "The agent no longer has this chat",

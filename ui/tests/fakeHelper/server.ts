@@ -5,6 +5,7 @@ import path from "node:path";
 import { WebSocketServer, type WebSocket } from "ws";
 import type { Agent, Attachment, QuestionAnswer, SavedLayout } from "../../src/lib/messages/rows.ts";
 import { agentChoices, commands, firstChoices, homeFolder, inspectFolder, sessionOptions } from "./agents.ts";
+import { API_VERSION } from "../../src/lib/messages/apiVersion.ts";
 import { ApiError } from "./apiError.ts";
 import { fillArtefacts } from "./artefacts.ts";
 import { ArtefactServer } from "./artefactServer.ts";
@@ -17,11 +18,12 @@ import { FakeOutside } from "./outside.ts";
 import { FakeRecord } from "./record.ts";
 import { findText } from "./search.ts";
 import { agentSetups } from "./setup.ts";
+import { FakeSignIns } from "./signIns.ts";
 import { FakeTurns } from "./turns.ts";
 import { readUsage } from "./usage.ts";
 
 // A stand-in for the helper: the API over a WebSocket, and the built interface with a strict content policy.
-// It is for tests and for looking at the interface. It checks no sign-in and is not part of the build.
+// It is for tests and for looking at the interface. Its start address never runs out, and it is not part of the build.
 
 const heartbeatInterval = 5_000;
 /** Long enough for a turn to ask for something. */
@@ -44,7 +46,11 @@ const contentTypes: Record<string, string> = {
 interface Request {
   id: number;
   method: string;
-  params: { change?: number; before?: number | null; limit?: number } & Partial<TextParams> & { agent?: Agent; answer?: QuestionAnswer; attachments?: Attachment[] } & {
+  params: { api_version?: number; page_secret?: string | null; change?: number; before?: number | null; limit?: number } & Partial<TextParams> & {
+      agent?: Agent;
+      answer?: QuestionAnswer;
+      attachments?: Attachment[];
+    } & {
       model?: string | null;
       effort?: string | null;
       mode?: string | null;
@@ -75,8 +81,23 @@ function contentPolicy(page: string, artefactOrigin: string): string {
   ].join("; ");
 }
 
-async function serve(request: IncomingMessage, response: ServerResponse, artefactOrigin: string): Promise<void> {
+/** What a browser that is not signed in can't have. */
+function isRefused({ method, headers }: IncomingMessage, pathname: string, signIns: FakeSignIns): boolean {
+  if (pathname === "/content" && method === "POST") return !signIns.hasSecret(headers.cookie, headers["x-page-secret"]);
+  return (pathname === "/api" || pathname.startsWith("/content")) && !signIns.hasCookie(headers.cookie);
+}
+
+function signIn(address: string, response: ServerResponse, signIns: FakeSignIns): void {
+  const headers = signIns.start(address);
+  if (headers) response.writeHead(302, headers).end();
+  else response.writeHead(403).end();
+}
+
+async function serve(request: IncomingMessage, response: ServerResponse, artefactOrigin: string, signIns: FakeSignIns): Promise<void> {
   const { pathname } = new URL(request.url ?? "/", "http://127.0.0.1");
+  if (pathname === "/start") return signIn(request.url ?? "", response, signIns);
+  if (isRefused(request, pathname, signIns)) return void response.writeHead(401).end();
+  if (pathname === "/api") return void response.writeHead(426).end();
   if (pathname === "/content" && request.method === "POST") return storeContent(request, response);
   if (pathname.startsWith("/content/")) return serveContent(pathname.slice("/content/".length), response);
   return serveFile(pathname, response, artefactOrigin);
@@ -150,7 +171,7 @@ type Read = (record: FakeRecord, params: Request["params"]) => object;
 
 /** The requests that only read. */
 const reads: Record<string, Read> = {
-  hello: record => ({ version: "0.0.0", change: record.change }),
+  hello: record => ({ api_version: API_VERSION, version: "0.0.0", change: record.change }),
   "chats.list": record => ({ change: record.change, rows: record.listChats(), next: null }),
   "chat.history": (record, { chat_id = "", before = null, limit = 100 }) => ({ change: record.change, ...record.historyPage(record.findChat(chat_id).id, before, limit) }),
   "chat.changes": (record, { chat_id = "" }) => ({ change: record.change, rows: record.chatChanges(record.findChat(chat_id).id) }),
@@ -211,6 +232,12 @@ function openArtefact(record: FakeRecord, artefactServer: ArtefactServer, { arte
   return { address: artefactServer.offer(bytes, record.findArtefact(artefact_id).scripts_allowed) };
 }
 
+function findRefusal(method: string, params: Request["params"], hasSecret: boolean): string | null {
+  if (method !== "hello") return "hello_first";
+  if (params.api_version !== API_VERSION) return "wrong_version";
+  return hasSecret ? null : "not_signed_in";
+}
+
 /** HTML artefacts are served from the port after the one given. */
 export function startFakeHelper(port: number): Server {
   const interfaceOrigin = `http://127.0.0.1:${port}`;
@@ -221,12 +248,15 @@ export function startFakeHelper(port: number): Server {
   const artefactServer = new ArtefactServer(port + 1, [interfaceOrigin, ...developmentOrigins]);
   artefactServer.listen();
 
-  const server = createServer((request, response) => void serve(request, response, artefactServer.origin));
-  const sockets = new WebSocketServer({ server, path: "/api" });
+  const signIns = new FakeSignIns(port);
+  /** The connections that said hello. The others are sent nothing. */
+  const greeted = new Set<WebSocket>();
+  const server = createServer((request, response) => void serve(request, response, artefactServer.origin, signIns));
+  const sockets = new WebSocketServer({ server, path: "/api", verifyClient: ({ req }: { req: IncomingMessage }) => signIns.hasCookie(req.headers.cookie) });
   const send = (socket: WebSocket, message: object) => socket.send(JSON.stringify({ jsonrpc: "2.0", ...message }));
   let isLosing = false;
   const broadcast = (method: string, params?: object) => {
-    if (!isLosing) sockets.clients.forEach(socket => send(socket, { method, params }));
+    if (!isLosing) greeted.forEach(socket => send(socket, { method, params }));
   };
   /** The real helper leaves messages out for a page that reads too slowly. */
   const loseMessages = () => {
@@ -268,10 +298,25 @@ export function startFakeHelper(port: number): Server {
     }
   }
 
-  sockets.on("connection", socket => {
+  /** The first message has to be a hello that the helper accepts. Any other one ends the connection. */
+  function greet(socket: WebSocket, { id, method, params }: Request, cookies: string | undefined): void {
+    const refusal = findRefusal(method, params, signIns.hasSecret(cookies, params.page_secret));
+    if (refusal) {
+      send(socket, { id, error: { code: -32000, message: refusal, data: { code: refusal } } });
+      socket.close();
+      return;
+    }
+    greeted.add(socket);
+    void answer({ id, method, params }).then(message => send(socket, message));
+  }
+
+  sockets.on("connection", (socket, { headers }) => {
     socket.on("message", data => {
-      void answer(JSON.parse(String(data))).then(message => send(socket, message));
+      const request: Request = JSON.parse(String(data));
+      if (!greeted.has(socket)) greet(socket, request, headers.cookie);
+      else void answer(request).then(message => send(socket, message));
     });
+    socket.on("close", () => greeted.delete(socket));
   });
   // The turn stays running when the text is all there.
   sockets.once("connection", () => turns.type(chatIDs.liveTurn, liveReply, () => undefined));

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi, type Mock } from "vitest";
+import { API_VERSION } from "$lib/messages/apiVersion";
 import { chatRow } from "$lib/messages/testRows";
 import { HelperClient } from "./helperClient";
 import { RowStore } from "./rowStore";
@@ -44,9 +45,12 @@ class TestSocket extends EventTarget {
 const chat = chatRow({ change: 5 });
 const message = { id: "message-1", change: 5, turn_id: "turn-1", chat_id: "chat-1", position: 1, role: "agent", subagent_id: null, attachments: [], text: "Twice a week", final: true };
 
+const pageSecret = "a".repeat(64);
+
 let sockets: TestSocket[];
 let store: RowStore;
 let client: HelperClient;
+let isSignedOut: Mock<() => Promise<boolean>>;
 let report: Mock<(problem: string, detail: unknown) => void>;
 
 function latestSocket(): TestSocket {
@@ -75,9 +79,12 @@ beforeEach(() => {
   sockets = [];
   store = new RowStore();
   report = vi.fn();
+  isSignedOut = vi.fn(() => Promise.resolve(false));
   client = new HelperClient({
     store,
     report,
+    isSignedOut,
+    readSecret: () => pageSecret,
     createSocket: () => {
       const socket = new TestSocket();
       sockets.push(socket);
@@ -263,11 +270,43 @@ test("a layout that can't be read counts as none, and the chats are still loaded
   expect(report).toHaveBeenCalledOnce();
 });
 
-test("a helper that refuses the interface's version is not asked again", async () => {
-  const socket = latestSocket();
-  socket.open();
-  await socket.say({ id: socket.requests[0].id, error: { code: -32000, message: "Unknown version" } });
-  await vi.advanceTimersByTimeAsync(60_000);
-  expect(client.status).toBe("outdated");
-  expect(sockets).toHaveLength(1);
+describe("a helper that refuses", () => {
+  test.each([
+    ["wrong_version", "outdated"],
+    ["not_signed_in", "signedOut"],
+  ])("with %s is not asked again", async (code, status) => {
+    const socket = latestSocket();
+    socket.open();
+    expect(socket.requests[0].params).toEqual({ api_version: API_VERSION, page_secret: pageSecret });
+    await socket.say({ id: socket.requests[0].id, error: { code: -32000, message: "Refused", data: { code } } });
+    socket.close();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(client.status).toBe(status);
+    expect(sockets).toHaveLength(1);
+  });
+
+  test("for any other reason is asked again", async () => {
+    const socket = latestSocket();
+    socket.open();
+    await socket.say({ id: socket.requests[0].id, error: { code: -32603, message: "Failed", data: { code: "internal" } } });
+    expect(sockets).toHaveLength(2);
+  });
+
+  test("the connection to a browser with no cookie means that the user is signed out", async () => {
+    isSignedOut.mockResolvedValue(true);
+    latestSocket().close();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(client.status).toBe("signedOut");
+    expect(sockets).toHaveLength(1);
+  });
+
+  test("a connection that is refused by nothing in particular means that the helper can't be reached", async () => {
+    latestSocket().close();
+    await vi.advanceTimersByTimeAsync(0);
+    latestSocket().close();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(client.status).toBe("unreachable");
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(sockets).toHaveLength(3);
+  });
 });

@@ -2,11 +2,14 @@ import { createSubscriber } from "svelte/reactivity";
 import { HelperActions } from "$lib/data/helperActions";
 import { HelperClient } from "$lib/data/helperClient";
 import { RowStore } from "$lib/data/rowStore";
+import { isSignedOut, readPageSecret } from "$lib/data/signIn";
 
 const store = new RowStore();
 const client = new HelperClient({
   store,
   createSocket: () => new WebSocket(new URL("/api", location.href)),
+  readSecret: readPageSecret,
+  isSignedOut,
   report: (problem, detail) => console.error(problem, detail),
 });
 

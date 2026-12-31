@@ -39,7 +39,7 @@ pnpm install
 pnpm build
 ```
 
-To look at the interface, run `pnpm fake-helper` in one terminal and `pnpm dev` in another, then open `http://localhost:48601`.
+To look at the interface, run `pnpm fake-helper` in one terminal and `pnpm dev` in another, then open `http://localhost:48601/start?token=fake`.
 
 ## Installing
 

@@ -1,7 +1,7 @@
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 import { bellCommand, longCommand, trimCommand } from "./fakeHelper/approvalRequests";
 import { chatIDs } from "./fakeHelper/chats";
-import { askHelper, clickAnswer, clickAtOnce, startChat, watchProblems } from "./page";
+import { askHelper, clickAnswer, clickAtOnce, startChat, watchProblems, test } from "./page";
 
 // An approval lets an agent run a command, so a press that was meant for something else never answers one.
 

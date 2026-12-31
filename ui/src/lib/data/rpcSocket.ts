@@ -26,7 +26,8 @@ interface RpcSocketOptions {
   socket: WebSocket;
   onOpen: () => void;
   onNotification: (method: string, params: unknown) => void;
-  onClose: () => void;
+  /** `wasOpen` is false when the connection was never made. */
+  onClose: (wasOpen: boolean) => void;
   report: (problem: string, detail: unknown) => void;
 }
 
@@ -75,7 +76,7 @@ export class RpcSocket {
     this.options.socket.close();
     for (const request of this.pending.values()) request.reject(new ConnectionLostError("The connection closed"));
     this.pending.clear();
-    this.options.onClose();
+    this.options.onClose(this.isOpen);
   }
 
   private receive(data: unknown): void {

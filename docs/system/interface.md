@@ -5,7 +5,7 @@ tags: [ai_made, jdesk, docs]
 
 # Interface
 
-The interface is a single-page app in `ui/`. It is built to static files, talks to the helper over one WebSocket, with a route beside it for the bytes of attached files, and keeps nothing between visits. A manifest lets the browser install it as an app. There is no service worker, so a new build is never served stale.
+The interface is a single-page app in `ui/`. It is built to static files, talks to the helper over one WebSocket, with a route beside it for the bytes of attached files, and keeps nothing between visits but the secret of its [sign-in](#sign-in). A manifest lets the browser install it as an app. There is no service worker, so a new build is never served stale.
 
 The helper's side of the API is not built yet. Until it is, the interface runs against a [fake helper](#fake-helper).
 
@@ -77,10 +77,19 @@ sequenceDiagram
 - With no `heartbeat` for 15 seconds the socket is closed and a new one is opened.
 - When a socket closes, a new one is tried at once. If that fails too, the interface says so and tries every 2 seconds.
 - With no chats held, the not-connected screen fills the main area and names the command that starts the helper. With chats held, they stay in view under a line that says the same.
-- If the helper refuses `hello`, the page is from another version and offers a reload.
+- `wrong_version` in answer to `hello` means that the page is from another version, and it offers a reload.
 - If the helper's change number is lower than the one held, its database was replaced, so everything is loaded again.
 
 Each message is checked with its schema. A message or a row that fails is reported to the browser's console and dropped, and the other rows in the same message are kept. Rows of a table the interface doesn't draw are skipped.
+
+### Sign-in
+
+`jdesk open` prints a start address. It gives the browser a cookie, which the page can't read, and leads to `/#page_secret=<64 hex digits>`.
+
+- `keepPageSecret` moves the secret to `localStorage` and takes it out of the address. It runs in `hooks.client.ts`, before SvelteKit reads the address.
+- The secret goes with every `hello`, and in the header `X-Page-Secret` of `POST /content`. It is read again for each connection.
+- `hello` carries `API_VERSION`, which is only in `lib/messages/apiVersion.ts`.
+- `not_signed_in` in answer to `hello` shows the "Not signed in" screen. So does a 401 from `fetch("/api")`, which is asked for when a socket is refused before it opens. The interface doesn't try again until the page is loaded again.
 
 ## Rows
 
@@ -530,4 +539,4 @@ The made-up set-up has a skill, a server, a push guard and an instructions file 
 pnpm fake-helper
 ```
 
-In a second terminal, `pnpm dev` starts the interface on port 48601 and passes `/api` and `/content` on to it.
+In a second terminal, `pnpm dev` starts the interface on port 48601 and passes `/start`, `/api` and `/content` on to it. Sign in at `http://localhost:48601/start?token=fake`. The fake helper takes that token any number of times.

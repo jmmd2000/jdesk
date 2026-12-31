@@ -1,17 +1,22 @@
 <script lang="ts">
   import Button from "$lib/components/Button.svelte";
   import Notice from "$lib/components/Notice.svelte";
+  import type { ConnectionStatus } from "$lib/data/helperClient";
   import { startCommand } from "./startCommand";
 
-  /** `isOutdated` means the helper was updated and this page was not. */
-  let { isOutdated }: { isOutdated: boolean } = $props();
+  let { status }: { status: ConnectionStatus } = $props();
 </script>
 
 <div>
-  {#if isOutdated}
+  {#if status === "outdated"}
     <Notice title="jdesk was updated">
       This page is from the version before.
       {#snippet footer()}<Button onclick={() => location.reload()}>Reload</Button>{/snippet}
+    </Notice>
+  {:else if status === "signedOut"}
+    <Notice title="Not signed in">
+      Run this in a WSL terminal, then open the address it prints.
+      <code>jdesk open</code>
     </Notice>
   {:else}
     <Notice title="Can't reach the helper">
