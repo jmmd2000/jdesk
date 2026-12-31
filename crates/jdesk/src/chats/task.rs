@@ -16,6 +16,7 @@ use tokio::sync::{mpsc, oneshot};
 
 use super::Services;
 use super::error::ChatError;
+use super::prompt::Prompt;
 use crate::acp::{self, Connection, FromAgent, LineLog};
 use crate::clock;
 use crate::error::HelperError;
@@ -38,7 +39,7 @@ pub enum Request {
     /// Go to sleep, if there is nothing to do.
     Sleep,
     Prompt {
-        text: String,
+        prompt: Prompt,
         reply: Reply,
     },
     ReleaseQueue {
@@ -78,8 +79,8 @@ pub struct ChatTask {
     id: String,
     state: ChatState,
     recorder: Recorder,
-    /// The text of each prompt in the queue, by ID.
-    prompts: HashMap<String, String>,
+    /// Each prompt in the queue, by ID.
+    prompts: HashMap<String, Prompt>,
     next_queue_position: i64,
     /// Set while the chat is awake.
     awake: Option<Awake>,
@@ -116,7 +117,13 @@ impl ChatTask {
             prompts: resume
                 .queue
                 .into_iter()
-                .map(|prompt| (prompt.id, prompt.text))
+                .map(|waiting| {
+                    let prompt = Prompt {
+                        text: waiting.text,
+                        attachments: waiting.attachments,
+                    };
+                    (waiting.id, prompt)
+                })
                 .collect(),
             awake: None,
             news,
@@ -169,8 +176,8 @@ impl ChatTask {
         match request {
             Request::Tick => self.tick().await,
             Request::Sleep => self.sleep().await,
-            Request::Prompt { text, reply } => {
-                let _ = reply.send(self.prompt(text).await);
+            Request::Prompt { prompt, reply } => {
+                let _ = reply.send(self.prompt(prompt).await);
             }
             Request::ReleaseQueue { reply } => {
                 let _ = reply.send(self.release_queue().await);
@@ -197,7 +204,7 @@ impl ChatTask {
     }
 
     /// Puts a prompt in the queue. It wakes the chat, unless the queue is held.
-    async fn prompt(&mut self, text: String) -> Result<(), ChatError> {
+    async fn prompt(&mut self, prompt: Prompt) -> Result<(), ChatError> {
         if self.state.queue_held.is_none() {
             self.wake().await?;
         }
@@ -205,13 +212,14 @@ impl ChatTask {
         let fields = json!({
             "chat_id": self.id,
             "position": self.next_queue_position,
-            "text": text,
+            "text": prompt.text,
+            "attachments": prompt.attachments,
             "created_at": clock::now_milliseconds(),
         });
         self.write_row(Table::QueuedPrompt, &prompt_id, fields)
             .await?;
         self.next_queue_position += 1;
-        self.prompts.insert(prompt_id.clone(), text);
+        self.prompts.insert(prompt_id.clone(), prompt);
         self.step(Event::PromptSubmitted { prompt_id }).await
     }
 
@@ -551,7 +559,7 @@ impl ChatTask {
                     self.log_failure("end a chat's scope", &error);
                 }
             }
-            Effect::SendPrompt { turn_id } => self.send_prompt(&turn_id),
+            Effect::SendPrompt { turn_id } => self.send_prompt(&turn_id).await?,
             Effect::SendCancel => {
                 if let Some(Err(error)) = self.connection().map(Connection::send_cancel) {
                     self.log_refused_send(&error);
@@ -579,17 +587,21 @@ impl ChatTask {
         Ok(())
     }
 
-    fn send_prompt(&mut self, turn_id: &str) {
-        let text = self.prompts.remove(turn_id).unwrap_or_default();
+    async fn send_prompt(&mut self, turn_id: &str) -> Result<(), HelperError> {
+        let Some(prompt) = self.prompts.remove(turn_id) else {
+            return Ok(());
+        };
+        let content = prompt.content(&self.services.contents).await?;
         let Some(awake) = &mut self.awake else {
-            return;
+            return Ok(());
         };
         if let Some(scope) = &mut awake.scope {
             scope.note_turn();
         }
-        if let Some(Err(error)) = self.connection().map(|open| open.send_prompt(&text)) {
+        if let Some(Err(error)) = self.connection().map(|open| open.send_prompt(content)) {
             self.log_refused_send(&error);
         }
+        Ok(())
     }
 
     async fn report(&self, report: Report) -> Result<(), HelperError> {

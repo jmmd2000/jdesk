@@ -129,13 +129,26 @@ export type ChatStartParams = {
   /** The mode in which the agent asks before it acts when left out. */
   mode?: string | null;
   text: string;
+  attachments?: Array<Attachment> | null;
 };
 
 /** The chat's rows have gone out in a `changed` before this. */
 export type ChatStartReply = { chat_id: string };
 
 /** Sends a prompt. It waits in the queue while a turn runs, and it wakes a chat that sleeps. */
-export type ChatPromptParams = { chat_id: string; text: string };
+export type ChatPromptParams = {
+  chat_id: string;
+  /** It may be empty for a prompt with an attachment. */
+  text: string;
+  /** Files that `POST /content` took. The helper reads their type and size from the bytes. */
+  attachments?: Array<Attachment> | null;
+};
+
+/** The reply to `POST /content`. */
+export type ContentReply = {
+  /** The SHA-256 of the bytes, which names them from now on. */
+  hash: string;
+};
 
 /** Takes a waiting prompt out of the queue. With none left, the queue is no longer held. */
 export type ChatRemovePromptParams = { chat_id: string; prompt_id: string };
@@ -217,6 +230,7 @@ export type ErrorCode =
   | "agent_unavailable"
   | "option_refused"
   | "folder_missing"
+  | "content_missing"
   | "live_limit"
   | "low_memory"
   | "not_running"
@@ -318,12 +332,7 @@ export type Chat = {
 };
 
 /** A prompt in a chat's queue. Its ID becomes the ID of the turn it starts. */
-export type WaitingPrompt = {
-  id: string;
-  text: string;
-  /** The content hashes of the images and files to send with it. */
-  attachments: Array<string>;
-};
+export type WaitingPrompt = { id: string; text: string; attachments: Array<Attachment> };
 
 /** What the chat does now. `approval` and `question` are a turn that waits for the user. */
 export type ChatStatus = "idle" | "working" | "stopping" | "approval" | "question";
@@ -437,12 +446,21 @@ export type Message = {
   text_bytes: number | null;
   /** Set when the text is in a content file. A long message has none while it is still being written. */
   content_hash: string | null;
-  /** The content hashes of the images and files sent with the message. */
-  attachments: Array<string>;
+  /** The images and files that go with the message. */
+  attachments: Array<Attachment>;
   /** False while the message is still being written. */
   final: boolean;
   change: number;
   extra: { [key in string]: JsonValue };
+};
+
+/** A content file with the name it has for the user. */
+export type Attachment = {
+  /** The SHA-256 of the bytes, as 64 lowercase hexadecimal digits. */
+  hash: string;
+  name: string;
+  mime_type: string;
+  size: number;
 };
 
 /** `handover` is the text jdesk sends to start a segment. */

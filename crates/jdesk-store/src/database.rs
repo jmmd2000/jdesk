@@ -14,6 +14,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("migrations/0006_backup_file.sql"),
     include_str!("migrations/0007_requests_and_queue.sql"),
     include_str!("migrations/0008_session_options.sql"),
+    include_str!("migrations/0009_attachments.sql"),
 ];
 
 /// A single value the helper keeps about itself, in the `meta` table.

@@ -7,6 +7,7 @@ use std::sync::Arc;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use jdesk_core::api::Stream;
+use jdesk_core::attachment::{Attachment, image_type};
 use jdesk_core::change::{Image, RecordWrite, WholeDiff};
 use jdesk_core::record::{ChatStatus, FileDiff, HoldReason, Patch, Row, Table};
 use rusqlite::OptionalExtension;
@@ -257,7 +258,7 @@ impl RecordWriter {
             .connection
             .query_row(&sql, [&id], |row| row.get(0))
             .optional()?;
-        let mut hashes: Vec<String> = match stored {
+        let mut attachments: Vec<Value> = match stored {
             Some(text) => serde_json::from_str(&text).map_err(StoreError::BadRow)?,
             None => Vec::new(),
         };
@@ -267,11 +268,21 @@ impl RecordWriter {
                 continue;
             };
             let hash = self.contents.save(database, &bytes, at)?;
-            if !hashes.contains(&hash) {
-                hashes.push(hash);
+            let attachment = match table {
+                // A tool call names its images by their hash alone.
+                Table::ToolCall => json!(hash),
+                _ => json!(Attachment {
+                    hash,
+                    name: "image".to_string(),
+                    mime_type: image_type(&bytes).unwrap_or("image/unknown").to_string(),
+                    size: i64::try_from(bytes.len()).unwrap_or(i64::MAX),
+                }),
+            };
+            if !attachments.contains(&attachment) {
+                attachments.push(attachment);
             }
         }
-        let fields = Map::from_iter([("attachments".to_string(), json!(hashes))]);
+        let fields = Map::from_iter([("attachments".to_string(), json!(attachments))]);
         Ok(patch(table, id, fields))
     }
 
@@ -703,10 +714,11 @@ mod tests {
         };
         store.apply(vec![images(&["AAEC"])]);
         store.apply(vec![images(&["AAEC", "not base64", "/w=="])]);
-        let hashes = store.message().attachments;
-        assert_eq!(hashes.len(), 2);
-        assert_eq!(store.contents.read(&hashes[0]).unwrap(), [0, 1, 2]);
-        assert_eq!(store.contents.read(&hashes[1]).unwrap(), [255]);
+        let attachments = store.message().attachments;
+        assert_eq!(attachments.len(), 2);
+        let bytes = |index: usize| store.contents.read(&attachments[index].hash).unwrap();
+        assert_eq!((bytes(0), bytes(1)), (vec![0, 1, 2], vec![255]));
+        assert_eq!(attachments[0].size, 3);
     }
 
     // From an agent's lines to rows

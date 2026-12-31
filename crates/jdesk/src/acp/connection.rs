@@ -35,10 +35,10 @@ impl Connection {
     }
 
     /// Sends a prompt. The reply comes at the end of the turn, as an event.
-    pub fn send_prompt(&self, text: &str) -> Result<(), Error> {
+    pub fn send_prompt(&self, content: Vec<Value>) -> Result<(), Error> {
         let params = json!({
             "sessionId": self.session_id,
-            "prompt": [{ "type": "text", "text": text }],
+            "prompt": content,
         });
         let request = UntypedMessage::new("session/prompt", params)?;
         self.client.send_request(request).detach();

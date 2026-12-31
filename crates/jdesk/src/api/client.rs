@@ -326,6 +326,7 @@ fn number(code: ErrorCode) -> i32 {
         | ErrorCode::AgentUnavailable
         | ErrorCode::OptionRefused
         | ErrorCode::FolderMissing
+        | ErrorCode::ContentMissing
         | ErrorCode::LiveLimit
         | ErrorCode::LowMemory
         | ErrorCode::NotRunning

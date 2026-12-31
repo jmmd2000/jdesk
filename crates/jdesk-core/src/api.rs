@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use ts_rs::TS;
 
+use crate::attachment::Attachment;
 use crate::options::{OptionKind, SessionOptions, SlashCommand};
 use crate::record::{Agent, Row};
 
@@ -92,6 +93,8 @@ pub enum ErrorCode {
     /// The agent did not take the model, the effort level or the mode.
     OptionRefused,
     FolderMissing,
+    /// An attachment is not in the store. The client uploads it again.
+    ContentMissing,
     /// As many chats as may be awake are working.
     LiveLimit,
     /// Too little memory is free to start an agent.
@@ -322,6 +325,8 @@ pub struct ChatStartParams {
     #[ts(optional = nullable)]
     pub mode: Option<String>,
     pub text: String,
+    #[ts(optional = nullable)]
+    pub attachments: Option<Vec<Attachment>>,
 }
 
 /// The chat's rows have gone out in a `changed` before this.
@@ -340,12 +345,23 @@ impl Method for ChatStartParams {
 #[serde(deny_unknown_fields)]
 pub struct ChatPromptParams {
     pub chat_id: String,
+    /// It may be empty for a prompt with an attachment.
     pub text: String,
+    /// Files that `POST /content` took. The helper reads their type and size from the bytes.
+    #[ts(optional = nullable)]
+    pub attachments: Option<Vec<Attachment>>,
 }
 
 impl Method for ChatPromptParams {
     const NAME: &'static str = "chat.prompt";
     type Reply = Done;
+}
+
+/// The reply to `POST /content`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+pub struct ContentReply {
+    /// The SHA-256 of the bytes, which names them from now on.
+    pub hash: String,
 }
 
 /// Takes a waiting prompt out of the queue. With none left, the queue is no longer held.

@@ -4,6 +4,7 @@
 mod agents;
 mod error;
 mod places;
+mod prompt;
 mod task;
 
 use std::collections::HashMap;
@@ -16,7 +17,7 @@ use jdesk_core::change::Answer;
 use jdesk_core::chat::{CancelTarget, Event, Refused};
 use jdesk_core::options::{OptionKind, SessionOptions};
 use jdesk_core::record::{Agent, Patch, Table};
-use jdesk_store::DataFolder;
+use jdesk_store::{ContentStore, DataFolder};
 use serde_json::{Value, json};
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::MissedTickBehavior;
@@ -35,6 +36,7 @@ use crate::writer::Writer;
 pub use self::agents::Agents;
 pub use self::error::ChatError;
 pub use self::places::AwakeChat;
+pub use self::prompt::NewPrompt;
 
 const TICK_EVERY: Duration = Duration::from_secs(1);
 /// How long the chats may take to save their turns when the helper stops.
@@ -48,6 +50,7 @@ pub struct Settings {
     pub writer: Writer,
     pub log: Arc<Log>,
     pub data: DataFolder,
+    pub contents: Arc<ContentStore>,
     pub environment: Environment,
     /// The file with the variables of the open WSL session.
     pub session_file: PathBuf,
@@ -64,6 +67,7 @@ pub struct Services {
     writer: Writer,
     log: Arc<Log>,
     data: DataFolder,
+    contents: Arc<ContentStore>,
     environment: Environment,
     session_file: PathBuf,
     agents: Agents,
@@ -94,6 +98,7 @@ impl Chats {
             writer: settings.writer,
             log: settings.log,
             data: settings.data,
+            contents: settings.contents,
             environment: settings.environment,
             session_file: settings.session_file,
             agents: settings.agents,
@@ -136,7 +141,11 @@ impl Chats {
 
     /// Makes a chat and sends its first prompt. Gives the chat's ID once the chat and the prompt are saved.
     pub async fn start(&self, params: ChatStartParams) -> Result<String, ChatError> {
-        let text = checked_prompt(params.text)?;
+        let prompt = NewPrompt {
+            text: params.text,
+            attachments: params.attachments.unwrap_or_default(),
+        };
+        let prompt = prompt.check(&self.services.contents).await?;
         let folder = self.services.environment.expand_home(&params.folder);
         if !folder.is_absolute() || !folder.is_dir() {
             return Err(ChatError::FolderMissing(folder));
@@ -178,14 +187,15 @@ impl Chats {
             self.services.places.give_back(&chat_id);
             return Err(error);
         }
-        self.prompt(&chat_id, text).await?;
+        self.ask(&chat_id, |reply| Request::Prompt { prompt, reply })
+            .await?;
         Ok(chat_id)
     }
 
     /// Sends a prompt, or puts it in the queue of a chat that is busy. It wakes a chat that sleeps.
-    pub async fn prompt(&self, chat_id: &str, text: String) -> Result<(), ChatError> {
-        let text = checked_prompt(text)?;
-        self.ask(chat_id, |reply| Request::Prompt { text, reply })
+    pub async fn prompt(&self, chat_id: &str, prompt: NewPrompt) -> Result<(), ChatError> {
+        let prompt = prompt.check(&self.services.contents).await?;
+        self.ask(chat_id, |reply| Request::Prompt { prompt, reply })
             .await
     }
 
@@ -362,13 +372,6 @@ impl Chats {
 
 fn lock(tasks: &Tasks) -> MutexGuard<'_, HashMap<String, mpsc::Sender<Request>>> {
     tasks.lock().unwrap_or_else(PoisonError::into_inner)
-}
-
-fn checked_prompt(text: String) -> Result<String, ChatError> {
-    if text.trim().is_empty() {
-        return Err(ChatError::EmptyPrompt);
-    }
-    Ok(text)
 }
 
 fn patch(table: Table, id: &str, fields: Value) -> Patch {

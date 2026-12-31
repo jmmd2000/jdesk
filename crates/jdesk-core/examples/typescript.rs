@@ -1,6 +1,7 @@
 //! Prints the TypeScript types of the API. `pnpm types` writes them into the interface.
 
 use jdesk_core::api::*;
+use jdesk_core::attachment::*;
 use jdesk_core::options::*;
 use jdesk_core::record::*;
 use ts_rs::{Config, TS};
@@ -45,6 +46,7 @@ fn main() {
     print_type::<ChatStartParams>(&config);
     print_type::<ChatStartReply>(&config);
     print_type::<ChatPromptParams>(&config);
+    print_type::<ContentReply>(&config);
     print_type::<ChatRemovePromptParams>(&config);
     print_type::<ChatReleaseQueueParams>(&config);
     print_type::<ChatCancelParams>(&config);
@@ -87,6 +89,7 @@ fn main() {
     print_type::<TurnStatus>(&config);
     print_type::<CancelStep>(&config);
     print_type::<Message>(&config);
+    print_type::<Attachment>(&config);
     print_type::<Role>(&config);
     print_type::<ToolCall>(&config);
     print_type::<FileDiff>(&config);

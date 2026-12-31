@@ -101,7 +101,7 @@ pub async fn serve(config: Config) -> Result<(), HelperError> {
     let upkeep = Upkeep {
         folder: folder.clone(),
         backup_folder: backup_folder.clone(),
-        contents,
+        contents: contents.clone(),
         log: log.clone(),
     };
     let (writer, mut writer_thread) = Writer::start(database, record, upkeep);
@@ -112,6 +112,7 @@ pub async fn serve(config: Config) -> Result<(), HelperError> {
         writer: writer.clone(),
         log: log.clone(),
         data: folder.clone(),
+        contents: contents.clone(),
         environment: login_environment,
         session_file: hold::session_file(Path::new(&runtime_folder)),
         agents: Agents {
@@ -128,6 +129,7 @@ pub async fn serve(config: Config) -> Result<(), HelperError> {
         run_id: random::token()?,
         readers,
         writer: writer.clone(),
+        contents,
         chats: chats.clone(),
         sign_in,
         interface: config.interface,

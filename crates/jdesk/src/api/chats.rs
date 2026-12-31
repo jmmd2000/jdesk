@@ -13,7 +13,7 @@ use serde_json::Value;
 
 use super::Api;
 use super::client::{ApiError, failed, params, result};
-use crate::chats::ChatError;
+use crate::chats::{ChatError, NewPrompt};
 
 pub async fn call(api: &Api, request: &RequestMessage) -> Result<Value, ApiError> {
     let chats = &api.chats;
@@ -30,7 +30,11 @@ pub async fn call(api: &Api, request: &RequestMessage) -> Result<Value, ApiError
         }
         ChatPromptParams::NAME => {
             let params: ChatPromptParams = params(request)?;
-            chats.prompt(&params.chat_id, params.text).await
+            let prompt = NewPrompt {
+                text: params.text,
+                attachments: params.attachments.unwrap_or_default(),
+            };
+            chats.prompt(&params.chat_id, prompt).await
         }
         ChatRemovePromptParams::NAME => {
             let params: ChatRemovePromptParams = params(request)?;
@@ -90,10 +94,13 @@ fn refusal(api: &Api, error: &ChatError) -> ApiError {
         ChatError::FolderMissing(_) => ErrorCode::FolderMissing,
         ChatError::LiveLimit { .. } => ErrorCode::LiveLimit,
         ChatError::LowMemory => ErrorCode::LowMemory,
+        ChatError::ContentMissing(_) => ErrorCode::ContentMissing,
         ChatError::OptionRefused { .. } => ErrorCode::OptionRefused,
-        ChatError::EmptyPrompt | ChatError::NotOffered { .. } | ChatError::UnknownOption(_) => {
-            ErrorCode::BadParams
-        }
+        ChatError::EmptyPrompt
+        | ChatError::TooManyAttachments(_)
+        | ChatError::BadAttachment { .. }
+        | ChatError::NotOffered { .. }
+        | ChatError::UnknownOption(_) => ErrorCode::BadParams,
         ChatError::Refused(Refused::NothingToCancel) => ErrorCode::NotRunning,
         ChatError::Refused(Refused::RequestNotOpen) => ErrorCode::AlreadyAnswered,
         ChatError::Refused(Refused::PromptNotQueued) => ErrorCode::NotQueued,

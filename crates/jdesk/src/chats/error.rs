@@ -1,5 +1,6 @@
 use std::path::PathBuf;
 
+use jdesk_core::attachment::BadFile;
 use jdesk_core::chat::Refused;
 use jdesk_core::options::OptionKind;
 use jdesk_core::record::Agent;
@@ -21,8 +22,14 @@ pub enum ChatError {
     LiveLimit { limit: usize },
     #[error("too little memory is free to start another agent")]
     LowMemory,
-    #[error("the prompt has no text")]
+    #[error("the prompt has no text and no attachment")]
     EmptyPrompt,
+    #[error("a prompt can have {0} attachments")]
+    TooManyAttachments(usize),
+    #[error("the attachment {0:?} is not in the store")]
+    ContentMissing(String),
+    #[error("the attachment {name:?} {reason}")]
+    BadAttachment { name: String, reason: BadFile },
     #[error("the agent offers no {option} {value:?}", option = .option.name())]
     NotOffered { option: OptionKind, value: String },
     #[error("the agent did not take the {option}: {reason}", option = .option.name())]

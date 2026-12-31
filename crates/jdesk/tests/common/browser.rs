@@ -110,24 +110,18 @@ impl Helper {
 
     /// Sends the helper's own `Host`, unless `headers` has another.
     pub fn request(&self, method: &str, path: &str, headers: &[(&str, &str)]) -> HTTPReply {
-        let own_host = format!("127.0.0.1:{}", self.port);
-        let mut text = format!("{method} {path} HTTP/1.1\r\nConnection: close\r\n");
-        if !headers.iter().any(|(name, _)| *name == "Host") {
-            text.push_str(&format!("Host: {own_host}\r\n"));
-        }
-        for (name, value) in headers {
-            text.push_str(&format!("{name}: {value}\r\n"));
-        }
-        let mut stream = TcpStream::connect(&own_host).unwrap();
-        write!(stream, "{text}\r\n").unwrap();
-        let mut reply = String::new();
-        stream.read_to_string(&mut reply).unwrap();
-        let (head, body) = reply.split_once("\r\n\r\n").unwrap();
-        HTTPReply {
-            status: head.split(' ').nth(1).unwrap().parse().unwrap(),
-            head: head.to_string(),
-            body: body.to_string(),
-        }
+        send(self.port, method, path, headers, None)
+    }
+
+    /// Uploads a file as the interface does.
+    pub fn upload(&self, sign_in: &SignIn, bytes: &[u8]) -> HTTPReply {
+        let origin = self.origin();
+        let headers = [
+            ("Cookie", sign_in.cookie.as_str()),
+            ("Origin", &origin),
+            ("X-Page-Secret", &sign_in.page_secret),
+        ];
+        send(self.port, "POST", "/content", &headers, Some(bytes))
     }
 
     /// Opens the WebSocket with the given headers. Gives the HTTP status when the helper refuses.
@@ -186,6 +180,45 @@ impl Drop for Helper {
     }
 }
 
+/// Sends one HTTP request to a port of this computer. It has that port's `Host`, unless `headers` has another.
+pub fn send(
+    port: u16,
+    method: &str,
+    path: &str,
+    headers: &[(&str, &str)],
+    body: Option<&[u8]>,
+) -> HTTPReply {
+    let own_host = format!("127.0.0.1:{port}");
+    let mut text = format!("{method} {path} HTTP/1.1\r\nConnection: close\r\n");
+    if !headers.iter().any(|(name, _)| *name == "Host") {
+        text.push_str(&format!("Host: {own_host}\r\n"));
+    }
+    if let Some(body) = body {
+        text.push_str(&format!("Content-Length: {}\r\n", body.len()));
+    }
+    for (name, value) in headers {
+        text.push_str(&format!("{name}: {value}\r\n"));
+    }
+    let mut stream = TcpStream::connect(&own_host).unwrap();
+    write!(stream, "{text}\r\n").unwrap();
+    // The helper may answer and close before it has read a body that it refuses.
+    let _ = stream.write_all(body.unwrap_or_default());
+    let mut reply = Vec::new();
+    let _ = stream.read_to_end(&mut reply);
+    let end_of_head = reply
+        .windows(4)
+        .position(|window| window == b"\r\n\r\n")
+        .unwrap();
+    let head = String::from_utf8(reply[..end_of_head].to_vec()).unwrap();
+    let bytes = reply[end_of_head + 4..].to_vec();
+    HTTPReply {
+        status: head.split(' ').nth(1).unwrap().parse().unwrap(),
+        head,
+        body: String::from_utf8_lossy(&bytes).into_owned(),
+        bytes,
+    }
+}
+
 /// What a browser holds after a sign-in.
 pub struct SignIn {
     /// The `Cookie` header's value.
@@ -203,6 +236,7 @@ pub struct HTTPReply {
     pub status: u16,
     pub head: String,
     pub body: String,
+    pub bytes: Vec<u8>,
 }
 
 impl HTTPReply {

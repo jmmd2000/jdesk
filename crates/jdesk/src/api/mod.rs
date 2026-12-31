@@ -3,6 +3,7 @@
 mod chats;
 mod client;
 mod connections;
+mod content;
 mod headers;
 mod health;
 mod interface;
@@ -19,8 +20,9 @@ use axum::extract::{Query, Request, State};
 use axum::http::{HeaderMap, HeaderName, StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{any, get};
+use axum::routing::{any, get, post};
 use axum::{Extension, Router};
+use jdesk_store::ContentStore;
 use serde::Deserialize;
 use tokio::net::TcpListener;
 
@@ -51,6 +53,7 @@ pub struct Api {
     pub run_id: String,
     pub readers: Arc<Readers>,
     pub writer: Writer,
+    pub contents: Arc<ContentStore>,
     pub chats: Arc<Chats>,
     pub sign_in: SignIn,
     /// The folder of the built interface.
@@ -77,6 +80,8 @@ pub async fn serve(listener: TcpListener, api: Arc<Api>) {
         .route("/health", get(health::health))
         .route("/start", get(start))
         .route("/api", any(connect))
+        .route("/content", post(content::upload))
+        .route("/content/{hash}", get(content::serve))
         .fallback(interface::serve)
         .layer(middleware::from_fn_with_state(api.clone(), check_headers))
         .with_state(api);

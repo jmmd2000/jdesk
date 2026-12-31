@@ -11,6 +11,7 @@ use jdesk_store::{Applied, Database, RecordWriter, StoreError, Written};
 use tokio::sync::{broadcast, oneshot};
 use tokio::task::JoinHandle;
 
+use crate::clock;
 use crate::error::HelperError;
 use crate::upkeep::Upkeep;
 
@@ -28,6 +29,10 @@ enum Command {
         writes: Vec<RecordWrite>,
         at: i64,
         reply: oneshot::Sender<Result<(), StoreError>>,
+    },
+    SaveUpload {
+        bytes: Vec<u8>,
+        reply: oneshot::Sender<Result<String, StoreError>>,
     },
     Upkeep,
     Stop,
@@ -82,6 +87,14 @@ impl Writer {
         self.send(Command::Record { writes, at, reply })?;
         written.await.map_err(|_| HelperError::WriterStopped)??;
         Ok(())
+    }
+
+    /// Keeps a file that a client uploaded and gives its hash.
+    pub async fn save_upload(&self, bytes: Vec<u8>) -> Result<String, HelperError> {
+        let (reply, saved) = oneshot::channel();
+        self.send(Command::SaveUpload { bytes, reply })?;
+        let hash = saved.await.map_err(|_| HelperError::WriterStopped)??;
+        Ok(hash)
     }
 
     /// Asks for the background jobs that are due.
@@ -158,6 +171,11 @@ impl Work {
                     }
                 });
                 let _ = reply.send(result);
+            }
+            Command::SaveUpload { bytes, reply } => {
+                let contents = &self.upkeep.contents;
+                let at = clock::now_milliseconds();
+                let _ = reply.send(contents.save_upload(&self.database, &bytes, at));
             }
             Command::Upkeep => self.upkeep.run(&mut self.database),
             Command::Stop => {}

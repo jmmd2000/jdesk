@@ -270,10 +270,11 @@ fn a_prompt_sent_while_a_turn_runs_goes_out_after_it() {
     let id = desk.start_chat(&script, "First");
     let params = json!({ "chat_id": id, "text": "Second" });
     desk.client.result("chat.prompt", params);
-    let turn = desk.rows(&id, "turn")[0].clone();
-    assert_eq!(desk.chat(&id)["turn_started_at"], turn["started_at"]);
     let waiting = desk.waiting(&id);
     assert_eq!(waiting.last().unwrap()["text"], "Second");
+    let running = desk.wait_for_chat(&id, |chat| chat["turn_started_at"].is_i64());
+    let turn = desk.rows(&id, "turn")[0].clone();
+    assert_eq!(running["turn_started_at"], turn["started_at"]);
 
     desk.wait_for_state(&id, "idle");
     assert_eq!(

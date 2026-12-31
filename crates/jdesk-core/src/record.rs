@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use ts_rs::TS;
 
+use crate::attachment::Attachment;
 use crate::options::{SessionOptions, SlashCommand};
 
 /// One row of any table, with the table's name beside it.
@@ -168,8 +169,7 @@ pub struct Chat {
 pub struct WaitingPrompt {
     pub id: String,
     pub text: String,
-    /// The content hashes of the images and files to send with it.
-    pub attachments: Vec<String>,
+    pub attachments: Vec<Attachment>,
 }
 
 /// What the chat does now. `approval` and `question` are a turn that waits for the user.
@@ -335,8 +335,8 @@ pub struct Message {
     pub text_bytes: Option<i64>,
     /// Set when the text is in a content file. A long message has none while it is still being written.
     pub content_hash: Option<String>,
-    /// The content hashes of the images and files sent with the message.
-    pub attachments: Vec<String>,
+    /// The images and files that go with the message.
+    pub attachments: Vec<Attachment>,
     /// False while the message is still being written.
     pub r#final: bool,
     pub change: i64,
@@ -493,8 +493,8 @@ pub struct QueuedPrompt {
     /// The prompt's place in the chat's queue.
     pub position: i64,
     pub text: String,
-    /// The content hashes of the images and files to send with the prompt.
-    pub attachments: Vec<String>,
+    /// The images and files to send with the prompt.
+    pub attachments: Vec<Attachment>,
     pub created_at: i64,
     pub change: i64,
     pub extra: Map<String, Value>,

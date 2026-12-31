@@ -26,16 +26,19 @@ pub(crate) const LARGEST_MESSAGE: usize = 256 * 1024;
 /// How long a file that no row names is left alone. The row that will name it may not be saved yet.
 const YOUNG: Duration = Duration::from_secs(60 * 60);
 
+/// How long an upload that no row names is left alone. It may belong to a prompt that is still being written.
+const YOUNG_UPLOAD_MILLISECONDS: i64 = 24 * 60 * 60 * 1000;
+
 /// Every hash that a row names. `named_hashes` gives the same for one row.
 pub(crate) const NAMED_HASHES: &str = "
     SELECT content_hash FROM message WHERE content_hash IS NOT NULL
-    UNION SELECT value FROM message, json_each(message.attachments)
+    UNION SELECT value ->> 'hash' FROM message, json_each(message.attachments)
     UNION SELECT input_hash FROM tool_call WHERE input_hash IS NOT NULL
     UNION SELECT output_hash FROM tool_call WHERE output_hash IS NOT NULL
     UNION SELECT value FROM tool_call, json_each(tool_call.attachments)
     UNION SELECT value ->> 'old_hash' FROM tool_call, json_each(tool_call.diffs) WHERE value ->> 'old_hash' IS NOT NULL
     UNION SELECT value ->> 'new_hash' FROM tool_call, json_each(tool_call.diffs) WHERE value ->> 'new_hash' IS NOT NULL
-    UNION SELECT value FROM queued_prompt, json_each(queued_prompt.attachments)";
+    UNION SELECT value ->> 'hash' FROM queued_prompt, json_each(queued_prompt.attachments)";
 
 /// The hashes of the content files that a row names. A new column of hashes goes here and in `NAMED_HASHES`.
 pub(crate) fn named_hashes(row: &Row) -> Vec<&str> {
@@ -43,7 +46,7 @@ pub(crate) fn named_hashes(row: &Row) -> Vec<&str> {
     match row {
         Row::Message(message) => {
             hashes.extend(&message.content_hash);
-            hashes.extend(&message.attachments);
+            hashes.extend(message.attachments.iter().map(|one| &one.hash));
         }
         Row::ToolCall(tool_call) => {
             hashes.extend(&tool_call.input_hash);
@@ -54,7 +57,9 @@ pub(crate) fn named_hashes(row: &Row) -> Vec<&str> {
                 hashes.extend(&diff.new_hash);
             }
         }
-        Row::QueuedPrompt(prompt) => hashes.extend(&prompt.attachments),
+        Row::QueuedPrompt(prompt) => {
+            hashes.extend(prompt.attachments.iter().map(|one| &one.hash));
+        }
         Row::Chat(_)
         | Row::Segment(_)
         | Row::Turn(_)
@@ -103,6 +108,21 @@ impl ContentStore {
         Ok(hash)
     }
 
+    /// Saves a file that a client uploaded. The caller has a day to save a row that names it.
+    pub fn save_upload(
+        &self,
+        database: &Database,
+        bytes: &[u8],
+        at: i64,
+    ) -> Result<String, StoreError> {
+        let hash = self.save(database, bytes, at)?;
+        database.connection.execute(
+            "UPDATE content SET uploaded_at = ?2 WHERE hash = ?1",
+            (&hash, at),
+        )?;
+        Ok(hash)
+    }
+
     /// Turns a finished spool file into a content file and gives its hash.
     pub(crate) fn adopt(
         &self,
@@ -140,16 +160,25 @@ impl ContentStore {
         })
     }
 
-    /// Deletes each content file that no row names and that was last saved over an hour before `now`.
-    /// Gives the number deleted.
+    /// Deletes each content file that no row names and that was last saved over an hour before `now`,
+    /// or uploaded over a day before it. Gives the number deleted.
     pub fn sweep(&self, database: &Database, now: SystemTime) -> Result<usize, StoreError> {
         let _guard = self.lock();
-        let named = hashes(&database.connection, NAMED_HASHES, [])?;
+        let mut in_use = hashes(&database.connection, NAMED_HASHES, [])?;
+        let since_1970 = now
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .unwrap_or_default();
+        let now_milliseconds = i64::try_from(since_1970.as_millis()).unwrap_or(i64::MAX);
+        in_use.extend(hashes(
+            &database.connection,
+            "SELECT hash FROM content WHERE uploaded_at >= ?1",
+            [now_milliseconds - YOUNG_UPLOAD_MILLISECONDS],
+        )?);
 
         let mut deleted = 0;
         for file in files_under(&self.content)? {
             let hash = file_name(&file);
-            if named.contains(hash) || is_young(&file, now)? {
+            if in_use.contains(hash) || is_young(&file, now)? {
                 continue;
             }
             // The row goes first. A crash after it leaves a file that the next sweep finds.
@@ -450,6 +479,27 @@ mod tests {
         }
     }
 
+    fn attachment(hash: &str) -> serde_json::Value {
+        json!({ "hash": hash, "name": "list.txt", "mime_type": "text/plain", "size": 1 })
+    }
+
+    #[test]
+    fn an_upload_that_no_row_names_stays_for_a_day() {
+        let parent = tempfile::tempdir().unwrap();
+        let (database, contents) = store(&parent);
+        let now = SystemTime::now();
+        let at = now
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .unwrap()
+            .as_millis() as i64;
+        // Kept already, as an agent's output that has gone since.
+        contents.save(&database, b"notes", at).unwrap();
+        contents.save_upload(&database, b"notes", at).unwrap();
+        let hour = Duration::from_secs(60 * 60);
+        assert_eq!(contents.sweep(&database, now + 23 * hour).unwrap(), 0);
+        assert_eq!(contents.sweep(&database, now + 25 * hour).unwrap(), 1);
+    }
+
     /// The places that can name a file. Each index is one place.
     fn name_place(place: usize, hash: &str) -> Patch {
         match place {
@@ -474,12 +524,12 @@ mod tests {
             6 => patch(
                 Table::Message,
                 "m",
-                json!({ "chat_id": "one", "turn_id": "t", "position": 3, "role": "agent", "attachments": [hash] }),
+                json!({ "chat_id": "one", "turn_id": "t", "position": 3, "role": "agent", "attachments": [attachment(hash)] }),
             ),
             _ => patch(
                 Table::QueuedPrompt,
                 "q",
-                json!({ "chat_id": "one", "position": 1, "text": "", "created_at": 1, "attachments": [hash] }),
+                json!({ "chat_id": "one", "position": 1, "text": "", "created_at": 1, "attachments": [attachment(hash)] }),
             ),
         }
     }

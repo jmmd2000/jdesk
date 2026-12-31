@@ -105,9 +105,14 @@ impl Desk {
             .client
             .result("chat.history", json!({ "chat_id": id, "limit": 200 }));
         let mut rows = rows_of(&page, table);
+        // A turn's position counts within its segment. The clock is no guide, because it can jump back.
+        let segments = rows_of(&page, "segment");
         let place = |row: &Value| {
-            let position = row["position"].as_i64().unwrap_or(0);
-            (row["started_at"].as_i64().unwrap_or(0), position)
+            let segment = segments
+                .iter()
+                .find(|segment| segment["id"] == row["segment_id"]);
+            let segment = segment.and_then(|segment| segment["position"].as_i64());
+            (segment, row["position"].as_i64())
         };
         rows.sort_by_key(place);
         rows
