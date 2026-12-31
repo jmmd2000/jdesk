@@ -189,7 +189,8 @@ export type Row =
   | { table: "subagent"; row: Subagent }
   | { table: "approval"; row: AgentRequest }
   | { table: "question"; row: AgentRequest }
-  | { table: "usage"; row: Usage };
+  | { table: "usage"; row: Usage }
+  | { table: "queued_prompt"; row: QueuedPrompt };
 
 export type Chat = {
   id: string;
@@ -358,9 +359,16 @@ export type Message = {
    * Groups the pieces of one reply.
    */
   agent_message_id: string | null;
+  /**
+   * The whole text, or its start when `text_bytes` is set.
+   */
   text: string;
   /**
-   * Set when the text is in a content file.
+   * The length of the whole text in bytes of UTF-8. Set when the text is too long for the row.
+   */
+  text_bytes: number | null;
+  /**
+   * Set when the text is in a content file. A long message has none while it is still being written.
    */
   content_hash: string | null;
   /**
@@ -411,6 +419,10 @@ export type ToolCall = {
   output_preview: string | null;
   output_hash: string | null;
   diffs: Array<FileDiff>;
+  /**
+   * The content hashes of the images in the output.
+   */
+  attachments: Array<string>;
   long_running: boolean;
   started_at: number;
   ended_at: number | null;
@@ -475,7 +487,7 @@ export type AgentRequest = {
   asked_at: number;
   answered_at: number | null;
   /**
-   * The chosen option, the form's values, or `"cancelled"`.
+   * The chosen option, the form's values, `"declined"` or `"cancelled"`.
    */
   answer: JsonValue | null;
   change: number;
@@ -489,10 +501,33 @@ export type Usage = {
   context_used: number | null;
   context_size: number | null;
   /**
-   * Token counts by model.
+   * Token counts by model, with those of the whole turn under `total`.
    */
   tokens: JsonValue | null;
+  /**
+   * What the session has cost up to this turn, in the currency that `extra` names.
+   */
   cost: number | null;
+  change: number;
+  extra: { [key in string]: JsonValue };
+};
+
+/**
+ * A prompt that waits to be sent. When it is sent, the row goes and its ID becomes the turn's.
+ */
+export type QueuedPrompt = {
+  id: string;
+  chat_id: string;
+  /**
+   * The prompt's place in the chat's queue.
+   */
+  position: number;
+  text: string;
+  /**
+   * The content hashes of the images and files to send with the prompt.
+   */
+  attachments: Array<string>;
+  created_at: number;
   change: number;
   extra: { [key in string]: JsonValue };
 };

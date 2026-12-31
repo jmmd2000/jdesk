@@ -21,7 +21,7 @@ use Kind::{Boolean, Integer, Json, Real, Text};
 
 pub(crate) type Column = (&'static str, Kind);
 
-pub(crate) const TABLES: [Table; 9] = [
+pub(crate) const TABLES: [Table; 10] = [
     Table::Chat,
     Table::Segment,
     Table::Turn,
@@ -31,6 +31,7 @@ pub(crate) const TABLES: [Table; 9] = [
     Table::Approval,
     Table::Question,
     Table::Usage,
+    Table::QueuedPrompt,
 ];
 
 /// The tables whose rows have a place in a chat's thread.
@@ -40,20 +41,6 @@ pub(crate) const THREAD_TABLES: [Table; 4] = [
     Table::Approval,
     Table::Question,
 ];
-
-pub(crate) fn name(table: Table) -> &'static str {
-    match table {
-        Table::Chat => "chat",
-        Table::Segment => "segment",
-        Table::Turn => "turn",
-        Table::Message => "message",
-        Table::ToolCall => "tool_call",
-        Table::Subagent => "subagent",
-        Table::Approval => "approval",
-        Table::Question => "question",
-        Table::Usage => "usage",
-    }
-}
 
 /// The columns a patch may set. `id` and `change` are left out, because the writer sets them.
 pub(crate) fn columns(table: Table) -> &'static [Column] {
@@ -120,6 +107,7 @@ pub(crate) fn columns(table: Table) -> &'static [Column] {
             ("subagent_id", Text),
             ("agent_message_id", Text),
             ("text", Text),
+            ("text_bytes", Integer),
             ("content_hash", Text),
             ("attachments", Json),
             ("final", Boolean),
@@ -140,6 +128,7 @@ pub(crate) fn columns(table: Table) -> &'static [Column] {
             ("output_preview", Text),
             ("output_hash", Text),
             ("diffs", Json),
+            ("attachments", Json),
             ("long_running", Boolean),
             ("started_at", Integer),
             ("ended_at", Integer),
@@ -178,6 +167,14 @@ pub(crate) fn columns(table: Table) -> &'static [Column] {
             ("context_size", Integer),
             ("tokens", Json),
             ("cost", Real),
+            ("extra", Json),
+        ],
+        Table::QueuedPrompt => &[
+            ("chat_id", Text),
+            ("position", Integer),
+            ("text", Text),
+            ("attachments", Json),
+            ("created_at", Integer),
             ("extra", Json),
         ],
     }
@@ -224,7 +221,7 @@ pub(crate) fn read_rows(
 ) -> Result<Vec<Row>, StoreError> {
     let mut columns: Vec<Column> = vec![("id", Kind::Text), ("change", Kind::Integer)];
     columns.extend(self::columns(table));
-    let table_name = name(table);
+    let table_name = table.name();
     let list: Vec<String> = columns
         .iter()
         .map(|(column, _)| format!("{table_name}.{column}"))

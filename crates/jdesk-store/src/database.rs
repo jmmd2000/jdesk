@@ -8,6 +8,7 @@ use crate::{DataFolder, StoreError, backup};
 const MIGRATIONS: &[&str] = &[
     include_str!("migrations/0001_meta.sql"),
     include_str!("migrations/0002_record.sql"),
+    include_str!("migrations/0003_content.sql"),
 ];
 
 /// A single value the helper keeps about itself, in the `meta` table.

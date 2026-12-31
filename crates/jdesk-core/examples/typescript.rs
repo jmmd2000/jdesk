@@ -59,6 +59,7 @@ fn main() {
     print_type::<Subagent>(&config);
     print_type::<AgentRequest>(&config);
     print_type::<Usage>(&config);
+    print_type::<QueuedPrompt>(&config);
     print_type::<serde_json::Value>(&config);
 }
 

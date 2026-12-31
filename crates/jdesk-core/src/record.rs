@@ -20,6 +20,7 @@ pub enum Row {
     Approval(AgentRequest),
     Question(AgentRequest),
     Usage(Usage),
+    QueuedPrompt(QueuedPrompt),
 }
 
 impl Row {
@@ -33,6 +34,7 @@ impl Row {
             Row::Subagent(row) => row.change,
             Row::Approval(row) | Row::Question(row) => row.change,
             Row::Usage(row) => row.change,
+            Row::QueuedPrompt(row) => row.change,
         }
     }
 
@@ -42,9 +44,12 @@ impl Row {
             Row::Message(row) => Some(row.position),
             Row::ToolCall(row) => Some(row.position),
             Row::Approval(row) | Row::Question(row) => Some(row.position),
-            Row::Chat(_) | Row::Segment(_) | Row::Turn(_) | Row::Subagent(_) | Row::Usage(_) => {
-                None
-            }
+            Row::Chat(_)
+            | Row::Segment(_)
+            | Row::Turn(_)
+            | Row::Subagent(_)
+            | Row::Usage(_)
+            | Row::QueuedPrompt(_) => None,
         }
     }
 
@@ -56,7 +61,7 @@ impl Row {
             Row::Approval(row) | Row::Question(row) => Some(&row.turn_id),
             Row::Subagent(row) => Some(&row.turn_id),
             Row::Usage(row) => Some(&row.turn_id),
-            Row::Chat(_) | Row::Segment(_) | Row::Turn(_) => None,
+            Row::Chat(_) | Row::Segment(_) | Row::Turn(_) | Row::QueuedPrompt(_) => None,
         }
     }
 }
@@ -73,9 +78,29 @@ pub enum Table {
     Approval,
     Question,
     Usage,
+    QueuedPrompt,
+}
+
+impl Table {
+    /// The table's name in the database and in a row sent to a client.
+    pub fn name(self) -> &'static str {
+        match self {
+            Table::Chat => "chat",
+            Table::Segment => "segment",
+            Table::Turn => "turn",
+            Table::Message => "message",
+            Table::ToolCall => "tool_call",
+            Table::Subagent => "subagent",
+            Table::Approval => "approval",
+            Table::Question => "question",
+            Table::Usage => "usage",
+            Table::QueuedPrompt => "queued_prompt",
+        }
+    }
 }
 
 /// A change to one row: the fields to set, by column name. A row that does not exist yet is created.
+/// `extra` is merged into what the row holds. Every other field is replaced.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Patch {
     pub table: Table,
@@ -233,8 +258,11 @@ pub struct Message {
     pub subagent_id: Option<String>,
     /// Groups the pieces of one reply.
     pub agent_message_id: Option<String>,
+    /// The whole text, or its start when `text_bytes` is set.
     pub text: String,
-    /// Set when the text is in a content file.
+    /// The length of the whole text in bytes of UTF-8. Set when the text is too long for the row.
+    pub text_bytes: Option<i64>,
+    /// Set when the text is in a content file. A long message has none while it is still being written.
     pub content_hash: Option<String>,
     /// The content hashes of the images and files sent with the message.
     pub attachments: Vec<String>,
@@ -276,6 +304,8 @@ pub struct ToolCall {
     pub output_preview: Option<String>,
     pub output_hash: Option<String>,
     pub diffs: Vec<FileDiff>,
+    /// The content hashes of the images in the output.
+    pub attachments: Vec<String>,
     pub long_running: bool,
     pub started_at: i64,
     pub ended_at: Option<i64>,
@@ -328,7 +358,7 @@ pub struct AgentRequest {
     pub options: Value,
     pub asked_at: i64,
     pub answered_at: Option<i64>,
-    /// The chosen option, the form's values, or `"cancelled"`.
+    /// The chosen option, the form's values, `"declined"` or `"cancelled"`.
     pub answer: Option<Value>,
     pub change: i64,
     pub extra: Map<String, Value>,
@@ -341,9 +371,25 @@ pub struct Usage {
     pub subagent_id: Option<String>,
     pub context_used: Option<i64>,
     pub context_size: Option<i64>,
-    /// Token counts by model.
+    /// Token counts by model, with those of the whole turn under `total`.
     pub tokens: Option<Value>,
+    /// What the session has cost up to this turn, in the currency that `extra` names.
     pub cost: Option<f64>,
+    pub change: i64,
+    pub extra: Map<String, Value>,
+}
+
+/// A prompt that waits to be sent. When it is sent, the row goes and its ID becomes the turn's.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+pub struct QueuedPrompt {
+    pub id: String,
+    pub chat_id: String,
+    /// The prompt's place in the chat's queue.
+    pub position: i64,
+    pub text: String,
+    /// The content hashes of the images and files to send with the prompt.
+    pub attachments: Vec<String>,
+    pub created_at: i64,
     pub change: i64,
     pub extra: Map<String, Value>,
 }

@@ -8,7 +8,7 @@ use jdesk_core::record::{Chat, Row, Table};
 use rusqlite::{Connection, OpenFlags, OptionalExtension};
 
 use crate::database::meta_time;
-use crate::tables::{TABLES, THREAD_TABLES, name, read_rows};
+use crate::tables::{TABLES, THREAD_TABLES, read_rows};
 use crate::write::change_number;
 use crate::{DataFolder, MetaKey, StoreError};
 
@@ -198,12 +198,12 @@ impl Reader {
 
 /// One query for each table, joined with `UNION ALL`.
 fn union_of(tables: &[Table], query: impl Fn(&str) -> String) -> String {
-    let queries: Vec<String> = tables.iter().map(|table| query(name(*table))).collect();
+    let queries: Vec<String> = tables.iter().map(|table| query(table.name())).collect();
     queries.join(" UNION ALL ")
 }
 
 /// The rows a chat's state is read from: its newest segment, its newest turn with that turn's segment,
-/// and its open approvals and questions.
+/// its open approvals and questions, and its prompts that wait to be sent.
 fn state_of_chat(connection: &Connection, chat_id: &str) -> Result<Vec<Row>, StoreError> {
     let turn = read_rows(
         connection,
@@ -232,6 +232,12 @@ fn state_of_chat(connection: &Connection, chat_id: &str) -> Result<Vec<Row>, Sto
             [chat_id],
         )?);
     }
+    rows.extend(read_rows(
+        connection,
+        Table::QueuedPrompt,
+        "WHERE chat_id = ?1 ORDER BY position",
+        [chat_id],
+    )?);
     Ok(rows)
 }
 
@@ -286,7 +292,9 @@ mod tests {
 
     use super::*;
     use crate::Database;
-    use crate::testing::{approval, chat, folder, message, patch, segment, tool_call, turn};
+    use crate::testing::{
+        approval, chat, folder, message, patch, queued_prompt, segment, tool_call, turn,
+    };
 
     fn id(row: &Row) -> &str {
         match row {
@@ -298,6 +306,7 @@ mod tests {
             Row::Subagent(row) => &row.id,
             Row::Approval(row) | Row::Question(row) => &row.id,
             Row::Usage(row) => &row.id,
+            Row::QueuedPrompt(row) => &row.id,
         }
     }
 
@@ -355,6 +364,7 @@ mod tests {
                 json!({ "answered_at": 9, "answer": "allow" }),
             ),
             approval("one-open", "one", "one-second", 3),
+            queued_prompt("one-waiting", "one", 1),
         ]);
 
         let page = reader.chats(None, 10).unwrap();
@@ -363,10 +373,16 @@ mod tests {
         assert_eq!(listed, ["two", "one"]);
         assert_eq!(
             ids(&page.related),
-            ["one-old", "one-new", "one-second", "one-open"]
+            [
+                "one-old",
+                "one-new",
+                "one-second",
+                "one-open",
+                "one-waiting"
+            ]
         );
         assert_eq!(page.next, None);
-        assert_eq!(page.change, 12);
+        assert_eq!(page.change, 13);
     }
 
     #[test]

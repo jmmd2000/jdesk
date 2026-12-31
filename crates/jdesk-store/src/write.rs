@@ -6,8 +6,9 @@ use jdesk_core::api::Gone;
 use jdesk_core::record::{Patch, Row, Table};
 use rusqlite::types::Value as SQLValue;
 use rusqlite::{Connection, OptionalExtension, params_from_iter};
+use serde_json::{Map, Value};
 
-use crate::tables::{columns, name, read_rows, to_sql};
+use crate::tables::{columns, read_rows, to_sql};
 use crate::{Database, StoreError};
 
 /// The most rows one write may touch, so that a bulk write never holds up a live chat.
@@ -99,7 +100,7 @@ pub(crate) fn change_number(connection: &Connection) -> Result<i64, StoreError> 
 }
 
 fn apply(connection: &Connection, patch: &Patch, change: i64) -> Result<(), StoreError> {
-    let table = name(patch.table);
+    let table = patch.table.name();
     let mut names = vec!["id", "change"];
     let mut values = vec![SQLValue::Text(patch.id.clone()), SQLValue::Integer(change)];
     for (field, value) in &patch.fields {
@@ -112,7 +113,14 @@ fn apply(connection: &Connection, patch: &Patch, change: i64) -> Result<(), Stor
             .find(|(column, _)| column == field)
             .ok_or_else(refused)?;
         names.push(column);
-        values.push(to_sql(*kind, value).ok_or_else(refused)?);
+        if *column == "extra" {
+            let new = value.as_object().ok_or_else(refused)?;
+            let mut extra = stored_extra(connection, patch)?;
+            merge(&mut extra, new);
+            values.push(SQLValue::Text(Value::Object(extra).to_string()));
+        } else {
+            values.push(to_sql(*kind, value).ok_or_else(refused)?);
+        }
     }
 
     let settings: Vec<String> = names
@@ -141,6 +149,31 @@ fn apply(connection: &Connection, patch: &Patch, change: i64) -> Result<(), Stor
         .prepare_cached(&insert)?
         .execute(params_from_iter(&values))?;
     Ok(())
+}
+
+/// The row's `extra` as it is now. Empty when there is no such row yet.
+fn stored_extra(connection: &Connection, patch: &Patch) -> Result<Map<String, Value>, StoreError> {
+    let sql = format!("SELECT extra FROM {} WHERE id = ?1", patch.table.name());
+    let stored: Option<String> = connection
+        .prepare_cached(&sql)?
+        .query_row([&patch.id], |row| row.get(0))
+        .optional()?;
+    match stored {
+        Some(text) => serde_json::from_str(&text).map_err(StoreError::BadRow),
+        None => Ok(Map::new()),
+    }
+}
+
+/// Adds the fields of `new` to `into`. An object inside an object is merged too. Anything else is replaced.
+fn merge(into: &mut Map<String, Value>, new: &Map<String, Value>) {
+    for (name, value) in new {
+        match (into.get_mut(name), value) {
+            (Some(Value::Object(old)), Value::Object(new)) => merge(old, new),
+            _ => {
+                into.insert(name.clone(), value.clone());
+            }
+        }
+    }
 }
 
 #[cfg(test)]
@@ -200,6 +233,26 @@ mod tests {
         assert_eq!(chat.title.as_deref(), Some("Lists"));
         assert_eq!(chat.extra["a"], json!([1]));
         assert!(!chat.trace_whole);
+    }
+
+    #[test]
+    fn extra_fields_that_arrive_in_pieces_add_up() {
+        let parent = tempfile::tempdir().unwrap();
+        let (mut database, _) = open(&folder(&parent));
+        let extra = |fields: Value| patch(Table::Chat, "one", json!({ "extra": fields }));
+
+        database
+            .write(&[chat("one", 1), extra(json!({ "a": { "b": 1, "c": [1] } }))])
+            .unwrap();
+        let written = database
+            .write(&[extra(json!({ "a": { "c": [2], "d": 3 }, "e": null }))])
+            .unwrap();
+
+        let Row::Chat(chat) = &written.rows[0] else {
+            panic!("not a chat: {:?}", written.rows);
+        };
+        let expected = json!({ "a": { "b": 1, "c": [2], "d": 3 }, "e": null });
+        assert_eq!(json!(chat.extra), expected);
     }
 
     #[test]

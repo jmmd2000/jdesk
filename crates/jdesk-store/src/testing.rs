@@ -86,3 +86,13 @@ pub fn approval(id: &str, chat_id: &str, turn_id: &str, position: i64) -> Patch 
     });
     patch(Table::Approval, id, fields)
 }
+
+pub fn queued_prompt(id: &str, chat_id: &str, position: i64) -> Patch {
+    let fields = json!({
+        "chat_id": chat_id,
+        "position": position,
+        "text": "Sort the list.",
+        "created_at": 1,
+    });
+    patch(Table::QueuedPrompt, id, fields)
+}
