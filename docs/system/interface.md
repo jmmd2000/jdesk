@@ -337,6 +337,7 @@ An open chat is marked as seen up to its latest change, when its turn has ended 
 
 - HTML in a reply is shown as text.
 - A picture is shown as its description, so nothing is fetched from another address.
+- `app.html` turns DNS prefetching off, so the browser doesn't look up a link's host before the link is clicked.
 - A link opens only if it is `http` or `https`. Any other link becomes plain text.
 
 ## Panels

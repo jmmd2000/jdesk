@@ -192,6 +192,11 @@ test("a new chat asks before it starts in a folder that would run something", as
   expect(problems).toEqual([]);
 });
 
+test("the browser is told not to look up the hosts of links ahead of a click", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.locator('meta[http-equiv="x-dns-prefetch-control"]')).toHaveAttribute("content", "off");
+});
+
 test("a title with a script in it is shown as text and runs nothing", async ({ page }) => {
   for (const address of [`/chat/${chatIDs.hostile}`, "/desk", "/"]) {
     await page.goto(address);
