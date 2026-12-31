@@ -2,7 +2,7 @@
   import { resolve } from "$app/paths";
   import { showUnseen } from "$lib/chats/approvals";
   import { chatTitle } from "$lib/chats/labels";
-  import { childStatus, subagentStatus } from "$lib/chats/lanes";
+  import { childStatus, subagentStatus, subagentTitle } from "$lib/chats/lanes";
   import AgentMark from "$lib/components/AgentMark.svelte";
   import Button from "$lib/components/Button.svelte";
   import { helper } from "$lib/helper.svelte";
@@ -20,7 +20,7 @@
   const cards = $derived.by(() => {
     if (chatID === undefined || status !== "ready") return [];
     const subagents = helper.rows.chatSubagents(chatID).map(subagent => ({
-      ...{ id: subagent.id, address: laneAddress(chatID, subagent.id), title: subagent.title, agent: null as Agent | null },
+      ...{ id: subagent.id, address: laneAddress(chatID, subagent.id), title: subagentTitle(subagent), agent: null as Agent | null },
       ...{ detail: subagent.kind, status: subagentStatus(subagent), recent: subagent.recent },
     }));
     const children = helper.rows.childChats(chatID).map(child => ({

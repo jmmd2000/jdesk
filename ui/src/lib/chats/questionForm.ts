@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { JsonValue } from "$lib/generated/api";
 
 // A question's form, read from the JSON schema the agent sent. ACP allows a flat object with these kinds of property.
 // A `pattern` is left to the helper, because a regular expression from an agent can run for ever.
@@ -158,12 +159,12 @@ function fieldProblem(field: FormField, value: FieldValue): string | null {
   return null;
 }
 
-function sentValue(field: FormField, value: FieldValue): unknown {
+function sentValue(field: FormField, value: FieldValue): JsonValue {
   if (field.type === "number") return Number(value);
   return typeof value === "string" && field.type === "text" ? value.trim() : value;
 }
 
-export type CheckedAnswer = { isValid: true; content: Record<string, unknown> } | { isValid: false; problems: (string | null)[] };
+export type CheckedAnswer = { isValid: true; content: Record<string, JsonValue> } | { isValid: false; problems: (string | null)[] };
 
 /**
  * Checks what was filled in against the form. `values` and `problems` are in the order of the fields. A field left empty is

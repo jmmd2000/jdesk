@@ -1,7 +1,7 @@
 import type { z } from "zod";
-import { API_VERSION } from "$lib/messages/apiVersion";
+import { API_VERSION } from "$lib/generated/api";
+import { replySchemas, type MethodName, type ParamsOf, type ReplyOf } from "$lib/messages/methods";
 import { changedMessage, goneMessage, streamMessage } from "$lib/messages/notifications";
-import { artefactsListReply, changesSinceReply, chatHistoryReply, chatPartReply, chatsListReply, helloReply, layoutGetReply } from "$lib/messages/replies";
 import { drawnTables, tableRow, type TableRow, type uncheckedRow } from "$lib/messages/rows";
 import { hasCode } from "./problems";
 import { Listeners } from "./listeners";
@@ -139,9 +139,10 @@ export class HelperClient {
   }
 
   /** Sends a request and checks its reply. It fails at once while there is no connection. */
-  async request<Reply>(method: string, params: object, schema: z.ZodType<Reply>): Promise<Reply> {
+  async request<Name extends MethodName>(method: Name, params: ParamsOf<Name>): Promise<ReplyOf<Name>> {
     if (!this.connection) throw new ConnectionLostError(method);
-    return schema.parse(await this.connection.request(method, params));
+    const schema: z.ZodType<unknown> = replySchemas[method];
+    return schema.parse(await this.connection.request(method, params)) as ReplyOf<Name>;
   }
 
   private setStatus(status: ConnectionStatus): void {
@@ -233,9 +234,9 @@ export class HelperClient {
   }
 
   /** Returns null when the helper refuses this version of the interface, or this browser. */
-  private async greet(): Promise<z.infer<typeof helloReply> | null> {
+  private async greet(): Promise<ReplyOf<"hello"> | null> {
     try {
-      return await this.request("hello", { api_version: API_VERSION, page_secret: this.options.readSecret() }, helloReply);
+      return await this.request("hello", { api_version: API_VERSION, page_secret: this.options.readSecret() });
     } catch (error) {
       if (hasCode(error, "not_signed_in")) this.giveUp("signedOut");
       else if (hasCode(error, "wrong_version")) this.giveUp("outdated");
@@ -247,7 +248,7 @@ export class HelperClient {
   /** Runs beside the chat list. The chats are of use without it, so a layout that can't be read counts as none. */
   private async loadLayout(): Promise<void> {
     try {
-      const { layout } = await this.request("layout.get", {}, layoutGetReply);
+      const { layout } = await this.request("layout.get", {});
       this.store.setLayout(layout);
     } catch (error) {
       if (error instanceof ConnectionLostError) return;
@@ -259,7 +260,7 @@ export class HelperClient {
   private async loadChatList(): Promise<void> {
     let after: string | null = null;
     do {
-      const page: z.infer<typeof chatsListReply> = await this.request("chats.list", { after, limit: chatsPerPage }, chatsListReply);
+      const page: ReplyOf<"chats.list"> = await this.request("chats.list", { after, limit: chatsPerPage });
       this.store.apply(this.readRows(page.rows));
       after = page.next;
     } while (after !== null);
@@ -270,7 +271,7 @@ export class HelperClient {
     let hasMore = true;
     while (hasMore) {
       this.isBehind = false;
-      const page = await this.request("changes.since", { change: this.syncedChange, limit: changesPerPage }, changesSinceReply);
+      const page = await this.request("changes.since", { change: this.syncedChange, limit: changesPerPage });
       const rows = this.readRows(page.rows);
       this.noteRebuilt(rows);
       this.store.apply(rows);
@@ -330,7 +331,7 @@ export class HelperClient {
   private async loadPart(part: ChatPart, chatID: string): Promise<void> {
     this.store.setPartStatus(part, chatID, "loading");
     try {
-      const page = await this.request(`chat.${part}`, { chat_id: chatID }, chatPartReply);
+      const page = await this.request(`chat.${part}`, { chat_id: chatID });
       // The chat was dropped meanwhile, so its rows may no longer exist.
       if (!this.store.findPartStatus(part, chatID)) return;
       this.store.apply(this.readRows(page.rows));
@@ -348,7 +349,7 @@ export class HelperClient {
     try {
       let after: string | null = null;
       do {
-        const page: z.infer<typeof artefactsListReply> = await this.request("artefacts.list", { after, limit: artefactsPerPage }, artefactsListReply);
+        const page: ReplyOf<"artefacts.list"> = await this.request("artefacts.list", { after, limit: artefactsPerPage });
         // A chat was dropped meanwhile, so the gallery is read again from the start.
         if (!this.store.galleryStatus) return;
         this.store.apply(this.readRows(page.rows));
@@ -378,7 +379,7 @@ export class HelperClient {
 
   private async loadPage(chatID: string, before: number | null): Promise<void> {
     const historyAtStart = this.store.findHistory(chatID);
-    const page = await this.request("chat.history", { chat_id: chatID, before, limit: rowsPerPage }, chatHistoryReply);
+    const page = await this.request("chat.history", { chat_id: chatID, before, limit: rowsPerPage });
     // The chat was dropped or loaded again while this page was on its way, so the page may hold rows that no longer exist.
     if (this.store.findHistory(chatID) !== historyAtStart) return;
     this.store.apply(this.readRows(page.rows));

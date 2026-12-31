@@ -57,12 +57,14 @@ export class FakeTurns {
   }
 
   /** The chat that a message with this ID went to. */
-  findSubmitted(promptID: string | undefined): string | undefined {
+  findSubmitted(promptID: string | null | undefined): string | undefined {
     return this.submitted.get(promptID ?? "");
   }
 
   /** Puts a message in the queue. One that comes again with the same ID is left out. */
-  submit(chatID: string, { promptID = this.newID("prompt"), text, attachments }: { promptID?: string; text: string; attachments: Attachment[] }): void {
+  submit(chatID: string, prompt: { promptID?: string | null; text: string; attachments: Attachment[] }): void {
+    const { text, attachments } = prompt;
+    const promptID = prompt.promptID ?? this.newID("prompt");
     if (this.submitted.has(promptID)) return;
     this.submitted.set(promptID, chatID);
     const { queue } = this.record.findChat(chatID);
@@ -71,7 +73,9 @@ export class FakeTurns {
   }
 
   removePrompt(chatID: string, promptID: string): void {
-    const queue = this.record.findChat(chatID).queue.filter(prompt => prompt.id !== promptID);
+    const held = this.record.findChat(chatID).queue;
+    const queue = held.filter(prompt => prompt.id !== promptID);
+    if (queue.length === held.length) throw new ApiError("not_queued");
     this.record.updateChat(chatID, { queue, queue_held: this.record.findChat(chatID).queue_held && queue.length > 0 });
   }
 
@@ -103,8 +107,7 @@ export class FakeTurns {
   }
 
   /** A turn has to be named. None of the made-up agents leaves work in the background, which null stands for. */
-  cancel(chatID: string, turnID: string | null | undefined): void {
-    if (turnID === undefined) throw new ApiError("bad_params");
+  cancel(chatID: string, turnID: string | null): void {
     const chat = this.record.findChat(chatID);
     if (this.record.findRunningTurn(chatID)?.id !== turnID || chat.state === "idle" || chat.state === "stopping") throw new ApiError("not_running");
     clearInterval(this.typing.get(chatID));
@@ -187,7 +190,8 @@ export class FakeTurns {
     this.record.save({
       table: "tool_call",
       row: {
-        ...{ id, turn_id: turnID, chat_id: chatID, position: this.record.nextPosition(chatID), subagent_id: null, subagent_title: null, kind: "execute", title, status: "in_progress" },
+        ...{ id, turn_id: turnID, chat_id: chatID, position: this.record.nextPosition(chatID), agent_tool_id: `agent-${id}` },
+        ...{ subagent_id: null, subagent_title: null, kind: "execute", title, status: "in_progress" },
         ...{ locations: [], diffs: [], long_running: false, started_at: Date.now(), ended_at: null },
       },
     });
@@ -208,7 +212,7 @@ export class FakeTurns {
     this.record.updateChat(chatID, { state: "approval" });
   }
 
-  private askQuestion(chatID: string, turnID: string, form: object = calendarForm): void {
+  private askQuestion(chatID: string, turnID: string, form: QuestionRow["options"] = calendarForm): void {
     this.record.save({
       table: "question",
       row: {

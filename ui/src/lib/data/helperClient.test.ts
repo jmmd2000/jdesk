@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi, type Mock } from "vitest";
-import { API_VERSION } from "$lib/messages/apiVersion";
+import { API_VERSION } from "$lib/generated/api";
 import { chatRow } from "$lib/messages/testRows";
 import { HelperClient } from "./helperClient";
 import { RowStore } from "./rowStore";
@@ -62,7 +62,7 @@ function latestSocket(): TestSocket {
 async function connect(change = 10, runID = "run-1"): Promise<TestSocket> {
   const socket = latestSocket();
   socket.open();
-  await socket.answer("hello", { version: "0.1.0", run_id: runID, change });
+  await socket.answer("hello", { run_id: runID, change, methods: ["chat.archive"] });
   return socket;
 }
 

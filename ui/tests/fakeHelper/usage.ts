@@ -1,4 +1,4 @@
-import type { ChatUsage, QuotaMeter, Usage } from "../../src/lib/messages/replies.ts";
+import type { ChatUsage, QuotaMeter, UsageGetReply } from "../../src/lib/generated/api.ts";
 import { chatIDs } from "./chats.ts";
 
 // Made-up plan figures, in the shape each agent gives them: two windows, a pool of credits beside a window, and one window read from text.
@@ -33,6 +33,6 @@ const chatUsages: Record<string, ChatUsage> = {
 
 const noUsage: ChatUsage = { context_used: null, context_size: null, tokens: [] };
 
-export function readUsage(chatID: string | null, now: number): Usage {
+export function readUsage(chatID: string | null, now: number): UsageGetReply {
   return { quota: quota(now), chat: chatID === null ? null : (chatUsages[chatID] ?? noUsage) };
 }

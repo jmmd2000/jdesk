@@ -1,26 +1,19 @@
-import { createHash, randomUUID } from "node:crypto";
+import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import path from "node:path";
 import { WebSocketServer, type WebSocket } from "ws";
-import type { Agent, Attachment, QuestionAnswer, SavedLayout } from "../../src/lib/messages/rows.ts";
-import { agentChoices, commands, firstChoices, homeFolder, inspectFolder, sessionOptions } from "./agents.ts";
-import { API_VERSION } from "../../src/lib/messages/apiVersion.ts";
-import { ApiError } from "./apiError.ts";
+import { API_VERSION, type ErrorCode } from "../../src/lib/generated/api.ts";
+import { ApiError, errorBody } from "./apiError.ts";
 import { fillArtefacts } from "./artefacts.ts";
 import { ArtefactServer } from "./artefactServer.ts";
 import { chatIDs, fillRecord, liveReply } from "./chats.ts";
-import { hasContent, readBytes, serveContent, storeContent } from "./content.ts";
-import { listFiles } from "./files.ts";
-import { handOver, holdText, previewHandover } from "./handover.ts";
+import { serveContent, storeContent } from "./content.ts";
+import { fakeMethods } from "./methods.ts";
 import { fillNotes } from "./notes.ts";
-import { FakeOutside } from "./outside.ts";
 import { FakeRecord } from "./record.ts";
-import { findText } from "./search.ts";
-import { agentSetups } from "./setup.ts";
 import { FakeSignIns } from "./signIns.ts";
 import { FakeTurns } from "./turns.ts";
-import { readUsage } from "./usage.ts";
 
 // A stand-in for the helper: the API over a WebSocket, and the built interface with a strict content policy.
 // It is for tests and for looking at the interface. Its start address never runs out, and it is not part of the build.
@@ -46,24 +39,8 @@ const contentTypes: Record<string, string> = {
 interface Request {
   id: number;
   method: string;
-  params: { turn_id?: string | null; api_version?: number; page_secret?: string | null; change?: number; before?: number | null; limit?: number } & Partial<TextParams> & {
-      agent?: Agent;
-      answer?: QuestionAnswer;
-      attachments?: Attachment[];
-    } & {
-      model?: string | null;
-      effort?: string | null;
-      mode?: string | null;
-      option?: "model" | "effort" | "mode";
-      layout?: SavedLayout;
-      position?: number;
-      allowed?: boolean;
-      archived?: boolean;
-      note_id?: string | null;
-    };
+  params: { api_version?: number; page_secret?: string | null; text?: string; prompt_id?: string };
 }
-
-type TextParams = Record<"id" | "artefact_id" | "preview_id" | "chat_id" | "prompt_id" | "option_id" | "folder" | "listed" | "text" | "value", string>;
 
 /** SvelteKit puts an element with this style attribute in every page. It reads out the new page's title to a screen reader. */
 const announcerStyleHash = "sha256-S8qMpvofolR8Mpjy4kQvEm7m1q8clzU4dfDH0AmvZjo=";
@@ -81,6 +58,14 @@ function contentPolicy(page: string, artefactOrigin: string): string {
   ].join("; ");
 }
 
+/** Whether a request came from another web server. `Host` has to be the helper's own, and so does the `Origin` of a write and of the WebSocket. */
+function isForeign({ method, headers }: IncomingMessage, port: number): boolean {
+  const host = `127.0.0.1:${port}`;
+  const needsOrigin = method === "POST" || headers.upgrade !== undefined;
+  const isOwnOrigin = headers.origin === `http://${host}` || (headers.origin === undefined && !needsOrigin);
+  return headers.host !== host || !isOwnOrigin;
+}
+
 /** What a browser that is not signed in can't have. */
 function isRefused({ method, headers }: IncomingMessage, pathname: string, signIns: FakeSignIns): boolean {
   if (pathname === "/content" && method === "POST") return !signIns.hasSecret(headers.cookie, headers["x-page-secret"]);
@@ -89,7 +74,7 @@ function isRefused({ method, headers }: IncomingMessage, pathname: string, signI
 
 function signIn(address: string, response: ServerResponse, signIns: FakeSignIns): void {
   const headers = signIns.start(address);
-  if (headers) response.writeHead(302, headers).end();
+  if (headers) response.writeHead(303, headers).end();
   else response.writeHead(403).end();
 }
 
@@ -118,125 +103,7 @@ async function serveFile(pathname: string, response: ServerResponse, artefactOri
   }
 }
 
-/** The folders someone said yes to, with the list they saw. */
-const trusted = new Map<string, string>();
-
-function fullPath(folder: string): string {
-  return folder.replace(/^~(?=\/|$)/, homeFolder).replace(/(?<=.)\/$/, "");
-}
-
-function checkTrust(folder: string, agent: Agent): void {
-  const { runs, listed } = inspectFolder(folder, agent);
-  if (runs.length > 0 && trusted.get(`${agent} ${folder}`) !== listed) throw new ApiError("folder_not_trusted");
-}
-
-/** Every made-up folder is in the home folder. */
-function checkFolder(folder: string): string {
-  const path = fullPath(folder);
-  if (!path.startsWith(homeFolder)) throw new ApiError("folder_missing");
-  return path;
-}
-
-function checkAttachments(attachments: Attachment[]): Attachment[] {
-  if (!attachments.every(attachment => hasContent(attachment.hash))) throw new ApiError("content_missing");
-  return attachments;
-}
-
-function startChat(record: FakeRecord, turns: FakeTurns, { folder = "", agent = "claude", text = "", attachments = [], prompt_id, ...params }: Request["params"]): object {
-  const startedID = turns.findSubmitted(prompt_id);
-  if (startedID !== undefined) return { chat_id: startedID };
-  const first = firstChoices(agent);
-  const path = checkFolder(folder);
-  checkTrust(path, agent);
-  checkAttachments(attachments);
-  const id = turns.newID("chat");
-  const project = record.list("project").find(row => row.path === path);
-  record.save({
-    table: "segment",
-    row: { id: `${id}-segment`, chat_id: id, position: 0, agent, source: "live", read_short: false, hidden: false, options: sessionOptions(agent), commands: commands[agent], started_at: Date.now() },
-  });
-  record.save({
-    table: "chat",
-    row: {
-      ...{ id, project_id: project?.id ?? null, folder: path, title: text.slice(0, 60), title_by_user: null, origin: "jdesk", archived_at: null, last_error: null },
-      ...{ last_activity_at: Date.now(), seen_change: 0, state: "idle", agent, source: "live", queue: [], queue_held: false, activity: null, turn_started_at: null, child: null, generation: 0 },
-      ...{ model: params.model ?? first.model, effort: params.effort ?? first.effort, mode: params.mode ?? first.mode },
-    },
-  });
-  const note = record.list("note").find(row => row.id === params.note_id);
-  if (note) holdText(id, note.raw);
-  turns.submit(id, { promptID: prompt_id, text, attachments });
-  return { chat_id: id };
-}
-
-const runID = randomUUID();
-
-type Read = (record: FakeRecord, params: Request["params"]) => object;
-
-/** The requests that only read. */
-const reads: Record<string, Read> = {
-  hello: record => ({ api_version: API_VERSION, version: "0.0.0", run_id: runID, change: record.change }),
-  "chats.list": record => ({ change: record.change, rows: record.listChats(), next: null }),
-  "chat.history": (record, { chat_id = "", before = null, limit = 100 }) => ({ change: record.change, ...record.historyPage(record.findChat(chat_id).id, before, limit) }),
-  "chat.changes": (record, { chat_id = "" }) => ({ change: record.change, rows: record.chatChanges(record.findChat(chat_id).id) }),
-  "chat.artefacts": (record, { chat_id = "" }) => ({ change: record.change, rows: record.listArtefacts(record.findChat(chat_id).id) }),
-  "chat.subagents": (record, { chat_id = "" }) => ({ change: record.change, rows: record.chatSubagents(record.findChat(chat_id).id) }),
-  "chat.previewHandover": (record, { chat_id = "" }) => previewHandover(record, chat_id),
-  "artefacts.list": record => ({ change: record.change, rows: record.listArtefacts(), next: null }),
-  "changes.since": (record, { change = 0, limit = 100 }) => record.changedSince(change, limit),
-  "search.find": (record, { text = "", limit = 30 }) => findText(record, text, limit),
-  "usage.get": (_, { chat_id }) => readUsage(chat_id ?? null, Date.now()),
-  "layout.get": record => ({ layout: record.list("layout")[0] ?? null }),
-  "setup.get": () => ({ agents: agentSetups }),
-  "agents.list": () => ({ agents: agentChoices }),
-  "folder.inspect": (_, { folder = "", agent = "claude" }) => inspectFolder(checkFolder(folder), agent),
-  "folder.files": (_, { folder = "" }) => ({ files: listFiles(checkFolder(folder)), more: false }),
-};
-
-type Action = (turns: FakeTurns, params: Request["params"], record: FakeRecord) => void;
-
-/** The requests that only do something. */
-const actions: Record<string, Action> = {
-  "chat.prompt": (turns, { chat_id = "", prompt_id, text = "", attachments = [] }) => turns.submit(chat_id, { promptID: prompt_id, text, attachments: checkAttachments(attachments) }),
-  "chat.removePrompt": (turns, { chat_id = "", prompt_id = "" }) => turns.removePrompt(chat_id, prompt_id),
-  "chat.releaseQueue": (turns, { chat_id = "" }) => turns.releaseQueue(chat_id),
-  "chat.archive": (_, { chat_id = "", archived }, record) => {
-    checkIdle(record, chat_id);
-    record.updateChat(chat_id, { archived_at: archived ? Date.now() : null });
-  },
-  "chat.cancel": (turns, { chat_id = "", turn_id }) => turns.cancel(chat_id, turn_id),
-  "chat.setOption": (_, { chat_id = "", option = "mode", value }, record) => record.updateChat(chat_id, { [option]: value }),
-  "chat.handover": (_, { chat_id = "", agent = "claude", model, preview_id = "" }, record) => handOver(record, chat_id, { agent, model, previewID: preview_id }),
-  "note.write": (turns, { chat_id = "" }) => turns.writeNote(chat_id),
-  "layout.set": (_, { layout }, record) => {
-    if (layout) record.save({ table: "layout", row: { id: "layout", layout } });
-  },
-  "artefact.setScripts": (_, { artefact_id = "", allowed = false }, record) => record.save({ table: "artefact", row: { ...record.findArtefact(artefact_id), scripts_allowed: allowed } }),
-  "chat.seen": (_, { chat_id = "", change }, record) => record.updateChat(chat_id, { seen_change: change }),
-  "approval.answer": (turns, { id = "", option_id = "" }) => turns.answerApproval(id, option_id),
-  "question.answer": (turns, { id = "", answer = { action: "decline" } }) => turns.answerQuestion(id, answer),
-  "folder.trust": (_, { agent, folder, listed = "" }) => trusted.set(`${agent} ${folder}`, listed),
-};
-
-function act(record: FakeRecord, turns: FakeTurns, { method, params }: Request): object {
-  if (method === "chat.start") return startChat(record, turns, params);
-  const action = actions[method];
-  if (!action) throw new Error(`Unknown method ${method}`);
-  action(turns, params, record);
-  return {};
-}
-
-function checkIdle(record: FakeRecord, chatID: string): void {
-  if (record.findChat(chatID).state !== "idle") throw new ApiError("turn_running");
-}
-
-function openArtefact(record: FakeRecord, artefactServer: ArtefactServer, { artefact_id = "", position = 1 }: Request["params"]): object {
-  const bytes = readBytes(record.findArtefactVersion(artefact_id, position).content_hash);
-  if (!bytes) throw new ApiError("content_missing");
-  return { address: artefactServer.offer(bytes, record.findArtefact(artefact_id).scripts_allowed) };
-}
-
-function findRefusal(method: string, params: Request["params"], hasSecret: boolean): string | null {
+function findRefusal(method: string, params: Request["params"], hasSecret: boolean): ErrorCode | null {
   if (method !== "hello") return "hello_first";
   if (params.api_version !== API_VERSION) return "wrong_version";
   return hasSecret ? null : "not_signed_in";
@@ -255,8 +122,11 @@ export function startFakeHelper(port: number): Server {
   const signIns = new FakeSignIns(port);
   /** The connections that said hello. The others are sent nothing. */
   const greeted = new Set<WebSocket>();
-  const server = createServer((request, response) => void serve(request, response, artefactServer.origin, signIns));
-  const sockets = new WebSocketServer({ server, path: "/api", verifyClient: ({ req }: { req: IncomingMessage }) => signIns.hasCookie(req.headers.cookie) });
+  const server = createServer((request, response) => {
+    if (isForeign(request, port)) response.writeHead(403).end();
+    else void serve(request, response, artefactServer.origin, signIns);
+  });
+  const sockets = new WebSocketServer({ server, path: "/api", verifyClient: ({ req }: { req: IncomingMessage }) => !isForeign(req, port) && signIns.hasCookie(req.headers.cookie) });
   const send = (socket: WebSocket, message: object) => socket.send(JSON.stringify({ jsonrpc: "2.0", ...message }));
   let isLosing = false;
   const broadcast = (method: string, params?: object) => {
@@ -272,35 +142,20 @@ export function startFakeHelper(port: number): Server {
   };
   record.onSave = row => broadcast("changed", { change: row.row.change, rows: [row] });
   const turns = new FakeTurns(record, message => broadcast("stream", message));
-
-  const outside = new FakeOutside(record, checkTrust);
-  const special: Record<string, (params: Request["params"]) => object | Promise<object>> = {
-    "artefact.open": params => openArtefact(record, artefactServer, params),
-    "chat.delete": ({ chat_id = "" }) => {
-      checkIdle(record, chat_id);
-      const childIDs = record.list("chat").filter(chat => chat.child?.parent_chat_id === chat_id);
-      for (const id of [chat_id, ...childIDs.map(child => child.id)]) {
-        const deleted = record.deleteChat(id);
-        broadcast("gone", { chat_id: id, generation: deleted.row.generation, change: deleted.row.change });
-        broadcast("changed", { change: deleted.row.change, rows: [deleted] });
-        record.hideSession(id);
-      }
-      return {};
-    },
-    "outside.refresh": () => outside.refresh(),
-    "outside.read": ({ id = "" }) => outside.read(id),
-    "outside.follow": ({ chat_id }) => outside.follow(chat_id ?? null),
-    "outside.fork": ({ chat_id = "" }) => outside.fork(chat_id),
-  };
+  const methods = fakeMethods(record, turns, artefactServer, chatID => {
+    const deleted = record.deleteChat(chatID);
+    broadcast("gone", { chat_id: chatID, generation: deleted.row.generation, change: deleted.row.change });
+    broadcast("changed", { change: deleted.row.change, rows: [deleted] });
+  });
 
   async function answer({ id, method, params }: Request): Promise<object> {
     if (method === "chat.prompt" && params.text?.startsWith("Miss")) loseMessages();
     try {
-      const result = await (special[method]?.(params) ?? reads[method]?.(record, params) ?? act(record, turns, { id, method, params }));
-      return { id, result };
+      const run = methods.get(method);
+      if (!run) throw new ApiError("unknown_method");
+      return { id, result: await run(params) };
     } catch (error) {
-      const code = error instanceof ApiError ? { data: { code: error.code } } : {};
-      return { id, error: { code: -32000, message: String(error), ...code } };
+      return { id, error: errorBody(error) };
     }
   }
 
@@ -308,7 +163,7 @@ export function startFakeHelper(port: number): Server {
   function greet(socket: WebSocket, { id, method, params }: Request, cookies: string | undefined): void {
     const refusal = findRefusal(method, params, signIns.hasSecret(cookies, params.page_secret));
     if (refusal) {
-      send(socket, { id, error: { code: -32000, message: refusal, data: { code: refusal } } });
+      send(socket, { id, error: errorBody(new ApiError(refusal)) });
       socket.close();
       return;
     }
@@ -334,6 +189,6 @@ export function startFakeHelper(port: number): Server {
   });
   // The turn stays running when the text is all there.
   sockets.once("connection", () => turns.type(chatIDs.liveTurn, liveReply, () => undefined));
-  setInterval(() => broadcast("heartbeat", {}), heartbeatInterval);
+  setInterval(() => broadcast("heartbeat"), heartbeatInterval);
   return server.listen(port, "127.0.0.1");
 }

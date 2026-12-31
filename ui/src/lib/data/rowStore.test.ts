@@ -57,7 +57,19 @@ describe("rows", () => {
     const store = storeWithChat(50);
     const diff = { path: "/srv/garden/plan.md", added: 1, removed: 0, diff_hash: "a".repeat(64) };
     const toolCall = {
-      ...{ id: "call-1", change: 1, turn_id: "turn-1", chat_id: "chat-1", position: 10, subagent_id: null, subagent_title: null, kind: "edit", title: "Edit", status: "completed" },
+      ...{
+        id: "call-1",
+        change: 1,
+        turn_id: "turn-1",
+        chat_id: "chat-1",
+        position: 10,
+        agent_tool_id: "call",
+        subagent_id: null,
+        subagent_title: null,
+        kind: "edit",
+        title: "Edit",
+        status: "completed",
+      },
       ...{ locations: [], diffs: [diff], long_running: false, started_at: 0, ended_at: 1 },
     };
     store.apply([

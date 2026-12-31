@@ -123,8 +123,8 @@ function turnItems(loaded: LoadedTurn, rows: ChatRows, { isStopping, keptIDs }: 
   // A call that was denied didn't run. Its approval says so.
   const deniedIDs = new Set(approvals.filter(approval => approvalOutcome(approval).isDenied).map(approval => approval.tool_call_id));
   // A call that started a subagent is drawn by its lane.
-  const startingIDs = new Set(lanes.flatMap(lane => (lane.type === "subagent" ? (lane.subagent.tool_call_id ?? []) : [])));
-  const ownCalls = toolCalls.filter(toolCall => toolCall.subagent_id === null && !deniedIDs.has(toolCall.id) && !startingIDs.has(toolCall.id));
+  const startingIDs = new Set(lanes.flatMap(lane => (lane.type === "subagent" ? (lane.subagent.agent_tool_id ?? []) : [])));
+  const ownCalls = toolCalls.filter(toolCall => toolCall.subagent_id === null && !deniedIDs.has(toolCall.id) && !startingIDs.has(toolCall.agent_tool_id));
 
   const isLive = turn?.status === "running";
   const unfinished = isLive ? ownCalls.filter(isRunning) : [];

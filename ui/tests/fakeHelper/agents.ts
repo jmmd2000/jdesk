@@ -1,5 +1,5 @@
-import type { AgentChoice, FolderInspection } from "../../src/lib/messages/replies.ts";
-import type { Agent, ApprovalOption, Option, SessionOptions, SlashCommand } from "../../src/lib/messages/rows.ts";
+import type { Agent, AgentChoice, FolderInspectReply, OptionChoice, SessionOptions, SlashCommand } from "../../src/lib/generated/api.ts";
+import type { ApprovalOption } from "../../src/lib/messages/rows.ts";
 
 // What each made-up agent offers, and what the made-up folders make it run.
 
@@ -9,7 +9,7 @@ export const homeFolder = "/home/keeper";
 interface ConfigOption {
   id: string;
   currentValue: string;
-  options: Option[];
+  options: OptionChoice[];
 }
 
 /** Each agent calls its effort option something else. */
@@ -151,8 +151,8 @@ export const commands: Record<Agent, SlashCommand[]> = {
     { name: "skills", description: "List the skills", input: null },
   ],
   antigravity: [
-    { name: "goal", description: "Run until a goal is reached" },
-    { name: "compact", description: "Shorten the chat so far" },
+    { name: "goal", description: "Run until a goal is reached", input: null },
+    { name: "compact", description: "Shorten the chat so far", input: null },
   ],
 };
 
@@ -167,7 +167,7 @@ export const agentChoices: AgentChoice[] = (["claude", "codex", "antigravity"] a
 /** The one folder that makes an agent run something. */
 export const riskyFolder = `${homeFolder}/orchard`;
 
-export function inspectFolder(folder: string, agent: Agent): FolderInspection {
+export function inspectFolder(folder: string, agent: Agent): FolderInspectReply {
   if (folder !== riskyFolder || agent !== "claude") return { folder, runs: [], listed: "nothing" };
   return {
     folder,

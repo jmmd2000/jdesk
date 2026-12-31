@@ -9,7 +9,7 @@ function message(id: string, position: number, columns: Partial<MessageRow> = {}
 
 function toolCall(id: string, position: number, columns: Partial<ToolCallRow> = {}): ToolCallRow {
   return {
-    ...{ id, change: 1, turn_id: "turn", chat_id: "chat", position, subagent_id: null, subagent_title: null, kind: "read", title: id, status: "completed" },
+    ...{ id, change: 1, turn_id: "turn", chat_id: "chat", position, agent_tool_id: `agent-${id}`, subagent_id: null, subagent_title: null, kind: "read", title: id, status: "completed" },
     ...{ locations: [], diffs: [], long_running: false, started_at: 0, ended_at: 1 },
     ...columns,
   };
@@ -17,8 +17,8 @@ function toolCall(id: string, position: number, columns: Partial<ToolCallRow> = 
 
 function subagent(id: string, columns: Partial<SubagentRow> = {}): SubagentRow {
   return {
-    ...{ id, change: 1, chat_id: "chat", turn_id: "turn", position: 1, tool_call_id: null, title: id, kind: null },
-    ...{ state: "idle", stop_reason: null, recent: [], started_at: 0, ended_at: 1 },
+    ...{ id, change: 1, chat_id: "chat", turn_id: "turn", agent_tool_id: null, title: id, kind: null },
+    ...{ state: "idle", stop_reason: null, recent: [], position: null, started_at: 0, ended_at: 1 },
     ...columns,
   };
 }

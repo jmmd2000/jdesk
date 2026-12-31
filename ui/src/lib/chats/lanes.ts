@@ -66,6 +66,11 @@ export function findAnswer({ messages }: Pick<ChatRows, "messages">): MessageRow
   return messages.findLast(message => message.turn_id === messages[0].turn_id && message.role === "agent" && message.subagent_id === null);
 }
 
+/** An agent may give its subagent no title. */
+export function subagentTitle({ title, kind }: SubagentRow): string {
+  return title ?? kind ?? "Subagent";
+}
+
 export function subagentStatus({ state, stop_reason, started_at, ended_at }: SubagentRow): LaneStatus {
   if (state === "running") return { label: "Working", startedAt: started_at, endedAt: null };
   const isDone = stop_reason === null || stop_reason === "end_turn";

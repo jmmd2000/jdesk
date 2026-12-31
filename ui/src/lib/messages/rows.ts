@@ -41,6 +41,9 @@ const segmentSource = z.enum(["live", "read", "load"]);
  * - `turn_started_at`: when the running turn started.
  * - `child`: where a chat that another chat started comes from, and null for any other chat.
  *
+ * A helper that knows only chats of its own leaves out `source` and `child`.
+ *
+ * `activity_change` puts the chats in order. A time can't, because a clock can jump back.
  * `generation` is in the table. It goes up when the chat is rebuilt or deleted, and the rows held of the chat are then out of date.
  */
 const chatRow = rowColumns.extend({
@@ -52,18 +55,19 @@ const chatRow = rowColumns.extend({
   archived_at: z.number().nullable(),
   last_error: z.string().nullable(),
   last_activity_at: z.number(),
+  activity_change: z.number().int(),
   seen_change: z.number().int(),
   model: z.string().nullable(),
   effort: z.string().nullable(),
   mode: z.string().nullable(),
   state: z.enum(["approval", "question", "working", "stopping", "idle"]),
   agent: agent.nullable(),
-  source: segmentSource,
+  source: segmentSource.default("live"),
   queue: z.array(queuedPrompt),
   queue_held: z.boolean(),
   activity: z.string().nullable(),
   turn_started_at: z.number().nullable(),
-  child: childOrigin.nullable(),
+  child: childOrigin.nullable().default(null),
   generation: z.number().int(),
 });
 export type ChatRow = z.infer<typeof chatRow>;
@@ -79,7 +83,6 @@ export type Option = z.infer<typeof option>;
 
 /** What an agent's session offers. The agents name these options differently, and the helper gives each one the same name here. */
 export const sessionOptions = z.object({ models: z.array(option), efforts: z.array(option), modes: z.array(option) });
-export type SessionOptions = z.infer<typeof sessionOptions>;
 
 /** A slash command as ACP gives it. `input` has a hint for what can follow the name. */
 export const slashCommand = z.object({ name: z.string(), description: z.string(), input: z.object({ hint: z.string() }).nullish() });
@@ -151,6 +154,7 @@ const toolCallRow = rowColumns.extend({
   turn_id: z.string(),
   chat_id: z.string(),
   position: z.number().int(),
+  agent_tool_id: z.string(),
   subagent_id: z.string().nullable(),
   subagent_title: z.string().nullable(),
   kind: z.string(),
@@ -166,21 +170,23 @@ export type ToolCallRow = z.infer<typeof toolCallRow>;
 
 /**
  * A subagent that an agent started in its own session, however the agent reports it. The messages and calls with its ID are its own.
- * - `position`: where it started in the chat.
- * - `tool_call_id`: the call that started it, when the agent has one.
+ * - `agent_tool_id`: the agent's own ID of the call that started it, when there is one.
  * - `state` and `stop_reason`: as sent. An idle one with no reason, or with `end_turn`, is done.
  * - `recent`: up to three lines on what it did last, oldest first.
+ * - `position`: where it started in the chat.
+ *
+ * A helper that doesn't list the subagents of a whole chat leaves out `recent` and `position`.
  */
 const subagentRow = rowColumns.extend({
   chat_id: z.string(),
   turn_id: z.string(),
-  position: z.number().int(),
-  tool_call_id: z.string().nullable(),
-  title: z.string(),
+  agent_tool_id: z.string().nullable(),
+  title: z.string().nullable(),
   kind: z.string().nullable(),
-  state: z.enum(["running", "idle"]),
+  state: z.string(),
   stop_reason: z.string().nullable(),
-  recent: z.array(z.string()),
+  recent: z.array(z.string()).default([]),
+  position: z.number().int().nullable().default(null),
   started_at: z.number(),
   ended_at: z.number().nullable(),
 });
@@ -217,13 +223,13 @@ const approvalRow = requestColumns.extend({
 export type ApprovalRow = z.infer<typeof approvalRow>;
 
 /** An answer to a question, in the shape ACP gives it. */
-const questionAnswer = z.discriminatedUnion("action", [z.object({ action: z.literal("accept"), content: z.record(z.string(), z.unknown()) }), z.object({ action: z.literal("decline") })]);
+const questionAnswer = z.discriminatedUnion("action", [z.object({ action: z.literal("accept"), content: z.record(z.string(), z.json()) }), z.object({ action: z.literal("decline") })]);
 export type QuestionAnswer = z.infer<typeof questionAnswer>;
 
 /** `options` is the form's JSON schema. `readForm` checks it. */
 const questionRow = requestColumns.extend({
   message: z.string(),
-  options: z.unknown(),
+  options: z.json(),
   answer: z.union([questionAnswer, z.literal("cancelled")]).nullable(),
 });
 export type QuestionRow = z.infer<typeof questionRow>;

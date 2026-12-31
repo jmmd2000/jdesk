@@ -1,5 +1,5 @@
 import { expect, test as base, type Locator, type Page } from "@playwright/test";
-import { API_VERSION } from "../src/lib/messages/apiVersion";
+import { API_VERSION } from "../src/lib/generated/api";
 import { startPath } from "./fakeHelper/signIns";
 
 /** A test in a browser that is signed in. */

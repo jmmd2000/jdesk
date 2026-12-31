@@ -4,10 +4,10 @@ import { listEntries } from "./listEntries";
 
 test("marks a chat from outside until jdesk continues it, and a session until it is opened", () => {
   const chats = [
-    chatRow({ id: "own", last_activity_at: 5 }),
-    chatRow({ id: "read", origin: "outside", source: "read", last_activity_at: 4 }),
-    chatRow({ id: "loaded", origin: "outside", source: "load", last_activity_at: 2 }),
-    chatRow({ id: "continued", origin: "outside", source: "live", last_activity_at: 1 }),
+    chatRow({ id: "own", last_activity_at: 5, activity_change: 4 }),
+    chatRow({ id: "read", origin: "outside", source: "read", last_activity_at: 4, activity_change: 3 }),
+    chatRow({ id: "loaded", origin: "outside", source: "load", last_activity_at: 2, activity_change: 2 }),
+    chatRow({ id: "continued", origin: "outside", source: "live", last_activity_at: 1, activity_change: 1 }),
   ];
   const marks = listEntries(chats, [outsideSession({ id: "listed", updated_at: 3 })]).map(entry => [entry.id, entry.mark]);
   expect(marks).toEqual([
@@ -17,6 +17,11 @@ test("marks a chat from outside until jdesk continues it, and a session until it
     ["loaded", "outside"],
     ["continued", null],
   ]);
+});
+
+test("the order of the chats doesn't follow a clock that jumped back", () => {
+  const chats = [chatRow({ id: "before", last_activity_at: 9, activity_change: 1 }), chatRow({ id: "after", last_activity_at: 5, activity_change: 2 })];
+  expect(listEntries(chats, [outsideSession({ id: "listed", updated_at: 7 })]).map(entry => entry.id)).toEqual(["listed", "after", "before"]);
 });
 
 test("leaves out an archived chat and a child", () => {

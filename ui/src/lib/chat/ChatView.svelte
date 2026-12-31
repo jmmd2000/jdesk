@@ -121,7 +121,8 @@
   $effect(() => {
     if (!wantedRow || wantedRow.id === shownID || history?.status !== "ready") return;
     shownID = wantedRow.id;
-    void showPosition(wantedRow.position);
+    // With no position, only the pages that are loaded are searched.
+    void showPosition(wantedRow.position ?? Infinity);
   });
 
   /** Loads older pages until the wanted row is among them, then scrolls to it. */

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { showUnseen } from "$lib/chats/approvals";
   import { chatTitle } from "$lib/chats/labels";
-  import { laneStatus, type Lane } from "$lib/chats/lanes";
+  import { laneStatus, subagentTitle, type Lane } from "$lib/chats/lanes";
   import AgentMark from "$lib/components/AgentMark.svelte";
   import Icon from "$lib/components/Icon.svelte";
   import { childModel } from "./childModel";
@@ -13,7 +13,7 @@
   let { lane, isWanted, wantedCallID }: { lane: Lane; isWanted: boolean; wantedCallID?: string } = $props();
 
   let isOpen = $derived(isWanted);
-  const title = $derived(showUnseen(lane.type === "child" ? chatTitle(lane.chat) : lane.subagent.title));
+  const title = $derived(showUnseen(lane.type === "child" ? chatTitle(lane.chat) : subagentTitle(lane.subagent)));
   const detail = $derived(lane.type === "child" ? childModel(lane.chat) : lane.subagent.kind);
 </script>
 

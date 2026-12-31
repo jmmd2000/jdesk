@@ -35,14 +35,14 @@ export class FakeOutside {
     for (const chat of unopenedChats) this.listUnopened(chat, now);
   }
 
-  async refresh(): Promise<object> {
+  async refresh(): Promise<{ failed: Agent[] }> {
     await wait(readDelay);
     if (!this.hasRefreshed) this.listUnopened(laterChat, Date.now());
     this.hasRefreshed = true;
     return { failed: [] };
   }
 
-  async read(sessionID: string): Promise<object> {
+  async read(sessionID: string): Promise<{ chat_id: string }> {
     const session = this.record.list("outside_session").find(row => row.id === sessionID);
     if (!session) throw new ApiError("session_gone");
     this.checkTrust(session.folder, session.agent);
@@ -65,10 +65,9 @@ export class FakeOutside {
   }
 
   /** Another program writes to "Storm log" for as long as it is on screen. */
-  follow(chatID: string | null): object {
+  follow(chatID: string | null): void {
     clearInterval(this.followTimer);
     if (chatID === outsideChatIDs.stormLog) this.followTimer = setInterval(() => this.writeStormLine(chatID), followInterval);
-    return {};
   }
 
   private writeStormLine(chatID: string): void {
@@ -86,7 +85,7 @@ export class FakeOutside {
   }
 
   /** Continues a chat in a new session of the same agent. */
-  async fork(chatID: string): Promise<object> {
+  async fork(chatID: string): Promise<void> {
     const { folder } = this.record.findChat(chatID);
     const previous = this.record.findSegment(chatID);
     this.checkTrust(folder, previous.agent);
@@ -94,7 +93,6 @@ export class FakeOutside {
     const position = previous.position + 1;
     this.record.save({ table: "segment", row: { ...previous, id: `${chatID}-segment-${position}`, position, source: "live", read_short: false, started_at: Date.now() } });
     this.record.updateChat(chatID, { source: "live", last_activity_at: Date.now() });
-    return {};
   }
 
   private listUnopened(chat: FakeChat, now: number): void {

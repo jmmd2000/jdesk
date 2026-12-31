@@ -1,5 +1,6 @@
 import type { ChatRow, ProjectRow } from "$lib/messages/rows";
 import { shortenPath } from "./labels";
+import { listedChats } from "./listEntries";
 
 const recentLimit = 6;
 
@@ -8,13 +9,9 @@ export interface FolderGroup {
   paths: string[];
 }
 
-function newestFirst(chats: ChatRow[]): ChatRow[] {
-  return chats.filter(chat => chat.archived_at === null && chat.child === null).toSorted((first, second) => second.last_activity_at - first.last_activity_at);
-}
-
 /** The chat a new one takes its folder and agent from until others are picked. */
 export function newestChat(chats: ChatRow[]): ChatRow | undefined {
-  return newestFirst(chats)[0];
+  return listedChats(chats)[0];
 }
 
 /** The folders to pick from that hold the text looked for: the projects' own, then those of recent chats. */
@@ -22,7 +19,7 @@ export function folderGroups(projects: ProjectRow[], chats: ChatRow[], searchTex
   const wanted = searchText.trim().toLowerCase();
   const isWanted = (path: string) => path.toLowerCase().includes(wanted) || shortenPath(path).toLowerCase().includes(wanted);
   const projectPaths = projects.flatMap(project => project.path ?? []).toSorted();
-  const recentPaths = new Set(newestFirst(chats).map(chat => chat.folder));
+  const recentPaths = new Set(listedChats(chats).map(chat => chat.folder));
   const otherPaths = [...recentPaths].filter(path => !projectPaths.includes(path));
   return [
     { label: "Projects", paths: projectPaths.filter(isWanted) },

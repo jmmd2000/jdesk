@@ -18,7 +18,7 @@ function message(id: string, turnID: string, position: number, columns: Partial<
 
 function toolCall(id: string, turnID: string, position: number, columns: Partial<ToolCallRow> = {}): ToolCallRow {
   return {
-    ...{ id, change: 1, turn_id: turnID, chat_id: "chat", position, subagent_id: null, subagent_title: null, kind: "read", title: id, status: "completed" },
+    ...{ id, change: 1, turn_id: turnID, chat_id: "chat", position, agent_tool_id: `agent-${id}`, subagent_id: null, subagent_title: null, kind: "read", title: id, status: "completed" },
     ...{ locations: [], diffs: [], long_running: false, started_at: 0, ended_at: 1 },
     ...columns,
   };
@@ -26,8 +26,8 @@ function toolCall(id: string, turnID: string, position: number, columns: Partial
 
 function subagent(id: string, columns: Partial<SubagentRow> = {}): SubagentRow {
   return {
-    ...{ id, change: 1, chat_id: "chat", turn_id: "one", position: 1, tool_call_id: null, title: id, kind: null },
-    ...{ state: "idle", stop_reason: null, recent: [], started_at: 0, ended_at: 1 },
+    ...{ id, change: 1, chat_id: "chat", turn_id: "one", agent_tool_id: null, title: id, kind: null },
+    ...{ state: "idle", stop_reason: null, recent: [], position: null, started_at: 0, ended_at: 1 },
     ...columns,
   };
 }
@@ -123,7 +123,7 @@ describe("a turn", () => {
   test("a subagent's messages and calls are in its lane, and so is the call that started it", () => {
     const messages = [message("a", "one", 1), message("inner", "one", 3, { subagent_id: "helper" })];
     const toolCalls = [toolCall("start", "one", 2), toolCall("x", "one", 4, { subagent_id: "helper" }), toolCall("y", "one", 5)];
-    const items = buildThread(rows({ segments, turns: [turn("one", "only")], messages, toolCalls, subagents: [subagent("helper", { tool_call_id: "start" })] }), true);
+    const items = buildThread(rows({ segments, turns: [turn("one", "only")], messages, toolCalls, subagents: [subagent("helper", { agent_tool_id: "agent-start" })] }), true);
     expect(items.map(item => item.key)).toEqual(["a", "one-tools", "one-lanes"]);
     expect(items[1]).toMatchObject({ toolCalls: [{ id: "y" }], subagentCount: 1 });
     expect(items[2]).toMatchObject({ lanes: [{ id: "helper", entries: [{ key: "inner" }, { key: "x" }] }] });

@@ -4,10 +4,13 @@ import { z } from "zod";
 
 const version = z.literal("2.0");
 
-const result = z.object({ jsonrpc: version, id: z.number().int(), result: z.unknown() });
-const failure = z.object({
+/** The interface numbers its requests. An answer to a request that couldn't be read has no ID. */
+const requestID = z.union([z.number(), z.string()]);
+
+export const result = z.object({ jsonrpc: version, id: requestID, result: z.unknown() });
+export const failure = z.object({
   jsonrpc: version,
-  id: z.number().int(),
+  id: requestID.nullable(),
   /** `data.code` names the problem, such as `already_answered`. JSON-RPC keeps `code` for a number. */
   error: z.object({ code: z.number().int(), message: z.string(), data: z.object({ code: z.string() }).optional().catch(undefined) }),
 });

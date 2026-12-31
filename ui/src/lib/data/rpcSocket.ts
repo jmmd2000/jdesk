@@ -49,7 +49,7 @@ function parseJSON(text: unknown): unknown {
 
 /** JSON-RPC 2.0 over one WebSocket. It is used once: a new connection gets a new one. */
 export class RpcSocket {
-  private readonly pending = new Map<number, PendingRequest>();
+  private readonly pending = new Map<number | string | null, PendingRequest>();
   private nextID = 1;
   private isOpen = false;
   private isClosed = false;

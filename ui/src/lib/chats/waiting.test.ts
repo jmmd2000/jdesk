@@ -4,8 +4,8 @@ import { pageTitle, waitingChats } from "./waiting";
 
 test("a chat counts once while it waits for an answer, and not when it is archived", () => {
   const chats = [
-    chatRow({ id: "approval", state: "approval", last_activity_at: 1 }),
-    chatRow({ id: "question", state: "question", last_activity_at: 2 }),
+    chatRow({ id: "approval", state: "approval", activity_change: 1 }),
+    chatRow({ id: "question", state: "question", activity_change: 2 }),
     chatRow({ id: "archived", state: "approval", archived_at: 1 }),
     chatRow({ id: "working", state: "working" }),
     chatRow({ id: "stopping", state: "stopping" }),

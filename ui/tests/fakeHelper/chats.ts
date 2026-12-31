@@ -452,7 +452,8 @@ interface TurnPlace {
 
 function toolCallRow({ chatID, turnID, folder, startedAt, subagent }: TurnPlace, step: CallStep, position: number): Omit<ToolCallRow, "change"> {
   return {
-    ...{ id: `${turnID}-${position}`, turn_id: turnID, chat_id: chatID, position, subagent_id: subagent?.id ?? null, subagent_title: subagent?.title ?? null },
+    ...{ id: `${turnID}-${position}`, turn_id: turnID, chat_id: chatID, position, agent_tool_id: `agent-${turnID}-${position}` },
+    ...{ subagent_id: subagent?.id ?? null, subagent_title: subagent?.title ?? null },
     ...{ kind: step.kind, title: step.title, status: step.seconds === undefined ? "in_progress" : "completed" },
     ...{ locations: step.file ? [step.file] : [], diffs: step.file && step.diff ? [fileDiff(`${folder}/${step.file}`, step.diff)] : [] },
     ...{ long_running: step.isLong ?? false, started_at: startedAt, ended_at: step.seconds === undefined ? null : startedAt + step.seconds * 1000 },
@@ -473,18 +474,18 @@ function saveSubagent(record: FakeRecord, place: TurnPlace, subagent: FakeSubage
   const { chatID, turnID, startedAt } = place;
   const { id, title, kind, seconds, call, stopReason = "end_turn", recent } = subagent;
   let { position } = place;
-  let toolCallID: string | null = null;
+  let agentToolID: string | null = null;
   if (call !== undefined) {
     const row = toolCallRow(place, { kind: "think", title: call, seconds }, position);
     record.save({ table: "tool_call", row });
-    toolCallID = row.id;
+    agentToolID = row.agent_tool_id;
     position += 1;
   }
   const isRunning = seconds === undefined;
   record.save({
     table: "subagent",
     row: {
-      ...{ id, chat_id: chatID, turn_id: turnID, position, tool_call_id: toolCallID, title, kind, recent },
+      ...{ id, chat_id: chatID, turn_id: turnID, position, agent_tool_id: agentToolID, title, kind, recent },
       ...{ state: isRunning ? "running" : "idle", stop_reason: isRunning ? null : stopReason, started_at: startedAt, ended_at: isRunning ? null : startedAt + seconds * 1000 },
     },
   });
@@ -589,5 +590,6 @@ export function saveChat(record: FakeRecord, chat: FakeChat, now: number): void 
 
 export function fillRecord(record: FakeRecord, now: number): void {
   for (const project of projects) record.save({ table: "project", row: { id: project, name: project, path: `${homeFolder}/${project}` } });
-  for (const chat of chats) saveChat(record, chat, now);
+  // The chats are listed in the order in which something last happened in them.
+  for (const chat of chats.toSorted((first, second) => second.age - first.age)) saveChat(record, chat, now);
 }

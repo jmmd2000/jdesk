@@ -239,7 +239,7 @@ export class RowStore {
 
   /** The subagents held of a chat, oldest first. Those from before the loaded pages are in it too. */
   chatSubagents(chatID: string): SubagentRow[] {
-    return [...this.subagents.values()].filter(subagent => subagent.chat_id === chatID).sort((first, second) => first.position - second.position);
+    return [...this.subagents.values()].filter(subagent => subagent.chat_id === chatID).sort((first, second) => first.started_at - second.started_at || first.id.localeCompare(second.id));
   }
 
   /** The chats that a chat's turns started, oldest first. */

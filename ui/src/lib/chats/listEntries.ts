@@ -30,15 +30,20 @@ function sessionEntry(session: OutsideSessionRow): ListEntry {
   };
 }
 
-/** The chats to list, newest first: those not archived. A child is found in its parent. */
+/** The chats to list, the latest activity first: those not archived. A child is found in its parent. */
 export function listedChats(chats: ChatRow[]): ChatRow[] {
-  return chats.filter(chat => chat.archived_at === null && chat.child === null).sort((first, second) => second.last_activity_at - first.last_activity_at || first.id.localeCompare(second.id));
+  return chats.filter(chat => chat.archived_at === null && chat.child === null).toSorted((first, second) => second.activity_change - first.activity_change);
 }
 
-/** The chats and the unopened sessions, newest first. */
+/** The chats in their order, with each unopened session in front of the first chat that is older. A session has nothing but its time to go by. */
 export function listEntries(chats: ChatRow[], unopenedSessions: OutsideSessionRow[]): ListEntry[] {
-  const entries = [...listedChats(chats).map(chatEntry), ...unopenedSessions.map(sessionEntry)];
-  return entries.sort((first, second) => second.lastActivityAt - first.lastActivityAt || first.id.localeCompare(second.id));
+  const entries: ListEntry[] = [];
+  const sessions = unopenedSessions.map(sessionEntry).toSorted((first, second) => second.lastActivityAt - first.lastActivityAt || first.id.localeCompare(second.id));
+  for (const chat of listedChats(chats).map(chatEntry)) {
+    while (sessions[0] && sessions[0].lastActivityAt > chat.lastActivityAt) entries.push(...sessions.splice(0, 1));
+    entries.push(chat);
+  }
+  return [...entries, ...sessions];
 }
 
 export function matchTitles(entries: ListEntry[], searchText: string): ListEntry[] {

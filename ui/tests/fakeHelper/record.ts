@@ -1,32 +1,34 @@
 import type { ApprovalRow, ArtefactRow, ArtefactVersionRow, ChatRow, LayoutRow, MessageRow, NoteRow, OutsideSessionRow } from "../../src/lib/messages/rows.ts";
 import type { ProjectRow, QuestionRow, SegmentRow, SubagentRow, TableRow, ToolCallRow, TurnRow } from "../../src/lib/messages/rows.ts";
 import { ApiError } from "./apiError.ts";
+import { completeRow, type SentRow } from "./sentRows.ts";
 
-type PositionedRow = Extract<TableRow, { table: "message" | "tool_call" | "approval" | "question" }>;
+type PositionedRow = Extract<SentRow, { table: "message" | "tool_call" | "approval" | "question" }>;
 type RowOf<Table extends TableRow["table"]> = Extract<TableRow, { table: Table }>["row"];
-type Columns<Row> = Omit<Row, "change">;
+/** The record puts in the numbers of the write. */
+type Columns<Row> = Omit<Row, "change" | "activity_change">;
 
-type DeletedChat = Extract<TableRow, { table: "chat" }>;
+type DeletedChat = Extract<SentRow, { table: "chat" }>;
 
 export interface HistoryPage {
-  rows: TableRow[];
+  rows: SentRow[];
   before: number | null;
 }
 
 const positionedTables = new Set(["message", "tool_call", "approval", "question"]);
 
-function isPositioned(entry: TableRow): entry is PositionedRow {
+function isPositioned(entry: SentRow): entry is PositionedRow {
   return positionedTables.has(entry.table);
 }
 
 /** The fake helper's tables, in memory. Each write raises the change number, as in the real helper. */
 export class FakeRecord {
-  private readonly rows = new Map<string, TableRow>();
+  private readonly rows = new Map<string, SentRow>();
   /** The own rows of deleted chats. A page that was away learns of the deletion from them. */
   private readonly deleted: DeletedChat[] = [];
   change = 0;
   /** Called with each row that is written, as it goes over the connection. */
-  onSave: (row: TableRow) => void = () => undefined;
+  onSave: (row: SentRow) => void = () => undefined;
 
   /** Adds a row or replaces it. */
   save(
@@ -47,14 +49,21 @@ export class FakeRecord {
       | { table: "artefact_version"; row: Columns<ArtefactVersionRow> }
   ): void {
     this.change += 1;
-    const saved = { table: entry.table, row: { ...entry.row, change: this.change } } as TableRow;
+    const numbers = entry.table === "chat" ? { change: this.change, activity_change: this.activityChange(entry.row) } : { change: this.change };
+    const saved = completeRow({ table: entry.table, row: { ...entry.row, ...numbers } } as TableRow);
     this.rows.set(`${entry.table} ${entry.row.id}`, saved);
     this.onSave(saved);
   }
 
+  /** The number of the write that last changed the time of the chat's last activity. */
+  private activityChange({ id, last_activity_at: activityAt }: Columns<ChatRow>): number {
+    const held = this.list("chat").find(chat => chat.id === id);
+    return held?.last_activity_at === activityAt ? held.activity_change : this.change;
+  }
+
   /** The rows of one table. */
   list<Table extends TableRow["table"]>(table: Table): RowOf<Table>[] {
-    return [...this.rows.values()].filter(entry => entry.table === table).map(entry => entry.row as RowOf<Table>);
+    return [...this.rows.values()].filter(entry => entry.table === table).map(entry => entry.row as unknown as RowOf<Table>);
   }
 
   findChat(chatID: string): ChatRow {
@@ -71,7 +80,7 @@ export class FakeRecord {
   deleteChat(chatID: string): DeletedChat {
     this.change += 1;
     const chat = this.findChat(chatID);
-    const deleted: DeletedChat = { table: "chat", row: { ...chat, generation: chat.generation + 1, change: this.change } };
+    const deleted = completeRow({ table: "chat", row: { ...chat, generation: chat.generation + 1, change: this.change } }) as DeletedChat;
     this.deleted.push(deleted);
     const segmentIDs = new Set(
       this.list("segment")
@@ -113,7 +122,7 @@ export class FakeRecord {
   }
 
   /** The chats, the projects and the sessions from outside, each chat's newest note, and what the chats wait for. */
-  listChats(): TableRow[] {
+  listChats(): SentRow[] {
     const newestNotes = new Map(this.list("note").map(note => [note.chat_id, note.id]));
     return [...this.rows.values()].filter(entry => {
       if (entry.table === "approval" || entry.table === "question") return entry.row.answered_at === null;
@@ -132,17 +141,17 @@ export class FakeRecord {
   }
 
   /** Every call of a chat that changed a file, with its turn and the chat's segments. */
-  chatChanges(chatID: string): TableRow[] {
+  chatChanges(chatID: string): SentRow[] {
     const calls = this.positionedRows(chatID).filter(entry => entry.table === "tool_call" && entry.row.diffs.length > 0);
     return [...this.turnsAndSegments(chatID, calls), ...calls];
   }
 
-  chatSubagents(chatID: string): TableRow[] {
+  chatSubagents(chatID: string): SentRow[] {
     return [...this.rows.values()].filter(entry => entry.table === "subagent" && entry.row.chat_id === chatID);
   }
 
   /** The artefacts of one chat, or of every chat, with all their versions. */
-  listArtefacts(chatID?: string): TableRow[] {
+  listArtefacts(chatID?: string): SentRow[] {
     const isWanted = (artefact: ArtefactRow) => chatID === undefined || artefact.chat_id === chatID;
     const wantedIDs = new Set(
       this.list("artefact")
@@ -157,17 +166,17 @@ export class FakeRecord {
 
   findArtefact(artefactID: string): ArtefactRow {
     const artefact = this.list("artefact").find(row => row.id === artefactID);
-    if (!artefact) throw new Error("No such artefact");
+    if (!artefact) throw new ApiError("unknown_artefact");
     return artefact;
   }
 
   findArtefactVersion(artefactID: string, position: number): ArtefactVersionRow {
     const version = this.list("artefact_version").find(row => row.artefact_id === artefactID && row.position === position);
-    if (!version) throw new Error("No such version");
+    if (!version) throw new ApiError("unknown_artefact");
     return version;
   }
 
-  private turnsAndSegments(chatID: string, page: PositionedRow[]): TableRow[] {
+  private turnsAndSegments(chatID: string, page: PositionedRow[]): SentRow[] {
     const turnIDs = new Set(page.map(entry => entry.row.turn_id));
     const turns = [...this.rows.values()].filter(entry => entry.table === "turn" && turnIDs.has(entry.row.id));
     const segments = [...this.rows.values()].filter(entry => entry.table === "segment" && entry.row.chat_id === chatID);
@@ -175,7 +184,7 @@ export class FakeRecord {
     return [...segments, ...turns, ...subagents];
   }
 
-  changedSince(change: number, limit: number): { rows: TableRow[]; change: number; more: boolean } {
+  changedSince(change: number, limit: number): { rows: SentRow[]; change: number; more: boolean } {
     const newer = [...this.rows.values(), ...this.deleted].filter(entry => entry.row.change > change).sort((first, second) => first.row.change - second.row.change);
     const page = newer.slice(0, limit);
     const hasMore = newer.length > limit;
