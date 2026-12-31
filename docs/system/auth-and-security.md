@@ -69,6 +69,8 @@ The page goes out with a `Content-Security-Policy` header:
 
 SvelteKit's start script is written in the page, so the policy allows it by its hash. The helper works the hash out from the built page each time it sends it.
 
+Every other answer from the interface's folder has a policy that allows nothing and forbids framing. That includes the page's own file under another spelling of its path, such as `/%69ndex.html`.
+
 The interface's files and `/health` need no cookie. They hold nothing private.
 
 ## Start addresses and chat scopes

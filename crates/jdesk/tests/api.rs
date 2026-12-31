@@ -404,6 +404,10 @@ fn every_unknown_path_gets_the_page_with_its_content_policy() {
     }
 
     let script = helper.get("/_app/immutable/start.js", &[]);
+    assert_eq!(
+        script.header("content-security-policy"),
+        Some("default-src 'none'; frame-ancestors 'none'")
+    );
     assert_eq!((script.status, script.body.as_str()), (200, "start()"));
     assert!(
         script
@@ -417,6 +421,26 @@ fn every_unknown_path_gets_the_page_with_its_content_policy() {
             .unwrap()
             .contains("immutable")
     );
+}
+
+#[test]
+fn another_way_to_write_the_page_s_path_does_not_lose_the_content_policy() {
+    let helper = Helper::start();
+    for path in [
+        "/%69ndex.html",
+        "//index.html",
+        "/./index.html",
+        "/index.html/",
+        "/_app/../index.html",
+        "/_app/%2e%2e/index.html",
+    ] {
+        let reply = helper.get(path, &[]);
+        let policy = reply.header("content-security-policy").unwrap_or("none");
+        assert!(
+            policy.contains("frame-ancestors 'none'"),
+            "{path}: {policy}"
+        );
+    }
 }
 
 #[test]

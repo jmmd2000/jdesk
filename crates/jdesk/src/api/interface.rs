@@ -20,8 +20,22 @@ use crate::error::HelperError;
 pub const PAGE: &str = "index.html";
 /// Files with a hash in their name, which never change.
 const HASHED_FILES: &str = "/_app/immutable/";
+/// The policy of everything but the page. More than one path can lead to the page's file,
+/// so a file that is sent as it is may be the page.
+const CLOSED_POLICY: HeaderValue =
+    HeaderValue::from_static("default-src 'none'; frame-ancestors 'none'");
 
-pub async fn serve(State(api): State<Arc<Api>>, request: Request) -> Result<Response, ServerError> {
+/// Sends the page or a file. Every answer has a content policy.
+pub async fn serve(State(api): State<Arc<Api>>, request: Request) -> Response {
+    let mut response = page_or_file(&api, request).await.into_response();
+    response
+        .headers_mut()
+        .entry(header::CONTENT_SECURITY_POLICY)
+        .or_insert(CLOSED_POLICY);
+    response
+}
+
+async fn page_or_file(api: &Api, request: Request) -> Result<Response, ServerError> {
     let Some(folder) = &api.interface else {
         let text = "JDESK_INTERFACE is not set, so there is no interface to show.";
         return Ok((StatusCode::NOT_FOUND, text).into_response());
@@ -40,7 +54,7 @@ pub async fn serve(State(api): State<Arc<Api>>, request: Request) -> Result<Resp
         }
         Err(error) => {
             let error = HelperError::io("read a file in", folder)(error);
-            return Err(ServerError::log(&api, &error));
+            return Err(ServerError::log(api, &error));
         }
     };
 
