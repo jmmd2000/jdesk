@@ -1,6 +1,6 @@
-.PHONY: build lint format format\:check typecheck test\:unit test\:integration test deadcode install uninstall
+.PHONY: build lint format format\:check types typecheck test\:unit test\:integration test deadcode install uninstall
 
-build lint format typecheck test deadcode:
+build lint format types typecheck test deadcode:
 	pnpm $@
 
 format\:check:

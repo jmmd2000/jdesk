@@ -1,0 +1,11 @@
+#!/bin/sh
+# Fails when the interface's copy of the API types differs from the Rust types.
+set -e
+
+current=$(mktemp)
+trap 'rm -f "$current"' EXIT
+"$(dirname "$0")/write-types" "$current"
+if ! diff -u ui/src/lib/generated/api.ts "$current"; then
+  echo "The generated types are out of date. Run: pnpm types"
+  exit 1
+fi

@@ -1,0 +1,9 @@
+#!/bin/sh
+# Writes the API's TypeScript types, made from the Rust types, to the file named by the first argument.
+set -e
+
+raw=$(mktemp)
+trap 'rm -f "$raw"' EXIT
+cargo run --quiet --locked --package jdesk-core --example typescript > "$raw"
+mkdir -p "$(dirname "$1")"
+prettier --stdin-filepath api.ts < "$raw" > "$1"
