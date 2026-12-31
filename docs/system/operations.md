@@ -140,6 +140,8 @@ systemctl --user status 'jdesk-daily-*.scope'
 
 The helper ends them all when it stops, and at a start it ends any that a crash left. A turn that ran is then marked as cut short, and the next prompt wakes the chat.
 
+The log has a line for each agent that did not end by itself and was killed with SIGKILL, with the chat and the time. It is about the agent's own process, and not about the servers it had started.
+
 A chat's raw lines are in `~/.local/share/jdesk/trace/<chat>/`. The file of a chat that sleeps is compressed:
 
 ```bash

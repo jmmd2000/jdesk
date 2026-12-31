@@ -175,9 +175,10 @@ async fn tell_exit(
 }
 
 impl RunningAgent {
-    /// Kills the agent's own process, if it still runs, and waits until it is gone.
-    pub async fn end(&mut self) {
-        self.process.end().await;
+    /// Kills the agent's own process, if it still runs, and waits until it is gone. Gives whether it was ended with
+    /// SIGKILL.
+    pub async fn end(&mut self) -> bool {
+        self.process.end().await
     }
 
     /// Waits until every line of an agent that has ended is in the trace. Gives false when that takes too long.

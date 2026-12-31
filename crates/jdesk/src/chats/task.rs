@@ -776,7 +776,13 @@ impl ChatTask {
         let mut ended = scope::end(&scope).await;
         if let Some(agent) = self.awake.as_mut().and_then(|awake| awake.running.as_mut()) {
             // The process joins its scope first and then becomes the agent, so it can start nothing outside one.
-            agent.end().await;
+            if agent.end().await {
+                let log = &self.services.log;
+                log.warn(&format!(
+                    "the agent of chat {} did not end by itself and was killed with SIGKILL, in {scope}",
+                    self.id
+                ));
+            }
             if !matches!(ended, Ok(true)) {
                 ended = scope::end(&scope).await;
             }

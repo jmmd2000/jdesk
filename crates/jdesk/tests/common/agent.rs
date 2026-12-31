@@ -18,7 +18,7 @@ use crate::browser::{Client, Helper};
 const LONGEST_WAIT: Duration = Duration::from_secs(30);
 
 /// The program of the fake agent. Cargo builds a program for the tests of its own crate only.
-fn fake_agent() -> String {
+pub fn fake_agent() -> String {
     static BUILD: OnceLock<PathBuf> = OnceLock::new();
     let program = BUILD.get_or_init(|| {
         let mut build = Command::new(env!("CARGO"));

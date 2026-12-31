@@ -12,7 +12,7 @@ mod common;
 use std::thread;
 use std::time::Duration;
 
-use agent::{Desk, ends, says, with_program};
+use agent::{Desk, ends, fake_agent, says, with_program};
 use serde_json::{Value, json};
 
 #[test]
@@ -380,6 +380,35 @@ fn an_agent_whose_scope_is_not_there_yet_is_ended_too() {
     assert_eq!(desk.scopes(), Vec::<String>::new());
     assert_eq!(desk.processes(), Vec::<String>::new());
     desk.close_and_read_log();
+}
+
+#[test]
+fn the_log_tells_of_an_agent_that_had_to_be_killed() {
+    let programs = tempfile::tempdir().unwrap();
+    // A signal that is ignored stays ignored in the program that takes the shell's place.
+    let body = format!("trap '' TERM\nexec '{}'", fake_agent());
+    with_program(programs.path(), "stubborn-agent", &body);
+    let stubborn = programs.path().join("stubborn-agent").display().to_string();
+    let settings = vec![
+        ("JDESK_FAKE_AGENT", stubborn),
+        ("JDESK_IDLE_MINUTES", "0.033".to_string()),
+    ];
+    let mut desk = Desk::open_as_set(settings, Duration::from_secs(30));
+    let prompts = json!({ "Hello": [says("Hello."), ends()] });
+    let ids = [true, false].map(|ignores| {
+        let script = json!({ "ignores_closed_input": ignores, "prompts": prompts });
+        let id = desk.start_chat(&script, "Hello");
+        desk.wait_until(|desk| desk.statuses(&id) == ["ended"]);
+        id
+    });
+    // A sleep closes the agent's input first, and only one of the two then ends by itself.
+    desk.wait_until(|desk| desk.scopes().is_empty());
+    let log = desk.close_and_read_log();
+    let was_killed = |id: &String| {
+        log.lines()
+            .any(|line| line.contains("SIGKILL") && line.contains(id.as_str()))
+    };
+    assert_eq!(ids.each_ref().map(was_killed), [true, false], "{log}");
 }
 
 #[test]

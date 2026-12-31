@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 use std::fs;
+use std::os::unix::process::ExitStatusExt;
 use std::path::Path;
 use std::process::Stdio;
 use std::time::Duration;
@@ -18,6 +19,7 @@ use crate::error::HelperError;
 const OUT_OF_MEMORY_SCORE: &str = "800";
 /// How long the processes of a scope get to end by themselves before they are killed.
 const STOP_LIMIT: &str = "--property=TimeoutStopSec=5";
+const SIGKILL: i32 = 9;
 /// How long Linux may take to end a process that has been killed.
 const KILL_LIMIT: Duration = Duration::from_secs(2);
 /// How long the lines that come after the agent's exit may take.
@@ -73,6 +75,8 @@ pub struct AgentProcess {
 pub struct Exit {
     /// `None` for one that was killed.
     pub code: Option<i32>,
+    /// Whether it was ended with SIGKILL, by the helper or by systemd.
+    pub was_killed: bool,
     pub at: Instant,
 }
 
@@ -90,6 +94,7 @@ impl ExitWatch {
         let exit = news.ok().and_then(|exit| *exit);
         exit.unwrap_or(Exit {
             code: None,
+            was_killed: false,
             at: Instant::now(),
         })
     }
@@ -114,9 +119,13 @@ impl AgentProcess {
                     child.wait().await
                 }
             };
-            let code = status.ok().and_then(|status| status.code());
-            let at = Instant::now();
-            tell.send_replace(Some(Exit { code, at }));
+            let status = status.ok();
+            let exit = Exit {
+                code: status.and_then(|status| status.code()),
+                was_killed: status.and_then(|status| status.signal()) == Some(SIGKILL),
+                at: Instant::now(),
+            };
+            tell.send_replace(Some(exit));
         });
         AgentProcess {
             keep: Some(keep),
@@ -128,11 +137,12 @@ impl AgentProcess {
         self.exit.clone()
     }
 
-    /// Kills the process, if it still runs, and waits until it is gone.
-    pub async fn end(&mut self) {
+    /// Kills the process, if it still runs, and waits until it is gone. Gives whether it was ended with SIGKILL.
+    pub async fn end(&mut self) -> bool {
         self.keep = None;
         // One that Linux can't end yet will never run again.
-        let _ = timeout(KILL_LIMIT, self.exit.wait()).await;
+        let ended = timeout(KILL_LIMIT, self.exit.wait()).await;
+        ended.map_or(true, |exit| exit.was_killed)
     }
 }
 
