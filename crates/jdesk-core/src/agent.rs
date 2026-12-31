@@ -34,7 +34,8 @@ pub trait Agent: Send + Sync {
     /// The reply is `None` for an agent that has no `auth/status`.
     fn sign_in(&self, status: Option<&Value>) -> SignIn;
 
-    /// The request to send after `initialize`, before a session is opened. `None` when the agent needs none.
+    /// The request that finds out whether the stored sign-in still works. A session opens without it. `None` when the agent
+    /// has none.
     fn sign_in_call(&self) -> Option<SignInCall>;
 
     /// What the user runs in a terminal to sign the agent in again.

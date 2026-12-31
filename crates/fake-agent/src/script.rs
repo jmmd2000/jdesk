@@ -11,7 +11,7 @@ use serde_json::Value;
 pub struct Script {
     /// The state that `auth/status` answers with. With none, the agent does not know the method.
     pub sign_in: Option<String>,
-    /// Answers `authenticate` as an agent whose stored sign-in no longer works.
+    /// Answers `authenticate` and `session/new` as an agent whose stored sign-in no longer works.
     #[serde(default)]
     pub refuses_sign_in: bool,
     /// Exits with this code as soon as it is spoken to.

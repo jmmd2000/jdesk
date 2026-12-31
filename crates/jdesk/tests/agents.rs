@@ -30,27 +30,20 @@ fn two_prompts() -> Value {
 }
 
 #[test]
-fn codex_signs_in_before_its_session_opens_and_never_in_a_browser() {
+fn a_chat_with_codex_tries_no_sign_in_and_still_tells_that_one_is_needed() {
     let mut desk = Desk::open();
     let script = json!({ "sign_in": "unknown", "prompts": two_prompts() });
     let id = desk.start_chat_with("codex", &script, "First");
     let chat = desk.wait_for_state(&id, "idle");
     assert_eq!(chat["mode"], "read-only");
-    let sent: Vec<String> = desk
-        .trace(&id)
-        .into_iter()
-        .filter(|line| line.starts_with("to_agent"))
-        .collect();
-    let place = |text: &str| sent.iter().position(|line| line.contains(text));
-    assert!(place("authenticate").unwrap() < place("session/new").unwrap());
-    assert!(sent[place("authenticate").unwrap()].contains("chat-gpt-device-code"));
+    // It would hold the first prompt up for seconds.
+    assert!(!desk.trace_has(&id, "to_agent", "authenticate"));
 
     let script = json!({ "refuses_sign_in": true, "prompts": two_prompts() });
     let id = desk.start_chat_with("codex", &script, "First");
     let chat = desk.wait_for_chat(&id, |chat| chat["queue_held"] == true);
     let reason = "Codex is not signed in. Run `codex login` in a terminal, then try again.";
     assert_eq!(chat["last_error"], reason);
-    assert!(!desk.trace_has(&id, "to_agent", "session/new"));
     desk.close();
 }
 
