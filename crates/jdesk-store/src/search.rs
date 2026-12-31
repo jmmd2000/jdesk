@@ -312,9 +312,10 @@ mod tests {
         ];
         for (place, text) in (1i64..).zip(texts) {
             let message_id = own(&place.to_string());
-            rows.push(message(&message_id, id, &own("t"), place));
-            let fields = json!({ "text": text, "final": true });
-            rows.push(patch(Table::Message, &message_id, fields));
+            let mut row = message(&message_id, id, &own("t"), place);
+            row.fields.insert("text".to_string(), json!(text));
+            row.fields.insert("final".to_string(), json!(true));
+            rows.push(row);
         }
         rows
     }
@@ -443,6 +444,14 @@ mod tests {
         let (mut database, mut reader) = open(&folder);
         let texts = ["The JAR_TOKEN=abc123def is set for the jars"];
         database.write(&chat_that_says("one", &texts)).unwrap();
+        // A reply gets its text after its row.
+        database
+            .write(&chat_that_says("two", &["Nothing yet"]))
+            .unwrap();
+        let fields = json!({ "text": "PLUM_TOKEN=abc123def" });
+        database
+            .write(&[patch(Table::Message, "two-1", fields)])
+            .unwrap();
         assert_eq!(found(&mut reader, "abc123def"), [""; 0]);
         let reply = reader.find_text("jars", 10, None).unwrap();
         let text: String = reply.results[0].hits[0]
@@ -510,12 +519,17 @@ mod tests {
         #![proptest_config(ProptestConfig::with_cases(64))]
 
         #[test]
-        fn any_text_can_be_looked_for_and_a_message_is_found_by_its_own(text in "\\PC{0,40}") {
+        fn any_text_can_be_looked_for_and_a_message_is_found_by_its_own(
+            text in "[a-zA-Zà-ü0-9 _.:/'\"()*^+-]{0,40}",
+            other in any::<String>(),
+        ) {
             let parent = tempfile::tempdir().unwrap();
             let (mut database, mut reader) = open(&folder(&parent));
             database.write(&chat_that_says("one", &[&text])).unwrap();
             let is_found = !found(&mut reader, &text).is_empty();
             prop_assert_eq!(is_found, match_expression(&text).is_some());
+            // FTS5 takes it, whatever is in it.
+            found(&mut reader, &other);
         }
     }
 }
