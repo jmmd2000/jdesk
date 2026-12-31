@@ -22,16 +22,18 @@ pub struct Scopes {
 }
 
 impl Scopes {
-    /// The test instance's name comes from its data folder, so a test's helper finds its own scopes after a restart.
+    /// The name comes from the data folder, which only one helper can have, so a helper finds its own scopes after a
+    /// restart.
     pub fn new(instance: Instance, data: &Path) -> Scopes {
-        let prefix = match instance {
-            Instance::Daily => "jdesk-daily".to_string(),
-            Instance::Dev => "jdesk-dev".to_string(),
-            Instance::Test => {
-                let hash = Sha256::digest(data.as_os_str().as_encoded_bytes());
-                format!("jdesk-test-{}", hexadecimal(&hash[..6]))
-            }
+        let instance = match instance {
+            Instance::Daily => "daily",
+            Instance::Dev => "dev",
+            Instance::Test => "test",
         };
+        // One folder can have more than one path.
+        let folder = data.canonicalize().unwrap_or_else(|_| data.to_path_buf());
+        let hash = Sha256::digest(folder.as_os_str().as_encoded_bytes());
+        let prefix = format!("jdesk-{instance}-{}", hexadecimal(&hash[..6]));
         Scopes { prefix }
     }
 
@@ -179,7 +181,7 @@ pub fn holds_process(process_id: i32) -> bool {
 }
 
 /// Looks for a chat's scope in the text of a process's `cgroup` file.
-/// A scope is named `jdesk-<instance>-<chat>-<process number>.scope`.
+/// `Scopes::name` gives the name: `jdesk-<instance>-<hash of the data folder>-<chat>-<process number>.scope`.
 fn names_a_chat_scope(cgroup: &str) -> bool {
     cgroup
         .lines()
@@ -195,7 +197,8 @@ mod tests {
 
     #[test]
     fn finds_a_chat_scope_and_anything_nested_in_it() {
-        let scope = "jdesk-daily-4f0c2f9e-52a1-4d43-9d0b-0a1b2c3d4e5f-2.scope";
+        let scopes = Scopes::new(Instance::Daily, Path::new("/data/jdesk"));
+        let scope = scopes.name("4f0c2f9e-52a1-4d43-9d0b-0a1b2c3d4e5f", 2);
         assert!(names_a_chat_scope(&format!("{USER}/app.slice/{scope}\n")));
         assert!(names_a_chat_scope(&format!(
             "{USER}/app.slice/{scope}/inner\n"
@@ -263,14 +266,16 @@ mod tests {
     }
 
     #[test]
-    fn two_test_helpers_have_scopes_of_their_own() {
-        let name = |data: &str| Scopes::new(Instance::Test, Path::new(data)).name("chat", 2);
-        assert_eq!(name("/tmp/a/jdesk_test"), name("/tmp/a/jdesk_test"));
-        assert_ne!(name("/tmp/a/jdesk_test"), name("/tmp/b/jdesk_test"));
-        assert!(names_a_chat_scope(&format!(
-            "0::/{}\n",
-            name("/tmp/a/jdesk_test")
-        )));
+    fn two_helpers_of_one_instance_have_scopes_of_their_own() {
+        for instance in [Instance::Daily, Instance::Dev, Instance::Test] {
+            let name = |data: &str| Scopes::new(instance, Path::new(data)).name("chat", 2);
+            assert_eq!(name("/data/a/jdesk"), name("/data/a/jdesk"));
+            assert_ne!(name("/data/a/jdesk"), name("/data/b/jdesk"));
+            assert!(names_a_chat_scope(&format!(
+                "0::/{}\n",
+                name("/data/a/jdesk")
+            )));
+        }
     }
 
     #[test]
