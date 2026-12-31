@@ -1,4 +1,4 @@
-import type { ApprovalRow, ChatRow, MessageRow, ProjectRow, QuestionRow, SegmentRow, TableRow, ToolCallRow, TurnRow } from "../../src/lib/messages/rows.ts";
+import type { ApprovalRow, ChatRow, LayoutRow, MessageRow, ProjectRow, QuestionRow, SegmentRow, TableRow, ToolCallRow, TurnRow } from "../../src/lib/messages/rows.ts";
 
 type PositionedRow = Extract<TableRow, { table: "message" | "tool_call" | "approval" | "question" }>;
 type RowOf<Table extends TableRow["table"]> = Extract<TableRow, { table: Table }>["row"];
@@ -33,6 +33,7 @@ export class FakeRecord {
       | { table: "tool_call"; row: Columns<ToolCallRow> }
       | { table: "approval"; row: Columns<ApprovalRow> }
       | { table: "question"; row: Columns<QuestionRow> }
+      | { table: "layout"; row: Columns<LayoutRow> }
   ): void {
     this.change += 1;
     const saved = { table: entry.table, row: { ...entry.row, change: this.change } } as TableRow;
@@ -89,10 +90,20 @@ export class FakeRecord {
       .filter(entry => before === null || entry.row.position < before)
       .sort((first, second) => second.row.position - first.row.position);
     const page = earlier.slice(0, limit);
+    return { rows: [...this.turnsAndSegments(chatID, page), ...page], before: earlier.length > limit ? (page.at(-1)?.row.position ?? null) : null };
+  }
+
+  /** Every call of a chat that changed a file, with its turn and the chat's segments. */
+  chatChanges(chatID: string): TableRow[] {
+    const calls = this.positionedRows(chatID).filter(entry => entry.table === "tool_call" && entry.row.diffs.length > 0);
+    return [...this.turnsAndSegments(chatID, calls), ...calls];
+  }
+
+  private turnsAndSegments(chatID: string, page: PositionedRow[]): TableRow[] {
     const turnIDs = new Set(page.map(entry => entry.row.turn_id));
     const turns = [...this.rows.values()].filter(entry => entry.table === "turn" && turnIDs.has(entry.row.id));
     const segments = [...this.rows.values()].filter(entry => entry.table === "segment" && entry.row.chat_id === chatID);
-    return { rows: [...segments, ...turns, ...page], before: earlier.length > limit ? (page.at(-1)?.row.position ?? null) : null };
+    return [...segments, ...turns];
   }
 
   changedSince(change: number, limit: number): { rows: TableRow[]; change: number; more: boolean } {

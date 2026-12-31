@@ -1,5 +1,7 @@
-import type { Agent, ApprovalRow, ChatRow, QuestionRow, TurnRow } from "../../src/lib/messages/rows.ts";
+import type { Agent, ApprovalRow, ChatRow, QuestionRow, ToolCallRow, TurnRow } from "../../src/lib/messages/rows.ts";
 import { approvalOptions, commands, firstChoices, homeFolder, sessionOptions } from "./agents.ts";
+import { hostileFile } from "./files.ts";
+import { diffs, fileDiff } from "./diffs.ts";
 import type { FakeRecord } from "./record.ts";
 
 // Made-up projects and chats. None of them is real.
@@ -7,11 +9,21 @@ import type { FakeRecord } from "./record.ts";
 const minute = 60_000;
 const day = 24 * 60 * minute;
 
+/** `seconds` is how long the call took. With none, it is still running. */
+interface CallStep {
+  kind: string;
+  title: string;
+  file?: string;
+  seconds?: number;
+  isLong?: boolean;
+  subagent?: string;
+  diff?: string;
+}
+
 type Step =
   | { thought: string }
   | { reply: string }
-  /** `seconds` is how long the call took. With none, it is still running. */
-  | { kind: string; title: string; file?: string; seconds?: number; isLong?: boolean; subagent?: string }
+  | CallStep
   /** The approval is for the call before it. */
   | { approval: Pick<ApprovalRow, "kind" | "title" | "command" | "locations"> }
   | { question: Pick<QuestionRow, "message" | "options"> };
@@ -78,8 +90,10 @@ const chats: FakeChat[] = [
               { thought: "The sender already has a queue. Retries fit there, and the tide table only has to say when." },
               ...readFiles("src/alerts", ["sender.ts", "queue.ts", "tideTable.ts", "schedule.ts", "sender.test.ts"]),
               { kind: "execute", title: "npm test -- alerts", seconds: 14 },
-              { kind: "edit", title: "Edit queue.ts", file: "src/alerts/queue.ts", seconds: 1 },
-              { kind: "edit", title: "Edit sender.ts", file: "src/alerts/sender.ts", seconds: 1 },
+              { kind: "edit", title: "Edit queue.ts", file: "src/alerts/queue.ts", seconds: 1, diff: diffs.queueColumns },
+              { kind: "edit", title: "Edit sender.ts", file: "src/alerts/sender.ts", seconds: 1, diff: diffs.sender },
+              { kind: "edit", title: "Edit queue.ts", file: "src/alerts/queue.ts", seconds: 1, diff: diffs.queueRetry },
+              { kind: "edit", title: "Write sender.test.ts", file: "src/alerts/sender.test.ts", seconds: 2, subagent: "tester", diff: diffs.senderTest },
               { kind: "execute", title: "npm test -- alerts --run", seconds: 16 },
               { kind: "search", title: "Find callers of sendAlert", seconds: 3, subagent: "explorer" },
               { reply: "Alerts are in and their 42 tests pass. An alert that fails is sent again three times, 2, 8 and 30 seconds apart, then marked `failed` with the last error kept." },
@@ -123,7 +137,7 @@ const chats: FakeChat[] = [
             steps: [
               { thought: "One file per station means the writer has to be split from the query. The old column order has to stay." },
               ...readFiles("src/export", ["writer.ts", "columns.ts", "stations.ts"]),
-              { kind: "edit", title: "Edit writer.ts", file: "src/export/writer.ts", seconds: 2 },
+              { kind: "edit", title: "Edit writer.ts", file: "src/export/writer.ts", seconds: 2, diff: diffs.writer },
               { kind: "execute", title: "npm test -- export", seconds: 21 },
             ],
           },
@@ -222,6 +236,7 @@ const chats: FakeChat[] = [
         turns: Array.from({ length: 60 }, (_, index) => ({
           prompt: `Check the name of station ${index + 1}.`,
           steps: [
+            ...(index === 0 ? [{ kind: "edit", title: "Write stations.json", file: "stations/stations.json", seconds: 3, diff: diffs.stations }] : []),
             { kind: "read", title: `Read station${index + 1}.json`, file: `stations/station${index + 1}.json`, seconds: 1 },
             { reply: `Station ${index + 1} is spelled the same in both lists.` },
           ],
@@ -277,7 +292,11 @@ const chats: FakeChat[] = [
           {
             prompt: "Read the page about paper boats.",
             status: "running",
-            steps: [{ kind: "fetch", title: hostileTitle }, { approval: { kind: "fetch", title: hostileTitle, command: null, locations: [] } }],
+            steps: [
+              { kind: "edit", title: hostileTitle, file: hostileFile, seconds: 1, diff: diffs.hostile },
+              { kind: "fetch", title: hostileTitle },
+              { approval: { kind: "fetch", title: hostileTitle, command: null, locations: [] } },
+            ],
           },
         ],
       },
@@ -346,6 +365,16 @@ interface TurnPlace {
   turnID: string;
   position: number;
   startedAt: number;
+  folder: string;
+}
+
+function toolCallRow({ chatID, turnID, folder, startedAt }: TurnPlace, step: CallStep, position: number): Omit<ToolCallRow, "change"> {
+  return {
+    ...{ id: `${turnID}-${position}`, turn_id: turnID, chat_id: chatID, position, subagent_id: step.subagent ?? null, subagent_title: step.subagent ?? null },
+    ...{ kind: step.kind, title: step.title, status: step.seconds === undefined ? "in_progress" : "completed" },
+    ...{ locations: step.file ? [step.file] : [], diffs: step.file && step.diff ? [fileDiff(`${folder}/${step.file}`, step.diff)] : [] },
+    ...{ long_running: step.isLong ?? false, started_at: startedAt, ended_at: step.seconds === undefined ? null : startedAt + step.seconds * 1000 },
+  };
 }
 
 function saveTurn(record: FakeRecord, place: TurnPlace, turn: FakeTurn): number {
@@ -382,21 +411,16 @@ function saveTurn(record: FakeRecord, place: TurnPlace, turn: FakeTurn): number 
           ...{ ...step.question, asked_at: startedAt, answered_at: null, answer: null },
         },
       });
-    else
-      record.save({
-        table: "tool_call",
-        row: {
-          ...{ id: `${turnID}-${position}`, turn_id: turnID, chat_id: chatID, position: position++, subagent_id: step.subagent ?? null },
-          ...{ kind: step.kind, title: step.title, status: step.seconds === undefined ? "in_progress" : "completed" },
-          ...{ locations: step.file ? [step.file] : [], long_running: step.isLong ?? false },
-          ...{ started_at: startedAt, ended_at: step.seconds === undefined ? null : startedAt + step.seconds * 1000 },
-        },
-      });
+    else {
+      record.save({ table: "tool_call", row: toolCallRow(place, step, position) });
+      position += 1;
+    }
   }
   return position;
 }
 
 function saveChat(record: FakeRecord, chat: FakeChat, now: number): void {
+  const folder = `${homeFolder}/${chat.project ?? "notes"}`;
   let position = 1;
   const extraCommands = chat.id === chatIDs.hostile ? [{ name: "fold", description: hostileDescription }] : [];
   chat.segments.forEach((segment, segmentIndex) => {
@@ -417,7 +441,7 @@ function saveChat(record: FakeRecord, chat: FakeChat, now: number): void {
     segment.turns.forEach((turn, turnIndex) => {
       // A running turn started a moment ago, so its clock shows a short time.
       const startedAt = turn.status === "running" ? now - 42_000 : now - segment.age + turnIndex * minute;
-      position = saveTurn(record, { chatID: chat.id, agent: segment.agent, segmentID, turnID: `${segmentID}-turn-${turnIndex}`, position, startedAt }, turn);
+      position = saveTurn(record, { chatID: chat.id, agent: segment.agent, segmentID, turnID: `${segmentID}-turn-${turnIndex}`, position, startedAt, folder }, turn);
     });
   });
   const agent = chat.segments.at(-1)?.agent ?? null;
@@ -426,7 +450,7 @@ function saveChat(record: FakeRecord, chat: FakeChat, now: number): void {
   record.save({
     table: "chat",
     row: {
-      ...{ id: chat.id, project_id: chat.project, folder: `${homeFolder}/${chat.project ?? "notes"}`, title: chat.title, title_by_user: null },
+      ...{ id: chat.id, project_id: chat.project, folder, title: chat.title, title_by_user: null },
       ...{ origin: chat.origin ?? "jdesk", archived_at: null, last_error: null, last_activity_at: now - chat.age, seen_change: 0 },
       ...{ state: chat.state ?? "idle", agent, ...firstChoices(agent ?? "claude") },
       ...{ queue, queue_held: isIdle && queue.length > 0, activity: chat.activity ?? null, turn_started_at: isIdle ? null : now - 42_000 },

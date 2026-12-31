@@ -158,6 +158,18 @@ describe("a chat that is gone", () => {
     expect(store.chatRows("chat-1").messages.map(row => row.id)).toEqual(["rebuilt"]);
   });
 
+  test("the changes of a rebuilt chat are loaded again", async () => {
+    const socket = await connectWithChat();
+    client.openChanges("chat-1");
+    await socket.answer("chat.changes", { change: 10, rows: [] });
+    expect(store.findChangesStatus("chat-1")).toBe("ready");
+    await socket.say({ method: "gone", params: { chat_id: "chat-1" } });
+    await socket.answer("chats.list", { change: 20, rows: [{ table: "chat", row: { ...chat, change: 20 } }], next: null });
+    expect(store.findChangesStatus("chat-1")).toBe("loading");
+    await socket.answer("chat.changes", { change: 20, rows: [] });
+    expect(store.findChangesStatus("chat-1")).toBe("ready");
+  });
+
   test("a page asked for before the chat went is not used", async () => {
     const socket = await connect();
     await socket.answer("chats.list", { change: 10, rows: [{ table: "chat", row: chat }], next: null });
@@ -184,6 +196,16 @@ test("a row that is not valid is reported and dropped, and the others are kept",
   });
   expect(report).toHaveBeenCalledOnce();
   expect(store.chatRows("chat-1").messages.map(row => row.id)).toEqual(["message-1", "good"]);
+});
+
+test("a layout that can't be read counts as none, and the chats are still loaded", async () => {
+  const socket = await connect();
+  const request = socket.requests.find(({ method }) => method === "layout.get");
+  await socket.say({ id: request?.id, result: { layout: { id: "layout", change: 3, layout: "wide" } } });
+  await socket.answer("chats.list", { change: 10, rows: [{ table: "chat", row: chat }], next: null });
+  expect(store.layout).toBeNull();
+  expect(client.status).toBe("ready");
+  expect(report).toHaveBeenCalledOnce();
 });
 
 test("a helper that refuses the interface's version is not asked again", async () => {

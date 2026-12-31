@@ -1,5 +1,16 @@
-import { agentsListReply, doneReply, folderFilesReply, folderInspectReply, startReply, type AgentChoice, type FolderFiles, type FolderInspection } from "$lib/messages/replies";
-import type { Agent, Attachment, QuestionAnswer } from "$lib/messages/rows";
+import {
+  agentsListReply,
+  doneReply,
+  folderFilesReply,
+  folderInspectReply,
+  startReply,
+  usageGetReply,
+  type AgentChoice,
+  type FolderFiles,
+  type FolderInspection,
+  type Usage,
+} from "$lib/messages/replies";
+import type { Agent, Attachment, QuestionAnswer, SavedLayout } from "$lib/messages/rows";
 import type { HelperClient } from "./helperClient";
 
 export interface NewMessage {
@@ -73,5 +84,14 @@ export class HelperActions {
 
   async trustFolder(inspection: FolderInspection, agent: Agent): Promise<void> {
     await this.client.request("folder.trust", { folder: inspection.folder, agent, listed: inspection.listed }, doneReply);
+  }
+
+  /** The plans of every agent, and what one chat has used. */
+  async readUsage(chatID: string | null): Promise<Usage> {
+    return this.client.request("usage.get", { chat_id: chatID }, usageGetReply);
+  }
+
+  async saveLayout(layout: SavedLayout): Promise<void> {
+    await this.client.request("layout.set", { layout }, doneReply);
   }
 }

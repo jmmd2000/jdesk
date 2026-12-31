@@ -17,3 +17,14 @@ export async function uploadContent(bytes: Uint8Array<ArrayBuffer>): Promise<str
   if (!response.ok) throw new RequestError(`The helper answered ${response.status}`);
   return contentReply.parse(await response.json()).hash;
 }
+
+export async function readContentText(hash: string): Promise<string> {
+  let response: Response;
+  try {
+    response = await fetch(contentAddress(hash));
+  } catch {
+    throw new ConnectionLostError("/content");
+  }
+  if (!response.ok) throw new RequestError(`The helper answered ${response.status}`);
+  return response.text();
+}

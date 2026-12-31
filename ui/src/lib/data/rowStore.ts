@@ -1,5 +1,5 @@
 import type { StreamMessage } from "$lib/messages/notifications";
-import type { ApprovalRow, ChatRow, MessageRow, ProjectRow, QuestionRow, SegmentRow, TableRow, ToolCallRow, TurnRow } from "$lib/messages/rows";
+import type { ApprovalRow, ChatRow, LayoutRow, MessageRow, ProjectRow, QuestionRow, SegmentRow, TableRow, ToolCallRow, TurnRow } from "$lib/messages/rows";
 import { Listeners } from "./listeners";
 
 /** How much of one chat's history is held. */
@@ -23,6 +23,9 @@ export interface ChatRows {
 /** An approval or a question that waits for an answer. */
 export type OpenRequest = { type: "approval"; row: ApprovalRow } | { type: "question"; row: QuestionRow };
 
+/** Whether every change to a file in a chat is held, however old. */
+type ChangesStatus = "loading" | "ready" | "failed";
+
 /** Puts a row in its table, unless the copy held is as new. */
 function keepNewer<Row extends { id: string; change: number }>(table: Map<string, Row>, row: Row): void {
   const held = table.get(row.id);
@@ -41,6 +44,8 @@ export class RowStore {
   private readonly approvals = new Map<string, ApprovalRow>();
   private readonly questions = new Map<string, QuestionRow>();
   private readonly histories = new Map<string, ChatHistory>();
+  private readonly changesStatuses = new Map<string, ChangesStatus>();
+  private savedLayout: LayoutRow | null | undefined;
   private readonly listeners = new Listeners();
 
   subscribe(callback: () => void): () => void {
@@ -72,6 +77,32 @@ export class RowStore {
     this.listeners.notify();
   }
 
+  findChangesStatus(chatID: string): ChangesStatus | undefined {
+    return this.changesStatuses.get(chatID);
+  }
+
+  setChangesStatus(chatID: string, status: ChangesStatus): void {
+    this.changesStatuses.set(chatID, status);
+    this.listeners.notify();
+  }
+
+  /** Undefined until the helper was asked, and null when it has none. */
+  get layout(): LayoutRow | null | undefined {
+    return this.savedLayout;
+  }
+
+  /** Keeps the layout the helper answered with, unless a newer one arrived meanwhile. */
+  setLayout(row: LayoutRow | null): void {
+    if (row) this.keepLayout(row);
+    else this.savedLayout ??= null;
+    this.listeners.notify();
+  }
+
+  private keepLayout(row: LayoutRow): void {
+    if (this.savedLayout && this.savedLayout.change >= row.change) return;
+    this.savedLayout = row;
+  }
+
   /**
    * Messages and tool calls are kept only for a chat whose history is held. The rest are read when their chat is opened.
    * An approval or a question is always kept, because the Desk shows the open ones of every chat.
@@ -101,6 +132,8 @@ export class RowStore {
         return keepNewer(this.approvals, entry.row);
       case "question":
         return keepNewer(this.questions, entry.row);
+      case "layout":
+        return this.keepLayout(entry.row);
     }
   }
 
@@ -133,6 +166,17 @@ export class RowStore {
     };
   }
 
+  /** The calls of a chat that changed a file, oldest first. Those from before the loaded pages are in it too. */
+  changingCalls(chatID: string): ToolCallRow[] {
+    return [...this.toolCalls.values()]
+      .filter(toolCall => toolCall.chat_id === chatID && toolCall.status === "completed" && toolCall.diffs.length > 0)
+      .sort((first, second) => first.position - second.position);
+  }
+
+  findToolCall(toolCallID: string): ToolCallRow | undefined {
+    return this.toolCalls.get(toolCallID);
+  }
+
   /** What a chat waits for, oldest first. */
   openRequests(chatID: string): OpenRequest[] {
     const isOpen = (row: { chat_id: string; answered_at: number | null }) => row.chat_id === chatID && row.answered_at === null;
@@ -158,12 +202,14 @@ export class RowStore {
     for (const approval of this.approvals.values()) if (approval.chat_id === chatID) this.approvals.delete(approval.id);
     for (const question of this.questions.values()) if (question.chat_id === chatID) this.questions.delete(question.id);
     this.histories.delete(chatID);
+    this.changesStatuses.delete(chatID);
     this.chats.delete(chatID);
     this.listeners.notify();
   }
 
   clear(): void {
-    for (const table of [this.chats, this.projects, this.segments, this.turns, this.messages, this.toolCalls, this.approvals, this.questions, this.histories]) table.clear();
+    for (const table of [this.chats, this.projects, this.segments, this.turns, this.messages, this.toolCalls, this.approvals, this.questions, this.histories, this.changesStatuses]) table.clear();
+    this.savedLayout = undefined;
     this.listeners.notify();
   }
 }

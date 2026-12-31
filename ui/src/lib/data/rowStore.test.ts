@@ -53,6 +53,21 @@ describe("rows", () => {
     expect(store.chatRows("chat-1").messages.map(message => message.id)).toEqual(["old", "new"]);
   });
 
+  test("a change to a file from before the loaded pages is listed, and stays out of the thread", () => {
+    const store = storeWithChat(50);
+    const diff = { path: "/srv/garden/plan.md", added: 1, removed: 0, diff_hash: "a".repeat(64) };
+    const toolCall = {
+      ...{ id: "call-1", change: 1, turn_id: "turn-1", chat_id: "chat-1", position: 10, subagent_id: null, subagent_title: null, kind: "edit", title: "Edit", status: "completed" },
+      ...{ locations: [], diffs: [diff], long_running: false, started_at: 0, ended_at: 1 },
+    };
+    store.apply([
+      { table: "tool_call", row: toolCall },
+      { table: "tool_call", row: { ...toolCall, id: "call-2", status: "failed" } },
+    ]);
+    expect(store.changingCalls("chat-1").map(row => row.id)).toEqual(["call-1"]);
+    expect(store.chatRows("chat-1").toolCalls).toEqual([]);
+  });
+
   test("dropping a chat drops its rows and leaves the others", () => {
     const store = storeWithChat();
     store.setHistory("chat-2", { status: "ready", before: null });
@@ -73,6 +88,17 @@ describe("rows", () => {
     expect([...store.chatRows("chat-2").turns.keys()]).toEqual(["turn-2"]);
     expect(store.chatRows("chat-2").messages.map(message => message.id)).toEqual(["two"]);
   });
+});
+
+test("an older layout doesn't replace a newer one, whichever way it arrives", () => {
+  const dock = { is_open: true, panels: [] };
+  const row = (change: number) => ({ id: "layout", change, layout: { docks: { left: dock, right: dock, bottom: dock }, folded: [], hidden: [] } });
+  const store = new RowStore();
+  store.apply([{ table: "layout", row: row(9) }]);
+  store.setLayout(row(4));
+  store.apply([{ table: "layout", row: row(5) }]);
+  store.setLayout(null);
+  expect(store.layout?.change).toBe(9);
 });
 
 describe("approvals", () => {

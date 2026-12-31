@@ -10,6 +10,13 @@ export function hasContent(hash: string): boolean {
   return contents.has(hash);
 }
 
+/** Keeps the bytes and returns their hash. */
+export function storeBytes(bytes: Buffer): string {
+  const hash = createHash("sha256").update(bytes).digest("hex");
+  contents.set(hash, bytes);
+  return hash;
+}
+
 export async function storeContent(request: IncomingMessage, response: ServerResponse): Promise<void> {
   const chunks: Buffer[] = [];
   for await (const chunk of request) chunks.push(chunk);
@@ -18,9 +25,7 @@ export async function storeContent(request: IncomingMessage, response: ServerRes
     response.writeHead(413).end();
     return;
   }
-  const hash = createHash("sha256").update(bytes).digest("hex");
-  contents.set(hash, bytes);
-  response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ hash }));
+  response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ hash: storeBytes(bytes) }));
 }
 
 /** Only an image gets its own type. Anything else could be a page that runs a script. */

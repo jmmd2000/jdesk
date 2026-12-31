@@ -27,5 +27,6 @@ export const helper = {
   start: () => client.start(),
   stop: () => client.stop(),
   openChat: (chatID: string) => client.openChat(chatID),
+  openChanges: (chatID: string) => client.openChanges(chatID),
   loadOlder: (chatID: string) => client.loadOlder(chatID),
 };

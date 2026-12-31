@@ -9,8 +9,11 @@ const rowBase = z.object({ id: z.string(), change: z.number().int() });
 export const agent = z.enum(["claude", "codex", "antigravity"]);
 export type Agent = z.infer<typeof agent>;
 
-/** An image or a file that goes with a message. `hash` is the SHA-256 of its bytes, and names it at the helper. */
-const attachment = z.object({ hash: z.string().regex(/^[0-9a-f]{64}$/), name: z.string(), mime_type: z.string(), size: z.number().int().nonnegative() });
+/** The SHA-256 of a content file's bytes, which names it at the helper. */
+const contentHash = z.string().regex(/^[0-9a-f]{64}$/);
+
+/** An image or a file that goes with a message. */
+const attachment = z.object({ hash: contentHash, name: z.string(), mime_type: z.string(), size: z.number().int().nonnegative() });
 export type Attachment = z.infer<typeof attachment>;
 
 /** A message that waits in the helper. Its ID becomes the ID of the turn it starts. */
@@ -95,16 +98,21 @@ const messageRow = rowBase.extend({
 });
 export type MessageRow = z.infer<typeof messageRow>;
 
-/** `kind` and `status` are kept as the agent sent them, so an unknown value is allowed. */
+/** One file that a tool call changed. `diff_hash` names the content file with the change as a unified diff, and the counts are of its lines. */
+const fileDiff = z.object({ path: z.string(), added: z.number().int().nonnegative(), removed: z.number().int().nonnegative(), diff_hash: contentHash });
+
+/** `kind` and `status` are kept as the agent sent them, so an unknown value is allowed. `subagent_title` is the name of the subagent that made the call. */
 const toolCallRow = rowBase.extend({
   turn_id: z.string(),
   chat_id: z.string(),
   position: z.number().int(),
   subagent_id: z.string().nullable(),
+  subagent_title: z.string().nullable(),
   kind: z.string(),
   title: z.string(),
   status: z.string(),
   locations: z.array(z.string()),
+  diffs: z.array(fileDiff),
   long_running: z.boolean(),
   started_at: z.number(),
   ended_at: z.number().nullable(),
@@ -149,6 +157,16 @@ const questionRow = requestRow.extend({
 });
 export type QuestionRow = z.infer<typeof questionRow>;
 
+const savedDock = z.object({ is_open: z.boolean(), panels: z.array(z.string()) });
+
+/** Where the panels are. The names are not checked here, because another version of the interface can have other panels. `readLayout` does that. */
+const savedLayout = z.object({ docks: z.object({ left: savedDock, right: savedDock, bottom: savedDock }), folded: z.array(z.string()), hidden: z.array(z.string()) });
+export type SavedLayout = z.infer<typeof savedLayout>;
+
+/** The helper keeps one layout, so there is one row. */
+export const layoutRow = rowBase.extend({ layout: savedLayout });
+export type LayoutRow = z.infer<typeof layoutRow>;
+
 /** A row on its way to the interface, with the table it belongs to. */
 export const tableRow = z.discriminatedUnion("table", [
   z.object({ table: z.literal("chat"), row: chatRow }),
@@ -159,10 +177,11 @@ export const tableRow = z.discriminatedUnion("table", [
   z.object({ table: z.literal("tool_call"), row: toolCallRow }),
   z.object({ table: z.literal("approval"), row: approvalRow }),
   z.object({ table: z.literal("question"), row: questionRow }),
+  z.object({ table: z.literal("layout"), row: layoutRow }),
 ]);
 export type TableRow = z.infer<typeof tableRow>;
 
-export const drawnTables: ReadonlySet<string> = new Set<TableRow["table"]>(["chat", "project", "segment", "turn", "message", "tool_call", "approval", "question"]);
+export const drawnTables: ReadonlySet<string> = new Set<TableRow["table"]>(["chat", "project", "segment", "turn", "message", "tool_call", "approval", "question", "layout"]);
 
 /** A row before its columns are checked. The helper also sends rows of tables the interface doesn't draw. */
 export const uncheckedRow = z.object({ table: z.string(), row: z.unknown() });

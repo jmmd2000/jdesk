@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { agent, sessionOptions, slashCommand, uncheckedRow } from "./rows";
+import { agent, layoutRow, sessionOptions, slashCommand, uncheckedRow } from "./rows";
 
 // The helper's replies to requests. Every read carries the change number of the snapshot it was made from.
 
@@ -26,6 +26,42 @@ export const changesSinceReply = z.object({
   gone: z.array(z.string()),
   more: z.boolean(),
 });
+
+/** Every tool call of a chat that changed a file, with its turn and the chat's segments. */
+export const chatChangesReply = z.object({ change: z.number().int(), rows: z.array(uncheckedRow) });
+
+/** Null until a layout is saved. */
+export const layoutGetReply = z.object({ layout: layoutRow.nullable() });
+
+/**
+ * One meter of a plan, as the vendor reports it. A pool with no meter, such as Codex's credits, is one row with an empty `meter`.
+ * - `window`: how long the meter runs, as an ISO 8601 duration such as `PT5H`.
+ * - `state`: the pool's state, as sent, such as `available`, `exhausted` or `unavailable`.
+ * - `seen_at`: when the vendor reported it.
+ */
+const quotaMeter = z.object({
+  agent,
+  pool: z.string(),
+  meter: z.string(),
+  label: z.string(),
+  window: z.string().nullable(),
+  used_percent: z.number().nullable(),
+  resets_at: z.number().nullable(),
+  state: z.string().nullable(),
+  seen_at: z.number(),
+});
+export type QuotaMeter = z.infer<typeof quotaMeter>;
+
+/** The tokens of one agent over a whole chat. `input` counts what was read for the first time, and `cached` what came from the cache. */
+const agentTokens = z.object({ agent, input: z.number().int(), cached: z.number().int(), output: z.number().int() });
+
+/** The context figures are of the newest turn, and null before the first one ends. */
+const chatUsage = z.object({ context_used: z.number().int().nullable(), context_size: z.number().int().nullable(), tokens: z.array(agentTokens) });
+export type ChatUsage = z.infer<typeof chatUsage>;
+
+/** `chat` is null when no chat was asked for. */
+export const usageGetReply = z.object({ quota: z.array(quotaMeter), chat: chatUsage.nullable() });
+export type Usage = z.infer<typeof usageGetReply>;
 
 /** The reply to a request that only does something. */
 export const doneReply = z.object({});

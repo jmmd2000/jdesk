@@ -155,8 +155,8 @@ export class FakeTurns {
     this.record.save({
       table: "tool_call",
       row: {
-        ...{ id, turn_id: turnID, chat_id: chatID, position: this.record.nextPosition(chatID), subagent_id: null, kind: "execute", title, status: "in_progress" },
-        ...{ locations: [], long_running: false, started_at: Date.now(), ended_at: null },
+        ...{ id, turn_id: turnID, chat_id: chatID, position: this.record.nextPosition(chatID), subagent_id: null, subagent_title: null, kind: "execute", title, status: "in_progress" },
+        ...{ locations: [], diffs: [], long_running: false, started_at: Date.now(), ended_at: null },
       },
     });
     this.record.updateChat(chatID, { activity: title });

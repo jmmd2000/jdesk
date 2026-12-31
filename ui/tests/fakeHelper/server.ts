@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import path from "node:path";
 import { WebSocketServer, type WebSocket } from "ws";
-import type { Agent, Attachment, QuestionAnswer } from "../../src/lib/messages/rows.ts";
+import type { Agent, Attachment, QuestionAnswer, SavedLayout } from "../../src/lib/messages/rows.ts";
 import { agentChoices, commands, firstChoices, homeFolder, inspectFolder, sessionOptions } from "./agents.ts";
 import { ApiError } from "./apiError.ts";
 import { chatIDs, fillRecord, liveReply } from "./chats.ts";
@@ -11,6 +11,7 @@ import { hasContent, serveContent, storeContent } from "./content.ts";
 import { listFiles } from "./files.ts";
 import { FakeRecord } from "./record.ts";
 import { FakeTurns } from "./turns.ts";
+import { readUsage } from "./usage.ts";
 
 // A stand-in for the helper: the API over a WebSocket, and the built interface with a strict content policy.
 // It is for tests and for looking at the interface. It checks no sign-in and is not part of the build.
@@ -36,6 +37,7 @@ interface Request {
       effort?: string | null;
       mode?: string | null;
       option?: "model" | "effort" | "mode";
+      layout?: SavedLayout;
     };
 }
 
@@ -122,28 +124,21 @@ function startChat(record: FakeRecord, turns: FakeTurns, { folder = "", agent = 
   return { chat_id: id };
 }
 
-function read(record: FakeRecord, { method, params }: Request): object | undefined {
-  const { limit = 100, chat_id = "", folder = "" } = params;
-  switch (method) {
-    case "hello":
-      return { version: "0.0.0", change: record.change };
-    case "chats.list":
-      return { change: record.change, rows: record.listChats(), next: null };
-    case "chat.history":
-      record.findChat(chat_id);
-      return { change: record.change, ...record.historyPage(chat_id, params.before ?? null, limit) };
-    case "changes.since":
-      return { ...record.changedSince(params.change ?? 0, limit), gone: [] };
-    case "agents.list":
-      return { agents: agentChoices };
-    case "folder.inspect":
-      return inspectFolder(checkFolder(folder), params.agent ?? "claude");
-    case "folder.files":
-      return { files: listFiles(checkFolder(folder)), more: false };
-    default:
-      return undefined;
-  }
-}
+type Read = (record: FakeRecord, params: Request["params"]) => object;
+
+/** The requests that only read. */
+const reads: Record<string, Read> = {
+  hello: record => ({ version: "0.0.0", change: record.change }),
+  "chats.list": record => ({ change: record.change, rows: record.listChats(), next: null }),
+  "chat.history": (record, { chat_id = "", before = null, limit = 100 }) => ({ change: record.change, ...record.historyPage(record.findChat(chat_id).id, before, limit) }),
+  "chat.changes": (record, { chat_id = "" }) => ({ change: record.change, rows: record.chatChanges(record.findChat(chat_id).id) }),
+  "changes.since": (record, { change = 0, limit = 100 }) => ({ ...record.changedSince(change, limit), gone: [] }),
+  "usage.get": (_, { chat_id }) => readUsage(chat_id ?? null, Date.now()),
+  "layout.get": record => ({ layout: record.list("layout")[0] ?? null }),
+  "agents.list": () => ({ agents: agentChoices }),
+  "folder.inspect": (_, { folder = "", agent = "claude" }) => inspectFolder(checkFolder(folder), agent),
+  "folder.files": (_, { folder = "" }) => ({ files: listFiles(checkFolder(folder)), more: false }),
+};
 
 type Action = (turns: FakeTurns, params: Request["params"], record: FakeRecord) => void;
 
@@ -154,6 +149,9 @@ const actions: Record<string, Action> = {
   "chat.releaseQueue": (turns, { chat_id = "" }) => turns.releaseQueue(chat_id),
   "chat.cancel": (turns, { chat_id = "" }) => turns.cancel(chat_id),
   "chat.setOption": (_, { chat_id = "", option = "mode", value }, record) => record.updateChat(chat_id, { [option]: value }),
+  "layout.set": (_, { layout }, record) => {
+    if (layout) record.save({ table: "layout", row: { id: "layout", layout } });
+  },
   "chat.seen": (_, { chat_id = "", change }, record) => record.updateChat(chat_id, { seen_change: change }),
   "approval.answer": (turns, { id = "", option_id = "" }) => turns.answerApproval(id, option_id),
   "question.answer": (turns, { id = "", answer = { action: "decline" } }) => turns.answerQuestion(id, answer),
@@ -183,7 +181,7 @@ export function startFakeHelper(port: number): Server {
     socket.on("message", data => {
       const request: Request = JSON.parse(String(data));
       try {
-        send(socket, { id: request.id, result: read(record, request) ?? act(record, turns, request) });
+        send(socket, { id: request.id, result: reads[request.method]?.(record, request.params) ?? act(record, turns, request) });
       } catch (error) {
         const code = error instanceof ApiError ? { data: { code: error.code } } : {};
         send(socket, { id: request.id, error: { code: -32000, message: String(error), ...code } });

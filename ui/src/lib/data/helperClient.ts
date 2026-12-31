@@ -1,6 +1,6 @@
 import type { z } from "zod";
 import { changedMessage, goneMessage, streamMessage } from "$lib/messages/notifications";
-import { changesSinceReply, chatHistoryReply, chatsListReply, helloReply } from "$lib/messages/replies";
+import { changesSinceReply, chatChangesReply, chatHistoryReply, chatsListReply, helloReply, layoutGetReply } from "$lib/messages/replies";
 import { drawnTables, tableRow, type TableRow, type uncheckedRow } from "$lib/messages/rows";
 import { Listeners } from "./listeners";
 import type { RowStore } from "./rowStore";
@@ -40,7 +40,9 @@ export class HelperClient {
   /** While older changes are still being read, a newer one doesn't mean everything before it is in. */
   private isSynchronising = false;
   private readonly openedChats = new Set<string>();
-  private readonly loadingOlder = new Set<string>();
+  /** The chats whose changes to files are wanted, however old. */
+  private readonly chatsWithChanges = new Set<string>();
+  private readonly loadingOlder = new Map<string, Promise<void>>();
 
   constructor(private readonly options: HelperClientOptions) {
     this.store = options.store;
@@ -76,17 +78,31 @@ export class HelperClient {
     if (this.currentStatus === "ready") void this.loadNewestPage(chatID);
   }
 
-  /** Loads the page before the oldest one held. */
-  async loadOlder(chatID: string): Promise<void> {
+  /** Opens a chat and loads every change to a file in it, unless they are held already. */
+  openChanges(chatID: string): void {
+    this.openChat(chatID);
+    this.chatsWithChanges.add(chatID);
+    if (this.store.findChangesStatus(chatID) === "failed") this.store.setChangesStatus(chatID, "loading");
+    else if (this.store.findChangesStatus(chatID)) return;
+    if (this.currentStatus === "ready") void this.loadChanges(chatID);
+  }
+
+  /** Loads the page before the oldest one held. Asking again while it is on its way waits for the same page. */
+  loadOlder(chatID: string): Promise<void> {
+    const underway = this.loadingOlder.get(chatID);
+    if (underway) return underway;
+    const loading = this.loadOlderPage(chatID).finally(() => this.loadingOlder.delete(chatID));
+    this.loadingOlder.set(chatID, loading);
+    return loading;
+  }
+
+  private async loadOlderPage(chatID: string): Promise<void> {
     const history = this.store.findHistory(chatID);
-    if (history?.status !== "ready" || history.before === null || this.loadingOlder.has(chatID)) return;
-    this.loadingOlder.add(chatID);
+    if (history?.status !== "ready" || history.before === null) return;
     try {
       await this.loadPage(chatID, history.before);
     } catch (error) {
       if (!(error instanceof ConnectionLostError)) this.options.report("An older page of the chat could not be loaded", error);
-    } finally {
-      this.loadingOlder.delete(chatID);
     }
   }
 
@@ -144,6 +160,7 @@ export class HelperClient {
         this.store.clear();
         this.hasChatList = false;
       }
+      if (this.store.layout === undefined) void this.loadLayout();
       if (this.hasChatList) {
         await this.catchUp();
       } else {
@@ -175,6 +192,18 @@ export class HelperClient {
     }
   }
 
+  /** Runs beside the chat list. The chats are of use without it, so a layout that can't be read counts as none. */
+  private async loadLayout(): Promise<void> {
+    try {
+      const { layout } = await this.request("layout.get", {}, layoutGetReply);
+      this.store.setLayout(layout);
+    } catch (error) {
+      if (error instanceof ConnectionLostError) return;
+      this.options.report("The layout could not be loaded", error);
+      this.store.setLayout(null);
+    }
+  }
+
   private async loadChatList(): Promise<void> {
     let after: string | null = null;
     do {
@@ -202,6 +231,24 @@ export class HelperClient {
       if (this.store.findHistory(chatID)?.status === "ready") continue;
       this.store.setHistory(chatID, { status: "loading", before: null });
       void this.loadNewestPage(chatID);
+    }
+    for (const chatID of this.chatsWithChanges) {
+      if (this.store.findChangesStatus(chatID) !== "ready") void this.loadChanges(chatID);
+    }
+  }
+
+  private async loadChanges(chatID: string): Promise<void> {
+    this.store.setChangesStatus(chatID, "loading");
+    try {
+      const page = await this.request("chat.changes", { chat_id: chatID }, chatChangesReply);
+      // The chat was dropped meanwhile, so its rows may no longer exist.
+      if (!this.store.findChangesStatus(chatID)) return;
+      this.store.apply(this.readRows(page.rows));
+      this.store.setChangesStatus(chatID, "ready");
+    } catch (error) {
+      if (error instanceof ConnectionLostError) return;
+      this.options.report("The changes of the chat could not be loaded", error);
+      this.store.setChangesStatus(chatID, "failed");
     }
   }
 
@@ -260,7 +307,10 @@ export class HelperClient {
     this.store.dropChat(chatID);
     try {
       await this.loadChatList();
-      if (!this.store.findChat(chatID)) this.openedChats.delete(chatID);
+      if (!this.store.findChat(chatID)) {
+        this.openedChats.delete(chatID);
+        this.chatsWithChanges.delete(chatID);
+      }
       this.loadOpenedChats();
     } catch (error) {
       if (!(error instanceof ConnectionLostError)) this.options.report("The chats could not be loaded", error);

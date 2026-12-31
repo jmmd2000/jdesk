@@ -17,8 +17,8 @@ function message(id: string, turnID: string, position: number, columns: Partial<
 
 function toolCall(id: string, turnID: string, position: number, columns: Partial<ToolCallRow> = {}): ToolCallRow {
   return {
-    ...{ id, change: 1, turn_id: turnID, chat_id: "chat", position, subagent_id: null, kind: "read", title: id, status: "completed" },
-    ...{ locations: [], long_running: false, started_at: 0, ended_at: 1 },
+    ...{ id, change: 1, turn_id: turnID, chat_id: "chat", position, subagent_id: null, subagent_title: null, kind: "read", title: id, status: "completed" },
+    ...{ locations: [], diffs: [], long_running: false, started_at: 0, ended_at: 1 },
     ...columns,
   };
 }
