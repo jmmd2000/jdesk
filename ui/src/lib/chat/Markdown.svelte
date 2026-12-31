@@ -11,7 +11,7 @@
 <style>
   div {
     line-height: 1.65;
-    max-width: 80ch;
+    max-width: 110ch;
     overflow-wrap: anywhere;
 
     @media (width < 720px) {

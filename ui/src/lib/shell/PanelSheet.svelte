@@ -1,7 +1,6 @@
 <script lang="ts">
   import { afterNavigate } from "$app/navigation";
   import Button from "$lib/components/Button.svelte";
-  import Hills from "$lib/components/Hills.svelte";
   import Icon from "$lib/components/Icon.svelte";
   import PanelView from "./PanelView.svelte";
   import { columnPanels, offeredPanels, panelTitles, showPanel } from "./layout";
@@ -45,7 +44,6 @@
           {/each}
         </section>
       {/if}
-      <Hills />
     </div>
   {/if}
 </dialog>
