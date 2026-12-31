@@ -1,5 +1,6 @@
 //! Claude Code, through the adapter `claude-agent-acp`.
 
+mod servers;
 mod subagents;
 #[cfg(test)]
 mod tests;
@@ -12,15 +13,48 @@ use serde_json::{Value, json};
 
 use crate::adapter::{Adapter, with_cursors};
 use crate::agent::{
-    Account, Agent, AgentCommand, ModeSetting, SignIn, SignInCall, StandardAgent, Translated,
+    Account, Agent, AgentCommand, ModeSetting, OpenCheck, SignIn, SignInCall, StandardAgent,
+    TextSession, Translated,
 };
+use crate::child_mode::AgentMode;
 use crate::line::{RawLine, SentRequests};
+use crate::mcp_use::{ServerCall, StoredCall};
 use crate::options::OptionChoice;
 use crate::own_server::{OwnServer, ServerFiles};
 use crate::quota::MeterNews;
 use crate::record::Agent as AgentKind;
+use crate::settings::SharedMode;
+use crate::setup::{GuardFiles, SetupFiles, guard_in_claude_settings};
 use crate::trust::RunKind;
 use subagents::Subagents;
+
+const SHARED_MODES: [AgentMode; 5] = [
+    AgentMode {
+        shared: SharedMode::Ask,
+        id: "default",
+        stays_in_folder: true,
+    },
+    AgentMode {
+        shared: SharedMode::Edits,
+        id: "acceptEdits",
+        stays_in_folder: true,
+    },
+    AgentMode {
+        shared: SharedMode::Auto,
+        id: "auto",
+        stays_in_folder: true,
+    },
+    AgentMode {
+        shared: SharedMode::Full,
+        id: "bypassPermissions",
+        stays_in_folder: false,
+    },
+    AgentMode {
+        shared: SharedMode::Plan,
+        id: "plan",
+        stays_in_folder: true,
+    },
+];
 
 /// The agent of one chat. It remembers the chat's subagents, so each chat needs its own.
 #[derive(Debug)]
@@ -112,6 +146,20 @@ impl Agent for ClaudeAgent {
         Some(json!({ "claudeCode": { "options": options } }))
     }
 
+    /// Claude then has no tool at all, and keeps no file of the session.
+    fn text_session(&self, _own_servers: &[String]) -> TextSession {
+        let options = json!({
+            "settingSources": [],
+            "strictMcpConfig": true,
+            "tools": [],
+            "persistSession": false,
+        });
+        TextSession {
+            command: self.command(),
+            meta: Some(json!({ "claudeCode": { "options": options } })),
+        }
+    }
+
     fn quota_from_text(&self, text: &str) -> Option<Vec<MeterNews>> {
         self.standard.quota_from_text(text)
     }
@@ -124,6 +172,10 @@ impl Agent for ClaudeAgent {
         self.standard.offers_mode(mode)
     }
 
+    fn shared_modes(&self) -> &'static [AgentMode] {
+        &SHARED_MODES
+    }
+
     fn complete_modes(&self, modes: &mut Vec<OptionChoice>) {
         self.standard.complete_modes(modes);
     }
@@ -133,10 +185,12 @@ impl Agent for ClaudeAgent {
     }
 
     fn translate(&self, line: &RawLine, sent: &SentRequests) -> Translated {
-        self.subagents
+        let translated = self
+            .subagents
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .translate(line, sent)
+            .translate(line, sent);
+        servers::add_states(line, translated)
     }
 
     /// The adapter gives the session's running total once Claude has finished a piece of work.
@@ -153,9 +207,53 @@ impl Agent for ClaudeAgent {
         self.standard.session_is_gone(error)
     }
 
+    fn open_check(&self) -> OpenCheck {
+        // It lists what runs in a terminal, in the desktop app and through an adapter.
+        OpenCheck::List {
+            program: "claude",
+            arguments: &["agents", "--json"],
+        }
+    }
+
+    fn holders(&self, text: &str, session_id: &str) -> Option<Vec<i32>> {
+        let sessions: Vec<Value> = serde_json::from_str(text).ok()?;
+        let mut holders = Vec::new();
+        for session in &sessions {
+            if session["sessionId"].as_str()? == session_id {
+                holders.push(i32::try_from(session["pid"].as_i64()?).ok()?);
+            }
+        }
+        Some(holders)
+    }
+
+    fn session_is_open_elsewhere(&self, error: &Value) -> bool {
+        self.standard.session_is_open_elsewhere(error)
+    }
+
+    fn marks_cancel(&self, prompt: &str) -> bool {
+        prompt.trim().starts_with("[Request interrupted by user")
+    }
+
+    fn fills_gap(&self, reply: &str) -> bool {
+        // Claude Code puts it after a turn that was cancelled, when the session is opened again.
+        reply.trim() == "No response requested."
+    }
+
     /// Claude ends the description of a skill with where it is from.
     fn skill_folders(&self) -> &[&'static str] {
         self.standard.skill_folders()
+    }
+
+    fn setup_files(&self) -> Option<SetupFiles> {
+        Some(SetupFiles {
+            instructions: &[".claude/CLAUDE.md"],
+            skills: &[".claude/skills"],
+            guard: GuardFiles {
+                path: ".claude/settings.json",
+                ending: "",
+                read: guard_in_claude_settings,
+            },
+        })
     }
 
     fn trust_files(&self) -> &[&'static str] {
@@ -172,5 +270,9 @@ impl Agent for ClaudeAgent {
 
     fn own_servers(&self, text: &str, folders: &[String]) -> Option<Vec<OwnServer>> {
         self.standard.own_servers(text, folders)
+    }
+
+    fn server_call(&self, call: &StoredCall) -> Option<ServerCall> {
+        servers::call(call)
     }
 }

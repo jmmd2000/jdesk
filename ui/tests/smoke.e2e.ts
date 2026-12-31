@@ -1,10 +1,9 @@
 import { expect, type Page } from "@playwright/test";
-import { firstLayout, savedPart } from "../src/lib/shell/layout";
 import { alertPath, reportPath } from "./fakeHelper/artefacts";
 import { chatIDs, hostileDescription, hostileTitle } from "./fakeHelper/chats";
 import { hostileLine } from "./fakeHelper/diffs";
 import { hostileFile } from "./fakeHelper/files";
-import { askHelper, clickAnswer, expectNoSidewaysScroll, watchProblems, test } from "./page";
+import { clickAnswer, expectNoSidewaysScroll, watchProblems, test } from "./page";
 
 /** What went wrong in the page. */
 let problems: string[];
@@ -43,7 +42,7 @@ test("a chat opens at its end and loads older pages without moving what is being
 
   // A font that arrives late changes the height of the text.
   await page.evaluate(() => document.fonts.ready.then(() => undefined));
-  const read = page.getByText("Check the name of station 45.");
+  const read = page.getByText("Check the name of station 43.");
   await read.scrollIntoViewIfNeeded();
   const placeBefore = await read.boundingBox();
   await expect(page.getByText("Check the name of station 40.")).toBeAttached();
@@ -257,15 +256,16 @@ test("a model of the chat's own agent and an effort are picked", async ({ page }
   expect(problems).toEqual([]);
 });
 
-test("a chat gets a note, and is handed over once the text that goes out was shown", async ({ page }) => {
+test("a chat gets a summary, and is handed over once the text that goes out was shown", async ({ page }) => {
   await page.goto(`/chat/${chatIDs.handedOver}`);
   await page.getByRole("button", { name: "Panels" }).click();
-  const note = page.getByRole("region", { name: "Note" });
-  await expect(note.getByText("No note yet")).toBeVisible();
-  await note.getByRole("button", { name: "Write" }).click();
-  await expect(note.getByText("Writing")).toBeVisible();
-  await expect(note.getByRole("term")).toHaveText(["Done", "Decided", "Left"]);
-  await expect(note.getByText("Writing")).toBeHidden();
+  await page.getByRole("button", { name: "Show Summary" }).click();
+  const summary = page.getByRole("region", { name: "Summary" });
+  await expect(summary.getByText("No summary yet")).toBeVisible();
+  await summary.getByRole("button", { name: "Write" }).click();
+  await expect(summary.getByText("Writing")).toBeVisible();
+  await expect(summary.getByRole("term")).toHaveText(["Done", "Decided", "Left"]);
+  await expect(summary.getByText("Writing")).toBeHidden();
   await page.getByRole("button", { name: "Close" }).click();
   await expect(page.locator(".prompt")).toHaveCount(2);
 
@@ -303,20 +303,20 @@ test("a chat gets a note, and is handed over once the text that goes out was sho
   expect(problems).toEqual([]);
 });
 
-test("a new chat sends the note it shows, and none once it was removed", async ({ page }) => {
+test("a new chat sends the summary it shows, and none once it was removed", async ({ page }) => {
   for (const isRemoved of [false, true]) {
     await page.goto("/new");
     await page.getByRole("button", { name: /^Folder/ }).click();
     await page.keyboard.type("~/paper-boats");
     await page.keyboard.press("Enter");
-    const card = page.getByRole("region", { name: "Latest note in paper-boats" });
-    await expect(card).toContainText("The names in both lists agree");
+    const card = page.getByRole("region", { name: "Summary of paper-boats" });
+    await expect(card).toContainText("Three tries, then stop");
     await expectNoSidewaysScroll(page);
-    if (isRemoved) await card.getByRole("button", { name: "Remove the note" }).click();
+    if (isRemoved) await card.getByRole("button", { name: "Remove the summary" }).click();
     await page.getByLabel("Message").fill("Fold a boat.");
     await page.getByRole("button", { name: "Send" }).click();
     await expect(page.locator(".prompt")).toHaveText("Fold a boat.");
-    await expect(page.locator(".handover").getByRole("button", { name: "Note" })).toHaveCount(isRemoved ? 0 : 1);
+    await expect(page.locator(".handover").getByRole("button", { name: "Summary" })).toHaveCount(isRemoved ? 0 : 1);
   }
   expect(problems).toEqual([]);
 });
@@ -384,7 +384,7 @@ test("a slash command and a file name are picked with the keys", async ({ page }
   await expect(box).toHaveValue('/code-review @"docs/night log.md" ');
   await page.keyboard.press("Enter");
   await expect(page.locator(".prompt").last()).toHaveText('/code-review @"docs/night log.md"');
-  await expect(page.locator(".reply").last()).toHaveText("The command /code-review is done.");
+  await expect(page.locator(".reply").last()).toContainText("The command /code-review is done.");
   expect(problems).toEqual([]);
 });
 
@@ -421,103 +421,6 @@ test("a file name and a command description with a script in them are shown as t
   await expect(page.getByText(hostileFile)).toBeVisible();
   await expect(page.locator("main img, main script")).toHaveCount(0);
   await expect(page).toHaveTitle(/ · jdesk$/);
-  expect(problems).toEqual([]);
-});
-
-/** Puts the panels where they are at the start. The fake helper keeps the layout from one test to the next. */
-async function resetLayout(page: Page): Promise<void> {
-  await page.goto("/desk");
-  await askHelper(page, "layout.set", { layout: savedPart(firstLayout) });
-}
-
-/** The names of the panels in a dock, in order. */
-function panelsIn(page: Page, dock: string) {
-  return page.getByLabel(dock, { exact: true }).locator("[data-panel] h2");
-}
-
-test.describe("on a wide screen", () => {
-  test.use({ viewport: { width: 1440, height: 900 } });
-  test.beforeEach(({ page }) => resetLayout(page));
-
-  test("a panel is moved with the keys, and is there in another window and after a reload", async ({ page, context }) => {
-    await page.goto(`/chat/${chatIDs.tideAlerts}`);
-    const other = await context.newPage();
-    await other.goto("/desk");
-    await expect(panelsIn(other, "Right dock")).toHaveText(["Usage", "Subagents", "Changes", "Artefacts", "Note"]);
-
-    await page.getByRole("button", { name: "Move Usage" }).focus();
-    await page.keyboard.press("Enter");
-    await page.keyboard.press("ArrowDown");
-    await expect(page.getByRole("menuitem", { name: "Move to bottom dock" })).toBeFocused();
-    await page.keyboard.press("Enter");
-    await expect(page.getByRole("button", { name: "Move Usage" })).toBeFocused();
-    await expect(panelsIn(page, "Bottom dock")).toHaveText(["Usage"]);
-    await expect(panelsIn(other, "Bottom dock")).toHaveText(["Usage"]);
-
-    await page.reload();
-    await expect(panelsIn(page, "Bottom dock")).toHaveText(["Usage"]);
-    await expect(panelsIn(page, "Right dock")).toHaveText(["Subagents", "Changes", "Artefacts", "Note"]);
-    await expectNoSidewaysScroll(page);
-    expect(problems).toEqual([]);
-  });
-
-  test("a panel is dragged by its handle, and a dock with no panels closes", async ({ page }) => {
-    await page.goto(`/chat/${chatIDs.tideAlerts}`);
-    await page.getByRole("button", { name: "Move Usage" }).click();
-    await page.getByRole("menuitem", { name: "Move to bottom dock" }).click();
-    await expect(panelsIn(page, "Bottom dock")).toHaveText(["Usage"]);
-    const subagents = await page.locator("[data-panel=subagents] h2").boundingBox();
-    await page.getByRole("button", { name: "Move Usage" }).hover();
-    await page.mouse.down();
-    await page.mouse.move(1200, 200, { steps: 3 });
-    await page.mouse.move(1200, subagents?.y ?? 0, { steps: 3 });
-    await page.mouse.up();
-    await expect(panelsIn(page, "Right dock")).toHaveText(["Usage", "Subagents", "Changes", "Artefacts", "Note"]);
-
-    // A drag that ends on the handle it started on is not a click on it.
-    await page.getByRole("button", { name: "Move Usage" }).hover();
-    await page.mouse.down();
-    await page.mouse.move(1200, 200);
-    // The picture of a panel that has just landed doesn't fade in again.
-    const animations = await page.locator("[inert] > [data-panel=usage]").evaluate(picture => picture.getAnimations().length);
-    expect(animations).toBe(0);
-    await page.getByRole("button", { name: "Move Usage" }).hover();
-    await page.mouse.up();
-    await expect(page.locator("[data-dock=bottom]")).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "Bottom dock" })).toBeDisabled();
-    await expect(page.getByRole("menu")).toHaveCount(0);
-    expect(problems).toEqual([]);
-  });
-
-  test("a hidden panel comes back from the list of panels", async ({ page }) => {
-    await page.goto(`/chat/${chatIDs.tideAlerts}`);
-    await page.getByRole("button", { name: "Move Usage" }).click();
-    await page.getByRole("menuitem", { name: "Hide" }).click();
-    await expect(panelsIn(page, "Right dock")).toHaveText(["Subagents", "Changes", "Artefacts", "Note"]);
-    await page.getByRole("button", { name: "Panels" }).click();
-    await page.getByRole("menuitemcheckbox", { name: "Usage" }).click();
-    await expect(panelsIn(page, "Right dock")).toHaveText(["Usage", "Subagents", "Changes", "Artefacts", "Note"]);
-  });
-});
-
-test("a panel is moved on a phone, and is there after a reload", async ({ page }) => {
-  await resetLayout(page);
-  await page.goto(`/chat/${chatIDs.tideAlerts}`);
-  await page.getByRole("button", { name: "Panels" }).click();
-  const titles = page.getByRole("dialog").locator("[data-panel] h2");
-  await expect(titles).toHaveText(["Usage", "Subagents", "Changes", "Artefacts", "Note"]);
-  await expect(page.getByRole("region", { name: "Codex" }).getByText("Used up")).toBeVisible();
-  expect(await page.getByRole("dialog").evaluate(element => element.scrollWidth - element.clientWidth)).toBe(0);
-  // A scroll closes the menu, so the panel is brought into view first.
-  await page.getByRole("region", { name: "Changes" }).getByRole("link").last().scrollIntoViewIfNeeded();
-  await page.getByRole("button", { name: "Move Changes" }).scrollIntoViewIfNeeded();
-  await page.waitForTimeout(100);
-  await page.getByRole("button", { name: "Move Changes" }).click();
-  await page.getByRole("menuitem", { name: "Move up" }).click();
-  await expect(titles).toHaveText(["Usage", "Changes", "Subagents", "Artefacts", "Note"]);
-  await page.reload();
-  await page.getByRole("button", { name: "Panels" }).click();
-  await expect(titles).toHaveText(["Usage", "Changes", "Subagents", "Artefacts", "Note"]);
   expect(problems).toEqual([]);
 });
 

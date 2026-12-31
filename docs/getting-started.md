@@ -54,6 +54,8 @@ Ctrl+C in the first terminal stops the helper. Chats are kept.
 
 ## Where each agent looks
 
+"Set-up" in jdesk shows what each agent has of these, and what one agent has and another lacks.
+
 These paths are inside WSL. A skill or a setting in your Windows home folder is not found.
 
 | Item                           | Claude Code                   | Codex                             | Antigravity                                     |
@@ -114,6 +116,8 @@ Name a backup folder on another physical disk from the one that holds WSL:
 ```bash
 make install BACKUP='X:\jdesk backup'
 ```
+
+You can also name it later, under "Backups" on the Settings page.
 
 The daily copy has its own chats. Those of the copy you tried stay in `~/.local/share/jdesk_dev`.
 

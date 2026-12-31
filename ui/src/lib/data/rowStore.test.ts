@@ -38,6 +38,31 @@ describe("rows", () => {
     );
   });
 
+  test("only a session that jdesk runs has times", () => {
+    const store = storeWithChat();
+    const turn = { change: 1, kind: "prompt", status: "ended", stalled: false, error: null, started_at: 1 } as const;
+    const segment = {
+      change: 1,
+      chat_id: "chat-1",
+      position: 1,
+      agent: "claude",
+      fork_of: null,
+      read_short: false,
+      messages_only: false,
+      hidden: false,
+      options: null,
+      commands: null,
+      started_at: 1,
+    } as const;
+    for (const source of ["live", "read", "load"] as const) {
+      store.apply([
+        { table: "segment", row: { ...segment, id: source, source } },
+        { table: "turn", row: { ...turn, id: `turn of ${source}`, segment_id: source } },
+      ]);
+    }
+    expect(["live", "read", "load"].map(source => store.hasTimes(`turn of ${source}`))).toEqual([true, false, false]);
+  });
+
   test("messages of a chat that is not opened are not held", () => {
     const store = storeWithChat();
     store.apply([messageRow({ chat_id: "chat-2" })]);
@@ -83,7 +108,19 @@ describe("rows", () => {
   test("dropping a chat's rows leaves its own row and the other chats", () => {
     const store = storeWithChat();
     store.setHistory("chat-2", { status: "ready", before: null });
-    const segment = { change: 1, position: 0, agent: "codex", source: "live", read_short: false, hidden: false, options: null, commands: null, started_at: 0 } as const;
+    const segment = {
+      change: 1,
+      position: 0,
+      agent: "codex",
+      source: "live",
+      fork_of: null,
+      read_short: false,
+      messages_only: false,
+      hidden: false,
+      options: null,
+      commands: null,
+      started_at: 0,
+    } as const;
     const turn = { change: 1, kind: "prompt", status: "ended", stalled: false, error: null, started_at: 0 } as const;
     store.apply([
       { table: "chat", row: chatRow() },
@@ -106,7 +143,7 @@ describe("rows", () => {
 
 test("an older layout doesn't replace a newer one, whichever way it arrives", () => {
   const dock = { is_open: true, panels: [], width: null };
-  const row = (change: number) => ({ id: "layout", change, layout: { docks: { left: dock, right: dock, bottom: dock }, folded: [], hidden: [] } });
+  const row = (change: number) => ({ id: "layout", change, layout: { docks: { left: dock, right: dock, bottom: dock }, folded: [], hidden: [], projects: [] } });
   const store = new RowStore();
   store.apply([{ table: "layout", row: row(9) }]);
   store.setLayout(row(4));

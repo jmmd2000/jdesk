@@ -34,6 +34,14 @@ const MIGRATIONS: &[&str] = &[
     include_str!("migrations/0022_message_owner.sql"),
     include_str!("migrations/0023_outside.sql"),
     include_str!("migrations/0024_settings.sql"),
+    include_str!("migrations/0025_summary.sql"),
+    include_str!("migrations/0026_servers.sql"),
+    include_str!("migrations/0027_summary_model.sql"),
+    include_str!("migrations/0028_project_summary.sql"),
+    include_str!("migrations/0029_backup_folder.sql"),
+    include_str!("migrations/0030_messages_only.sql"),
+    include_str!("migrations/0031_introduction.sql"),
+    include_str!("migrations/0032_server_image.sql"),
 ];
 
 /// A single value the helper keeps about itself, in the `meta` table.
@@ -52,7 +60,7 @@ pub enum MetaKey {
 }
 
 impl MetaKey {
-    fn name(self) -> &'static str {
+    pub(crate) fn name(self) -> &'static str {
         match self {
             MetaKey::RunningSince => "running_since",
             MetaKey::LastCheckAt => "last_check_at",
@@ -205,7 +213,7 @@ mod tests {
     use super::*;
     use crate::Reader;
     use crate::tables::read_rows;
-    use crate::testing::{chat, note, patch};
+    use crate::testing::{chat, patch, summary};
 
     fn test_folder(parent: &tempfile::TempDir) -> DataFolder {
         DataFolder::open(&parent.path().join("jdesk_test")).unwrap()
@@ -355,7 +363,58 @@ mod tests {
     }
 
     #[test]
-    fn a_chat_from_before_the_notes_can_have_one() {
+    fn a_note_stays_when_it_becomes_a_summary() {
+        let parent = tempfile::tempdir().unwrap();
+        let folder = test_folder(&parent);
+        let old = Database::open_with(&folder, &MIGRATIONS[..24]).unwrap();
+        old.connection
+            .execute_batch(
+                r#"INSERT INTO chat (id, folder, origin, created_at, last_activity_at, change)
+                     VALUES ('one', '/work', 'jdesk', 1, 1, 1);
+                   INSERT INTO segment (id, chat_id, position, agent, source, started_at, change)
+                     VALUES ('s', 'one', 1, 'claude', 'live', 1, 1);
+                   INSERT INTO turn (id, segment_id, position, kind, status, started_at, change)
+                     VALUES ('t', 's', 2, 'note', 'ended', 1, 1);
+                   INSERT INTO turn (id, segment_id, position, kind, status, started_at, ended_at, change)
+                     VALUES ('first', 's', 1, 'prompt', 'ended', 1, 1, 1),
+                       ('later', 's', 3, 'prompt', 'ended', 2, 2, 1);
+                   INSERT INTO note (id, chat_id, agent, raw, written_at, change)
+                     VALUES ('t-note', 'one', 'claude', 'Twelve jars.', 1, 1);
+                   INSERT INTO layout (id, layout, change) VALUES ('layout',
+                     '{"docks":{"left":{"is_open":true,"panels":["note","chats"],"width":null}},"hidden":["note"]}', 1);"#,
+            )
+            .unwrap();
+        drop(old);
+
+        let database = Database::open(&folder).unwrap();
+        database.check().unwrap();
+        let mut reader = Reader::open(&folder).unwrap();
+        let listed = reader.chats(None, 10, None).unwrap().rows;
+        let summary = listed.into_iter().find_map(|row| match row {
+            Row::Summary(summary) => Some(summary),
+            _ => None,
+        });
+        let summary = summary.unwrap();
+        assert_eq!(summary.raw, "Twelve jars.");
+        assert_eq!(
+            (summary.model, summary.last_turn_id.as_deref()),
+            (None, Some("first"))
+        );
+        let text = |query: &str| -> String {
+            database
+                .connection
+                .query_row(query, [], |row| row.get(0))
+                .unwrap()
+        };
+        assert_eq!(text("SELECT kind FROM turn WHERE id = 't'"), "summary");
+        assert_eq!(
+            text("SELECT layout FROM layout"),
+            r#"{"docks":{"left":{"is_open":true,"panels":["summary","chats"],"width":null}},"hidden":["summary"]}"#
+        );
+    }
+
+    #[test]
+    fn a_chat_from_before_the_summaries_can_have_one() {
         let parent = tempfile::tempdir().unwrap();
         let folder = test_folder(&parent);
         let old = Database::open_with(&folder, &MIGRATIONS[..20]).unwrap();
@@ -370,7 +429,7 @@ mod tests {
         drop(old);
 
         let mut database = Database::open(&folder).unwrap();
-        database.write(&[note("n", "one")]).unwrap();
+        database.write(&[summary("n", "one")]).unwrap();
         let mut reader = Reader::open(&folder).unwrap();
         let resume = reader.resume_point("one").unwrap().unwrap();
         assert_eq!(resume.segment.handover_text, None);

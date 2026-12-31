@@ -6,15 +6,18 @@ use std::time::Duration;
 use axum::extract::ws::{CloseFrame, Message, WebSocket, close_code};
 use jdesk_core::api::{
     API_VERSION, ArtefactOpenParams, ArtefactSetScriptsParams, ArtefactsListParams,
-    ChangesSinceParams, ChatArtefactsParams, ChatChangesParams, ChatHistoryParams,
-    ChatHistoryReply, ChatSubagentsParams, ChatsListParams, Done, ErrorBody, ErrorCode, ErrorData,
-    ErrorMessage, HelloParams, HelloReply, HelperEvent, HelperMessage, LayoutGetParams,
-    LayoutGetReply, LayoutSetParams, METHODS, Method, OutsideFollowParams, Protocol, ReplyMessage,
-    RequestID, RequestMessage, SearchFindParams, ServersListParams, ServersRemoveParams,
-    ServersSaveParams, SettingsGetParams, SettingsSetParams, UsageGetParams, UsageGetReply,
+    BackupAccessParams, BackupRunParams, BackupSetFolderParams, ChangesSinceParams,
+    ChatArtefactsParams, ChatChangesParams, ChatHistoryParams, ChatHistoryReply, ChatServersParams,
+    ChatSubagentsParams, ChatsListParams, Done, ErrorBody, ErrorCode, ErrorData, ErrorMessage,
+    HelloParams, HelloReply, HelperEvent, HelperMessage, LayoutGetParams, LayoutGetReply,
+    LayoutSetParams, METHODS, Method, OutsideFollowParams, ProjectSummaryParams,
+    ProjectUpdateCostParams, Protocol, ReplyMessage, RequestID, RequestMessage, ScreenSetParams,
+    SearchFindParams, ServersImagesParams, ServersListParams, ServersRemoveParams,
+    ServersSaveParams, ServersSetImageParams, SettingsGetParams, SettingsSetParams,
+    SummaryWorkParams, UsageGetParams, UsageGetReply,
 };
 use jdesk_core::record::{Layout, Patch, Table};
-use jdesk_store::ListPlace;
+use jdesk_store::{ListPlace, SearchScope};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
@@ -31,27 +34,53 @@ use super::settings;
 use super::sign_in::Session;
 use crate::chats::Following;
 use crate::error::HelperError;
+use crate::windows::OnScreen;
 
 /// What the requests of one client share.
 struct Client {
     /// The sign-ins that its cookies belong to.
     sessions: Vec<Session>,
-    followed: Mutex<Followed>,
+    /// The chat from outside that the client has on screen.
+    followed: Mutex<Newest<Following>>,
+    /// The chat that the user looks at.
+    looked_at: Mutex<Newest<OnScreen>>,
 }
 
-/// The chat from outside that the client has on screen.
-#[derive(Default)]
-struct Followed {
-    /// The number of the request that chose it. Requests run at the same time, so an older one may come later.
+/// What the newest request of its kind chose. It ends when it is dropped.
+struct Newest<Chosen> {
+    /// The number of that request. Requests run at the same time, so an older one may come later.
     request: u64,
-    /// Dropping it ends it.
-    _following: Option<Following>,
+    chosen: Option<Chosen>,
+}
+
+impl<Chosen> Default for Newest<Chosen> {
+    fn default() -> Newest<Chosen> {
+        Newest {
+            request: 0,
+            chosen: None,
+        }
+    }
+}
+
+/// Puts what `choose` gives in the place of the last choice, unless a later request has chosen already.
+fn replace<Chosen>(
+    newest: &Mutex<Newest<Chosen>>,
+    request: u64,
+    choose: impl FnOnce() -> Option<Chosen>,
+) {
+    let mut newest = newest.lock().unwrap_or_else(PoisonError::into_inner);
+    if request > newest.request {
+        newest.request = request;
+        newest.chosen = choose();
+    }
 }
 
 const HEARTBEAT_EVERY: Duration = Duration::from_secs(5);
 /// How many requests of one client run at the same time. One more waits.
 const MOST_REQUESTS: usize = 32;
 const LARGEST_PAGE: u32 = 200;
+/// A search is asked again with a higher limit to see more of it, so it has room for every chat.
+const MOST_FOUND_CHATS: u32 = 10_000;
 pub(super) const USUAL_PAGE: u32 = 50;
 
 pub(super) struct ApiError {
@@ -78,6 +107,7 @@ pub async fn talk(mut socket: WebSocket, api: Arc<Api>, sessions: Vec<Session>) 
     let client = Arc::new(Client {
         sessions,
         followed: Mutex::default(),
+        looked_at: Mutex::default(),
     });
     let mut request_number = 0;
     let mut requests = JoinSet::new();
@@ -188,6 +218,7 @@ async fn answer(api: &Api, client: &Client, number: u64, text: &str) -> String {
     };
     let answered = match request.method.as_str() {
         OutsideFollowParams::NAME => follow(api, client, number, &request),
+        ScreenSetParams::NAME => set_screen(api, client, number, &request),
         _ => call(api, &client.sessions, &request).await,
     };
     match answered {
@@ -204,17 +235,23 @@ fn follow(
     request: &RequestMessage,
 ) -> Result<Value, ApiError> {
     let OutsideFollowParams { chat_id } = params(request)?;
-    let mut followed = client
-        .followed
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner);
-    if number > followed.request {
-        *followed = Followed {
-            request: number,
-            _following: chat_id.map(|id| api.chats.follow_outside(id)),
-        };
-    }
+    replace(&client.followed, number, || {
+        chat_id.map(|id| api.chats.follow_outside(id))
+    });
     result::<OutsideFollowParams>(api, &Done {})
+}
+
+fn set_screen(
+    api: &Api,
+    client: &Client,
+    number: u64,
+    request: &RequestMessage,
+) -> Result<Value, ApiError> {
+    let ScreenSetParams { chat_id } = params(request)?;
+    replace(&client.looked_at, number, || {
+        chat_id.map(|id| api.windows.show_on_screen(id))
+    });
+    result::<ScreenSetParams>(api, &Done {})
 }
 
 fn read_request(text: &str) -> Result<RequestMessage, ApiError> {
@@ -282,13 +319,47 @@ async fn call(
             let reply = read.await.map_err(|error| failed(api, &error))?;
             result::<ChangesSinceParams>(api, &reply)
         }
+        ChatServersParams::NAME => {
+            let ChatServersParams { chat_id } = params(request)?;
+            let servers = api.chats.servers(&chat_id).await;
+            let servers = servers.map_err(|error| failed(api, &error))?;
+            let servers = servers.ok_or_else(unknown_chat)?;
+            result::<ChatServersParams>(api, &servers)
+        }
+        SummaryWorkParams::NAME => {
+            let SummaryWorkParams {} = params(request)?;
+            result::<SummaryWorkParams>(api, &api.chats.summary_work())
+        }
+        ProjectSummaryParams::NAME => {
+            let ProjectSummaryParams { project_id } = params(request)?;
+            let reply = api.chats.project_summary(&project_id).await;
+            let reply = reply.map_err(|error| failed(api, &error))?;
+            result::<ProjectSummaryParams>(api, &reply)
+        }
+        ProjectUpdateCostParams::NAME => {
+            let ProjectUpdateCostParams { project_id } = params(request)?;
+            let reply = api.chats.project_update_cost(&project_id).await;
+            let reply = reply.map_err(|error| failed(api, &error))?;
+            result::<ProjectUpdateCostParams>(api, &reply)
+        }
         SearchFindParams::NAME => {
-            let SearchFindParams { text, limit } = params(request)?;
-            let limit = page_size(limit, USUAL_PAGE)?;
-            let hidden_folder = api.hidden_folder.clone();
+            let SearchFindParams {
+                text,
+                limit,
+                project_id,
+                agent,
+                since,
+            } = params(request)?;
+            let limit = checked_limit(limit, USUAL_PAGE, MOST_FOUND_CHATS)?;
+            let scope = SearchScope {
+                hidden_folder: api.hidden_folder.clone(),
+                project_id,
+                agent,
+                since,
+            };
             let read = api
                 .readers
-                .read(move |reader| reader.find_text(&text, limit, hidden_folder.as_deref()));
+                .read(move |reader| reader.find_text(&text, limit, &scope));
             let reply = read.await.map_err(|error| failed(api, &error))?;
             result::<SearchFindParams>(api, &reply)
         }
@@ -296,10 +367,16 @@ async fn call(
             let reply = usage(api, params(request)?).await?;
             result::<UsageGetParams>(api, &reply)
         }
-        ServersListParams::NAME | ServersSaveParams::NAME | ServersRemoveParams::NAME => {
-            servers::call(api, request).await
-        }
-        SettingsGetParams::NAME | SettingsSetParams::NAME => settings::call(api, request).await,
+        ServersListParams::NAME
+        | ServersSaveParams::NAME
+        | ServersRemoveParams::NAME
+        | ServersImagesParams::NAME
+        | ServersSetImageParams::NAME => servers::call(api, request).await,
+        SettingsGetParams::NAME
+        | SettingsSetParams::NAME
+        | BackupSetFolderParams::NAME
+        | BackupRunParams::NAME
+        | BackupAccessParams::NAME => settings::call(api, request).await,
         LayoutGetParams::NAME => {
             let LayoutGetParams {} = params(request)?;
             let read = api.readers.read(|reader| reader.layout()).await;
@@ -425,13 +502,17 @@ pub(super) fn list_place(cursor: Option<&str>) -> Result<Option<ListPlace>, ApiE
 }
 
 pub(super) fn page_size(asked: Option<u32>, usual: u32) -> Result<u32, ApiError> {
+    checked_limit(asked, usual, LARGEST_PAGE)
+}
+
+fn checked_limit(asked: Option<u32>, usual: u32, most: u32) -> Result<u32, ApiError> {
     let limit = asked.unwrap_or(usual);
-    if (1..=LARGEST_PAGE).contains(&limit) {
+    if (1..=most).contains(&limit) {
         return Ok(limit);
     }
     Err(ApiError::new(
         ErrorCode::BadParams,
-        format!("limit is {limit}, but it must be from 1 to {LARGEST_PAGE}"),
+        format!("limit is {limit}, but it must be from 1 to {most}"),
     ))
 }
 
@@ -505,6 +586,10 @@ fn number(code: ErrorCode) -> i32 {
         | ErrorCode::PreviewChanged
         | ErrorCode::TurnRunning
         | ErrorCode::SessionGone
+        | ErrorCode::OpenElsewhere
+        | ErrorCode::SummariesOff
+        | ErrorCode::NothingSaid
+        | ErrorCode::BackupFolderRefused
         | ErrorCode::ReadOnly => -32000,
     }
 }

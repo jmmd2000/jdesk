@@ -3,8 +3,11 @@
 
 mod agents;
 mod beside;
+mod callers;
+mod children;
 mod error;
 mod handover;
+mod introducing;
 mod offers;
 mod outside;
 mod places;
@@ -12,7 +15,9 @@ mod plan_check;
 mod prompt;
 mod quota_reply;
 mod rebuild;
+mod summaries;
 mod task;
+mod text_writer;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -21,25 +26,32 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use futures_util::future::join_all;
-use jdesk_core::agent::Agent as AgentRules;
-use jdesk_core::api::{AgentChoice, ChatStartParams, FolderInspectReply, HandoverPreview};
+use jdesk_core::agent::{Agent as AgentRules, AgentCommand};
+use jdesk_core::api::ChatServersReply;
+use jdesk_core::api::{
+    AgentChoice, AgentSetup, ChatStartParams, FolderInspectReply, HandoverPreview, OlderChats,
+    ProjectSummaryReply, ProjectUpdateCostReply, SummaryWorkReply,
+};
 use jdesk_core::change::{Answer, RecordWrite};
-use jdesk_core::chat::{CancelTarget, Event, Refused};
-use jdesk_core::note::note_text;
+use jdesk_core::chat::{Alert, CancelTarget, Event, Refused};
+use jdesk_core::mcp_use::chat_servers;
 use jdesk_core::options::{ChosenOptions, Offer, OptionKind, SessionOptions, stored_commands};
-use jdesk_core::record::{Agent, ChatStatus, HoldReason, Patch, SegmentSource, Table};
+use jdesk_core::project_summary::project_text;
+use jdesk_core::record::{Agent, ChatStatus, HoldReason, Patch, Table};
 use jdesk_core::standing_question::{answer_prompt_id, answer_text};
 use jdesk_store::{ContentStore, DataFolder, ResumePoint};
 use serde_json::{Map, Value, json};
-use tokio::sync::{Mutex as AsyncMutex, mpsc, oneshot};
+use tokio::sync::{Mutex as AsyncMutex, Notify, mpsc, oneshot};
 use tokio::task::JoinHandle;
 use tokio::time::MissedTickBehavior;
 
+use self::callers::Callers;
 use self::offers::Asked;
-use self::outside::Outside;
+use self::outside::{Opened, Outside};
 use self::places::Places;
 use self::plan_check::PlanChecks;
 use self::prompt::Prompt;
+use self::summaries::Summaries;
 use self::task::{ChatTask, Reply, Request};
 use crate::acp::SideStart;
 use crate::clock;
@@ -51,11 +63,14 @@ use crate::random;
 use crate::readers::Readers;
 use crate::scope::Scopes;
 use crate::servers::Servers;
+use crate::setup;
 use crate::skills;
 use crate::trust::{Inspection, Trust};
+use crate::windows::Windows;
 use crate::writer::Writer;
 
 pub use self::agents::{Agents, InstalledAdapter};
+pub use self::children::ChildError;
 pub use self::error::ChatError;
 pub use self::handover::NewAgent;
 pub use self::outside::{Following, OutsideFolders};
@@ -91,10 +106,13 @@ pub struct Settings {
     pub agents: Agents,
     pub scopes: Scopes,
     pub servers: Arc<Servers>,
+    /// The address of jdesk's own MCP server.
+    pub own_server: String,
     pub live_limit: usize,
     pub idle: Duration,
     pub stall: Duration,
     pub outside: OutsideFolders,
+    pub windows: Arc<Windows>,
 }
 
 /// What the tasks of the chats share.
@@ -109,12 +127,18 @@ pub struct Services {
     agents: Agents,
     scopes: Scopes,
     servers: Arc<Servers>,
+    own_server: String,
+    callers: Callers,
+    /// Told when a turn of a chat has begun or ended, and when a chat reports something new.
+    chat_moved: Notify,
     stall: Duration,
     places: Arc<Places>,
     trust: Trust,
     asked: Asked,
     plan_checks: PlanChecks,
+    summaries: Summaries,
     outside: Outside,
+    windows: Arc<Windows>,
     /// How many agents have been started beside the chats. Each scope needs a name of its own.
     side_agents: AtomicU32,
 }
@@ -178,9 +202,6 @@ impl Services {
         if chat.chat.archived_at.is_some() {
             return Err(ChatError::Archived);
         }
-        if chat.segment.source != SegmentSource::Live {
-            return Err(ChatError::NotOwn);
-        }
         self.agent(to.agent)?;
         let (Some(model), Some(offer)) = (&to.model, self.offer(to.agent).await?) else {
             return Ok(());
@@ -196,10 +217,17 @@ impl Services {
     }
 
     /// What starts an agent that works for no chat. `name` is that of its place.
-    fn side_start(&self, agent: Arc<dyn AgentRules>, name: &str, folder: PathBuf) -> SideStart {
+    fn side_start(
+        &self,
+        agent: Arc<dyn AgentRules>,
+        command: AgentCommand,
+        name: &str,
+        folder: PathBuf,
+    ) -> SideStart {
         let number = self.side_agents.fetch_add(1, Ordering::Relaxed) + 1;
         SideStart {
             agent,
+            command,
             environment: self.environment.for_agent(&self.session_file),
             folder,
             scope: self.scopes.name(name, number),
@@ -217,6 +245,8 @@ pub struct Chats {
     tasks: Tasks,
     /// Held while a chat is made, so that a start and its repeat can't both make one.
     starting: AsyncMutex<()>,
+    /// Held while a chat starts a subagent in another agent, and while those of a turn are cancelled.
+    starting_children: AsyncMutex<()>,
 }
 
 impl Chats {
@@ -244,6 +274,9 @@ impl Chats {
             agents: settings.agents,
             scopes: settings.scopes,
             servers: settings.servers,
+            own_server: settings.own_server,
+            callers: Callers::default(),
+            chat_moved: Notify::new(),
             stall: settings.stall,
             places: Arc::new(Places::new(
                 settings.live_limit,
@@ -252,7 +285,9 @@ impl Chats {
             )),
             asked: Asked::default(),
             plan_checks: PlanChecks::default(),
+            summaries: Summaries::default(),
             outside: Outside::new(settings.outside),
+            windows: settings.windows,
             side_agents: AtomicU32::new(0),
         };
         Chats {
@@ -260,6 +295,7 @@ impl Chats {
             idle: Mutex::new(settings.idle),
             tasks,
             starting: AsyncMutex::new(()),
+            starting_children: AsyncMutex::new(()),
         }
     }
 
@@ -291,6 +327,11 @@ impl Chats {
 
     pub fn awake(&self) -> Vec<AwakeChat> {
         self.services.places.awake()
+    }
+
+    /// Whether a chat works now.
+    pub fn is_working(&self) -> bool {
+        self.services.places.is_chat_working()
     }
 
     /// The full path of a folder that a client named.
@@ -354,8 +395,8 @@ impl Chats {
             return Err(ChatError::FolderNotTrusted);
         }
 
-        let handover = match params.note_id.clone() {
-            Some(id) => Some(self.note_text(id).await?),
+        let handover = match params.summary_id.clone() {
+            Some(id) => Some(self.summary_text(id).await?),
             None => None,
         };
 
@@ -374,10 +415,21 @@ impl Chats {
         Ok(chat_id)
     }
 
-    async fn note_text(&self, note_id: String) -> Result<String, ChatError> {
+    async fn summary_text(&self, summary_id: String) -> Result<String, ChatError> {
         let readers = &self.services.readers;
-        let note = readers.read(move |reader| reader.note(&note_id)).await?;
-        Ok(note_text(&note.ok_or(ChatError::UnknownNote)?.raw))
+        let read = readers.read(move |reader| {
+            let summary = reader.project_summary(&summary_id)?;
+            let chats = match &summary {
+                Some(summary) => reader.project_chats(&summary.project_id)?,
+                None => Vec::new(),
+            };
+            Ok((summary, chats))
+        });
+        let (summary, chats) = read.await?;
+        let summary = summary.ok_or(ChatError::UnknownSummary)?;
+        Ok(project_text(&summary, |chat_id| {
+            summaries::title_of(&chats, chat_id)
+        }))
     }
 
     /// Writes the rows of a chat and starts its task. `handover` goes to the agent in front of the first prompt.
@@ -434,10 +486,62 @@ impl Chats {
             .await
     }
 
-    /// Has the chat's agent write a note. It wakes a chat that sleeps.
-    pub async fn write_note(&self, chat_id: &str) -> Result<(), ChatError> {
-        self.ask(chat_id, |reply| Request::WriteNote { reply })
-            .await
+    /// What a Windows program is started with, by way of the WSL session that is open now.
+    pub fn windows_environment(&self) -> HashMap<String, String> {
+        let services = &self.services;
+        services.environment.for_agent(&services.session_file)
+    }
+
+    /// The MCP servers of a chat. `None` when there is no such chat.
+    pub async fn servers(&self, chat_id: &str) -> Result<Option<ChatServersReply>, HelperError> {
+        let id = chat_id.to_string();
+        let read = self
+            .services
+            .readers
+            .read(move |reader| Ok((reader.resume_point(&id)?, reader.server_calls(&id)?)));
+        let (resume, (turns, calls)) = read.await?;
+        let Some(ResumePoint { segment, .. }) = resume else {
+            return Ok(None);
+        };
+        let calls = calls.into_iter().filter_map(|one| {
+            let call = agents::reader(one.agent).server_call(&one.call)?;
+            Some((one.turn, call))
+        });
+        let started = segment.servers.unwrap_or_default();
+        Ok(Some(ChatServersReply {
+            servers: chat_servers(&started, &segment.extra, calls),
+            turns,
+        }))
+    }
+
+    /// Has the summary model sum up a chat in the background. The chat may sleep, be archived or be from outside.
+    pub async fn write_summary(&self, chat_id: &str) -> Result<(), ChatError> {
+        summaries::ask(&self.services, chat_id).await
+    }
+
+    pub async fn project_summary(
+        &self,
+        project_id: &str,
+    ) -> Result<ProjectSummaryReply, HelperError> {
+        summaries::of_project(&self.services, project_id).await
+    }
+
+    /// What an update of the project's summary would take.
+    pub async fn project_update_cost(
+        &self,
+        project_id: &str,
+    ) -> Result<ProjectUpdateCostReply, HelperError> {
+        summaries::cost_of_update(&self.services, project_id).await
+    }
+
+    /// Sums up the chats of a project that have a new turn, and then the project, in the background.
+    pub async fn update_project_summary(&self, project_id: &str) -> Result<(), ChatError> {
+        summaries::update_project(&self.services, project_id).await
+    }
+
+    /// The summaries that are being written, and the ones that were not.
+    pub fn summary_work(&self) -> SummaryWorkReply {
+        self.services.summaries.work()
     }
 
     /// What a handover to another agent would send. It changes nothing.
@@ -525,6 +629,7 @@ impl Chats {
                 log.warn(&format!("could not delete the files of a chat: {error}"));
             }
         }
+        self.services.chat_moved.notify_waiters();
         Ok(())
     }
 
@@ -574,17 +679,54 @@ impl Chats {
 
     /// Brings a session from outside in, or what is new in it. Gives the ID of its chat.
     pub async fn read_outside(&self, session_id: &str) -> Result<String, ChatError> {
-        outside::read(&self.services, session_id).await
+        match outside::read(&self.services, session_id).await? {
+            Opened::New(chat_id) => Ok(chat_id),
+            Opened::Known(chat_id) => {
+                self.bring_in(&chat_id, true).await?;
+                Ok(chat_id)
+            }
+        }
+    }
+
+    /// Brings in what other programs have added to the chat's session. A chat that works is left as it is.
+    async fn bring_in(&self, chat_id: &str, is_forced: bool) -> Result<(), ChatError> {
+        self.ask(chat_id, |reply| Request::BringIn { is_forced, reply })
+            .await
+    }
+
+    /// Whether what is new in the chat's session can be read again and again.
+    async fn can_follow(&self, chat_id: &str) -> bool {
+        let id = chat_id.to_string();
+        let readers = &self.services.readers;
+        let session = readers.read(move |reader| reader.session_of_chat(&id));
+        let session = session.await.ok().flatten();
+        session.is_some_and(|session| self.services.outside.can_read(session.agent))
+    }
+
+    /// Archives a session that is not a chat yet, by making it one.
+    pub async fn archive_outside(&self, session_id: &str) -> Result<(), ChatError> {
+        let (Opened::New(chat_id) | Opened::Known(chat_id)) =
+            outside::add_unread(&self.services, session_id).await?;
+        self.archive(&chat_id, true).await
+    }
+
+    /// Turns the background read of the messages of every chat from outside on or off.
+    pub fn read_older_chats(&self, is_on: bool) {
+        outside::set_reads_older(&self.services, is_on);
+    }
+
+    pub async fn older_chats(&self) -> Result<Option<OlderChats>, HelperError> {
+        outside::progress(&self.services).await
     }
 
     /// Goes on with a chat from outside in a copy of its session. The agent makes the copy when the first prompt goes out.
     pub async fn fork_outside(&self, chat_id: &str) -> Result<(), ChatError> {
-        outside::fork(&self.services, chat_id).await
+        self.ask(chat_id, |reply| Request::Fork { reply }).await
     }
 
     /// Keeps a chat from outside in step with its session, until the result is dropped.
-    pub fn follow_outside(&self, chat_id: String) -> Following {
-        outside::follow(&self.services, chat_id)
+    pub fn follow_outside(self: &Arc<Self>, chat_id: String) -> Following {
+        outside::follow(Arc::clone(self), chat_id)
     }
 
     /// Every agent, with what its last session offered. One that has offered nothing yet, or whose sign-in has not been
@@ -634,15 +776,49 @@ impl Chats {
         offers::check(&self.services, kind).await
     }
 
+    /// What the user has set up in each agent that is installed.
+    pub async fn setup(&self) -> Result<Vec<AgentSetup>, HelperError> {
+        let Some(home) = self.services.environment.home() else {
+            return Ok(Vec::new());
+        };
+        let agents = Agent::ALL
+            .into_iter()
+            .filter_map(|kind| self.services.agent(kind).ok())
+            .collect();
+        let log = Arc::clone(&self.services.log);
+        let listed = self.services.servers.list().await.unwrap_or_else(|error| {
+            log.warn(&format!(
+                "the set-up check has no MCP servers of jdesk's list: {error}"
+            ));
+            Vec::new()
+        });
+        tokio::task::spawn_blocking(move || setup::read(agents, &listed, &home, &log))
+            .await
+            .map_err(HelperError::Task)
+    }
+
     pub async fn remove_prompt(&self, chat_id: &str, prompt_id: String) -> Result<(), ChatError> {
         self.send_event(chat_id, Event::PromptRemoved { prompt_id })
             .await
     }
 
-    /// Cancels the turn, or the work left in the background when `turn_id` is `None`.
+    /// Cancels the turn with the subagents that it started in other agents, or the work left in the background when
+    /// `turn_id` is `None`.
     pub async fn cancel(&self, chat_id: &str, turn_id: Option<String>) -> Result<(), ChatError> {
-        let target = turn_id.map_or(CancelTarget::BackgroundWork, CancelTarget::Turn);
-        self.send_event(chat_id, Event::CancelAsked(target)).await
+        let target = turn_id
+            .clone()
+            .map_or(CancelTarget::BackgroundWork, CancelTarget::Turn);
+        self.send_event(chat_id, Event::CancelAsked(target)).await?;
+        // The turn itself is cancelled by now, whatever becomes of its subagents.
+        if let Some(turn_id) = turn_id
+            && let Err(error) = self.cancel_children(chat_id, turn_id).await
+        {
+            let log = &self.services.log;
+            log.error(&format!(
+                "could not cancel the subagents of a turn: {error}"
+            ));
+        }
+        Ok(())
     }
 
     /// Answers an approval or a question, which is a row of `table`. The first answer wins.
@@ -869,6 +1045,8 @@ async fn watch(services: Arc<Services>, tasks: Tasks, chat_id: String, running: 
     }
     lock(&tasks).remove(&chat_id);
     services.places.give_back(&chat_id);
+    services.windows.tell(&chat_id, Alert::AgentStopped);
+    services.chat_moved.notify_waiters();
 }
 
 /// Marks what the chat was doing as cut short, and says why on the chat.
@@ -928,6 +1106,7 @@ mod tests {
     use super::*;
     use crate::config::Instance;
     use crate::environment;
+    use crate::windows::{Links, PowerShell};
 
     /// A supervisor with one saved chat that has a turn open and a prompt waiting.
     async fn chats(parent: &Path) -> Chats {
@@ -964,8 +1143,22 @@ mod tests {
         let limit = Duration::from_secs(5);
         let (environment, _) = environment::read(no_shell, limit, &parent.join("none")).await;
         let servers = Servers::new(&data, None, writer.clone(), log.clone());
+        let readers = Arc::new(Readers::new(data.clone()));
+        let power_shell = PowerShell::new(
+            Instance::Test,
+            None,
+            environment.clone(),
+            parent.join("none"),
+        );
+        let (windows, _) = Windows::new(
+            Arc::clone(&readers),
+            Arc::clone(&log),
+            power_shell,
+            Links::new(Instance::Test, String::new()),
+            jdesk_core::settings::Settings::default(),
+        );
         Chats::new(Settings {
-            readers: Arc::new(Readers::new(data.clone())),
+            readers,
             writer,
             log,
             contents,
@@ -977,11 +1170,13 @@ mod tests {
             },
             scopes: Scopes::new(Instance::Test, data.root()),
             servers: Arc::new(servers),
+            own_server: "http://127.0.0.1:1/mcp".to_string(),
             data,
             live_limit: 1,
             idle: Duration::from_secs(60),
             stall: Duration::from_secs(60),
             outside: OutsideFolders::default(),
+            windows: Arc::new(windows),
         })
     }
 

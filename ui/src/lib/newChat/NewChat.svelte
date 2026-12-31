@@ -13,7 +13,8 @@
   import type { NewMessage } from "$lib/data/helperActions";
   import { helper } from "$lib/helper.svelte";
   import type { ProjectRow } from "$lib/messages/rows";
-  import NoteCard from "$lib/notes/NoteCard.svelte";
+  import ProjectSummaryCard from "$lib/summaries/ProjectSummaryCard.svelte";
+  import { ProjectSummaryView } from "$lib/summaries/projectSummary.svelte";
   import { helperSettings } from "$lib/settings/savedSettings.svelte";
   import { FolderTrust } from "$lib/trust/folderTrust.svelte";
   import TrustQuestion from "$lib/trust/TrustQuestion.svelte";
@@ -30,7 +31,9 @@
   let pickedMode = $state<string | null>(null);
   let isFolderOpen = $state(false);
   let problem = $state<string | null>(null);
-  let removedNoteID = $state<string | null>(null);
+  const projectSummary = new ProjectSummaryView();
+  /** The project whose summary was taken off this chat. */
+  let removedProjectID = $state<string | null>(null);
 
   const agents = $derived(agentList.agents);
   const settings = $derived(helperSettings.saved?.settings.new_chat);
@@ -38,15 +41,15 @@
   const { agent, model, effort, mode } = $derived(startingChoice(agents, newestChat(helper.rows.listChats())?.agent, settings, picks));
   const choice = $derived(agents.find(candidate => candidate.agent === agent));
 
-  const latestNote = $derived(project && helper.rows.newestNote(candidate => candidate.project_id === project.id));
-  const note = $derived(latestNote?.id === removedNoteID ? undefined : latestNote);
+  const projectID = $derived(helperSettings.hasSummaries && project?.id !== removedProjectID ? project?.id : undefined);
+  const summaryState = $derived(projectID === undefined ? undefined : projectSummary.of(projectID));
 
   $effect(() => {
-    if (helper.agentsVersion > 0) void loadAgents();
+    if (projectID !== undefined && helper.summariesVersion > 0) void projectSummary.load(projectID);
   });
 
   $effect(() => {
-    if (helper.settingsVersion > 0 && helper.offers("settings")) void helperSettings.load();
+    if (helper.agentsVersion > 0) void loadAgents();
   });
 
   async function loadAgents(): Promise<void> {
@@ -78,9 +81,9 @@
       isFolderOpen = true;
       return false;
     }
-    const chat = { folder, agent, model, effort, mode, note_id: note?.id ?? null, ...message };
+    const chat = { folder, agent, model, effort, mode, summary_id: summaryState?.summary?.id ?? null, ...message };
     // A first try that did arrive can change what a new chat starts with, so only what was typed and picked counts.
-    const promptID = draftFor(draftKey).promptID({ ...message, folder, picked, pickedEffort, pickedMode, note_id: chat.note_id });
+    const promptID = draftFor(draftKey).promptID({ ...message, folder, picked, pickedEffort, pickedMode, summary_id: chat.summary_id });
     const chatID = await trust.run(folder, agent, () => helper.actions.startChat({ ...chat, prompt_id: promptID }));
     if (chatID === null) return false;
     await goto(resolve("/chat/[id]", { id: chatID }));
@@ -90,7 +93,9 @@
 
 <div class="start">
   <div class="where"><FolderPicker {folder} bind:isOpen={isFolderOpen} choose={pickFolder} /></div>
-  {#if note && project}<NoteCard {note} projectName={project.name} remove={() => (removedNoteID = note.id)} />{/if}
+  {#if summaryState && project}
+    {#key project.id}<ProjectSummaryCard {project} current={summaryState} remove={() => (removedProjectID = project.id)} />{/key}
+  {/if}
   <TrustQuestion {trust} />
   <Composer {draftKey} placeholder="What should {agentNames[agent]} do?" commands={choice?.commands ?? []} {agent} {folder} hasFocus send={start} bind:problem>
     {#snippet pickers()}

@@ -9,7 +9,9 @@ export const openArtefact = {
   },
   get artefact(): Artefact | undefined {
     const chatID = page.params.id;
-    if (!chatID || helper.rows.findPartStatus("artefacts", chatID) !== "ready") return undefined;
+    // The gallery has those of every chat, so one that is opened from there is held already.
+    const isHeld = helper.rows.galleryStatus === "ready" || (chatID !== undefined && helper.rows.findPartStatus("artefacts", chatID) === "ready");
+    if (!chatID || !isHeld) return undefined;
     return helper.rows.chatArtefacts(chatID).find(({ row }) => row.id === page.url.searchParams.get("artefact"));
   },
   /** As it is in the address. */

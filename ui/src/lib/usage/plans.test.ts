@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import type { QuotaMeter } from "$lib/messages/replies";
-import { listPlans } from "./plans";
+import { highestLine, listPlans, openAgents } from "./plans";
 
 const now = new Date(2026, 4, 6, 12, 0).getTime();
 const hour = 3_600_000;
@@ -45,4 +45,17 @@ describe("a plan's lines", () => {
     const endings = [hour, 13 * hour, 6 * 24 * hour, 7 * 24 * hour].map(wait => lines(meter({ resets_at: now + wait }))[0].ending);
     expect(endings).toEqual(["Resets 13:00", "Resets Thu 01:00", "Resets Tue 12:00", "Resets 13 May"]);
   });
+});
+
+test("the plans of the chat's agent and of its subagents are open, and all of them without a chat", () => {
+  expect(openAgents("codex", [])).toEqual(["codex"]);
+  expect(openAgents("codex", ["claude", null, "codex"])).toEqual(["claude", "codex"]);
+  expect(openAgents(null, [])).toEqual(["claude", "codex", "antigravity"]);
+});
+
+test("a closed plan shows its highest percentage, and a pool without one only when there is no other", () => {
+  const usedUp = meter({ meter: "", window: null, used_percent: null, resets_at: null, pool: "credits", state: "exhausted" });
+  const highest = (...quota: QuotaMeter[]) => highestLine(listPlans(quota, now)[0]);
+  expect(highest(usedUp, meter({}), meter({ meter: "week", window: "P7D", used_percent: 64 })).percent).toBe(64);
+  expect(highest(usedUp)).toMatchObject({ percent: null, ending: "Used up" });
 });

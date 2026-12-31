@@ -62,13 +62,17 @@ fn is_beside(session: &Value) -> bool {
     session["folder"].as_str().unwrap().contains("/empty/")
 }
 
-/// The servers that came with each session of a chat, oldest first.
+/// The servers of the user that came with each session of a chat, oldest first. jdesk's own one comes too.
 fn handed(home: &Path) -> Vec<Vec<Value>> {
     let of_chats = sessions(home)
         .into_iter()
         .filter(|session| !is_beside(session));
     of_chats
-        .map(|session| session["servers"].as_array().unwrap().clone())
+        .map(|session| {
+            let mut servers = session["servers"].as_array().unwrap().clone();
+            servers.retain(|server| server["name"] != "jdesk");
+            servers
+        })
         .collect()
 }
 
@@ -288,7 +292,7 @@ fn a_token_is_only_in_the_file_of_the_servers() {
     assert!(desk.trace_has(
         &id,
         "to_agent",
-        r#""mcpServers":[{"name":"notes"},{"name":"tides"}]"#
+        r#""mcpServers":[{"name":"notes"},{"name":"tides"},{"name":"jdesk"}]"#
     ));
 
     // A save that fails may be one with a token in it.
@@ -337,4 +341,161 @@ fn a_broken_list_is_named_without_its_text_and_is_not_written_over() {
     let log = desk.close_and_read_log();
     assert!(log.contains("servers.json can't be understood"), "{log}");
     assert!(!log.contains(HEADER_TOKEN));
+}
+
+/// A call to a tool of a server, in the shape that each agent gives it.
+fn server_call(agent: &str, id: &str, server: &str, tool: &str) -> Value {
+    let own = match agent {
+        "claude" => json!({
+            "title": format!("{server}: {tool}"),
+            "_meta": { "claudeCode": { "toolName": format!("mcp__{server}__{tool}") } },
+        }),
+        "codex" => json!({
+            "title": format!("{server}: {tool}"),
+            "rawInput": { "server": server, "tool": tool, "arguments": {} },
+            "_meta": { "is_mcp_tool_call": true },
+        }),
+        _ => json!({
+            "title": format!("MCP Tool {tool}"),
+            "name": "call_mcp_tool",
+            "args": { "Arguments": {}, "ServerName": server, "ToolName": tool },
+        }),
+    };
+    let mut call = json!({ "sessionUpdate": "tool_call", "toolCallId": id, "kind": "other", "status": "completed" });
+    call.as_object_mut()
+        .unwrap()
+        .extend(own.as_object().unwrap().clone());
+    json!({ "update": call })
+}
+
+#[test]
+fn a_chat_tells_its_servers_and_how_often_it_has_called_them() {
+    let home = tempfile::tempdir().unwrap();
+    let own = r#"{ "mcpServers": {
+        "tides": { "command": "my-tides", "env": { "A": "a-hidden-value" } },
+        "asleep": { "serverUrl": "https://asleep.example", "disabled": true }
+    } }"#;
+    let of_claude = r#"{ "mcpServers": { "tides": { "command": "my-tides", "env": { "A": "a-hidden-value" } } } }"#;
+    fs::write(home.path().join(".claude.json"), of_claude).unwrap();
+    fs::create_dir_all(home.path().join(".gemini/config")).unwrap();
+    fs::write(home.path().join(".gemini/config/mcp_config.json"), own).unwrap();
+    fs::create_dir_all(home.path().join(".codex")).unwrap();
+    let own = "[mcp_servers.tides]\ncommand = \"my-tides\"\n[mcp_servers.asleep]\ncommand = \"x\"\nenabled = false\n";
+    fs::write(home.path().join(".codex/config.toml"), own).unwrap();
+    let mut desk = open(home.path());
+    save(
+        &mut desk,
+        &http_server("one", "notes", "https://notes.example/mcp"),
+    );
+    // How each agent tells of a server from the client that did not start. Antigravity tells nothing.
+    let failed = |agent: &str| match agent {
+        "claude" => json!({ "update": {
+            "sessionUpdate": "agent_message_chunk", "content": { "type": "text", "text": "It failed." },
+            "_meta": { "claudeCode": { "kind": "mcpServerStatus", "server": "notes", "status": "failed" } },
+        } }),
+        "codex" => json!({ "update": {
+            "sessionUpdate": "tool_call", "toolCallId": "mcp_startup.notes.6d0c", "kind": "other",
+            "title": "mcp__notes__startup", "status": "failed",
+        } }),
+        _ => says("Nothing to tell."),
+    };
+    for (agent, state) in [
+        ("claude", json!("failed")),
+        ("codex", json!("failed")),
+        ("antigravity", Value::Null),
+    ] {
+        let call = |id, server, tool| server_call(agent, id, server, tool);
+        let mut refused = call("5", "tides", "read");
+        refused["update"]["status"] = json!("cancelled");
+        let script = json!({ "prompts": { "Hello": [
+            refused,
+            failed(agent), call("1", "tides", "read"), call("2", "tides", "list"), call("3", "tides", "list"),
+            call("4", "plugin_lamps", "light"), ends(),
+        ] } });
+        let id = desk.start_chat_with(agent, &script, "Hello");
+        desk.wait_until(|desk| desk.statuses(&id) == ["ended"]);
+        let reply = desk.client.result("chat.servers", json!({ "chat_id": id }));
+        let tides = json!([{ "name": "list", "calls": 2 }, { "name": "read", "calls": 1 }]);
+        let mut expected = vec![
+            json!({ "name": "tides", "origin": "agent", "state": null, "tools": tides, "turns": [{ "turn": 1, "calls": 3 }] }),
+            json!({ "name": "notes", "origin": "jdesk", "state": state, "tools": [], "turns": [] }),
+        ];
+        expected.push(json!({
+            "name": "plugin_lamps", "origin": null, "state": null,
+            "tools": [{ "name": "light", "calls": 1 }], "turns": [{ "turn": 1, "calls": 1 }],
+        }));
+        assert_eq!(reply["servers"], json!(expected), "{agent}");
+        assert!(!reply.to_string().contains("a-hidden-value"));
+    }
+    let unknown = desk
+        .client
+        .ask("chat.servers", json!({ "chat_id": "none" }));
+    assert_eq!(unknown["error"]["data"]["code"], "unknown_chat");
+    desk.close();
+}
+
+#[test]
+fn the_calls_of_a_server_are_told_by_the_turn_they_were_made_in() {
+    let mut desk = Desk::open();
+    let call = |id| server_call("claude", id, "tides", "read");
+    let script = json!({ "prompts": {
+        "Read": [call("1"), call("2"), ends()],
+        "Rest": [says("Nothing to read."), ends()],
+        "Wait": [call("3"), "wait_for_cancel", { "end": { "stopReason": "cancelled" } }],
+    } });
+    let id = desk.start_chat(&script, "Read");
+    for (position, text) in ["Rest", "Wait"].into_iter().enumerate() {
+        desk.wait_until(|desk| desk.statuses(&id) == vec!["ended"; position + 1]);
+        let params = json!({ "chat_id": id, "text": text });
+        desk.client.result("chat.prompt", params);
+    }
+    // The last turn still runs.
+    desk.wait_until(|desk| desk.rows(&id, "tool_call").len() == 3);
+    let reply = desk.client.result("chat.servers", json!({ "chat_id": id }));
+    assert_eq!(reply["turns"], 3);
+    let turns = json!([{ "turn": 1, "calls": 2 }, { "turn": 3, "calls": 1 }]);
+    assert_eq!(reply["servers"][0]["turns"], turns);
+    let turn_id = desk.rows(&id, "turn")[2]["id"].clone();
+    let cancel = json!({ "chat_id": id, "turn_id": turn_id });
+    desk.client.result("chat.cancel", cancel);
+    desk.wait_until(|desk| desk.statuses(&id)[2] == "cancelled");
+    desk.close();
+}
+
+#[test]
+fn a_name_has_an_image_that_was_uploaded_until_it_is_taken_away() {
+    let mut desk = Desk::open();
+    let sign_in = desk.helper.sign_in();
+    let upload = |bytes: &[u8]| {
+        let reply = desk.helper.upload(&sign_in, bytes);
+        let body: Value = serde_json::from_str(&reply.body).unwrap();
+        body["hash"].clone()
+    };
+    let image = b"\x89PNG\r\n\x1a\nmade up";
+    let mut large = image.to_vec();
+    large.resize(1024 * 1024 + 1, 0);
+    let svg = b"<svg xmlns=\"http://www.w3.org/2000/svg\"><script>alert(1)</script></svg>";
+    let (kept, large, svg) = (upload(image), upload(&large), upload(svg));
+
+    // No server has the name.
+    let set = |hash: &Value| json!({ "server": "my tides", "hash": hash });
+    desk.client.result("servers.setImage", set(&kept));
+    for (hash, code) in [
+        (large, "bad_params"),
+        (svg, "bad_params"),
+        (json!("0".repeat(64)), "content_missing"),
+        (json!("../servers.json"), "content_missing"),
+    ] {
+        let refused = desk.client.ask("servers.setImage", set(&hash));
+        assert_eq!(refused["error"]["data"]["code"], code, "{hash}");
+    }
+    let images = desk.client.result("servers.images", json!({}));
+    assert_eq!(
+        images["images"],
+        json!([{ "server": "my tides", "hash": kept }])
+    );
+    desk.client.result("servers.setImage", set(&Value::Null));
+    let images = desk.client.result("servers.images", json!({}));
+    assert_eq!(images["images"], json!([]));
+    desk.close();
 }

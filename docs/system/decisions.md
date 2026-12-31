@@ -13,6 +13,34 @@ A chat keeps working when every window is closed, and a phone can join a chat th
 
 Turned down: a desktop window that owns the agents. Closing it would end every chat.
 
+## The window shows the helper's page
+
+The Windows window is a Tauri program that opens the helper's address. The page is the same as in a browser, and a new build of the interface needs no new window. Tauri uses the web view that Windows already has.
+
+Turned down:
+
+- A window that carries the interface's files. The page would come from another origin than the API, and the two could be of different versions.
+- Electron, which brings a browser of its own.
+- The browser's "install as app". It can't start the helper or sign in by itself.
+
+## A click on an alert opens a link
+
+An alert has a link, and Windows opens it with no help from jdesk. That works from the notification centre too, hours later and after a restart. The link is one of the window's own when the window is installed, and the interface's address otherwise.
+
+Turned down:
+
+- Only the interface's address. It opens a browser even while the window is open.
+- A PowerShell process that waits for the click and tells the helper. One would stay for each alert, and a click in the notification centre would do nothing once it has ended.
+- A COM server that Windows starts at a click. It needs a class of its own in the registry, and a program to install for those who use a browser.
+- A command that the page or the helper sends to the window. The page may call no command, and a closed window would hear nothing.
+- Loading the chat's address in the window. A message that is half typed would be lost.
+
+## The window starts the Windows task
+
+A helper runs only while its WSL distro does. The task keeps the distro up after the window has closed.
+
+Turned down: starting only the service through `wsl.exe`. WSL could then stop once the window's own session has ended, and take the chats with it.
+
 ## Rust for the helper
 
 The helper starts and watches processes, holds a database and serves a WebSocket, and it must stay up for days. The Agent Client Protocol has an official Rust crate.

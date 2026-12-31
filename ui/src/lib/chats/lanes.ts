@@ -80,6 +80,13 @@ export function chatLanes({ subagents, children, messages, toolCalls, turns, seg
   return lanes.sort((first, second) => laneStatus(first).startedAt - laneStatus(second).startedAt);
 }
 
+/** Those at work first, then the others. In both, the newest is first. */
+export function busyFirst(lanes: Lane[]): Lane[] {
+  const byStart = lanes.toSorted((first, second) => laneStatus(second).startedAt - laneStatus(first).startedAt);
+  const isBusy = (lane: Lane) => laneStatus(lane).endedAt === null;
+  return [...byStart.filter(isBusy), ...byStart.filter(lane => !isBusy(lane))];
+}
+
 /** The lanes that one turn started. */
 export function turnLanes(turnID: string, rows: LaneRows): Lane[] {
   return chatLanes({
@@ -135,6 +142,7 @@ export function subagentLine({ state, title, prompt_start, answer_start }: Subag
 
 const working = { label: "Working", tone: "working" } as const;
 const waiting = { label: "Waiting", tone: "waiting" } as const;
+const queued = { label: "Queued", tone: "over" } as const;
 
 export function subagentStatus({ state, stop_reason, started_at, ended_at }: SubagentRow, isWaiting: boolean): LaneStatus {
   if (state === "running") return { ...(isWaiting ? waiting : working), startedAt: started_at, endedAt: null };
@@ -150,7 +158,9 @@ const childStatuses = {
   cut_short: { label: "Cut short", tone: "over" },
 } as const;
 
-export function childStatus({ state, child }: ChildChat): LaneStatus {
+export function childStatus({ state, child, queue_held_reason }: ChildChat): LaneStatus {
+  const isQueued = child.status === "running" && queue_held_reason === "no_place";
+  if (isQueued) return { ...queued, startedAt: child.started_at, endedAt: null };
   const isWaiting = child.status === "running" && (state === "approval" || state === "question");
   return { ...(isWaiting ? waiting : childStatuses[child.status]), startedAt: child.started_at, endedAt: child.ended_at };
 }

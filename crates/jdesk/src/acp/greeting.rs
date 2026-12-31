@@ -25,6 +25,8 @@ pub enum AgentError {
     NotSignedIn(String),
     #[error("The agent refused {what}: {reason}")]
     Refused { what: String, reason: String },
+    #[error("The chat is open in another program.")]
+    OpenElsewhere,
     #[error("The agent has no setting for the {0}.")]
     NoSuchSetting(&'static str),
     #[error("The agent did not answer within {} seconds.", .0.as_secs())]

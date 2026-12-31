@@ -43,6 +43,11 @@ export const helper = {
     watchStatus();
     return client.settingsVersion;
   },
+  /** The same for the summaries that are being written. */
+  get summariesVersion() {
+    watchStatus();
+    return client.summariesVersion;
+  },
   offers(feature: Feature): boolean {
     watchStatus();
     return client.offers(feature);

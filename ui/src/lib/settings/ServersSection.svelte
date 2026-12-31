@@ -4,7 +4,9 @@
   import Switch from "$lib/components/Switch.svelte";
   import { describeProblem } from "$lib/data/problems";
   import { helper } from "$lib/helper.svelte";
+  import ServerMark from "$lib/mcp/ServerMark.svelte";
   import type { McpServer } from "$lib/messages/replies";
+  import AgentServers from "./AgentServers.svelte";
   import { describeConnection, hasSecret, newDraft, toDraft } from "./serverDraft";
   import ServerForm from "./ServerForm.svelte";
   import SettingsSection from "./SettingsSection.svelte";
@@ -40,6 +42,7 @@
             <ServerForm start={toDraft(server)} isNew={false} close={() => (openID = null)} />
           {:else}
             <div class={["server", { isOff: !server.is_on }]}>
+              <ServerMark server={server.name} size={28} />
               <div class="what">
                 <b>{server.name}</b>
                 <span>{describeConnection(server)}</span>
@@ -56,6 +59,7 @@
     <p>None</p>
   {/if}
   {#if problem}<p role="alert">{problem}</p>{/if}
+  {#if helper.offers("setUp") && helper.offers("serverImages")}<AgentServers listed={servers.map(server => server.name)} />{/if}
 </SettingsSection>
 
 <style>
@@ -69,6 +73,7 @@
   .what {
     flex: 1;
     min-width: 0;
+    margin-left: 4px;
     display: grid;
     font-size: 13.5px;
 

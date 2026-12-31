@@ -1,97 +1,76 @@
 <script lang="ts">
-  import { listEntries, matchTitles } from "$lib/chats/listEntries";
-  import { clock } from "$lib/clock.svelte";
   import Button from "$lib/components/Button.svelte";
   import { helper } from "$lib/helper.svelte";
-  import ChatLink from "$lib/shell/ChatLink.svelte";
-  import ChatHits from "./ChatHits.svelte";
-  import { search } from "./search.svelte";
+  import ResultLink from "./ResultLink.svelte";
+  import type { ResultKind } from "./filters";
+  import { kindNames } from "./kindNames";
+  import type { ResultSection, Search } from "./search.svelte";
 
-  /** A search starts this long after the last letter. */
-  const typingDelay = 150;
-  const firstTitles = 5;
+  /** What was found, by kind. With nothing typed it is the recent chats. */
+  let { search, showKind }: { search: Search; showKind: (kind: ResultKind) => void } = $props();
 
-  let hasAllTitles = $state(false);
+  const isAll = $derived(search.shownKind === "all");
+  const isRecent = $derived(isAll && search.wantedText === "");
+  const hasFailedArtefacts = $derived(helper.rows.galleryStatus === "failed" && !isRecent && (isAll || search.shownKind === "artefacts"));
+  const problem = $derived(isRecent || !(isAll || search.shownKind === "messages") ? null : search.problem);
 
-  /** Whether the text of the messages can be searched too, and not only the titles. */
-  const hasMessages = $derived(helper.offers("search"));
-  const text = $derived(search.text.trim());
-  const titles = $derived(matchTitles(listEntries(helper.rows.listChats(), helper.rows.listUnopenedSessions()), text));
-  const shownTitles = $derived(hasAllTitles ? titles : titles.slice(0, firstTitles));
-  const results = $derived(
-    (search.found?.results ?? []).flatMap(result => {
-      const chat = helper.rows.findChat(result.chat_id);
-      return chat ? [{ chat, result }] : [];
-    })
-  );
-
-  $effect(() => {
-    if (helper.status !== "ready" || !hasMessages) return;
-    const wanted = text;
-    const timer = setTimeout(() => void search.find(wanted), typingDelay);
-    return () => clearTimeout(timer);
-  });
-
-  $effect(() => {
-    void text;
-    hasAllTitles = false;
-  });
-
-  // The next search starts with nothing found.
-  $effect(() => () => (search.found = null));
+  function isCut(section: ResultSection): boolean {
+    return section.total > section.rows.length;
+  }
 </script>
 
-<div class="results" data-results>
-  {#if titles.length > 0}
-    <section aria-label="Chats">
-      <h2>Chats</h2>
-      <ul>
-        {#each shownTitles as entry (entry.id)}<li><ChatLink {entry} now={clock.minute} hasTwoLines /></li>{/each}
-      </ul>
-      {#if shownTitles.length < titles.length}<Button variant="quiet" isSmall onclick={() => (hasAllTitles = true)}>Show all {titles.length}</Button>{/if}
-    </section>
+<!-- The heading and its button stand outside the lists, which hold only what can be chosen. -->
+<div id="search-results" class={{ isAll }}>
+  {#each search.sections as section (section.kind)}
+    {#if section.rows.length > 0}
+      {@const name = isRecent ? "Recent" : kindNames[section.kind]}
+      <section aria-label={name}>
+        {#if isAll}
+          <h2>
+            {name}
+            {#if !isRecent && isCut(section)}<button type="button" aria-label="Show all {name.toLowerCase()}" onclick={() => showKind(section.kind)}>Show all</button>{/if}
+          </h2>
+        {/if}
+        <div role="listbox" aria-label={name}>
+          {#each section.rows as row (row.id)}<ResultLink {row} wantedText={search.wantedText} isChosen={row === search.chosen} />{/each}
+        </div>
+        {#if !isAll && isCut(section)}<div class="more"><Button variant="quiet" onclick={() => search.showMore()}>Show more</Button></div>{/if}
+      </section>
+    {/if}
+  {/each}
+  {#if hasFailedArtefacts}
+    <p role="alert">The artefacts didn't load. <Button isSmall onclick={() => helper.openGallery()}>Retry</Button></p>
   {/if}
-  {#if results.length > 0}
-    <section aria-label="Messages">
-      <h2>Messages</h2>
-      {#each results as { chat, result } (chat.id)}<ChatHits {chat} {result} />{/each}
-      {#if search.found?.more}<p>More chats match. Add a word to narrow it.</p>{/if}
-    </section>
-  {/if}
-  {#if search.problem}
-    <p role="alert">{search.problem}</p>
-  {:else if (search.found || !hasMessages) && titles.length + results.length === 0}
-    <p>No matches</p>
+  {#if problem}
+    <p role="alert">{problem}</p>
+  {:else if search.isLoaded && !search.hasRows && !hasFailedArtefacts}
+    <p role="status">No matches</p>
   {/if}
 </div>
 
 <style>
-  .results {
-    flex: 0 1 auto;
-    min-height: 160px;
-    padding: 0 12px 12px;
-    border-top: 1px solid var(--border);
-    overflow: hidden auto;
-
-    @media (width < 720px) {
-      padding: 0 8px 12px;
-      border-top: 0;
-      overflow: visible;
-    }
-  }
-
-  section + section {
-    margin-top: 8px;
+  div:not(.isAll) > section {
+    padding-top: 12px;
   }
 
   h2 {
     height: 36px;
-    padding: 0 8px;
+    margin-top: 12px;
     display: flex;
     align-items: center;
-    font-size: 12px;
+    justify-content: space-between;
+    font-size: 12.5px;
     font-weight: 500;
-    color: var(--text-secondary);
+    color: var(--text-tertiary);
+
+    & button {
+      height: 100%;
+      color: var(--text-secondary);
+
+      &:hover {
+        color: var(--text);
+      }
+    }
 
     @media (width < 720px) {
       height: 44px;
@@ -99,9 +78,12 @@
     }
   }
 
+  .more {
+    margin: 12px -10px 0;
+  }
+
   p {
-    padding: 8px;
-    font-size: 13px;
-    color: var(--text-tertiary);
+    padding: 32px 0;
+    color: var(--text-secondary);
   }
 </style>

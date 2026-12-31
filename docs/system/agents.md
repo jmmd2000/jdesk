@@ -51,6 +51,7 @@ Each of the three agents holds a standard agent and asks it for everything it do
 | End of a late turn            | A `usage_update` with `cumulativeUsage`                             | It starts none                                              | It starts none                                                |
 | Session that is gone          | Error code -32002 from `session/resume`                             | Error code -32002 from `session/resume`                     | Any failed `session/resume`                                   |
 | Second program on one session | Allowed                                                             | Refused                                                     | Allowed                                                       |
+| Open in another program       | `claude agents --json`                                              | The refusal                                                 | The processes of `agy`                                        |
 | Its own MCP servers           | `~/.claude.json`, `.mcp.json`                                       | `~/.codex/config.toml`, `.codex/config.toml`                | `~/.gemini/config/mcp_config.json`, `.agents/mcp_config.json` |
 | Files that can run things     | `.claude/settings.json`, `.claude/settings.local.json`, `.mcp.json` | `.codex/config.toml`                                        | None known                                                    |
 
@@ -84,6 +85,16 @@ A chat keeps its mode by the agent's own ID. The interface gives the modes of ev
 - `complete_modes` adds a mode that a session does not list as one. The helper also runs it over the stored lists when it starts, so a chat that sleeps offers every mode.
 - Codex plans with an option of its own, `collaboration_mode`. The mode `plan` is that option together with `read-only`, and `mode_setting` gives both requests. Any other mode turns planning off again.
 
+## Writing a text
+
+A [summary](chat-states.md#summaries) is written in a session that belongs to no chat and runs in an empty folder. It gets no MCP server of jdesk's. `text_session` leaves out the agent's tools and the user's own set-up, as far as the agent can. The session is in the mode where the agent asks before it acts, and every request of it is refused.
+
+| Agent       | Left out                                                                                                    | Stays                                                                                       |
+| ----------- | ----------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| Claude Code | Every tool, the user's settings, `CLAUDE.md`, hooks and MCP servers. No file of the session is kept         | Nothing known                                                                               |
+| Codex       | The shell, web search, apps, plugins, hooks, skills and its own MCP servers. No file of the session is kept | A tool for edits, which has to ask first, and the user's own `AGENTS.md`                    |
+| Antigravity | Nothing                                                                                                     | Its tools, the user's own set-up and the session. It can write in its folder without asking |
+
 ## Asking for the figures
 
 An agent tells how much of its plan is used as a turn runs in jdesk. What is used outside jdesk is only known by asking, so the helper asks too, in a session of its own that belongs to no chat and runs in an empty folder:
@@ -110,6 +121,22 @@ A slash command can be a skill that the user made. Claude ends the description o
 `skill_folders` in the trait lists them. A command with the name of a folder there gets the source `user`. A folder that is a link counts, and a missing one is normal. Only names are read, and no file is opened. The names are read each time an agent sends its commands, and for each `agents.list`.
 
 When an agent marks its skills with `$`, a command without it is something else, even with the same name.
+
+## The user's set-up
+
+`setup_files` in the trait names what `setup.get` reads of each agent, as paths from the home folder. The parsers are in `crates/jdesk-core/src/setup.rs`. No file with a sign-in is opened.
+
+| Item         | Claude                  | Codex                                      | Antigravity                                      |
+| ------------ | ----------------------- | ------------------------------------------ | ------------------------------------------------ |
+| Instructions | `.claude/CLAUDE.md`     | `.codex/AGENTS.md`                         | `.gemini/GEMINI.md`, or else `.gemini/AGENTS.md` |
+| Skills       | `.claude/skills`        | The folders [above](#the-users-own-skills) | The folders [above](#the-users-own-skills)       |
+| MCP servers  | `.claude.json`          | `.codex/config.toml`                       | `.gemini/config/mcp_config.json`                 |
+| Push guard   | `.claude/settings.json` | `.codex/rules/*.rules`                     | `.gemini/policies/*.toml`                        |
+
+- **Instructions.** A line such as `@notes/style.md` pulls another file into Claude's. Another agent's text is the same when it equals Claude's as it is written, or with those files written out. Only Markdown files are opened for this. Empty lines don't count.
+- **Skills.** A skill is a folder with a `SKILL.md`. Skills that come with a plugin are not looked for.
+- **MCP servers.** Only their names are used. The servers of a chat's folder are not in the check.
+- **Push guard.** For Codex and Antigravity it is a rule that covers every push and asks or refuses. For Claude it is such a rule, or a `PreToolUse` hook for shell commands that looks for the word `push`, itself or in a script that it names. The check says that a guard is there. It does not say that the guard works, and another rule can still let a push through.
 
 ## Subagents with a session of their own
 
@@ -236,4 +263,24 @@ Each adapter carries its own engine and does not use a `claude` or `codex` comma
 
 `JDESK_ADAPTERS` names the folder whose `node_modules` holds them. `node` comes from the login shell's `PATH`.
 
-Some of what the helper reads belongs to the adapters and not to ACP, so a new version can change it: `_session/read`, the `_meta` fields and `cumulativeUsage`.
+Some of what the helper reads belongs to the adapters and not to ACP, so a new version can change it: `_session/read`, the `_meta` fields and `cumulativeUsage`. The same goes for the fields of `claude agents --json` and for Codex's `thread_active_writer`. [Chats from outside](flows/outside-chats.md#a-prompt) has what they are for.
+
+## The introduction
+
+An agent knows nothing of jdesk by itself, and Claude Code takes the session for one with nobody there. So each request that opens a chat's session adds a short text to the agent's own instructions. `introduction` in `crates/jdesk-core/src/introduction.rs` has it. It says that the user is there, what the interface can draw, and that artefacts are files in a folder of the chat. A session that only [writes a text](#writing-a-text) gets none.
+
+| Agent            | Where the text goes                                                    |
+| ---------------- | ---------------------------------------------------------------------- |
+| Claude and Codex | `systemPrompt` with the mode `append`                                  |
+| Antigravity      | `_meta.antigravity.systemPrompt.append`. It passes over the other form |
+
+A session that belongs to no chat gets none. No file of an agent is changed.
+
+**An older session.** Claude and Codex keep the instructions that a session was first opened with, and pass over the ones that come when it is opened again. So a session from outside, or one that was opened with an earlier text, gets the present text once as a text block in front of the next prompt.
+
+- `segment.introduction` holds a hash of the text that the session has. A new session has it from the start. In any other, the block goes out when the hash is not that of the present text.
+- The hash is saved once the agent has taken the prompt: it said or did something, or the turn ended with no error and no cancel. After a prompt that failed before that, the next one has the block again.
+- A prompt that starts with `/` goes without it, because an agent looks for a command only at the start of the first block. The prompt after it has the block.
+- A copy of a session has what the session was told. So has the next part of a chat that stays in the same session.
+
+The block is a `<system-reminder>` that starts with a fixed line about jdesk. Claude Code and its adapter hide such a block. Codex gives it back in a history, so `without_introduction` takes it out of every prompt that is read. The message of the prompt never has it. The trace does. `Introducing` in `crates/jdesk/src/chats/introducing.rs` decides when it goes.

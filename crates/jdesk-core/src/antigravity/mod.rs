@@ -12,19 +12,30 @@ use std::sync::{Mutex, PoisonError};
 use serde_json::{Value, json};
 
 use crate::agent::{
-    Account, Agent, AgentCommand, ModeSetting, SignIn, SignInCall, StandardAgent, Translated,
+    Account, Agent, AgentCommand, ModeSetting, OpenCheck, SignIn, SignInCall, StandardAgent,
+    TextSession, Translated,
 };
+use crate::child_mode::AgentMode;
 use crate::line::{RawLine, SentRequests};
+use crate::mcp_use::{ServerCall, StoredCall};
 use crate::options::OptionChoice;
 use crate::own_server::{OwnServer, ServerFiles};
 use crate::quota::MeterNews;
 use crate::record::Agent as AgentKind;
+use crate::settings::SharedMode;
+use crate::setup::{GuardFiles, SetupFiles, guard_in_policies};
 use crate::trust::RunKind;
 use questions::Questions;
 use quota_text::read_quota_text;
 use subagents::Subagents;
 
 const ASK_FIRST_MODE: &str = "default";
+const SKILL_FOLDERS: &[&str] = &[
+    ".agents/skills",
+    ".gemini/skills",
+    ".gemini/config/skills",
+    ".gemini/antigravity-cli/skills",
+];
 
 /// The modes and their names. `accept-edits` and `auto` also write outside the workspace with no question.
 const MODES: [(&str, &str); 4] = [
@@ -32,6 +43,29 @@ const MODES: [(&str, &str); 4] = [
     ("accept-edits", "Accept edits"),
     ("auto", "Auto"),
     ("plan", "Plan"),
+];
+
+const SHARED_MODES: [AgentMode; 4] = [
+    AgentMode {
+        shared: SharedMode::Ask,
+        id: "default",
+        stays_in_folder: true,
+    },
+    AgentMode {
+        shared: SharedMode::Edits,
+        id: "accept-edits",
+        stays_in_folder: false,
+    },
+    AgentMode {
+        shared: SharedMode::Auto,
+        id: "auto",
+        stays_in_folder: false,
+    },
+    AgentMode {
+        shared: SharedMode::Plan,
+        id: "plan",
+        stays_in_folder: true,
+    },
 ];
 
 /// The agent of one chat. It remembers the chat's subagents and questions, so each chat needs its own.
@@ -117,8 +151,17 @@ impl Agent for AntigravityAgent {
         false
     }
 
+    fn add_instructions(&self, params: &mut Value, text: &str) {
+        params["_meta"]["antigravity"]["systemPrompt"] = json!({ "append": text });
+    }
+
     fn bare_session(&self) -> Option<Value> {
         None
+    }
+
+    /// Antigravity has no way to leave out its tools or the user's own set-up.
+    fn text_session(&self, own_servers: &[String]) -> TextSession {
+        self.standard.text_session(own_servers)
     }
 
     fn quota_from_text(&self, text: &str) -> Option<Vec<MeterNews>> {
@@ -131,6 +174,10 @@ impl Agent for AntigravityAgent {
 
     fn offers_mode(&self, mode: &str) -> bool {
         MODES.iter().any(|(value, _)| *value == mode)
+    }
+
+    fn shared_modes(&self) -> &'static [AgentMode] {
+        &SHARED_MODES
     }
 
     /// A list that was stored by an older version of jdesk has only the first of them.
@@ -177,13 +224,49 @@ impl Agent for AntigravityAgent {
         true
     }
 
+    fn open_check(&self) -> OpenCheck {
+        OpenCheck::Processes {
+            program: PROGRAM,
+            shared: &[
+                "server",
+                "remote-control",
+                "--hub",
+                "--remote-control",
+                "agentview",
+            ],
+        }
+    }
+
+    fn holders(&self, text: &str, session_id: &str) -> Option<Vec<i32>> {
+        self.standard.holders(text, session_id)
+    }
+
+    fn session_is_open_elsewhere(&self, error: &Value) -> bool {
+        self.standard.session_is_open_elsewhere(error)
+    }
+
+    fn marks_cancel(&self, prompt: &str) -> bool {
+        self.standard.marks_cancel(prompt)
+    }
+
+    fn fills_gap(&self, reply: &str) -> bool {
+        self.standard.fills_gap(reply)
+    }
+
     fn skill_folders(&self) -> &[&'static str] {
-        &[
-            ".agents/skills",
-            ".gemini/skills",
-            ".gemini/config/skills",
-            ".gemini/antigravity-cli/skills",
-        ]
+        SKILL_FOLDERS
+    }
+
+    fn setup_files(&self) -> Option<SetupFiles> {
+        Some(SetupFiles {
+            instructions: &[".gemini/GEMINI.md", ".gemini/AGENTS.md"],
+            skills: SKILL_FOLDERS,
+            guard: GuardFiles {
+                path: ".gemini/policies",
+                ending: ".toml",
+                read: guard_in_policies,
+            },
+        })
     }
 
     fn trust_files(&self) -> &[&'static str] {
@@ -200,5 +283,18 @@ impl Agent for AntigravityAgent {
 
     fn own_servers(&self, text: &str, folders: &[String]) -> Option<Vec<OwnServer>> {
         self.standard.own_servers(text, folders)
+    }
+
+    /// A server is called through one tool, whose arguments name it.
+    fn server_call(&self, call: &StoredCall) -> Option<ServerCall> {
+        if call.extra.get("name")? != "call_mcp_tool" {
+            return None;
+        }
+        // A long input is cut, and the copy in `args` has every name whole.
+        let arguments = call.extra.get("args")?;
+        Some(ServerCall {
+            server: arguments["ServerName"].as_str()?.to_string(),
+            tool: arguments["ToolName"].as_str()?.to_string(),
+        })
     }
 }

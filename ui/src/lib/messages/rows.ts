@@ -35,7 +35,9 @@ const segmentSource = z.enum(["live", "read", "load"]);
 /**
  * The helper works out some columns that are not in its table:
  * - `state`: what the chat is doing. A chat whose child waits for an answer waits too.
- * - `agent` and `source`: those of its newest segment. A chat takes messages only while its source is `live`.
+ * - `agent` and `source`: those of its newest segment.
+ * - `is_shared`: the chat is in the session that another program started it in, and both can add to it.
+ * - `agents`: every agent that it used, each once, the newest first.
  * - `queue`: the messages that wait, in order. `queue_held` means they stay until they are sent by hand.
  * - `activity`: one line on what the chat is doing or did last.
  * - `turn_started_at`: when the running turn started.
@@ -61,9 +63,12 @@ const chatRow = rowColumns.extend({
   mode: z.string().nullable(),
   state: z.enum(["approval", "question", "working", "stopping", "idle"]),
   agent: agent.nullable(),
+  agents: z.array(agent),
   source: segmentSource,
+  is_shared: z.boolean(),
   queue: z.array(queuedPrompt),
   queue_held: z.boolean(),
+  queue_held_reason: z.enum(["turn_failed", "cancelled", "start_failed", "agent_stopped", "open_elsewhere", "no_place"]).nullable(),
   activity: z.string().nullable(),
   turn_started_at: z.number().nullable(),
   child: childOrigin.nullable(),
@@ -88,13 +93,16 @@ export const commandSource = z.enum(["user", "project", "plugin", "account", "sk
 export const slashCommand = z.object({ name: z.string(), description: z.string(), source: commandSource.default("agent"), input: z.object({ hint: z.string() }).nullish() });
 export type SlashCommand = z.infer<typeof slashCommand>;
 
-/** `options` and `commands` are null until the agent's session is open. `read_short` is true when the agent gave a history without its first message. */
+/** `options` and `commands` are null until the agent's session is open. `read_short` is true when the agent gave a history without its first message, and `messages_only` until the rest of a chat from outside is read. */
 const segmentRow = rowColumns.extend({
   chat_id: z.string(),
   position: z.number().int(),
   agent,
   source: segmentSource,
+  /** The session that this one started as a copy of. */
+  fork_of: z.string().nullable(),
   read_short: z.boolean(),
+  messages_only: z.boolean(),
   hidden: z.boolean(),
   options: sessionOptions.nullable(),
   commands: z.array(slashCommand).nullable(),
@@ -123,11 +131,11 @@ export type OutsideSessionRow = z.infer<typeof outsideSessionRow>;
 
 /**
  * `kind` is `prompt` for a message, `late` for a turn the agent started by itself, `answer` for one that a question's answer started, and
- * `note` for one that writes the chat's note.
+ * `summary` for one in which the agent wrote a summary, as an older version asked it to.
  */
 const turnRow = rowColumns.extend({
   segment_id: z.string(),
-  kind: z.enum(["prompt", "late", "answer", "note"]),
+  kind: z.enum(["prompt", "late", "answer", "summary"]),
   status: turnStatus,
   stalled: z.boolean(),
   error: z.string().nullable(),
@@ -197,9 +205,21 @@ const subagentRow = rowColumns.extend({
 });
 export type SubagentRow = z.infer<typeof subagentRow>;
 
-/** What an agent wrote when it was asked for a note. `raw` is the whole reply, with each secret replaced by the helper. `readNote` finds its sections. */
-const noteRow = rowColumns.extend({ chat_id: z.string(), project_id: z.string().nullable(), agent, raw: z.string(), written_at: z.number() });
-export type NoteRow = z.infer<typeof noteRow>;
+/**
+ * A summary of a chat. `raw` is the whole of what the model wrote, with each secret replaced by the helper. `readSummary` finds its sections.
+ * - `model`: null for one that the chat's own agent wrote in a turn, and for an agent's own default.
+ * - `parts`: more than 1 for a chat that was too long to be read at once.
+ */
+const summaryRow = rowColumns.extend({
+  chat_id: z.string(),
+  project_id: z.string().nullable(),
+  agent,
+  model: z.string().nullable(),
+  parts: z.number().int().positive(),
+  raw: z.string(),
+  written_at: z.number(),
+});
+export type SummaryRow = z.infer<typeof summaryRow>;
 
 /** What an approval and a question share. `subagent_title` is the name of the subagent that asks. */
 const requestColumns = rowColumns.extend({
@@ -242,7 +262,13 @@ export type QuestionRow = z.infer<typeof questionRow>;
 const savedDock = z.object({ is_open: z.boolean(), panels: z.array(z.string()), width: z.number().nullable().default(null) });
 
 /** Where the panels are. The names are not checked here, because another version of the interface can have other panels. `readLayout` does that. */
-const savedLayout = z.object({ docks: z.object({ left: savedDock, right: savedDock, bottom: savedDock }), folded: z.array(z.string()), hidden: z.array(z.string()) });
+const savedLayout = z.object({
+  docks: z.object({ left: savedDock, right: savedDock, bottom: savedDock }),
+  folded: z.array(z.string()),
+  hidden: z.array(z.string()),
+  /** The projects that were given a place in the chat list, in order. */
+  projects: z.array(z.string()),
+});
 export type SavedLayout = z.infer<typeof savedLayout>;
 
 /** The helper keeps one layout, so there is one row. */
@@ -283,7 +309,7 @@ export const tableRow = z.discriminatedUnion("table", [
   z.object({ table: z.literal("message"), row: messageRow }),
   z.object({ table: z.literal("tool_call"), row: toolCallRow }),
   z.object({ table: z.literal("subagent"), row: subagentRow }),
-  z.object({ table: z.literal("note"), row: noteRow }),
+  z.object({ table: z.literal("summary"), row: summaryRow }),
   z.object({ table: z.literal("approval"), row: approvalRow }),
   z.object({ table: z.literal("question"), row: questionRow }),
   z.object({ table: z.literal("layout"), row: layoutRow }),
@@ -293,7 +319,7 @@ export const tableRow = z.discriminatedUnion("table", [
 export type TableRow = z.infer<typeof tableRow>;
 
 export const drawnTables: ReadonlySet<string> = new Set<TableRow["table"]>([
-  ...(["chat", "project", "outside_session", "segment", "turn", "message", "tool_call", "subagent", "note"] as const),
+  ...(["chat", "project", "outside_session", "segment", "turn", "message", "tool_call", "subagent", "summary"] as const),
   ...(["approval", "question", "layout", "artefact", "artefact_version"] as const),
 ]);
 

@@ -15,7 +15,8 @@ export type SegmentStart = "new" | "outside" | "copied" | "handed_over";
 
 /** One thing the thread draws. `key` stays the same while the thing grows. */
 export type ThreadItem =
-  | { type: "segment"; key: string; agent: Agent; start: SegmentStart; startedAt: number }
+  /** `before` is the agent that handed over. */
+  | { type: "segment"; key: string; agent: Agent; before: Agent | null; start: SegmentStart; startedAt: number }
   /** The history of the segment above starts part-way. */
   | { type: "shortened"; key: string }
   | MessageItem
@@ -27,7 +28,7 @@ export type ThreadItem =
   | { type: "runningTool"; key: string; toolCall: ToolCallRow }
   | { type: "approval"; key: string; approval: ApprovalRow }
   | { type: "question"; key: string; question: QuestionRow }
-  | { type: "working"; key: string; startedAt: number; status: "working" | "stalled" | "stopping" | "note" }
+  | { type: "working"; key: string; startedAt: number; status: "working" | "stalled" | "stopping" }
   | { type: "ending"; key: string; status: "cancelled" | "cut_short" | "failed"; error: string | null };
 
 /** The rows of one turn that are loaded. A turn cut by the edge of a page has only its later ones. */
@@ -93,7 +94,6 @@ function isAnswered(item: ThreadItem): boolean {
 function runningStatus(turn: TurnRow, isExplained: boolean, isStopping: boolean): ThreadItem[] {
   const item = { type: "working", key: `${turn.id}-end`, startedAt: turn.started_at } as const;
   if (isStopping) return [{ ...item, status: "stopping" }];
-  if (turn.kind === "note") return [{ ...item, status: "note" }];
   if (turn.stalled) return [{ ...item, status: "stalled" }];
   return isExplained ? [] : [{ ...item, status: "working" }];
 }
@@ -106,14 +106,6 @@ function artefactItems(turnID: string, artefacts: Artefact[]): ThreadItem[] {
       return version ? [{ type: "artefact", key: `${turnID}-${artefact.row.id}`, artefact, version } as const] : [];
     })
     .sort((first, second) => first.version.seen_at - second.version.seen_at);
-}
-
-/** A turn that writes a note says no more than it has to, because the Note panel shows what comes of it. */
-function noteTurnItems(loaded: LoadedTurn, turn: TurnRow, { isStopping, keptIDs }: ThreadOptions): ThreadItem[] {
-  const items = requestItems(loaded, keptIDs);
-  if (turn.status === "running") items.push(...runningStatus(turn, false, isStopping));
-  if (turn.status === "failed") items.push({ type: "ending", key: `${turn.id}-end`, status: "failed", error: turn.error });
-  return items;
 }
 
 /** Where an answered request belongs. A child's own positions say nothing about its parent's turn, so what a child asked goes last. */
@@ -179,10 +171,10 @@ function turnItems(loaded: LoadedTurn, rows: ChatRows, { isStopping, keptIDs }: 
     const comparisons = groupByPrompt(lanes.flatMap(lane => (lane.type === "child" ? lane.chat : [])));
     placed.push({ position: Math.min(...starts, Infinity), item: { type: "lanes", key: `${id}-lanes`, turn, reply, lanes, comparisons } });
   }
-  // What an answer was sent as is on the line of its question already.
-  const isAnswer = (message: MessageRow) => turn?.kind === "answer" && message.role === "user";
+  // What an answer was sent as is on the line of its question already. What a turn of the kind `summary` was asked is not the user's.
+  const isUnneeded = (message: MessageRow) => (turn?.kind === "answer" || turn?.kind === "summary") && message.role === "user";
   const items = workInOrder(
-    messages.filter(message => message.subagent_id === null && !isAnswer(message)),
+    messages.filter(message => message.subagent_id === null && !isUnneeded(message)),
     finished,
     placed
   );
@@ -198,16 +190,16 @@ function turnItems(loaded: LoadedTurn, rows: ChatRows, { isStopping, keptIDs }: 
 }
 
 function segmentStart(segment: SegmentRow, previous: SegmentRow | undefined): SegmentStart {
-  if (segment.source !== "live") return "outside";
-  if (!previous) return "new";
-  return previous.source === "live" ? "handed_over" : "copied";
+  if (segment.fork_of !== null) return "copied";
+  if (previous) return "handed_over";
+  return segment.source === "live" ? "new" : "outside";
 }
 
-/** The line where the chat starts, where another agent takes over, or where jdesk continues a chat from outside. */
+/** The line where the chat starts, where another agent takes over, or where jdesk continues a chat from outside in a copy. */
 function segmentItems(segment: SegmentRow, previous: SegmentRow | undefined): ThreadItem[] {
   const start = segmentStart(segment, previous);
   if (start === "handed_over" && previous?.agent === segment.agent) return [];
-  const items: ThreadItem[] = [{ type: "segment", key: segment.id, agent: segment.agent, start, startedAt: segment.started_at }];
+  const items: ThreadItem[] = [{ type: "segment", key: segment.id, agent: segment.agent, before: start === "handed_over" ? (previous?.agent ?? null) : null, start, startedAt: segment.started_at }];
   if (segment.read_short) items.push({ type: "shortened", key: `${segment.id}-shortened` });
   return items;
 }
@@ -238,8 +230,7 @@ export function buildThread(rows: ChatRows, hasOlder: boolean, options: ThreadOp
       if (!mayStartFurtherUp) items.push(...segmentItems(segment, current ?? segments[segments.indexOf(segment) - 1]));
       current = segment;
     }
-    if (loaded.turn?.kind === "note") items.push(...noteTurnItems(loaded, loaded.turn, options));
-    else items.push(...turnItems(loaded, rows, options));
+    items.push(...turnItems(loaded, rows, options));
   });
   const newest = segments.at(-1);
   if (current && newest && newest !== current) items.push(...segmentItems(newest, current));

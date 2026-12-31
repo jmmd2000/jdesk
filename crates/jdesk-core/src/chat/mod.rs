@@ -68,10 +68,13 @@ pub struct ChatState {
     pub queue: Vec<String>,
     /// Set when prompts were waiting as a turn ended badly or the agent stopped. They then wait for the user.
     pub queue_held: Option<HoldReason>,
-    /// The ID of the turn that writes a note, until that turn opens.
-    pub note: Option<String>,
+    /// The ID of the turn that writes a summary, until that turn opens.
+    pub summary: Option<String>,
     /// What a new session is told before its first prompt.
     pub handover: Option<String>,
+    /// True when another program can have the chat's session. Each prompt then waits for a look at it.
+    pub is_shared: bool,
+    pub look: Look,
     /// True while the chat's scope holds a process that is neither the agent nor one of its MCP servers.
     pub scope_busy: bool,
     /// The tool calls that were still running when their turn ended.
@@ -84,8 +87,8 @@ pub struct ChatState {
 }
 
 impl ChatState {
-    /// The state of a chat with no agent process. Prompts left in the queue by an earlier run wait for the user.
-    pub fn asleep(queue: Vec<String>) -> ChatState {
+    /// The state of a chat with no agent process. The prompts in its queue are held, for the reason that is given.
+    pub fn asleep(queue: Vec<String>, reason: HoldReason) -> ChatState {
         ChatState {
             phase: Phase::Asleep,
             process: 0,
@@ -95,10 +98,12 @@ impl ChatState {
             queue_held: queue
                 .iter()
                 .any(|id| !is_answer_prompt(id))
-                .then_some(HoldReason::AgentStopped),
+                .then_some(reason),
             queue,
-            note: None,
+            summary: None,
             handover: None,
+            is_shared: false,
+            look: Look::None,
             scope_busy: false,
             tools_left_running: BTreeSet::new(),
             subagents: BTreeSet::new(),
@@ -115,6 +120,11 @@ impl ChatState {
             || matches!(self.phase, Phase::Starting { .. })
     }
 
+    /// Whether everything waits for an answer of the user's.
+    fn is_waiting(&self) -> bool {
+        !self.open_requests.is_empty() && !self.has_background_work()
+    }
+
     /// Whether a command or a subagent runs that needs no turn to be open.
     fn has_background_work(&self) -> bool {
         self.scope_busy || !self.subagents_running.is_empty()
@@ -123,7 +133,8 @@ impl ChatState {
     fn report(&self) -> Report {
         Report {
             is_asleep: self.phase == Phase::Asleep,
-            is_working: self.is_working(),
+            is_working: self.is_working() || self.look == Look::Wanted,
+            is_waiting: self.is_waiting(),
             status: self.status(),
             queue_held: self.queue_held,
         }
@@ -137,12 +148,21 @@ impl ChatState {
             ChatStatus::Approval
         } else if asks(RequestKind::Question) || !self.standing_questions.is_empty() {
             ChatStatus::Question
-        } else if self.is_working() {
+        } else if self.is_working() || self.look == Look::Wanted {
             ChatStatus::Working
         } else {
             ChatStatus::Idle
         }
     }
+}
+
+/// Whether a look at a session that is shared says that the next prompt can go.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Look {
+    None,
+    /// A prompt waits for it.
+    Wanted,
+    Clear,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -166,6 +186,9 @@ pub struct StartOptions {
     pub mode: String,
     pub model: Option<String>,
     pub effort: Option<String>,
+    /// Whether another program can have the session too.
+    #[serde(default)]
+    pub is_shared: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -242,6 +265,15 @@ pub enum Event {
         line: LinePlace,
     },
 
+    /// No other program has the session, and the agent knows everything in it. Comes after `Effect::CheckSession`.
+    SessionClear {
+        process: u32,
+    },
+    /// Another program has the session, or nothing could tell. No prompt goes out.
+    SessionTaken {
+        process: u32,
+    },
+
     /// The session is new and knows nothing of what was said before.
     HandoverReady {
         text: String,
@@ -252,11 +284,15 @@ pub enum Event {
     PromptSubmitted {
         prompt_id: String,
     },
-    /// The agent is to write a note on the chat, in a turn with this ID. It goes before the prompts that wait.
-    NoteAsked {
+    /// The agent was to write a summary of the chat, in a turn with this ID. Only a trace from before migration 27 has
+    /// this event, and one from before migration 25 has it by the other name.
+    #[serde(alias = "NoteAsked")]
+    SummaryAsked {
         turn_id: String,
     },
     QueueReleased,
+    /// Keeps the prompts that wait from going out, whatever they were held for before.
+    QueueHeld(HoldReason),
     PromptRemoved {
         prompt_id: String,
     },
@@ -293,6 +329,8 @@ impl Event {
         match self {
             Event::ScopeBusyChanged { process, .. }
             | Event::AgentReady { process }
+            | Event::SessionClear { process }
+            | Event::SessionTaken { process }
             | Event::AgentFailed { process, .. }
             | Event::AgentExited { process, .. }
             | Event::Update { process, .. }
@@ -304,8 +342,9 @@ impl Event {
             | Event::Tick
             | Event::HandoverReady { .. }
             | Event::PromptSubmitted { .. }
-            | Event::NoteAsked { .. }
+            | Event::SummaryAsked { .. }
             | Event::QueueReleased
+            | Event::QueueHeld(_)
             | Event::PromptRemoved { .. }
             | Event::CancelAsked(_)
             | Event::RequestAnswered { .. } => None,
@@ -320,6 +359,8 @@ pub enum Effect {
         process: u32,
         options: StartOptions,
     },
+    /// Finds out whether the next prompt can go. `SessionClear` or `SessionTaken` follows.
+    CheckSession,
     CloseSession,
     CloseInput,
     /// Ends the scope of this process, with everything still in it. A newer process has a scope of its own.
@@ -349,6 +390,8 @@ pub enum Effect {
 pub struct Report {
     pub is_asleep: bool,
     pub is_working: bool,
+    /// A working chat that does nothing until the user answers.
+    pub is_waiting: bool,
     pub status: ChatStatus,
     pub queue_held: Option<HoldReason>,
 }

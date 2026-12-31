@@ -1,11 +1,13 @@
 //! Chats that were started outside jdesk, such as in a terminal: lists them, reads them, follows them and goes on with one
-//! in a copy.
+//! in its own session or in a copy.
 //!
 //! Only the agents are asked. jdesk opens no file of theirs.
 
+mod background;
 mod follow;
 mod fork;
 mod list;
+mod open_check;
 mod read;
 mod seat;
 
@@ -21,9 +23,11 @@ use jdesk_store::DataFolder;
 use self::seat::Seat;
 use super::Services;
 
+pub use self::background::progress;
 pub use self::follow::{Following, follow};
-pub use self::fork::fork;
-pub use self::read::read;
+pub use self::fork::{fork, go_on};
+pub use self::open_check::check_not_open;
+pub use self::read::{Opened, add_unread, bring_in, find_news, read};
 
 /// How old the list may be when a client opens the chat list.
 const OLDEST_LIST: Duration = Duration::from_secs(60 * 60);
@@ -65,28 +69,34 @@ impl OutsideFolders {
 pub struct Outside {
     folders: OutsideFolders,
     seats: [Arc<Seat>; Agent::ALL.len()],
+    /// Those that read what nobody has opened.
+    background_seats: [Arc<Seat>; Agent::ALL.len()],
+    /// Whether the user wants that.
+    reads_older: AtomicBool,
+    is_reading: AtomicBool,
     listed_at: Mutex<Option<Instant>>,
     is_listing: AtomicBool,
-    is_reading: AtomicBool,
 }
 
 impl Outside {
     pub fn new(folders: OutsideFolders) -> Outside {
         Outside {
             folders,
-            seats: Agent::ALL.map(|agent| Arc::new(Seat::new(agent))),
+            seats: Agent::ALL.map(|agent| Arc::new(Seat::new(agent, "outside"))),
+            background_seats: Agent::ALL.map(|agent| Arc::new(Seat::new(agent, "older"))),
+            reads_older: AtomicBool::new(false),
+            is_reading: AtomicBool::new(false),
             listed_at: Mutex::new(None),
             is_listing: AtomicBool::new(false),
-            is_reading: AtomicBool::new(false),
         }
     }
 
     fn seat(&self, agent: Agent) -> &Arc<Seat> {
-        match agent {
-            Agent::Claude => &self.seats[0],
-            Agent::Codex => &self.seats[1],
-            Agent::Antigravity => &self.seats[2],
-        }
+        &self.seats[place_of(agent)]
+    }
+
+    fn background_seat(&self, agent: Agent) -> &Arc<Seat> {
+        &self.background_seats[place_of(agent)]
     }
 
     fn listed_at(&self) -> Option<Instant> {
@@ -96,11 +106,33 @@ impl Outside {
             .unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// Whether the agent gives what is new in a session without opening it.
+    pub fn can_read(&self, agent: Agent) -> bool {
+        self.seat(agent).can_read()
+    }
+
     fn note_list(&self) {
         *self
             .listed_at
             .lock()
             .unwrap_or_else(PoisonError::into_inner) = Some(Instant::now());
+    }
+}
+
+fn place_of(agent: Agent) -> usize {
+    match agent {
+        Agent::Claude => 0,
+        Agent::Codex => 1,
+        Agent::Antigravity => 2,
+    }
+}
+
+/// Turns the reading of what nobody has opened on or off. It starts at once when there is a list.
+pub fn set_reads_older(services: &Arc<Services>, is_on: bool) {
+    let outside = &services.outside;
+    outside.reads_older.store(is_on, Ordering::Relaxed);
+    if outside.listed_at().is_some() {
+        background::start(services);
     }
 }
 
@@ -142,13 +174,14 @@ async fn list_all(services: &Arc<Services>, urgency: Urgency) -> Vec<Agent> {
             ));
         }
     }
-    read::read_in_background(services);
+    background::start(services);
     failed
 }
 
 /// Call it once a second.
 pub fn keep_time(services: &Arc<Services>) {
-    for seat in &services.outside.seats {
+    let outside = &services.outside;
+    for seat in outside.seats.iter().chain(&outside.background_seats) {
         seat.leave_when_idle(services);
     }
     // The first list waits for a client that opens the chat list.

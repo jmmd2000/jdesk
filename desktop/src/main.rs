@@ -1,0 +1,232 @@
+//! jdesk in a window of its own. The helper in WSL serves the interface, and this window only shows it.
+
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, PoisonError};
+use std::thread;
+
+use jdesk_window::{
+    Destination, Place, Problem, Windows, connect, destination, is_interface, waiting_count,
+};
+use tauri::image::Image;
+use tauri::webview::NewWindowResponse;
+use tauri::{
+    AppHandle, Manager, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, include_image,
+};
+use tauri_plugin_deep_link::DeepLinkExt;
+use tauri_plugin_window_state::StateFlags;
+
+const WINDOW: &str = "main";
+/// The pictures for the taskbar icon, for one chat that waits up to ten and more.
+const COUNTS: [Image<'_>; 10] = [
+    include_image!("icons/count-1.png"),
+    include_image!("icons/count-2.png"),
+    include_image!("icons/count-3.png"),
+    include_image!("icons/count-4.png"),
+    include_image!("icons/count-5.png"),
+    include_image!("icons/count-6.png"),
+    include_image!("icons/count-7.png"),
+    include_image!("icons/count-8.png"),
+    include_image!("icons/count-9.png"),
+    include_image!("icons/count-more.png"),
+];
+
+/// What the window knows of the helper.
+#[derive(Default)]
+struct Helper {
+    /// The port the window is signed in to. The token is not kept.
+    port: Mutex<Option<u16>>,
+    /// The page to open once the window is signed in.
+    place: Mutex<Option<Place>>,
+    is_connecting: AtomicBool,
+}
+
+impl Helper {
+    fn port(&self) -> Option<u16> {
+        *self.port.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn set_port(&self, port: u16) {
+        *self.port.lock().unwrap_or_else(PoisonError::into_inner) = Some(port);
+    }
+
+    fn set_place(&self, place: Place) {
+        *self.place.lock().unwrap_or_else(PoisonError::into_inner) = Some(place);
+    }
+
+    fn take_place(&self) -> Option<Place> {
+        let mut place = self.place.lock().unwrap_or_else(PoisonError::into_inner);
+        place.take()
+    }
+}
+
+fn main() -> tauri::Result<()> {
+    let size_and_place = StateFlags::SIZE | StateFlags::POSITION | StateFlags::MAXIMIZED;
+    tauri::Builder::default()
+        // It has to be the first plugin, so that a second start ends before anything else runs. It passes the link of
+        // that start on to the plugin for links.
+        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
+            if let Err(error) = bring_to_front(app) {
+                eprintln!("could not bring the window to the front: {error}");
+            }
+        }))
+        .plugin(
+            tauri_plugin_window_state::Builder::default()
+                .with_state_flags(size_and_place)
+                .build(),
+        )
+        .plugin(tauri_plugin_deep_link::init())
+        .manage(Helper::default())
+        .setup(|app| {
+            open_window(app.handle())?;
+            if let Some(place) = app.deep_link().get_current()?.and_then(first_place) {
+                app.state::<Helper>().set_place(place);
+            }
+            let for_links = app.handle().clone();
+            app.deep_link().on_open_url(move |event| {
+                if let Some(place) = first_place(event.urls()) {
+                    start_opening(&for_links, place);
+                }
+            });
+            start_connecting(app.handle());
+            Ok(())
+        })
+        .run(tauri::generate_context!())
+}
+
+fn open_window(app: &AppHandle) -> tauri::Result<()> {
+    let for_links = app.clone();
+    let window = WebviewWindowBuilder::new(app, WINDOW, WebviewUrl::App("index.html".into()))
+        .title("jdesk")
+        .inner_size(1280.0, 800.0)
+        .min_inner_size(480.0, 400.0)
+        // Shown once its size and place are back.
+        .visible(false)
+        .zoom_hotkeys_enabled(true)
+        // Tauri's own handler keeps dropped files and dragged panels from the page.
+        .disable_drag_drop_handler()
+        .on_navigation(move |url| may_open_here(&for_links, url))
+        .on_new_window(|url, _| {
+            // No helper has a page here, so a web address goes to the browser.
+            if destination(&url, None) == Destination::Browser {
+                open_in_browser(&url);
+            }
+            NewWindowResponse::Deny
+        })
+        .on_document_title_changed(|window, title| {
+            if let Err(error) = window.set_title(&title) {
+                eprintln!("could not change the title: {error}");
+            }
+            if let Err(error) = window.set_overlay_icon(count_picture(waiting_count(&title))) {
+                eprintln!("could not change the taskbar icon: {error}");
+            }
+        })
+        .build()?;
+    window.show()
+}
+
+/// `None` takes the picture off.
+fn count_picture(count: usize) -> Option<Image<'static>> {
+    let last = COUNTS.len() - 1;
+    let index = count.checked_sub(1)?;
+    COUNTS.into_iter().nth(index.min(last))
+}
+
+fn first_place(links: Vec<Url>) -> Option<Place> {
+    links.iter().find_map(|link| Place::read(link.as_str()))
+}
+
+/// Opens a page on a thread of its own, because the window's address is asked of the thread that calls this.
+fn start_opening(app: &AppHandle, place: Place) {
+    let app = app.clone();
+    thread::spawn(move || {
+        if let Err(error) = open_place(&app, place) {
+            eprintln!("could not open the page of an alert: {error}");
+        }
+    });
+}
+
+fn open_place(app: &AppHandle, place: Place) -> tauri::Result<()> {
+    let Some(window) = app.get_webview_window(WINDOW) else {
+        return Ok(());
+    };
+    let page = window.url()?;
+    if is_interface(&page, app.state::<Helper>().port()) {
+        return window.navigate(place.asked_of(&page));
+    }
+    app.state::<Helper>().set_place(place);
+    start_connecting(app);
+    Ok(())
+}
+
+fn bring_to_front(app: &AppHandle) -> tauri::Result<()> {
+    let Some(window) = app.get_webview_window(WINDOW) else {
+        return Ok(());
+    };
+    window.unminimize()?;
+    window.show()?;
+    window.set_focus()
+}
+
+/// Whether the window may go to this address. Frames don't come through here.
+fn may_open_here(app: &AppHandle, url: &Url) -> bool {
+    match destination(url, app.state::<Helper>().port()) {
+        Destination::Window => return true,
+        Destination::StartPage => {
+            // While the window is made, `setup` starts the search itself.
+            if app.get_webview_window(WINDOW).is_some() {
+                start_connecting(app);
+            }
+            return true;
+        }
+        Destination::Browser => open_in_browser(url),
+        Destination::Nowhere => {}
+    }
+    false
+}
+
+fn open_in_browser(url: &Url) {
+    if let Err(error) = tauri_plugin_opener::open_url(url, None::<&str>) {
+        eprintln!("could not open the browser: {error}");
+    }
+}
+
+/// Looks for the helper on a thread of its own, because it can take a minute. A second call meanwhile does nothing.
+fn start_connecting(app: &AppHandle) {
+    if app
+        .state::<Helper>()
+        .is_connecting
+        .swap(true, Ordering::SeqCst)
+    {
+        return;
+    }
+    let app = app.clone();
+    thread::spawn(move || {
+        if let Err(error) = show_helper(&app) {
+            eprintln!("could not open the page: {error}");
+        }
+        app.state::<Helper>()
+            .is_connecting
+            .store(false, Ordering::SeqCst);
+    });
+}
+
+/// Opens the helper's start address, or the page that says what is wrong.
+fn show_helper(app: &AppHandle) -> tauri::Result<()> {
+    let Some(window) = app.get_webview_window(WINDOW) else {
+        return Ok(());
+    };
+    match connect(&Windows) {
+        Ok(address) => {
+            app.state::<Helper>().set_port(address.port());
+            let place = app.state::<Helper>().take_place();
+            window.navigate(address.url_to(place.as_ref()))
+        }
+        Err(problem) => show_problem(&window, &problem),
+    }
+}
+
+fn show_problem(window: &WebviewWindow, problem: &Problem) -> tauri::Result<()> {
+    window.navigate(problem.notice().page().map_err(tauri::Error::InvalidUrl)?)
+}

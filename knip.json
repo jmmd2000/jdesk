@@ -1,6 +1,6 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
-  "ignore": ["packaging/windows/*.js", "ui/src/lib/generated/api.ts"],
+  "ignore": ["packaging/windows/*.js", "desktop/pages/*.js", "ui/src/lib/generated/api.ts"],
   "ignoreWorkspaces": ["adapters"],
   "ignoreBinaries": ["rustfmt"],
   "ignoreExportsUsedInFile": true,

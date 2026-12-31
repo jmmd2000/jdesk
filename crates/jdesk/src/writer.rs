@@ -1,5 +1,6 @@
 //! The thread that writes the record, and the news it sends to every client.
 
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::{Duration, Instant};
@@ -7,6 +8,7 @@ use std::time::{Duration, Instant};
 use jdesk_core::api::{Changed, HelperEvent, HelperMessage};
 use jdesk_core::change::RecordWrite;
 use jdesk_core::options::Offer;
+use jdesk_core::project_summary::ProjectSummary;
 use jdesk_core::quota::MeterNews;
 use jdesk_core::record::{Agent, Patch};
 use jdesk_core::settings::Settings;
@@ -65,6 +67,19 @@ enum Command {
     SaveSettings {
         settings: Settings,
         reply: oneshot::Sender<Result<(), StoreError>>,
+    },
+    SetServerImage {
+        server: String,
+        hash: Option<String>,
+        reply: oneshot::Sender<Result<(), StoreError>>,
+    },
+    SetBackupFolder {
+        folder: Option<PathBuf>,
+        reply: oneshot::Sender<Result<(), StoreError>>,
+    },
+    SaveProjectSummary {
+        summary: ProjectSummary,
+        reply: oneshot::Sender<Result<bool, StoreError>>,
     },
     Project {
         repo: Repo,
@@ -217,6 +232,38 @@ impl Writer {
         self.send(Command::SaveSettings { settings, reply })?;
         saved.await.map_err(|_| HelperError::WriterStopped)??;
         Ok(())
+    }
+
+    /// Replaces the image of the servers with this name, and tells every client. `None` takes it away.
+    pub async fn set_server_image(
+        &self,
+        server: String,
+        hash: Option<String>,
+    ) -> Result<(), HelperError> {
+        let (reply, saved) = oneshot::channel();
+        self.send(Command::SetServerImage {
+            server,
+            hash,
+            reply,
+        })?;
+        saved.await.map_err(|_| HelperError::WriterStopped)??;
+        self.tell(HelperEvent::SettingsChanged);
+        Ok(())
+    }
+
+    pub async fn set_backup_folder(&self, folder: Option<PathBuf>) -> Result<(), HelperError> {
+        let (reply, saved) = oneshot::channel();
+        self.send(Command::SetBackupFolder { folder, reply })?;
+        saved.await.map_err(|_| HelperError::WriterStopped)??;
+        Ok(())
+    }
+
+    /// Puts the summary in place of the project's old one. Gives false when a chat that it was made from is gone.
+    pub async fn save_project_summary(&self, summary: ProjectSummary) -> Result<bool, HelperError> {
+        let (reply, saved) = oneshot::channel();
+        self.send(Command::SaveProjectSummary { summary, reply })?;
+        let is_saved = saved.await.map_err(|_| HelperError::WriterStopped)??;
+        Ok(is_saved)
     }
 
     /// The ID of the repo's project, which is made when the repo is new.
@@ -402,6 +449,19 @@ impl Work {
             }
             Command::SaveSettings { settings, reply } => {
                 let _ = reply.send(self.database.save_settings(&settings));
+            }
+            Command::SetServerImage {
+                server,
+                hash,
+                reply,
+            } => {
+                let _ = reply.send(self.database.set_server_image(&server, hash.as_deref()));
+            }
+            Command::SetBackupFolder { folder, reply } => {
+                let _ = reply.send(self.database.set_backup_folder(folder.as_deref()));
+            }
+            Command::SaveProjectSummary { summary, reply } => {
+                let _ = reply.send(self.database.save_project_summary(&summary));
             }
             Command::Project {
                 repo,

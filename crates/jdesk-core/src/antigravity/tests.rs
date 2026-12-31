@@ -428,3 +428,11 @@ fn any_failed_resume_counts_as_a_session_that_is_gone() {
     let error = json!({ "code": -32603, "message": "Failed to read session made-up" });
     assert!(agent().session_is_gone(&error));
 }
+
+#[test]
+fn takes_added_instructions_in_its_own_meta() {
+    let mut params = json!({ "cwd": "/pond" });
+    agent().add_instructions(&mut params, "Hello");
+    let meta = json!({ "antigravity": { "systemPrompt": { "append": "Hello" } } });
+    assert_eq!(params, json!({ "cwd": "/pond", "_meta": meta }));
+}

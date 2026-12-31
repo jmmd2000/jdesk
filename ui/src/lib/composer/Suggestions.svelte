@@ -87,7 +87,7 @@
 
   /** Returns true when the key was for the list. A command that is typed in full is ready to send, so Enter is left to the box. */
   export function handleKey(event: KeyboardEvent): boolean {
-    if (suggestions.length === 0 || event.isComposing || event.shiftKey) return false;
+    if (suggestions.length === 0 || event.isComposing || event.shiftKey || event.altKey) return false;
     const isTypedInFull = word?.type === "command" && suggestions[activeIndex].text === `/${word.query}`;
     if (event.key === "ArrowDown") move(1);
     else if (event.key === "ArrowUp") move(-1);

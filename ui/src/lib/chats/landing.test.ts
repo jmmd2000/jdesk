@@ -12,15 +12,15 @@ const messages = [
   message("inside", 2, { subagent_id: "explorer" }),
   message("thought", 3, { role: "thought" }),
   message("reply", 4),
-  message("note", 5, { turn_id: "note" }),
+  message("summary", 5, { turn_id: "summary" }),
 ];
-const items = messageItems(messages.filter(({ id }) => id !== "inside" && id !== "note"));
+const items = messageItems(messages.filter(({ id }) => id !== "inside" && id !== "summary"));
 
 test("a message lands on itself, in its subagent's lane, or on the nearest one before it that is drawn", () => {
   expect(findLanding(items, messages, "reply")).toEqual({ itemKey: "reply" });
   expect(findLanding(items, messages, "inside")).toEqual({ laneID: "explorer" });
   expect(findLanding(items, messages, "thought")).toEqual({ itemKey: "thought" });
-  expect(findLanding(items, messages, "note")).toEqual({ itemKey: "reply" });
+  expect(findLanding(items, messages, "summary")).toEqual({ itemKey: "reply" });
 });
 
 test("a message with nothing drawn before it lands at the top, and one that is not loaded lands nowhere", () => {

@@ -71,7 +71,7 @@ flowchart LR
 
 export const drawnChats: FakeChat[] = [
   {
-    ...{ id: drawnChatIDs.diagrams, title: "Signal path", project: "lighthouse", age: 70 * minute },
+    ...{ id: drawnChatIDs.diagrams, title: "Signal path", project: "lighthouse", age: 70 * minute, isUnread: true },
     segments: [
       {
         agent: "claude",

@@ -9,16 +9,14 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-use jdesk_core::agent::{Agent as AgentRules, Translated};
-use jdesk_core::line::{LinePlace, RawLine, SentRequests};
+use jdesk_core::agent::Agent as AgentRules;
 use jdesk_core::quota::{MeterNews, read_meters};
 use jdesk_core::record::Agent;
 use serde_json::json;
 
 use super::Services;
-use super::beside::SideSession;
+use super::beside::{Opening, SideSession};
 use super::places::SidePlace;
-use super::quota_reply::said_by_agent;
 use crate::acp::AgentError;
 use crate::clock;
 use crate::error::HelperError;
@@ -151,8 +149,11 @@ async fn ask(
         reason: reason.to_string(),
     };
     if agent.answers_quota_status() {
-        let meta = agent.bare_session();
-        let session = SideSession::open(services, agent, place, None, meta).await?;
+        let opening = Opening {
+            meta: agent.bare_session(),
+            ..Opening::default()
+        };
+        let session = SideSession::open(services, agent, place, opening).await?;
         let status = session.agent.ask("quota/status", json!({}), what).await;
         session.end().await?;
         let meters = read_meters(&status?);
@@ -170,8 +171,10 @@ async fn ask(
         services,
         Arc::clone(&agent),
         place,
-        earlier.as_deref(),
-        None,
+        Opening {
+            earlier: earlier.as_deref(),
+            ..Opening::default()
+        },
     );
     let session = open.await?;
     let id = session.id.clone();
@@ -181,26 +184,10 @@ async fn ask(
         "prompt": [{ "type": "text", "text": command }],
     });
     let answered = session.agent.ask("session/prompt", params, what).await;
-    let text = said_in(agent.as_ref(), &session.agent.take_updates());
+    let text = session.take_words(agent.as_ref());
     session.end().await?;
     answered?;
     agent
         .quota_from_text(&text)
         .ok_or_else(|| refused("its reply names no limit"))
-}
-
-/// What the agent says in these `session/update` lines.
-fn said_in(agent: &dyn AgentRules, updates: &[String]) -> String {
-    let mut text = String::new();
-    for (number, line) in (0..).zip(updates) {
-        let place = LinePlace {
-            segment_id: String::new(),
-            number,
-        };
-        let line = RawLine::new(place, line);
-        if let Translated::Update(changes) = agent.translate(&line, &SentRequests::default()) {
-            text.push_str(&said_by_agent(&changes));
-        }
-    }
-    text
 }

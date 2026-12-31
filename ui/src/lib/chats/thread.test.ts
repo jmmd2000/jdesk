@@ -5,7 +5,22 @@ import { childChat } from "$lib/messages/testRows";
 import { buildThread } from "./thread";
 
 function segment(id: string, position: number, agent: Agent, columns: Partial<SegmentRow> = {}): SegmentRow {
-  return { id, change: 1, chat_id: "chat", position, agent, source: "live", read_short: false, hidden: false, options: null, commands: null, started_at: 0, ...columns };
+  return {
+    id,
+    change: 1,
+    chat_id: "chat",
+    position,
+    agent,
+    source: "live",
+    fork_of: null,
+    read_short: false,
+    messages_only: false,
+    hidden: false,
+    options: null,
+    commands: null,
+    started_at: 0,
+    ...columns,
+  };
 }
 
 function turn(id: string, segmentID: string, columns: Partial<TurnRow> = {}): TurnRow {
@@ -79,9 +94,14 @@ describe("the segment line", () => {
   });
 
   test("shows where jdesk continues a chat from outside in the same agent, and where its history starts part-way", () => {
-    const outside = [segment("first", 0, "claude", { source: "read", read_short: true }), segment("second", 1, "claude"), segment("third", 2, "claude")];
+    const outside = [segment("first", 0, "claude", { source: "read", read_short: true }), segment("second", 1, "claude", { fork_of: "session" }), segment("third", 2, "claude")];
     const items = buildThread(rows({ segments: outside, turns, messages }), false);
     expect(items.map(item => (item.type === "segment" ? `${item.key} ${item.start}` : item.key))).toEqual(["first outside", "first-shortened", "a", "second copied", "b", "c"]);
+  });
+
+  test("a chat from outside that goes on in its own session has no line where jdesk or the other program takes its turn", () => {
+    const shared = [segment("first", 0, "claude", { source: "read" }), segment("second", 1, "claude"), segment("third", 2, "claude", { source: "read" })];
+    expect(outline(rows({ segments: shared, turns, messages }))).toEqual(["segment first", "reply a", "reply b", "reply c"]);
   });
 
   test("waits at the top while the segment may start further up", () => {
@@ -114,7 +134,7 @@ describe("a turn", () => {
     const items = buildThread(rows({ segments, turns: [turn("one", "only")], messages }), true);
     expect(items).toEqual([
       { type: "thoughts", key: "t1", thoughts: ["t1", "t2"] },
-      { type: "reply", key: "a", text: "a" },
+      { type: "reply", key: "a", text: "a", isFinished: true },
       { type: "thoughts", key: "t3", thoughts: ["t3"] },
     ]);
   });
@@ -172,11 +192,9 @@ describe("a turn", () => {
     expect(outline(rows({ ...parts, turns: [turn("one", "only"), turn("two", "only")] }), true)).toEqual(["reply a", "lanes one-lanes", "approval asked", "reply b"]);
   });
 
-  test("a turn that writes a note shows only what it asks and that it runs", () => {
-    const parts = { segments, messages: [message("n", "one", 1, { role: "user" }), message("written", "one", 2)], approvals: [approval("ask", 3)] };
-    const running = buildThread(rows({ ...parts, turns: [turn("one", "only", { kind: "note", status: "running" })] }), true);
-    expect(running).toMatchObject([{ type: "approval" }, { type: "working", status: "note" }]);
-    expect(outline(rows({ ...parts, approvals: [], turns: [turn("one", "only", { kind: "note" })] }), true)).toEqual([]);
+  test("a turn in which the agent wrote a summary shows what it wrote and not what it was asked", () => {
+    const messages = [message("asked", "one", 1, { role: "user" }), message("written", "one", 2)];
+    expect(outline(rows({ segments, messages, turns: [turn("one", "only", { kind: "summary" })] }), true)).toEqual(["reply written"]);
   });
 
   test("an approval that waits stands in for its call, at the end of the turn", () => {

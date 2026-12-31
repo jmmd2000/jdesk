@@ -15,6 +15,7 @@ use futures_channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use futures_util::{SinkExt, StreamExt};
 use jdesk_core::agent::Agent;
 use jdesk_core::chat::{Clocks, Event, StartOptions};
+use jdesk_core::mcp_use::StartedServer;
 use jdesk_core::options::{ChosenOptions, OptionKind, chosen_options, option_id, session_options};
 use jdesk_core::record::{Patch, Segment, Table};
 use jdesk_store::{DataFolder, Trace, TraceFiles};
@@ -49,8 +50,14 @@ pub struct Start {
     pub folder: PathBuf,
     /// Where the agent may put files for the user to look at.
     pub artefacts: PathBuf,
+    /// What the agent is told about jdesk.
+    pub introduction: String,
+    /// What the segment keeps of it once the session has it.
+    pub introduction_hash: String,
     /// The MCP servers that the agent lacks, as ACP names them.
     pub servers: Vec<Value>,
+    /// Every MCP server that the agent starts with.
+    pub started: Vec<StartedServer>,
     /// The user's home folder.
     pub home: Option<PathBuf>,
     pub scope: String,
@@ -88,7 +95,17 @@ pub enum FromAgent {
     Opened {
         process: u32,
         connection: Connection,
+        /// Whether the session was made just now, and not resumed or copied.
+        is_new: bool,
     },
+}
+
+/// The session that an agent has open for the chat.
+struct OpenedSession {
+    session_id: String,
+    /// Its config options, as the agent gives them.
+    config: Value,
+    is_new: bool,
 }
 
 /// Starts the agent, and tasks that carry what passes between it and the chat. All news of it comes through
@@ -280,7 +297,11 @@ async fn connect(
         .connect_with(transport, async move |client: ConnectionTo<AgentRole>| {
             let opened = session.open_session(&client).await;
             session.note_sign_in(&opened).await;
-            let (session_id, config) = match opened {
+            let OpenedSession {
+                session_id,
+                config,
+                is_new,
+            } = match opened {
                 Ok(opened) => opened,
                 Err(AgentError::Closed) => return Ok(()),
                 Err(error) => {
@@ -301,6 +322,7 @@ async fn connect(
             let opened = FromAgent::Opened {
                 process,
                 connection,
+                is_new,
             };
             let _ = session.news.send(opened).await;
             session.tell(Event::AgentReady { process }).await;
@@ -335,11 +357,15 @@ impl Start {
     }
 
     async fn tell_failure(&self, error: &AgentError) {
-        self.tell(Event::AgentFailed {
-            process: self.process,
-            reason: error.to_string(),
-        })
-        .await;
+        let process = self.process;
+        let event = match error {
+            AgentError::OpenElsewhere => Event::SessionTaken { process },
+            _ => Event::AgentFailed {
+                process,
+                reason: error.to_string(),
+            },
+        };
+        self.tell(event).await;
     }
 
     /// For use with `map_err`. `what` is what was asked of the agent.
@@ -347,11 +373,11 @@ impl Start {
         refused(self.agent.as_ref(), what)
     }
 
-    /// Opens the session with the chat's settings. Gives its ID and its config options.
+    /// Opens the session with the chat's settings.
     async fn open_session(
         &self,
         client: &ConnectionTo<AgentRole>,
-    ) -> Result<(String, Value), AgentError> {
+    ) -> Result<OpenedSession, AgentError> {
         let version = self.greet(client).await?;
 
         let mut segment_id = self.segment.id.clone();
@@ -370,6 +396,7 @@ impl Start {
             }
             None => None,
         };
+        let is_new = resumed.is_none();
         let session = match resumed {
             Some(session) => session,
             None => ask(client, "session/new", self.session_params())
@@ -385,11 +412,14 @@ impl Start {
                 });
             }
         };
-        let fields = json!({
+        let mut fields = json!({
             "session_id": session_id,
             "adapter_version": version,
             "engine_version": self.engine_version,
         });
+        if is_new {
+            fields["introduction"] = json!(self.introduction_hash);
+        }
         self.write_segment(&segment_id, fields).await?;
         let config = self.apply_options(client, &session_id, &session).await?;
         let chosen = ChosenOptions {
@@ -398,7 +428,11 @@ impl Start {
         };
         self.write_row(Table::Chat, &self.segment.chat_id, json!(chosen))
             .await?;
-        Ok((session_id, config))
+        Ok(OpenedSession {
+            session_id,
+            config,
+            is_new,
+        })
     }
 
     /// Says hello and gives the version of the agent's adapter.
@@ -413,11 +447,13 @@ impl Start {
     }
 
     fn session_params(&self) -> Value {
-        json!({
+        let mut params = json!({
             "cwd": self.folder,
             "mcpServers": self.servers,
             "additionalDirectories": [self.artefacts],
-        })
+        });
+        self.agent.add_instructions(&mut params, &self.introduction);
+        params
     }
 
     /// Opens a session that the agent has, or a copy of it. `None` when the agent no longer has it.
@@ -437,6 +473,12 @@ impl Start {
                     && self.answers(client).await =>
             {
                 Ok(None)
+            }
+            Err(error)
+                if self.options.is_shared
+                    && self.agent.session_is_open_elsewhere(&error_value(&error)) =>
+            {
+                Err(AgentError::OpenElsewhere)
             }
             Err(error) => Err(self.refused("to open the session again")(error)),
         }
@@ -466,6 +508,7 @@ impl Start {
             "started_at": now,
             "handover_pending": true,
             "handover_text": self.segment.handover_text,
+            "servers": self.started,
         });
         self.write_segment(&id, fields).await?;
         let news = FromAgent::NewSegment {

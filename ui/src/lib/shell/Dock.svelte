@@ -36,7 +36,7 @@
     overflow: hidden auto;
 
     & > :global(section:first-child) {
-      border-top: 0;
+      padding-top: 0;
     }
 
     /* As high as the top bar, so their lines meet. */
@@ -52,7 +52,7 @@
     & > :global(section) {
       flex: 1 1 0;
       min-height: 0;
-      border-top: 0;
+      padding-top: 4px;
     }
 
     & > :global(section.isFolded) {
@@ -74,13 +74,18 @@
       border-left: 0;
       border-top: 1px solid var(--border);
 
-      & > :global(section) {
+      & > :global(section),
+      & > :global(section:first-child) {
         flex: 1 1 0;
         min-height: 0;
-        border-top: 0;
+        padding-top: 4px;
       }
 
-      & > :global(section.isFolded) {
+      & > :global(section:first-child > header) {
+        height: 36px;
+      }
+
+      & > :global(section.isFolded:nth-child(n)) {
         flex: none;
       }
 
@@ -104,7 +109,6 @@
 
     & > :global(section ~ section) {
       border-left: 0;
-      border-top: 1px solid var(--border);
     }
 
     & > :global(section.isWide) {
@@ -127,7 +131,6 @@
 
       & > :global(section ~ section) {
         border-left: 0;
-        border-top: 1px solid var(--border);
       }
 
       & > :global(section.isWide) {

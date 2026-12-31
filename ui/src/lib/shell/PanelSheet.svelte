@@ -3,7 +3,8 @@
   import Button from "$lib/components/Button.svelte";
   import Icon from "$lib/components/Icon.svelte";
   import PanelView from "./PanelView.svelte";
-  import { columnPanels, offeredPanels, panelTitles, showPanel } from "./layout";
+  import { loadChatContent } from "./chatContent.svelte";
+  import { columnPanels, panelTitles, showPanel, type PanelID } from "./layout";
   import { panelLayout } from "./panelLayout.svelte";
 
   /** A phone's way to the panels: a button, and a screen with all of them in one column. */
@@ -12,12 +13,21 @@
 
   const panels = $derived(columnPanels(panelLayout.current));
   /** The chat list has a screen of its own on a phone, also when it is hidden elsewhere. */
-  const hidden = $derived(offeredPanels(panelLayout.current).filter(panel => panel !== "chats" && panelLayout.current.hidden.includes(panel)));
+  const hidden = $derived(panelLayout.offered.filter(panel => panel !== "chats" && !panelLayout.isShown(panel)));
 
   function open(): void {
     isOpen = true;
     sheet.showModal();
   }
+
+  function show(panel: PanelID): void {
+    panelLayout.ask(panel);
+    void panelLayout.move(panel, layout => showPanel(layout, panel));
+  }
+
+  $effect(() => {
+    if (isOpen) loadChatContent();
+  });
 
   // A link in a panel leads to the screen underneath.
   afterNavigate(() => sheet.close());
@@ -39,7 +49,7 @@
           {#each hidden as panel (panel)}
             <div class="hidden">
               {panelTitles[panel]}
-              <Button data-show={panel} aria-label="Show {panelTitles[panel]}" onclick={() => panelLayout.move(panel, layout => showPanel(layout, panel))}>Show</Button>
+              <Button data-show={panel} aria-label="Show {panelTitles[panel]}" onclick={() => show(panel)}>Show</Button>
             </div>
           {/each}
         </section>
@@ -89,24 +99,19 @@
     display: flex;
     flex-direction: column;
     overflow: hidden auto;
-
-    & > :global(section:first-child) {
-      border-top: 0;
-    }
   }
 
   section {
-    padding: 0 16px 16px;
-    border-top: 1px solid var(--border);
+    padding: 12px 16px 16px;
   }
 
   h3 {
     height: 44px;
     display: flex;
     align-items: center;
-    font-size: 13px;
-    font-weight: 500;
-    color: var(--text-secondary);
+    font-size: 16px;
+    font-weight: 600;
+    letter-spacing: -0.012em;
   }
 
   .hidden {

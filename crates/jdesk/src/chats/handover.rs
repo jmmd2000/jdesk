@@ -29,7 +29,7 @@ pub async fn preview(
         .readers
         .read(move |reader| reader.past(&id, LONGEST_HANDOVER))
         .await?;
-    // A chat in which nothing was said may still have a note that waits for its first prompt.
+    // A chat in which nothing was said may still have a summary that waits for its first prompt.
     let text = handover_text(Reason::OtherAgent, &past)
         .or_else(|| chat.segment.handover_text.clone())
         .unwrap_or_default();

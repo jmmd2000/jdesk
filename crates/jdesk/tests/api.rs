@@ -10,6 +10,7 @@ mod common;
 use std::collections::HashMap;
 
 use browser::{Helper, PAGE, SignIn};
+use jdesk_core::api::API_VERSION;
 use serde_json::{Value, json};
 use tungstenite::Message;
 
@@ -82,6 +83,16 @@ fn a_start_address_signs_in_once_and_the_cookie_outlives_a_restart() {
 }
 
 #[test]
+fn a_start_address_leads_to_the_chat_it_names_and_nowhere_else() {
+    let helper = Helper::start();
+    for (to, place) in [("/chat/a-1", "/chat/a-1"), ("//example.com", "/")] {
+        let reply = helper.get(&format!("{}&to={to}", helper.start_path()), &[]);
+        let location = reply.header("location").unwrap();
+        assert!(location.starts_with(&format!("{place}#page_secret=")));
+    }
+}
+
+#[test]
 fn the_cookie_alone_does_not_open_the_api() {
     let mut helper = Helper::start();
     let origin = helper.origin();
@@ -100,11 +111,11 @@ fn the_cookie_alone_does_not_open_the_api() {
     for page_secret in [Value::Null, json!(""), json!(other_browser.page_secret)] {
         let reply = hello(
             &helper,
-            json!({ "api_version": 4, "page_secret": page_secret }),
+            json!({ "api_version": API_VERSION, "page_secret": page_secret }),
         );
         assert_eq!(reply["error"]["data"]["code"], "not_signed_in");
     }
-    let reply = hello(&helper, json!({ "api_version": 4 }));
+    let reply = hello(&helper, json!({ "api_version": API_VERSION }));
     assert_eq!(reply["error"]["data"]["code"], "not_signed_in");
 
     helper.restart();
@@ -222,13 +233,12 @@ fn hello_comes_first_and_in_the_right_version() {
     };
 
     let mut wrong_version = connect();
-    let reply = wrong_version.ask("hello", json!({ "api_version": 7 }));
+    let reply = wrong_version.ask("hello", json!({ "api_version": API_VERSION + 1 }));
     assert_eq!(reply["error"]["data"]["code"], "wrong_version");
     let text = reply["error"]["message"].as_str().unwrap();
-    assert!(
-        text.contains("version 7") && text.contains("version 4"),
-        "{text}"
-    );
+    for version in [API_VERSION, API_VERSION + 1] {
+        assert!(text.contains(&format!("version {version}")), "{text}");
+    }
     assert_eq!(wrong_version.next(), None);
 
     let mut no_hello = connect();
@@ -367,7 +377,7 @@ fn the_layout_is_one_row_that_every_client_gets_before_the_reply() {
     let dock = |panels: Value| json!({ "is_open": true, "panels": panels, "width": 320 });
     let layout = |hidden: Value| {
         let docks = json!({ "left": dock(json!(["chats"])), "right": dock(json!(["usage", "a new one"])), "bottom": dock(json!([])) });
-        json!({ "docks": docks, "folded": [], "hidden": hidden })
+        json!({ "docks": docks, "folded": [], "hidden": hidden, "projects": ["garden"] })
     };
     for hidden in [json!([]), json!(["usage"])] {
         let params = json!({ "layout": layout(hidden.clone()) });
@@ -410,8 +420,18 @@ fn a_search_names_the_chat_and_the_message_and_shows_the_words_around_the_match(
         "message_id": "m1", "position": 3, "role": "agent", "agent": "claude", "subagent_id": null, "at": 1,
         "snippet": snippet,
     });
-    let result = json!({ "chat_id": "chat", "count": 1, "hits": [hit] });
-    assert_eq!(found, json!({ "results": [result], "more": false }));
+    let result = json!({ "chat_id": "chat", "count": 1, "hit": hit });
+    assert_eq!(found, json!({ "results": [result], "total": 1 }));
+    for filter in [
+        json!({ "agent": "codex" }),
+        json!({ "project_id": "gone" }),
+        json!({ "since": 2 }),
+    ] {
+        let mut params = filter;
+        params["text"] = json!("compost");
+        let none = client.result("search.find", params);
+        assert_eq!(none, json!({ "results": [], "total": 0 }));
+    }
     let refused = client.ask("search.find", json!({ "text": "compost", "limit": 0 }));
     assert_eq!(refused["error"]["data"]["code"], "bad_params");
 }
@@ -485,18 +505,16 @@ fn a_connected_client_gets_changes_a_gone_chat_and_a_heartbeat() {
     let mut client = helper.connect();
 
     let change = helper.write(&[message("m1", 1, "Hello")]);
-    let changed = client.next().unwrap();
-    assert_eq!(changed["method"], "changed");
+    let changed = client.next_with_method("changed");
     assert_eq!(changed["params"]["change"], change);
     assert_eq!(changed["params"]["rows"][0]["table"], "message");
     assert_eq!(changed["params"]["rows"][0]["row"]["text"], "Hello");
     assert_eq!(changed["params"]["rows"][0]["row"]["change"], change);
 
     helper.write(&[json!({ "table": "chat", "id": "chat", "fields": { "generation": 1 } })]);
-    let gone = client.next().unwrap();
-    assert_eq!(gone["method"], "gone");
+    let gone = client.next_with_method("gone");
     assert_eq!(gone["params"]["chat_id"], "chat");
-    assert_eq!(client.next().unwrap()["method"], "changed");
+    client.next_with_method("changed");
 
     client.next_with_method("heartbeat");
 }

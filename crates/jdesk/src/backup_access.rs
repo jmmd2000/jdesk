@@ -1,23 +1,56 @@
-//! Checks that only the owner can open a backup folder on a Windows drive.
+//! Reads who can open a backup folder on a Windows drive.
 //!
-//! `jdesk status` runs this itself, not the helper: a Windows command that hangs must not hold the helper up.
+//! Each Windows command has a time limit, and nothing else of the helper waits for one.
 
+use std::collections::HashMap;
 use std::path::Path;
 use std::process::Stdio;
 use std::time::Duration;
 
 use tokio::process::Command;
 
+use crate::windows::is_on_a_drive;
+
 const COMMAND_LIMIT: Duration = Duration::from_secs(10);
 
-/// A warning when anyone but the owner can open `folder`, or when its permissions can't be read.
-/// `None` when all is well, and for a folder that is not on a Windows drive.
-pub async fn warning(folder: &Path) -> Option<String> {
-    let windows_path = output("wslpath", &["-w", folder.to_str()?]).await?;
-    if !is_on_a_drive(&windows_path) {
-        return None;
-    }
+/// Who can open a backup folder.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Access {
+    /// Only its owner. Also for a folder that is not on a Windows drive.
+    OwnerOnly,
+    /// These Windows accounts too.
+    Others(Vec<String>),
+    Unknown,
+}
 
+impl Access {
+    /// What `jdesk status` says of it.
+    pub fn warning(&self, folder: &Path) -> Option<String> {
+        let folder = folder.display();
+        match self {
+            Access::OwnerOnly => None,
+            Access::Others(others) => Some(format!(
+                "Others can open the backup folder {folder}: {}. Choose it again in the settings to close it.",
+                others.join(", ")
+            )),
+            Access::Unknown => Some(format!(
+                "The permissions of the backup folder {folder} could not be read."
+            )),
+        }
+    }
+}
+
+/// `environment` is what a Windows program is started with.
+pub async fn read(folder: &Path, environment: &HashMap<String, String>) -> Access {
+    let output =
+        async |program: &str, arguments: &[&str]| output(program, arguments, environment).await;
+    let path = folder.display().to_string();
+    let Some(windows_path) = output("wslpath", &["-w", &path]).await else {
+        return Access::Unknown;
+    };
+    if !is_on_a_drive(&windows_path) {
+        return Access::OwnerOnly;
+    }
     let permissions = output("icacls.exe", &[&windows_path]).await;
     let account = output("whoami.exe", &[]).await;
     let others = match (permissions, account) {
@@ -27,20 +60,21 @@ pub async fn warning(folder: &Path) -> Option<String> {
         _ => None,
     };
     match others {
-        None => Some(format!(
-            "The permissions of the backup folder {windows_path} could not be read."
-        )),
-        Some(others) if others.is_empty() => None,
-        Some(others) => Some(format!(
-            "Others can open the backup folder {windows_path}: {}. Run make install BACKUP='{windows_path}' to close it.",
-            others.join(", ")
-        )),
+        None => Access::Unknown,
+        Some(others) if others.is_empty() => Access::OwnerOnly,
+        Some(others) => Access::Others(others),
     }
 }
 
-async fn output(program: &str, arguments: &[&str]) -> Option<String> {
+async fn output(
+    program: &str,
+    arguments: &[&str],
+    environment: &HashMap<String, String>,
+) -> Option<String> {
     let run = Command::new(program)
         .args(arguments)
+        .env_clear()
+        .envs(environment)
         .stdin(Stdio::null())
         .kill_on_drop(true)
         .output();
@@ -53,11 +87,6 @@ async fn output(program: &str, arguments: &[&str]) -> Option<String> {
             .trim_end()
             .to_string(),
     )
-}
-
-/// True for `D:\backups`, and false for a folder inside WSL, which Windows sees as `\\wsl.localhost\...`.
-fn is_on_a_drive(windows_path: &str) -> bool {
-    windows_path.as_bytes().get(1) == Some(&b':')
 }
 
 /// The accounts other than `owner` that `icacls` lists with any access to `folder`.
@@ -143,11 +172,5 @@ mod tests {
         );
         assert_eq!(others(&[""]), None);
         assert_eq!(others_with_access("Access is denied.", FOLDER, OWNER), None);
-    }
-
-    #[test]
-    fn tells_a_drive_from_a_folder_inside_wsl() {
-        assert!(is_on_a_drive(r"D:\backups"));
-        assert!(!is_on_a_drive(r"\\wsl.localhost\Distro\home"));
     }
 }

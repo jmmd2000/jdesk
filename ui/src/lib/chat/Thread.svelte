@@ -1,6 +1,7 @@
 <script lang="ts">
   import ArtefactLine from "$lib/artefacts/ArtefactLine.svelte";
   import type { ThreadItem } from "$lib/chats/thread";
+  import CopyButton from "$lib/components/CopyButton.svelte";
   import Notice from "$lib/components/Notice.svelte";
   import type { ChatRow, ToolCallRow } from "$lib/messages/rows";
   import RequestView from "$lib/requests/RequestView.svelte";
@@ -20,11 +21,11 @@
     wantedSubagentID?: string;
     /** The key of the thing to scroll to for a message. */
     wantedMessageKey?: string;
-    /** The first message has a project's note in front of it, and not a handover. */
-    hasNote: boolean;
+    /** The first message has a project's summary in front of it, and not a handover. */
+    hasSummary: boolean;
   }
 
-  let { chat, items, wantedCall, wantedSubagentID, wantedMessageKey, hasNote }: Props = $props();
+  let { chat, items, wantedCall, wantedSubagentID, wantedMessageKey, hasSummary }: Props = $props();
 
   /** The lane finds the place to scroll to in itself. */
   const wantedLaneID = $derived(wantedCall?.subagent_id ?? wantedSubagentID);
@@ -36,17 +37,18 @@
   /** With several approvals open, the keys answer the oldest. */
   const approvalWithKeys = $derived(items.find(item => item.type === "approval" && item.approval.answered_at === null)?.key);
 
-  const statusLabels = { working: "Working", stalled: "Stalled", stopping: "Stopping", note: "Writing a note" };
+  const statusLabels = { working: "Working", stalled: "Stalled", stopping: "Stopping" };
 </script>
 
 {#each items as item (item.key)}
   <div class={item.type} data-wanted={item.key === (wantedKey ?? wantedMessageKey) ? "" : undefined}>
     {#if item.type === "segment"}
-      <SegmentLine agent={item.agent} start={item.start} startedAt={item.startedAt} />
+      <SegmentLine agent={item.agent} before={item.before} start={item.start} startedAt={item.startedAt} />
     {:else if item.type === "shortened"}
       <TurnStatus label="The history starts part-way" />
     {:else if item.type === "prompt" || item.type === "handover" || item.type === "reply" || item.type === "thoughts"}
-      <MessageView {item} handoverLabel={hasNote && item.key === firstHandover ? "Note" : "Handover"} />
+      <MessageView {item} isWanted={item.key === wantedMessageKey} handoverLabel={hasSummary && item.key === firstHandover ? "Summary" : "Handover"} />
+      {#if item.type === "reply" && item.isFinished}<div class="copy"><CopyButton text={item.text} /></div>{/if}
     {:else if item.type === "tools"}
       <ToolGroup toolCalls={item.toolCalls} wantedCallID={item.key === wantedKey ? wantedCall?.id : undefined} />
     {:else if item.type === "lanes"}
@@ -72,12 +74,12 @@
 <style>
   .segment,
   .prompt {
-    margin-top: 48px;
+    margin-top: 72px;
   }
 
   /* The line of the chat's start belongs to the prompt under it. */
   .segment + .prompt {
-    margin-top: 24px;
+    margin-top: 32px;
   }
 
   .shortened,
@@ -91,7 +93,11 @@
   .question,
   .ending,
   .working {
-    margin-top: 20px;
+    margin-top: 24px;
+  }
+
+  .prompt + :not(.prompt) {
+    margin-top: 32px;
   }
 
   /* What the agent did between two texts stays close together. */
@@ -108,6 +114,30 @@
     }
   }
 
+  .reply {
+    position: relative;
+  }
+
+  /* In the space under the reply, so nothing moves when it shows. Its text starts where the reply does. */
+  .copy {
+    position: absolute;
+    top: 100%;
+    left: -9px;
+    opacity: 0;
+    transition: opacity 120ms var(--ease);
+
+    .reply:hover > &,
+    &:focus-within {
+      opacity: 1;
+    }
+
+    @media (pointer: coarse) {
+      position: static;
+      margin: 4px 0 -16px -13px;
+      opacity: 1;
+    }
+  }
+
   /* The message that a search led to. */
   .reply[data-wanted] {
     border-radius: 1px;
@@ -121,6 +151,7 @@
   }
 
   .box {
+    padding: 0 10px;
     border: 1px solid var(--border);
     border-radius: var(--radius-medium);
 

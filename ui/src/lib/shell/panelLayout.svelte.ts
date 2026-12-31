@@ -3,14 +3,20 @@ import { openArtefact } from "$lib/artefacts/openArtefact.svelte";
 import { ConnectionLostError } from "$lib/data/rpcSocket";
 import { helper } from "$lib/helper.svelte";
 import { screen } from "$lib/screen.svelte";
-import { findDock, isDockShown, readLayout, savedPart, setFolded, type DockSide, type Layout, type PanelID } from "./layout";
+import { helperSettings } from "$lib/settings/savedSettings.svelte";
+import { filledPanels, offeredChatPanels } from "./chatContent.svelte";
+import { findDock, isDockShown, panelIDs, readLayout, savedPart, setFolded, type DockSide, type Layout, type PanelID } from "./layout";
+import { openChat } from "./openChat.svelte";
+import { chatPanels, emptyPanels } from "./panelContent";
 
 const retryDelay = 5_000;
 
+/** The panels that the helper has nothing for. */
 function absentPanels(): PanelID[] {
   const absent: PanelID[] = [];
   if (!helper.offers("subagents")) absent.push("subagents");
-  if (!helper.offers("notes")) absent.push("note");
+  if (!helper.offers("summaries") || !helperSettings.hasSummaries) absent.push("summary");
+  if (!helper.offers("chatServers")) absent.push("mcp");
   return absent;
 }
 
@@ -18,7 +24,19 @@ function absentPanels(): PanelID[] {
 class PanelLayout {
   /** The newest change made here, until the helper has it. */
   private unsaved = $state.raw<Layout | null>(null);
-  private readonly saved = $derived(readLayout(helper.rows.layout?.layout ?? null, absentPanels()));
+  private readonly saved = $derived(readLayout(helper.rows.layout?.layout ?? null));
+  /** The empty panels that were opened by hand, and in which chat. They are left out again in another one. */
+  private asked = $state.raw<{ chatID: string | undefined; panels: PanelID[] }>({ chatID: undefined, panels: [] });
+  /** As text, because an equal text changes nothing that is drawn. */
+  private readonly absentNames = $derived.by(() => {
+    const chat = openChat.row;
+    const asked = this.asked.chatID === chat?.id ? this.asked.panels : [];
+    return [...absentPanels(), ...emptyPanels(chat ? filledPanels(chat) : null, asked)].join();
+  });
+  readonly current: Layout = $derived.by(() => {
+    const absent = this.absentNames.split(",");
+    return { ...(this.unsaved ?? this.saved), absent: panelIDs.filter(panel => absent.includes(panel)) };
+  });
   /** The panel that was moved last here. It is drawn with a short movement. */
   landed = $state.raw<PanelID | null>(null);
   /** The panels opened by hand beside an open artefact. They are folded there to make room, and the saved layout doesn't change. */
@@ -36,8 +54,22 @@ class PanelLayout {
     this.unsaved = update(this.current);
   }
 
-  get current(): Layout {
-    return this.unsaved ?? this.saved;
+  /** The panels to choose from. */
+  get offered(): PanelID[] {
+    const absent = absentPanels();
+    const ofChat = offeredChatPanels();
+    return panelIDs.filter(panel => !absent.includes(panel) && (ofChat.includes(panel) || !chatPanels.some(chatPanel => chatPanel === panel)));
+  }
+
+  isShown(panel: PanelID): boolean {
+    return !this.current.hidden.includes(panel) && !this.current.absent.includes(panel);
+  }
+
+  /** Lets an empty panel show in the open chat. */
+  ask(panel: PanelID): void {
+    const chatID = openChat.row?.id;
+    const others = this.asked.chatID === chatID ? this.asked.panels : [];
+    this.asked = { chatID, panels: [...others, panel] };
   }
 
   /** False until the helper was asked for the layout. Panels drawn before that could jump. */
@@ -61,8 +93,9 @@ class PanelLayout {
   }
 
   change(update: (layout: Layout) => Layout): void {
-    const layout = update(this.current);
-    if (layout === this.current && this.unsaved === null) return;
+    const before = this.current;
+    const layout = update(before);
+    if (layout === before && this.unsaved === null) return;
     this.unsaved = layout;
     void this.save(layout);
   }

@@ -33,6 +33,8 @@ A fourth crate, `fake-agent`, is a program for the tests. It speaks ACP and does
 
 [Agents](agents.md) says how each agent is started and what it does in its own way.
 
+`desktop/` holds the Windows window, a crate outside the workspace. It uses none of the others. See [The window](window.md).
+
 A folder beside the crates, `adapters/`, is a pnpm package that pins the adapters for Claude and Codex. It holds no code.
 
 ## What the helper does at start
@@ -119,50 +121,57 @@ The helper offers an agent no access to files and no terminal in `initialize`, s
 
 A chat takes a place before it wakes. The user's settings say how many places there are, or `JDESK_LIVE_LIMIT` when it is set. A new number counts at once, and a start also needs 1.3 GB of free memory: 300 MB for the chat and 1 GB in reserve. When either is short, the idle chat used least recently goes to sleep first. With no idle chat, the start is refused with `live_limit` or `low_memory`, and nothing is saved.
 
+A chat and one of its [subagents in other agents](flows/cross-agent-subagents.md#places) that work take one place together.
+
 A chat that has been idle for the time in the settings, or for `JDESK_IDLE_MINUTES` when it is set, goes to sleep too.
 
 An agent that works beside the chats, such as one that is asked for its models or its plan, takes a place too. It takes only a free one, and no chat goes to sleep for it. A chat that needs the place meanwhile waits until the agent is done. The agent that is asked for [chats from outside](flows/outside-chats.md) takes no place, because that can take long.
 
 ## Modules
 
-| Module in `jdesk` | Job                                                                                                                                                                                    |
-| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `config`          | Reads and checks the settings                                                                                                                                                          |
-| `environment`     | Asks the login shell for its environment, between two markers, and finds programs on its `PATH`                                                                                        |
-| `limits`          | When a chat sleeps and how many may be awake, from the environment and the user's settings                                                                                             |
-| `lock`            | The lock that keeps one helper to a data folder                                                                                                                                        |
-| `log`             | The helper's log file, with a size limit                                                                                                                                               |
-| `crash`           | Writes a record of each panic                                                                                                                                                          |
-| `serve`           | Start-up and the clean stop                                                                                                                                                            |
-| `upkeep`          | The hourly sweep, the daily backup and the weekly check, on a thread of their own                                                                                                      |
-| `writer`          | The writer thread, and the messages it sends to every client                                                                                                                           |
-| `chats`           | The supervisor: the task of each chat, the places for chats that are awake, and the tick                                                                                               |
-| `acp`             | One connection to one agent: starts the process, opens the session, traces each line and gives its events. An agent that works beside the chats has a process there too, with no trace |
-| `servers`         | The user's list of MCP servers, and what each agent gets of it. See [MCP servers](mcp-servers.md)                                                                                      |
-| `trust`           | Lists what a folder would make an agent run, and compares it with what the user allowed                                                                                                |
-| `git`             | Runs `git` in a folder, with a time limit                                                                                                                                              |
-| `projects`        | Finds the repo that a folder is in                                                                                                                                                     |
-| `folder_files`    | Lists a folder's files for the `@` list                                                                                                                                                |
-| `artefacts`       | Watches the artefacts folders and keeps the versions. See [Artefacts](artefacts.md)                                                                                                    |
-| `artefact_server` | The second port, which shows HTML artefacts                                                                                                                                            |
-| `readers`         | The read-only connections                                                                                                                                                              |
-| `api`             | The HTTP server: header checks, sign-in, health, content files, the interface's files and the WebSocket                                                                                |
-| `control`         | The local socket's messages, and how a command sends one                                                                                                                               |
-| `control_server`  | The helper's answers on the local socket                                                                                                                                               |
-| `scope`           | Names, ends and watches the scopes, and tells whether a process runs inside one                                                                                                        |
-| `skills`          | Marks the slash commands that are the user's own skills                                                                                                                                |
-| `private_file`    | Writes a file only its owner can read                                                                                                                                                  |
-| `random`          | Makes the random tokens and IDs                                                                                                                                                        |
-| `status`          | What `jdesk status` reports, and its warnings                                                                                                                                          |
-| `backup_access`   | Reads who can open a backup folder on a Windows drive                                                                                                                                  |
-| `hold`            | Passes a WSL session's variables to the service, starts it and keeps the session open                                                                                                  |
-| `install`         | `jdesk install` and `jdesk uninstall`, with the record of what was changed                                                                                                             |
+| Module in `jdesk` | Job                                                                                                                                                                                                              |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `config`          | Reads and checks the settings                                                                                                                                                                                    |
+| `environment`     | Asks the login shell for its environment, between two markers, and finds programs on its `PATH`                                                                                                                  |
+| `limits`          | When a chat sleeps and how many may be awake, from the environment and the user's settings                                                                                                                       |
+| `lock`            | The lock that keeps one helper to a data folder                                                                                                                                                                  |
+| `log`             | The helper's log file, with a size limit                                                                                                                                                                         |
+| `crash`           | Writes a record of each panic                                                                                                                                                                                    |
+| `serve`           | Start-up and the clean stop                                                                                                                                                                                      |
+| `upkeep`          | The hourly sweep, the daily backup and the weekly check, on a thread of their own                                                                                                                                |
+| `writer`          | The writer thread, and the messages it sends to every client                                                                                                                                                     |
+| `chats`           | The supervisor: the task of each chat, the places for chats that are awake, and the tick                                                                                                                         |
+| `acp`             | One connection to one agent: starts the process, opens the session, traces each line and gives its events. An agent that works beside the chats has a process there too, with no trace                           |
+| `servers`         | The user's list of MCP servers, and what each agent gets of it. See [MCP servers](mcp-servers.md)                                                                                                                |
+| `setup`           | Reads what the user has set up in each agent, for the set-up check                                                                                                                                               |
+| `windows`         | One part for each job: `alerts`, `awake`, `power_shell` and `screens` for the [alerts and staying awake](alerts.md), `scripts` for what the installer runs, and `folders` for a backup folder on a Windows drive |
+| `trust`           | Lists what a folder would make an agent run, and compares it with what the user allowed                                                                                                                          |
+| `git`             | Runs `git` in a folder, with a time limit                                                                                                                                                                        |
+| `projects`        | Finds the repo that a folder is in                                                                                                                                                                               |
+| `folder_files`    | Lists a folder's files for the `@` list                                                                                                                                                                          |
+| `artefacts`       | Watches the artefacts folders and keeps the versions. See [Artefacts](artefacts.md)                                                                                                                              |
+| `artefact_server` | The second port, which shows HTML artefacts                                                                                                                                                                      |
+| `readers`         | The read-only connections                                                                                                                                                                                        |
+| `api`             | The HTTP server: header checks, sign-in, health, content files, the interface's files and the WebSocket                                                                                                          |
+| `control`         | The local socket's messages, and how a command sends one                                                                                                                                                         |
+| `control_server`  | The helper's answers on the local socket                                                                                                                                                                         |
+| `scope`           | Names, ends and watches the scopes, and tells whether a process runs inside one                                                                                                                                  |
+| `skills`          | Marks the slash commands that are the user's own skills                                                                                                                                                          |
+| `private_file`    | Writes a file only its owner can read                                                                                                                                                                            |
+| `random`          | Makes the random tokens and IDs                                                                                                                                                                                  |
+| `status`          | What `jdesk status` reports, and its warnings                                                                                                                                                                    |
+| `backups`         | The folder of the daily backup, and whether a backup runs now                                                                                                                                                    |
+| `backup_folder`   | Checks a folder that the user names for the backups, and makes it                                                                                                                                                |
+| `backup_access`   | Reads who can open a backup folder on a Windows drive                                                                                                                                                            |
+| `hold`            | Passes a WSL session's variables to the service, starts it and keeps the session open                                                                                                                            |
+| `install`         | `jdesk install` and `jdesk uninstall`, with the record of what was changed                                                                                                                                       |
 
 | Module in `jdesk-core` | Job                                                                                           |
 | ---------------------- | --------------------------------------------------------------------------------------------- |
 | `record`               | The rows of the record, and the patch that changes one                                        |
 | `api`                  | The messages of the API                                                                       |
 | `chat`                 | A chat's state and the rules that move it. See [Chat states](chat-states.md)                  |
+| `alert`                | Which news of a chat becomes an alert, and what it says. See [Alerts](alerts.md)              |
 | `agent`                | What differs between agents, and a standard agent. See [Agents](agents.md)                    |
 | `claude`               | Claude's own messages and ways                                                                |
 | `codex`                | Codex's own messages and ways                                                                 |
@@ -177,10 +186,12 @@ An agent that works beside the chats, such as one that is asked for its models o
 | `project`              | The one form of a repo's remote address                                                       |
 | `mcp_server`           | One of the user's MCP servers: its check, and what a client, an agent and the trace get of it |
 | `own_server`           | Reads the MCP servers in an agent's own config                                                |
+| `mcp_use`              | The MCP servers of a chat, with what its agent tells of them and its calls                    |
 | `trust`                | Reads the hooks and servers in a settings file                                                |
-| `note`                 | What an agent is asked for a note                                                             |
+| `summary`              | The text of a chat as a summary model gets it, and what the model is asked                    |
+| `project_summary`      | The parts of a summary, and how those of the chats make the one of their project              |
 | `handover`             | The text that tells a new session what was said before it                                     |
-| `secrets`              | Hides secrets in a handover, a note, the search and the lines of an agent                     |
+| `secrets`              | Hides secrets in a handover, a summary, the search and the lines of an agent                  |
 | `replay`               | Runs a trace through the rules again, for a rebuild                                           |
 | `translate`            | Reads the standard ACP messages                                                               |
 | `line`                 | A line from an agent, its row IDs, and the requests that wait for a reply                     |
@@ -201,6 +212,7 @@ An agent that works beside the chats, such as one that is asked for its models o
 | `diff`                  | Makes a unified diff from the text before and after                  |
 | `projects`              | Finds or makes the project of a repo                                 |
 | `settings`              | What the user has chosen for every window                            |
+| `server_images`         | The image of each MCP server that has one, by its name               |
 | `folder_trust`          | What the user allowed each folder to run                             |
 | `artefacts`             | The artefacts and their versions                                     |
 | `usage`                 | The plans' figures, and what a chat has used                         |
@@ -242,6 +254,10 @@ systemd restarts the helper after a crash. The wait grows from 2 seconds to 5 mi
 ## Backups
 
 A copy is made with SQLite's online backup inside the data folder, checked, and then copied to the backup folder. The backup folder may be on a Windows drive, where SQLite's own file locking can't be trusted, so SQLite never opens a file there.
+
+`Backups` in `jdesk` knows the folder: the one of `JDESK_BACKUP`, else the one the user chose, else the one inside the data folder. Only the last is made when it is missing. Another one that is missing can mean a drive that is gone, and WSL can leave an empty folder in its place on its own disk. `missing_drive` tells that from a drive that is there, because a drive has a device number of its own.
+
+A folder that the user chooses is checked and made by `backup_folder`, with the script that the installer uses for a Windows drive.
 
 The content files that the copy's rows name go first, to `content/` in the backup folder. A file is copied once. The `backup_file` table knows which files are there, so a backup never lists the folder. A file is deleted when no kept copy of the database can name it, so every kept copy restores in full. A content file that is gone from the data folder is logged, and the backup is made without it.
 

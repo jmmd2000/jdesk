@@ -42,10 +42,9 @@ fn an_idle_chat_sleeps_and_the_next_prompt_wakes_it_in_the_same_session() {
     let id = desk.start_chat(&json!({ "prompts": two_prompts() }), "First");
     wait_for_sleep(&mut desk);
     assert!(desk.trace_has(&id, "to_agent", "session/close"));
-    thread::sleep(Duration::from_millis(300));
+    desk.wait_for_kept_place(&id);
     let before = desk.listed("segment")[0].clone();
     let line_count = desk.trace(&id).len();
-    assert_eq!(before["next_line"], line_count);
 
     let params = json!({ "chat_id": id, "text": "Second" });
     desk.client.result("chat.prompt", params);
@@ -62,6 +61,37 @@ fn an_idle_chat_sleeps_and_the_next_prompt_wakes_it_in_the_same_session() {
     assert_eq!(desk.chat(&id)["trace_whole"], true);
     assert!(desk.trace_has(&id, "to_agent", "session/resume"));
     assert!(desk.trace(&id).len() > line_count);
+    desk.close();
+}
+
+#[test]
+fn a_session_with_an_older_introduction_gets_the_present_one_with_its_next_prompt() {
+    let mut desk = sleepy_desk();
+    let id = desk.start_chat(&json!({ "prompts": two_prompts() }), "First");
+    wait_for_sleep(&mut desk);
+    let times_told = |desk: &Desk| {
+        let trace = desk.trace(&id);
+        let told = trace
+            .iter()
+            .filter(|line| line.starts_with("to_agent") && line.contains("<system-reminder>"));
+        told.count()
+    };
+    assert_eq!(times_told(&desk), 0);
+
+    let segment = desk.listed("segment")[0]["id"].clone();
+    let older = json!({ "introduction": "older" });
+    desk.helper
+        .write(&[json!({ "table": "segment", "id": segment, "fields": older })]);
+    for count in 2..=3 {
+        let params = json!({ "chat_id": id, "text": "Second" });
+        desk.client.result("chat.prompt", params);
+        desk.wait_until(|desk| desk.statuses(&id).len() == count);
+        desk.wait_for_state(&id, "idle");
+        wait_for_sleep(&mut desk);
+        assert_eq!(times_told(&desk), 1);
+    }
+    let after_first = ["user: Second", "agent: Two."].repeat(2);
+    assert_eq!(desk.messages(&id)[2..], after_first);
     desk.close();
 }
 

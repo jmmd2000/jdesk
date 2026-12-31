@@ -10,7 +10,7 @@ use crate::chat::{
     ChatState, Clocks, Effect, Event, Limits, StartOptions, SteadyTime, WallTime, step,
 };
 use crate::line::{LinePlace, RawLine, SentRequests};
-use crate::record::Table;
+use crate::record::{HoldReason, Table};
 use crate::recorder::{NextPositions, Recorder};
 
 /// A chat that hears lines from an agent, and the rows they make.
@@ -38,7 +38,7 @@ impl Thread {
         let mut thread = Thread {
             agent: Box::new(agent),
             sent: SentRequests::default(),
-            state: ChatState::asleep(Vec::new()),
+            state: ChatState::asleep(Vec::new(), HoldReason::AgentStopped),
             recorder: Recorder::new("chat".to_string(), "seg".to_string(), next),
             line: 0,
             rows: Vec::new(),
@@ -47,6 +47,7 @@ impl Thread {
             mode: "default".to_string(),
             model: None,
             effort: None,
+            is_shared: false,
         }));
         thread.take(Event::AgentReady { process: 1 });
         thread

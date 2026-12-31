@@ -4,6 +4,7 @@ use jdesk_core::attachment::BadFile;
 use jdesk_core::chat::Refused;
 use jdesk_core::options::OptionKind;
 use jdesk_core::record::Agent;
+use jdesk_store::StoreError;
 
 use crate::acp::AgentError;
 use crate::error::HelperError;
@@ -33,9 +34,9 @@ pub enum ChatError {
     Working,
     #[error("the chat is archived. Restore it, then try again")]
     Archived,
-    #[error("another program runs the chat. Continue it in a copy, then try again")]
-    NotOwn,
-    #[error("jdesk runs the chat already")]
+    #[error("the chat is open in another program, or nothing could tell whether it is")]
+    OpenElsewhere,
+    #[error("the chat did not start outside jdesk, or has left the session it started in")]
     Own,
     #[error("the agent no longer has the session")]
     SessionGone,
@@ -43,8 +44,16 @@ pub enum ChatError {
     Agent(#[from] AgentError),
     #[error("the text of the handover is another one by now")]
     PreviewChanged,
-    #[error("there is no such note")]
-    UnknownNote,
+    #[error("there is no such summary")]
+    UnknownSummary,
+    #[error("summaries are off in the settings")]
+    SummariesOff,
+    #[error("nothing was said in the chat yet")]
+    NothingSaid,
+    #[error("the chat \"{title}\" was not summed up: {reason}")]
+    ChatNotSummedUp { title: String, reason: String },
+    #[error("the model wrote nothing")]
+    NoSummary,
     #[error("the prompt has no text and no attachment")]
     EmptyPrompt,
     #[error("the ID of a prompt must be a UUID in lower case")]
@@ -69,4 +78,14 @@ pub enum ChatError {
     Refused(#[from] Refused),
     #[error(transparent)]
     Helper(#[from] HelperError),
+}
+
+impl ChatError {
+    /// Whether another read of the same session was faster.
+    pub fn is_read_already(&self) -> bool {
+        matches!(
+            self,
+            ChatError::Helper(HelperError::Store(StoreError::ReadAlready))
+        )
+    }
 }

@@ -1,6 +1,8 @@
 import type { z } from "zod";
 import type { Methods } from "$lib/generated/api";
 import {
+  backupAccessReply,
+  backupSetFolderReply,
   agentsListReply,
   artefactOpenReply,
   artefactsListReply,
@@ -8,6 +10,7 @@ import {
   chatHistoryReply,
   chatPartReply,
   chatPreviewHandoverReply,
+  chatServersReply,
   chatStartReply,
   chatsListReply,
   doneReply,
@@ -18,23 +21,19 @@ import {
   outsideReadReply,
   outsideRefreshReply,
   searchFindReply,
+  serversImagesReply,
   serversListReply,
   settingsGetReply,
   setupGetReply,
+  projectSummaryReply,
+  projectUpdateCostReply,
+  summaryWorkReply,
   usageGetReply,
 } from "./replies";
 
-/**
- * The parameters of the methods that the helper doesn't have yet. The parts of the interface that use them stay hidden until the helper
- * names them in its reply to `hello`.
- */
-export interface PlannedParams {
-  "setup.get": Record<never, never>;
-}
+export type MethodName = keyof Methods;
 
-export type MethodName = keyof Methods | keyof PlannedParams;
-
-export type ParamsOf<Name extends MethodName> = Name extends keyof Methods ? Methods[Name]["params"] : Name extends keyof PlannedParams ? PlannedParams[Name] : never;
+export type ParamsOf<Name extends MethodName> = Methods[Name]["params"];
 
 /** The schema of each method's reply. */
 export const replySchemas = {
@@ -69,17 +68,29 @@ export const replySchemas = {
   "chat.delete": doneReply,
   "approval.answer": doneReply,
   "question.answer": doneReply,
-  "note.write": doneReply,
+  "summary.write": doneReply,
+  "summary.work": summaryWorkReply,
+  "project.summary": projectSummaryReply,
+  "project.updateCost": projectUpdateCostReply,
+  "project.updateSummary": doneReply,
+  "chat.servers": chatServersReply,
   "servers.list": serversListReply,
   "servers.save": doneReply,
   "servers.remove": doneReply,
+  "servers.images": serversImagesReply,
+  "servers.setImage": doneReply,
   "settings.get": settingsGetReply,
   "settings.set": doneReply,
+  "backup.setFolder": backupSetFolderReply,
+  "backup.run": doneReply,
+  "backup.access": backupAccessReply,
+  "screen.set": doneReply,
   "agents.check": doneReply,
   "outside.refresh": outsideRefreshReply,
   "outside.read": outsideReadReply,
   "outside.follow": doneReply,
   "outside.fork": doneReply,
+  "outside.archive": doneReply,
   "search.find": searchFindReply,
   "setup.get": setupGetReply,
 } satisfies Record<MethodName, z.ZodType>;

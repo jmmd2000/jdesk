@@ -6,28 +6,35 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use futures_util::FutureExt;
-use jdesk_core::agent::{Agent, asks_for_sign_in};
+use jdesk_core::agent::{Agent, OpenCheck, asks_for_sign_in};
 use jdesk_core::change::{Answer, Change, RecordWrite};
 use jdesk_core::chat::{
-    ChatState, Clocks, Effect, Event, Limits, Phase, Refused, Report, StartOptions, step,
+    CancelTarget, ChatState, Clocks, Effect, Event, Limits, Phase, Refused, Report, StartOptions,
+    step,
 };
 use jdesk_core::handover::{LONGEST_HANDOVER, Reason, handover_text};
+use jdesk_core::introduction::introduction;
 use jdesk_core::line::LinePlace;
-use jdesk_core::note::NOTE_PROMPT;
+use jdesk_core::mcp_use::StartedServer;
 use jdesk_core::options::OptionKind;
-use jdesk_core::record::{Chat, Patch, SegmentSource, Table};
+use jdesk_core::record::{Chat, HoldReason, OutsideSession, Patch, Segment, SegmentSource, Table};
 use jdesk_core::recorder::Recorder;
 use jdesk_core::replay::OwnEvent;
+use jdesk_core::subagent_tools::SERVER_NAME;
 use jdesk_store::{ResumePoint, Trace, TraceFiles, mark_trace_lost};
 use serde_json::{Map, Value, json};
 use tokio::sync::{mpsc, oneshot};
 
+use super::callers::CallerPass;
 use super::error::ChatError;
 use super::handover::{self, NewAgent};
+use super::introducing::{Introducing, hash_of};
+use super::outside;
 use super::plan_check;
 use super::prompt::Prompt;
 use super::quota_reply::QuotaReply;
 use super::rebuild;
+use super::summaries;
 use super::{Services, patch};
 use crate::acp::{self, Connection, FromAgent, LineLog, RunningAgent};
 use crate::clock;
@@ -62,8 +69,18 @@ pub enum Request {
     ReleaseQueue {
         reply: Reply,
     },
-    /// Write a note on the chat. Refused while the chat has work to do.
-    WriteNote {
+    /// Send the prompt that a subagent in another agent was started with. The chat has its place. Nothing happens when it
+    /// was cancelled or sent by the user meanwhile.
+    StartAsChild {
+        reply: Reply,
+    },
+    /// Say on the chat why its prompt did not go out.
+    ChildNotStarted {
+        reason: String,
+        reply: Reply,
+    },
+    /// Cancel the turn, or keep the prompt of a subagent that has not got to it from going out.
+    CancelAsChild {
         reply: Reply,
     },
     SetOption {
@@ -82,6 +99,16 @@ pub enum Request {
     HandOver {
         to: NewAgent,
         preview_id: String,
+        reply: Reply,
+    },
+    /// Bring in what other programs have added to the chat's session. A chat that works is left as it is.
+    BringIn {
+        /// Also when the agent's time for the session has not changed.
+        is_forced: bool,
+        reply: Reply,
+    },
+    /// Go on in a copy of the session. Refused while the chat has work to do.
+    Fork {
         reply: Reply,
     },
     /// Make the chat's rows again from its trace.
@@ -127,6 +154,12 @@ pub struct ChatTask {
     next_queue_position: i64,
     /// Set while the chat is awake.
     awake: Option<Awake>,
+    /// Set while a prompt waits for a look at the session, which another program can have too.
+    wants_look: bool,
+    /// The session was looked at just now, for the prompt that goes out next.
+    has_looked: bool,
+    /// The number of the last process that started after a look at the session's history.
+    looked_process: u32,
     /// The agent's last line that the chat has taken in.
     last_line: Option<LinePlace>,
     news: mpsc::Sender<FromAgent>,
@@ -142,8 +175,13 @@ struct Awake {
     start: ResumePoint,
     /// Where the agent may put files for the user to look at.
     artefacts: PathBuf,
+    introducing: Introducing,
     /// The MCP servers that the agent lacks. They stay the same until the chat sleeps.
     servers: Vec<Value>,
+    /// Every MCP server that it starts with.
+    started: Vec<StartedServer>,
+    /// Keeps the token good that the agent has for jdesk's own server.
+    _pass: Option<CallerPass>,
     /// Set once the session is open. Dropping it closes the agent's input.
     connection: Option<Connection>,
     /// Set once the start is carried out.
@@ -160,12 +198,14 @@ impl ChatTask {
         let (news, from_agent) = mpsc::channel(EVENT_ROOM);
         let (option_answers, answered_options) = mpsc::channel(EVENT_ROOM);
         let queue = resume.queue.iter().map(|prompt| prompt.id.clone());
+        let held = resume.chat.queue_held_reason;
+        let held = held.unwrap_or(HoldReason::AgentStopped);
         ChatTask {
             services,
             id: resume.chat.id.clone(),
             state: ChatState {
                 standing_questions: resume.standing_questions.iter().cloned().collect(),
-                ..ChatState::asleep(queue.collect())
+                ..ChatState::asleep(queue.collect(), held)
             },
             recorder: recorder(&resume),
             next_queue_position: resume.next_queue_position,
@@ -182,6 +222,9 @@ impl ChatTask {
                 })
                 .collect(),
             awake: None,
+            wants_look: false,
+            has_looked: false,
+            looked_process: 0,
             last_line: None,
             news,
             from_agent,
@@ -193,6 +236,11 @@ impl ChatTask {
     /// Runs until the helper stops. A chat keeps its task while it sleeps, so its process numbers never repeat.
     pub async fn run(mut self, mut requests: mpsc::Receiver<Request>) {
         loop {
+            if self.wants_look {
+                self.look_for_prompt().await;
+                continue;
+            }
+            self.has_looked = false;
             tokio::select! {
                 Some(news) = self.from_agent.recv() => self.hear(news).await,
                 Some(answered) = self.answered_options.recv() => self.option_answered(answered).await,
@@ -209,6 +257,7 @@ impl ChatTask {
             FromAgent::Event(event) => self.step_or_log(event).await,
             FromAgent::Heard(event, at) => {
                 self.note_quota(&event).await;
+                self.note_introduction(&event).await;
                 if names_tool_call(&event)
                     && let Some(scope) = self.awake.as_mut().and_then(|awake| awake.scope.as_mut())
                 {
@@ -236,11 +285,15 @@ impl ChatTask {
             FromAgent::Opened {
                 process,
                 connection,
+                is_new,
             } => {
                 let is_newest = process == self.state.process;
                 if let Some(awake) = self.awake.as_mut().filter(|_| is_newest) {
                     awake.scope = connection.process_id().and_then(ScopeWatch::of_process);
                     awake.connection = Some(connection);
+                    if is_new {
+                        awake.introducing.note_new_session();
+                    }
                     for new in std::mem::take(&mut awake.options_to_send) {
                         self.set_option(new).await;
                     }
@@ -264,6 +317,24 @@ impl ChatTask {
         let now = clock::now_milliseconds();
         if let Err(error) = self.services.writer.record(vec![write], now).await {
             self.log_failure("save the figures of a plan", &error);
+        }
+    }
+
+    /// Saves that the session has the introduction, once the agent has taken the prompt that it went with.
+    async fn note_introduction(&mut self, event: &Event) {
+        let Some(awake) = &mut self.awake else {
+            return;
+        };
+        let Some(connection) = &awake.connection else {
+            return;
+        };
+        if !awake.introducing.hear(event, connection.session_id()) {
+            return;
+        }
+        let segment_id = awake.start.segment.id.clone();
+        let fields = json!({ "introduction": hash_of(awake.introducing.text()) });
+        if let Err(error) = self.write_row(Table::Segment, &segment_id, fields).await {
+            self.log_failure("save that an agent was told about jdesk", &error);
         }
     }
 
@@ -298,8 +369,14 @@ impl ChatTask {
             Request::ReleaseQueue { reply } => {
                 let _ = reply.send(self.release_queue().await);
             }
-            Request::WriteNote { reply } => {
-                let _ = reply.send(self.write_note().await);
+            Request::StartAsChild { reply } => {
+                let _ = reply.send(self.start_as_child().await);
+            }
+            Request::ChildNotStarted { reason, reply } => {
+                let _ = reply.send(self.child_not_started(&reason).await);
+            }
+            Request::CancelAsChild { reply } => {
+                let _ = reply.send(self.cancel_as_child().await);
             }
             Request::SetOption {
                 option,
@@ -328,6 +405,12 @@ impl ChatTask {
                 reply,
             } => {
                 let _ = reply.send(self.hand_over(to, &preview_id).await);
+            }
+            Request::BringIn { is_forced, reply } => {
+                let _ = reply.send(self.bring_in(is_forced).await);
+            }
+            Request::Fork { reply } => {
+                let _ = reply.send(self.fork().await);
             }
             Request::Rebuild { reply } => {
                 let _ = reply.send(self.rebuild().await);
@@ -366,12 +449,23 @@ impl ChatTask {
         }
         self.check_can_run().await?;
         if self.state.queue_held.is_none() {
-            self.wake().await?;
+            self.ready().await?;
         }
         let prompt_id = prompt.id.clone();
         self.save_prompt(self.next_queue_position, prompt).await?;
         self.next_queue_position += 1;
         self.step(Event::PromptSubmitted { prompt_id }).await
+    }
+
+    /// Makes the chat ready for a prompt that the user sends now: its session is free, the chat has all of it, and its agent
+    /// is awake. A prompt that has to wait for a turn is looked at when it goes out.
+    async fn ready(&mut self) -> Result<(), ChatError> {
+        if self.state.is_working() {
+            return self.wake().await;
+        }
+        self.ready_session().await?;
+        self.has_looked = self.awake.is_some();
+        self.wake().await
     }
 
     /// The prompt goes out before the ones that wait. It wakes the chat, also when the queue is held.
@@ -385,7 +479,7 @@ impl ChatTask {
             return Err(Refused::RequestNotOpen.into());
         }
         self.check_can_run().await?;
-        self.wake().await?;
+        self.ready().await?;
         self.save_prompt(BEFORE_QUEUE, prompt).await?;
         let row_id = question_id;
         self.step(Event::RequestAnswered { row_id, answer }).await
@@ -405,23 +499,13 @@ impl ChatTask {
         Ok(())
     }
 
-    async fn write_note(&mut self) -> Result<(), ChatError> {
-        self.check_has_no_work()?;
-        self.check_can_run().await?;
-        self.wake().await?;
-        let prompt = Prompt {
-            id: random::uuid()?,
-            text: NOTE_PROMPT.to_string(),
-            attachments: Vec::new(),
-        };
-        let turn_id = prompt.id.clone();
-        self.prompts.insert(turn_id.clone(), prompt);
-        self.step(Event::NoteAsked { turn_id }).await
-    }
-
     /// Puts the old agent to sleep and makes a segment for the new one, which starts with the next prompt.
     async fn hand_over(&mut self, to: NewAgent, preview_id: &str) -> Result<(), ChatError> {
         self.check_has_no_work()?;
+        if self.resume_point().await?.segment.messages_only {
+            // The new agent's part goes after it, and nothing would bring in the rest later.
+            self.bring_in(true).await?;
+        }
         let chat = self.resume_point().await?;
         self.services.check_can_take_over(&chat, &to).await?;
         let preview = handover::preview(&self.services, &chat, to.agent).await?;
@@ -466,9 +550,39 @@ impl ChatTask {
     async fn release_queue(&mut self) -> Result<(), ChatError> {
         self.check_can_run().await?;
         if !self.state.queue.is_empty() {
-            self.wake().await?;
+            self.ready().await?;
         }
         self.step(Event::QueueReleased).await
+    }
+
+    async fn start_as_child(&mut self) -> Result<(), ChatError> {
+        let done = match self.state.queue_held {
+            Some(HoldReason::NoPlace) => self.release_queue().await,
+            _ => Ok(()),
+        };
+        if self.state.phase == Phase::Asleep {
+            self.services.places.give_back(&self.id);
+        }
+        done
+    }
+
+    async fn child_not_started(&mut self, reason: &str) -> Result<(), ChatError> {
+        self.step(Event::QueueHeld(HoldReason::StartFailed)).await?;
+        let fields = json!({ "last_error": reason });
+        self.write_row(Table::Chat, &self.id, fields).await?;
+        self.services.chat_moved.notify_waiters();
+        Ok(())
+    }
+
+    /// A subagent that is done already stays as it is.
+    async fn cancel_as_child(&mut self) -> Result<(), ChatError> {
+        if self.state.phase == Phase::Running
+            && let Some(turn) = &self.state.turn
+        {
+            let target = CancelTarget::Turn(turn.id.clone());
+            return self.step(Event::CancelAsked(target)).await;
+        }
+        self.step(Event::QueueHeld(HoldReason::Cancelled)).await
     }
 
     /// Fails for a chat that takes no prompt, and when the folder would make the agent run something that has not been
@@ -477,9 +591,6 @@ impl ChatTask {
         let ResumePoint { chat, segment, .. } = self.resume_point().await?;
         if chat.archived_at.is_some() {
             return Err(ChatError::Archived);
-        }
-        if segment.source != SegmentSource::Live {
-            return Err(ChatError::NotOwn);
         }
         let agent = self.services.agent(segment.agent)?;
         let folder = Path::new(&chat.folder);
@@ -506,6 +617,157 @@ impl ChatTask {
             return Err(ChatError::Working);
         }
         Ok(())
+    }
+
+    // A session that other programs can have too
+
+    /// The chat with the session from outside that it is in. `None` once it has left that, and for a chat of jdesk's own.
+    async fn shared(&self) -> Result<Option<(ResumePoint, OutsideSession)>, ChatError> {
+        let id = self.id.clone();
+        let read = move |reader: &mut jdesk_store::Reader| {
+            Ok((reader.resume_point(&id)?, reader.session_of_chat(&id)?))
+        };
+        let (chat, session) = self.services.readers.read(read).await?;
+        let chat = chat.ok_or(ChatError::UnknownChat)?;
+        Ok(session
+            .filter(|session| is_in(&chat.segment, session))
+            .map(|session| (chat, session)))
+    }
+
+    async fn bring_in(&mut self, is_forced: bool) -> Result<(), ChatError> {
+        if self.state.is_working() {
+            return Ok(());
+        }
+        let Some((chat, session)) = self.shared().await? else {
+            return Ok(());
+        };
+        if chat.segment.source != SegmentSource::Live {
+            return self.bring_in_read(&chat, &session, is_forced).await;
+        }
+        let found = outside::find_news(&self.services, &chat, &session).await?;
+        let is_behind = found.has_messages() || found.is_other_history();
+        // With a command of a turn left running, the news waits.
+        if is_behind && self.rest().await.is_err() {
+            return Ok(());
+        }
+        found.save(&self.services, &chat, &session).await
+    }
+
+    async fn bring_in_read(
+        &self,
+        chat: &ResumePoint,
+        session: &OutsideSession,
+        is_forced: bool,
+    ) -> Result<(), ChatError> {
+        let read = outside::bring_in(&self.services, chat, session, is_forced).await;
+        if !read.as_ref().is_err_and(ChatError::is_read_already) {
+            return read;
+        }
+        // The background has read the messages again in the meantime.
+        match self.shared().await? {
+            Some((chat, session)) => {
+                outside::bring_in(&self.services, &chat, &session, is_forced).await
+            }
+            None => Ok(()),
+        }
+    }
+
+    /// Makes sure that no other program has the session, that the chat has all of it, and that an agent that is awake
+    /// knows all of it. An agent that does not is put to sleep, because it would go on from an old place and the turns
+    /// after that place would be lost.
+    async fn ready_session(&mut self) -> Result<(), ChatError> {
+        let Some((chat, session)) = self.shared().await? else {
+            return Ok(());
+        };
+        let keeps_others_out =
+            self.services.agent(session.agent)?.open_check() == OpenCheck::Resume;
+        if keeps_others_out && self.awake.is_some() {
+            return Ok(());
+        }
+        // The look at such a session ends the agent that reads it, so it comes last.
+        if !keeps_others_out {
+            outside::check_not_open(&self.services, &session).await?;
+        }
+        match self.catch_up_for_prompt(&chat, &session).await {
+            // The chat goes on in a new session then.
+            Err(ChatError::SessionGone) if self.services.outside.can_read(session.agent) => {}
+            caught_up => caught_up?,
+        }
+        if keeps_others_out {
+            outside::check_not_open(&self.services, &session).await?;
+        }
+        let chat = self.resume_point().await?;
+        if chat.segment.source != SegmentSource::Live {
+            outside::go_on(&self.services, &chat, &session).await?;
+        }
+        Ok(())
+    }
+
+    async fn catch_up_for_prompt(
+        &mut self,
+        chat: &ResumePoint,
+        session: &OutsideSession,
+    ) -> Result<(), ChatError> {
+        if chat.segment.source != SegmentSource::Live {
+            return self.bring_in_read(chat, session, false).await;
+        }
+        let found = outside::find_news(&self.services, chat, session).await?;
+        // An agent that has just started knows the history as it is now.
+        let has_just_started = self.looked_process != self.state.process;
+        let is_behind = found.has_messages() || found.is_other_history() && !has_just_started;
+        if is_behind {
+            self.rest().await?;
+        }
+        found.save(&self.services, chat, session).await?;
+        self.looked_process = self.state.process;
+        Ok(())
+    }
+
+    /// Answers `Effect::CheckSession`. An agent that is behind is started again, and asks for another look once it is ready.
+    async fn look_for_prompt(&mut self) {
+        self.wants_look = false;
+        let process = self.state.process;
+        let was_held = self.state.queue_held.is_some();
+        let is_clear = match std::mem::take(&mut self.has_looked) {
+            true => Ok(()),
+            false => self.ready_session().await,
+        };
+        if let Err(error) = is_clear {
+            if !matches!(error, ChatError::OpenElsewhere) {
+                let log = &self.services.log;
+                log.warn(&format!("chat {} holds its prompts: {error}", self.id));
+            }
+            self.step_or_log(Event::SessionTaken { process }).await;
+            return;
+        }
+        if self.state.phase != Phase::Asleep {
+            self.step_or_log(Event::SessionClear { process }).await;
+            return;
+        }
+        if let Err(error) = self.wake().await {
+            let log = &self.services.log;
+            log.warn(&format!("chat {} holds its prompts: {error}", self.id));
+            return;
+        }
+        if !was_held {
+            self.step_or_log(Event::QueueReleased).await;
+        }
+    }
+
+    async fn fork(&mut self) -> Result<(), ChatError> {
+        self.check_can_run().await?;
+        let (chat, session) = self.shared().await?.ok_or(ChatError::Own)?;
+        let folder = Path::new(&chat.chat.folder);
+        if !folder.is_dir() {
+            return Err(ChatError::FolderMissing(folder.to_path_buf()));
+        }
+        self.rest().await?;
+        // The copy has everything up to now, so the chat has to have it too.
+        if chat.segment.source != SegmentSource::Load {
+            self.bring_in(false).await?;
+        }
+        let chat = self.resume_point().await?;
+        outside::fork(&self.services, &chat, &session).await
     }
 
     /// The chat hears nothing else meanwhile, so it stays asleep.
@@ -605,11 +867,7 @@ impl ChatTask {
     /// Saves an option for the next start, if the chat's last session offered it.
     /// Nothing is known of a chat whose agent has never started.
     async fn save_offered_option(&self, option: OptionKind, value: &str) -> Result<(), ChatError> {
-        let segment = self.resume_point().await?.segment;
-        if segment.source != SegmentSource::Live {
-            return Err(ChatError::NotOwn);
-        }
-        let offered = segment.options;
+        let offered = self.resume_point().await?.segment.options;
         let is_offered = offered.is_none_or(|offered| {
             offered
                 .choices(option)
@@ -722,10 +980,31 @@ impl ChatTask {
             .open_chat_artefacts(&self.id)
             .map_err(HelperError::Store)?;
         let folder = Path::new(&resume.chat.folder);
-        let HandedServers { servers, secrets } =
-            self.services.servers.hand_to(&agent, folder).await?;
-        let options = start_options(&resume.chat, agent.as_ref());
+        let HandedServers {
+            mut servers,
+            started,
+            mut secrets,
+        } = self.services.servers.hand_to(&agent, folder).await?;
+        let mut pass = None;
+        if resume.chat.parent_chat_id.is_none() && self.may_start_subagents().await? {
+            let (token, own_pass) = self.services.callers.admit(&self.id)?;
+            servers.push(json!({
+                "type": "http",
+                "name": SERVER_NAME,
+                "url": self.services.own_server,
+                "headers": [{ "name": "Authorization", "value": format!("Bearer {token}") }],
+            }));
+            secrets = secrets.with(&token);
+            pass = Some(own_pass);
+        }
+        let fields = json!({ "servers": &started });
+        self.write_row(Table::Segment, &resume.segment.id, fields)
+            .await?;
+        let mut options = start_options(&resume.chat, agent.as_ref());
+        options.is_shared = self.shared().await?.is_some();
         self.recorder = recorder(&resume);
+        let known = resume.segment.introduction.as_deref();
+        let introducing = Introducing::new(introduction(&artefacts), known);
         self.awake = Some(Awake {
             agent,
             lines: Arc::new(LineLog::new(resume.segment.id.clone(), trace, secrets)),
@@ -733,13 +1012,22 @@ impl ChatTask {
             quota_reply: QuotaReply::default(),
             start: resume,
             artefacts,
+            introducing,
             servers,
+            started,
+            _pass: pass,
             connection: None,
             running: None,
             scope: None,
             options_to_send: Vec::new(),
         });
         Ok(options)
+    }
+
+    /// Whether the user lets a chat start subagents in other agents.
+    async fn may_start_subagents(&self) -> Result<bool, HelperError> {
+        let settings = self.services.readers.read(|reader| reader.settings());
+        Ok(settings.await?.allows_subagents_in_other_agents())
     }
 
     /// Starts nothing when the helper stops. The chat is then told to finish.
@@ -762,7 +1050,10 @@ impl ChatTask {
             environment,
             folder: awake.start.chat.folder.clone().into(),
             artefacts: awake.artefacts.clone(),
+            introduction: awake.introducing.text().to_string(),
+            introduction_hash: hash_of(awake.introducing.text()),
             servers: awake.servers.clone(),
+            started: awake.started.clone(),
             home: services.environment.home(),
             scope: services.scopes.name(&self.id, process),
             options,
@@ -883,6 +1174,7 @@ impl ChatTask {
         let is_tick = event == Event::Tick;
         let step = step(&self.state, event, at, &limits)?;
         let is_news = !is_tick || changes_more_than_the_time(&self.state, &step.state);
+        let has_moved = turn_id(&self.state) != turn_id(&step.state);
         self.state = step.state;
         if let (Some(event), Some(awake)) = (own_event, &self.awake)
             && is_news
@@ -901,6 +1193,9 @@ impl ChatTask {
         }
         if self.state.phase == Phase::Asleep && self.awake.is_some() {
             self.put_away().await;
+        }
+        if has_moved {
+            self.services.chat_moved.notify_waiters();
         }
         Ok(())
     }
@@ -949,6 +1244,7 @@ impl ChatTask {
     async fn carry_out(&mut self, effect: Effect) -> Result<(), HelperError> {
         match effect {
             Effect::StartAgent { process, options } => self.start_agent(process, options),
+            Effect::CheckSession => self.wants_look = true,
             Effect::CloseSession => {
                 if let Some(connection) = self.connection() {
                     connection.close_session().await;
@@ -982,8 +1278,7 @@ impl ChatTask {
                     self.services.writer.record(writes, write.at).await?;
                 }
             }
-            // Nothing shows an alert yet.
-            Effect::Alert(_) => {}
+            Effect::Alert(alert) => self.services.windows.tell(&self.id, alert),
             Effect::Report(report) => self.report(report).await?,
         }
         Ok(())
@@ -1029,6 +1324,9 @@ impl ChatTask {
         if let Some(scope) = &mut awake.scope {
             scope.note_turn();
         }
+        if let Some(text) = awake.introducing.block_for(&prompt.text) {
+            content.insert(0, json!({ "type": "text", "text": text }));
+        }
         awake
             .quota_reply
             .note_prompt(awake.agent.as_ref(), &prompt.text);
@@ -1046,7 +1344,12 @@ impl ChatTask {
         });
         let written = self.write_row(Table::Chat, &self.id, fields).await;
         // The place is counted right even when the row is not.
+        let is_asleep = report.is_asleep;
         self.services.places.report(&self.id, report);
+        self.services.chat_moved.notify_waiters();
+        if is_asleep {
+            summaries::after_sleep(&self.services, &self.id);
+        }
         written
     }
 
@@ -1105,7 +1408,16 @@ fn start_options(chat: &Chat, agent: &dyn Agent) -> StartOptions {
             .unwrap_or_else(|| agent.ask_first_mode().to_string()),
         model: chat.model.clone(),
         effort: chat.effort.clone(),
+        is_shared: false,
     }
+}
+
+fn is_in(segment: &Segment, session: &OutsideSession) -> bool {
+    segment.agent == session.agent && segment.session_id.as_ref() == Some(&session.session_id)
+}
+
+fn turn_id(state: &ChatState) -> Option<&str> {
+    state.turn.as_ref().map(|turn| turn.id.as_str())
 }
 
 fn names_tool_call(event: &Event) -> bool {

@@ -10,6 +10,7 @@ use ts_rs::TS;
 
 use crate::own_server::{OwnServer, comparable_address};
 use crate::secrets::{count_hidden, hide_secrets};
+use crate::subagent_tools::SERVER_NAME;
 
 /// A shorter secret can't be told from ordinary text, so it could not be hidden where an agent repeats it.
 pub const SHORTEST_SECRET: usize = 8;
@@ -102,7 +103,7 @@ impl StoredServer {
         let is_taken = list.iter().any(|other| {
             other.id() != server.id && other.0.name.eq_ignore_ascii_case(&server.name)
         });
-        if is_taken {
+        if is_taken || server.name.eq_ignore_ascii_case(SERVER_NAME) {
             return Err(ServerError::NameTaken(server.name));
         }
         let earlier = list.iter().find(|other| other.id() == server.id);
@@ -136,6 +137,10 @@ impl StoredServer {
             }
         }
         Ok(StoredServer(server))
+    }
+
+    pub fn name(&self) -> &str {
+        &self.0.name
     }
 
     pub fn id(&self) -> &str {
@@ -531,6 +536,7 @@ mod tests {
         let own = |name: &str, address: Option<&str>| OwnServer {
             name: name.to_string(),
             address: address.map(comparable_address),
+            is_on: true,
         };
         let mut off = http("off", "off", "https://off.example", Vec::new());
         off.is_on = false;

@@ -2,6 +2,7 @@
 
 mod calls;
 mod plan_mode;
+mod servers;
 #[cfg(test)]
 mod tests;
 
@@ -10,20 +11,53 @@ use std::path::Path;
 use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 use crate::adapter::{Adapter, with_cursors};
 use crate::agent::{
-    Account, Agent, AgentCommand, ModeSetting, SignIn, SignInCall, StandardAgent, Translated,
+    Account, Agent, AgentCommand, ModeSetting, OpenCheck, SignIn, SignInCall, StandardAgent,
+    TextSession, Translated,
 };
+use crate::child_mode::AgentMode;
 use crate::line::{RawLine, SentRequests};
+use crate::mcp_use::{ServerCall, StoredCall};
 use crate::options::OptionChoice;
 use crate::own_server::{OwnServer, ServerFiles, own_servers_in_toml};
 use crate::quota::MeterNews;
 use crate::record::Agent as AgentKind;
+use crate::settings::SharedMode;
+use crate::setup::{GuardFiles, SetupFiles, guard_in_codex_rules};
 use crate::trust::{RunKind, runs_in_toml};
 use calls::Calls;
 use plan_mode::PlanMode;
+
+const SHARED_MODES: [AgentMode; 5] = [
+    AgentMode {
+        shared: SharedMode::Ask,
+        id: "read-only",
+        stays_in_folder: true,
+    },
+    AgentMode {
+        shared: SharedMode::Edits,
+        id: "workspace-write",
+        stays_in_folder: true,
+    },
+    AgentMode {
+        shared: SharedMode::Auto,
+        id: "agent",
+        stays_in_folder: true,
+    },
+    AgentMode {
+        shared: SharedMode::Full,
+        id: "agent-full-access",
+        stays_in_folder: false,
+    },
+    AgentMode {
+        shared: SharedMode::Plan,
+        id: "plan",
+        stays_in_folder: true,
+    },
+];
 
 /// The agent of one chat. It remembers the chat's subagents and running commands, so each chat needs its own.
 #[derive(Debug)]
@@ -35,10 +69,15 @@ pub struct CodexAgent {
 }
 
 /// The adapter's packages.
+const SKILL_FOLDERS: &[&str] = &[".agents/skills", ".codex/skills"];
+
 pub const ADAPTER: Adapter = Adapter {
     package: "@agentclientprotocol/codex-acp",
     engine: "@openai/codex",
 };
+
+/// The variable with settings that hold for one process only, as JSON.
+const CONFIG: &str = "CODEX_CONFIG";
 
 /// The command that starts the adapter. `adapters` is the folder whose `node_modules` holds it.
 pub fn command(adapters: &Path) -> AgentCommand {
@@ -48,7 +87,7 @@ pub fn command(adapters: &Path) -> AgentCommand {
         "project_doc_fallback_filenames": ["CLAUDE.md"],
         "features": { "default_mode_request_user_input": true },
     });
-    let environment = BTreeMap::from([("CODEX_CONFIG".to_string(), config.to_string())]);
+    let environment = BTreeMap::from([(CONFIG.to_string(), config.to_string())]);
     ADAPTER.command(adapters, environment)
 }
 
@@ -120,6 +159,32 @@ impl Agent for CodexAgent {
         None
     }
 
+    /// Codex keeps its tool for edits, which asks first in the read-only mode, and it reads the user's own `AGENTS.md`.
+    fn text_session(&self, own_servers: &[String]) -> TextSession {
+        let servers: Map<String, Value> = own_servers
+            .iter()
+            .map(|name| (name.clone(), json!({ "enabled": false })))
+            .collect();
+        let config = json!({
+            "features": {
+                "shell_tool": false, "unified_exec": false, "view_image": false, "multi_agent": false,
+                "apps": false, "plugins": false, "hooks": false, "goals": false,
+            },
+            "web_search": "disabled",
+            "project_doc_max_bytes": 0,
+            "skills": { "include_instructions": false },
+            "mcp_servers": servers,
+        });
+        let mut command = self.command();
+        command
+            .environment
+            .insert(CONFIG.to_string(), config.to_string());
+        TextSession {
+            command,
+            meta: Some(json!({ "codex": { "ephemeral": true } })),
+        }
+    }
+
     fn quota_from_text(&self, text: &str) -> Option<Vec<MeterNews>> {
         self.standard.quota_from_text(text)
     }
@@ -130,6 +195,10 @@ impl Agent for CodexAgent {
 
     fn offers_mode(&self, mode: &str) -> bool {
         self.standard.offers_mode(mode)
+    }
+
+    fn shared_modes(&self) -> &'static [AgentMode] {
+        &SHARED_MODES
     }
 
     fn complete_modes(&self, modes: &mut Vec<OptionChoice>) {
@@ -146,6 +215,7 @@ impl Agent for CodexAgent {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .translate(line, sent);
+        let translated = servers::add_states(translated);
         self.plan_mode
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -166,8 +236,40 @@ impl Agent for CodexAgent {
         self.standard.session_is_gone(error)
     }
 
+    fn open_check(&self) -> OpenCheck {
+        OpenCheck::Resume
+    }
+
+    fn holders(&self, text: &str, session_id: &str) -> Option<Vec<i32>> {
+        self.standard.holders(text, session_id)
+    }
+
+    fn session_is_open_elsewhere(&self, error: &Value) -> bool {
+        error["data"]["reason"] == "thread_active_writer"
+    }
+
+    fn marks_cancel(&self, prompt: &str) -> bool {
+        self.standard.marks_cancel(prompt)
+    }
+
+    fn fills_gap(&self, reply: &str) -> bool {
+        self.standard.fills_gap(reply)
+    }
+
     fn skill_folders(&self) -> &[&'static str] {
-        &[".agents/skills", ".codex/skills"]
+        SKILL_FOLDERS
+    }
+
+    fn setup_files(&self) -> Option<SetupFiles> {
+        Some(SetupFiles {
+            instructions: &[".codex/AGENTS.md"],
+            skills: SKILL_FOLDERS,
+            guard: GuardFiles {
+                path: ".codex/rules",
+                ending: ".rules",
+                read: guard_in_codex_rules,
+            },
+        })
     }
 
     fn trust_files(&self) -> &[&'static str] {
@@ -184,5 +286,9 @@ impl Agent for CodexAgent {
 
     fn own_servers(&self, text: &str, _folders: &[String]) -> Option<Vec<OwnServer>> {
         own_servers_in_toml(text)
+    }
+
+    fn server_call(&self, call: &StoredCall) -> Option<ServerCall> {
+        servers::call(call)
     }
 }

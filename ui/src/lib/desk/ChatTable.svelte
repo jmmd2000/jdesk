@@ -4,7 +4,7 @@
   import { formatDuration, formatWhen } from "$lib/chats/times";
   import { describeActivity } from "$lib/chats/waiting";
   import { clock } from "$lib/clock.svelte";
-  import AgentMark from "$lib/components/AgentMark.svelte";
+  import AgentStack from "$lib/components/AgentStack.svelte";
   import Icon from "$lib/components/Icon.svelte";
   import { helper } from "$lib/helper.svelte";
 
@@ -16,13 +16,15 @@
     <tr><th class="chat">Chat</th><th class="project">Project</th><th class="now">Now</th><th class="last">Last</th></tr>
   </thead>
   <tbody>
-    {#each entries as { id, title, agent, projectID, mark, state, lastActivityAt, chat } (id)}
-      {@const activity = chat ? describeActivity(chat, helper.rows.openRequests(id)[0]) : { state: null, detail: "Not opened" }}
-      <tr class={{ outside: mark !== null }}>
+    {#each entries as { id, title, agents, projectID, mark, isUnread, state, lastActivityAt, chat } (id)}
+      {@const activity = chat ? describeActivity(chat, helper.rows.openRequests(id)[0]) : { state: null, detail: "" }}
+      <tr class={{ isUnread }}>
         <td class="chat">
           <span class="name">
-            {#if agent}<AgentMark {agent} />{/if}
-            <a href={chat ? resolve("/chat/[id]", { id }) : resolve("/outside/[id]", { id })}>{title}</a>
+            {#if agents.length > 0}<AgentStack {agents} />{/if}
+            <a href={chat ? resolve("/chat/[id]", { id }) : resolve("/outside/[id]", { id })}
+              >{title}{#if isUnread}<span class="unseen">, not read</span>{/if}</a
+            >
             {#if mark}<abbr title="Started outside jdesk"><Icon name="outside" size={14} /></abbr>{/if}
           </span>
         </td>
@@ -50,7 +52,6 @@
     border-radius: var(--radius-large);
     border-spacing: 0;
     background: var(--background);
-    table-layout: fixed;
     overflow: hidden;
     font-size: 13.5px;
     text-align: left;
@@ -99,16 +100,19 @@
     }
   }
 
-  .chat {
-    width: 34%;
+  /* These two share what the others leave, and are cut off when it is too little. */
+  .chat,
+  .now {
+    width: 50%;
+    max-width: 0;
   }
 
-  .project {
-    width: 112px;
+  .project,
+  .last {
+    padding-inline: 16px;
   }
 
   .last {
-    width: 88px;
     text-align: right;
   }
 
@@ -133,8 +137,7 @@
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
-    font-weight: 500;
-    color: var(--text);
+    color: var(--text-secondary);
     text-decoration: none;
 
     /* The whole row opens the chat. */
@@ -144,9 +147,9 @@
       inset: 0;
     }
 
-    .outside & {
-      font-weight: 400;
-      color: var(--text-secondary);
+    .isUnread & {
+      font-weight: 650;
+      color: var(--text);
     }
 
     &:focus-visible {
@@ -196,6 +199,7 @@
     td:first-child,
     td:last-child {
       width: auto;
+      max-width: none;
       height: auto;
       padding: 0;
       border: 0;

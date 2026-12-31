@@ -4,14 +4,16 @@
 //! in the same write as the messages. It holds nothing that the record does not have, so it is made again when it is
 //! missing or broken, and no backup has it.
 
+use std::collections::HashMap;
 use std::fs;
 use std::io::ErrorKind;
 use std::path::PathBuf;
 
 use jdesk_core::api::{SearchFindReply, SearchHit, SearchResult, SnippetPiece};
+use jdesk_core::record::Agent;
 use jdesk_core::secrets::hide_secrets;
 use rusqlite::functions::FunctionFlags;
-use rusqlite::{Connection, ErrorCode, Row as SQLRow};
+use rusqlite::{Connection, ErrorCode, Row as SQLRow, named_params};
 use serde_json::Value;
 
 use crate::write::change_number;
@@ -19,8 +21,6 @@ use crate::{DataFolder, Database, Reader, StoreError};
 
 /// Goes up when the index has to be made anew, such as for another way to split a text into words.
 const INDEX_VERSION: u32 = 1;
-/// How many hits a chat has in a reply.
-const HITS_PER_CHAT: u32 = 3;
 /// How many words a snippet has, with those that match.
 const SNIPPET_WORDS: u32 = 24;
 /// What stands around each match in a snippet, until the snippet is cut there.
@@ -53,6 +53,32 @@ const TRIGGERS: &str = "
   CREATE TEMP TRIGGER message_removed AFTER DELETE ON main.message BEGIN
       DELETE FROM message_search WHERE rowid = old.rowid;
     END;";
+
+/// Which chats a search looks in. The usual one leaves nothing out.
+#[derive(Debug, Default)]
+pub struct SearchScope {
+    /// The chats in this folder are left out, as in the chat list.
+    pub hidden_folder: Option<String>,
+    /// Only the chats of this project.
+    pub project_id: Option<String>,
+    /// Only what was said in this agent's segments.
+    pub agent: Option<Agent>,
+    /// Only the messages of the turns that started at this time or later, in UTC milliseconds.
+    pub since: Option<i64>,
+}
+
+/// The messages of the user and of the agents that a search may give. The helper writes the prompt that asks for a
+/// summary, not the user.
+const MESSAGES_IN_SCOPE: &str = "
+  JOIN turn ON turn.id = message.turn_id
+  JOIN segment ON segment.id = turn.segment_id
+  WHERE message.chat_id = chat.id AND NOT segment.hidden
+    AND NOT (turn.kind = 'summary' AND message.role = 'user')
+    AND (:agent IS NULL OR segment.agent = :agent)
+    AND (:since IS NULL OR turn.started_at >= :since)";
+const CHATS_IN_SCOPE: &str = "
+    (:hidden_folder IS NULL OR substr(chat.folder || '/', 1, length(:hidden_folder) + 1) != :hidden_folder || '/')
+    AND (:project_id IS NULL OR chat.project_id = :project_id)";
 
 impl Database {
     /// Attaches the index, brings it up to date and keeps it so from then on.
@@ -138,72 +164,107 @@ impl Database {
 }
 
 impl Reader {
-    /// The chats in which a message has every word of the text, the latest activity first. The last word may be the start
-    /// of a longer one. The chats of `hidden_folder` are left out, as in the chat list.
+    /// The chats in which a message has every word of the text, each with the message that fits best, and the newest of
+    /// these messages first. The last word may be the start of a longer one. An empty text gives the last message of
+    /// each chat.
     pub fn find_text(
         &mut self,
         text: &str,
         limit: u32,
-        hidden_folder: Option<&str>,
+        scope: &SearchScope,
     ) -> Result<SearchFindReply, StoreError> {
-        let mut reply = SearchFindReply {
-            results: Vec::new(),
-            more: false,
-        };
-        let Some(wanted) = match_expression(text) else {
-            return Ok(reply);
-        };
+        let wanted = match_expression(text);
+        if wanted.is_none() && !text.trim().is_empty() {
+            return Ok(SearchFindReply {
+                results: Vec::new(),
+                total: 0,
+            });
+        }
         if !self.has_search {
             attach(&self.connection, &self.folder)?;
             self.has_search = true;
         }
 
         let snapshot = self.connection.transaction()?;
-        // The helper writes the prompt that asks for a note, not the user.
-        let mut statement = snapshot.prepare_cached(
-            "WITH found AS (
-               SELECT message.rowid AS number, message.id, message.chat_id, message.position, message.role,
-                 message.subagent_id, segment.agent, turn.started_at, chat.activity_change,
-                 chat.last_activity_at,
-                 ROW_NUMBER() OVER (PARTITION BY message.chat_id ORDER BY message.position DESC) AS place,
-                 COUNT(*) OVER (PARTITION BY message.chat_id) AS count
-               FROM message_search
-               JOIN message ON message.rowid = message_search.rowid
-               JOIN turn ON turn.id = message.turn_id
-               JOIN segment ON segment.id = turn.segment_id
-               JOIN chat ON chat.id = message.chat_id
-               WHERE message_search MATCH ?1 AND NOT segment.hidden
-                 AND NOT (turn.kind = 'note' AND message.role = 'user')
-                 AND (?2 IS NULL OR substr(chat.folder || '/', 1, length(?2) + 1) != ?2 || '/')
-             )
-             SELECT * FROM found WHERE place <= ?3 
-             ORDER BY activity_change DESC, last_activity_at DESC, chat_id DESC, place",
-        )?;
-        let mut rows = statement.query((&wanted, hidden_folder, HITS_PER_CHAT))?;
+        let found = match wanted {
+            Some(_) => matching_messages(),
+            None => last_messages(),
+        };
+        let mut statement = snapshot.prepare_cached(&format!(
+            "WITH found AS ({found})
+             SELECT message.id, message.chat_id, message.position, message.role, message.subagent_id,
+               segment.agent, found.number, found.started_at, found.count, found.total
+             FROM (
+               SELECT *, COUNT(*) OVER () AS total FROM found WHERE place = 1
+               ORDER BY started_at DESC, chat_id DESC LIMIT :limit
+             ) AS found
+             JOIN message ON message.rowid = found.number
+             JOIN turn ON turn.id = message.turn_id
+             JOIN segment ON segment.id = turn.segment_id
+             ORDER BY found.started_at DESC, found.chat_id DESC"
+        ))?;
+        let mut rows = statement.query(named_params! {
+            ":wanted": wanted,
+            ":hidden_folder": scope.hidden_folder,
+            ":project_id": scope.project_id,
+            ":agent": scope.agent.map(Agent::name),
+            ":since": scope.since,
+            ":limit": limit,
+        })?;
+        let mut reply = SearchFindReply {
+            results: Vec::new(),
+            total: 0,
+        };
+        let mut numbers: Vec<i64> = Vec::new();
         while let Some(row) = rows.next()? {
-            let chat_id: String = row.get("chat_id")?;
-            let is_new_chat = reply
-                .results
-                .last()
-                .is_none_or(|result| result.chat_id != chat_id);
-            if is_new_chat {
-                if reply.results.len() == limit as usize {
-                    reply.more = true;
-                    break;
-                }
-                reply.results.push(SearchResult {
-                    chat_id,
-                    count: row.get("count")?,
-                    hits: Vec::new(),
-                });
-            }
-            let snippet = snippet(&snapshot, &wanted, row.get("number")?)?;
-            if let Some(result) = reply.results.last_mut() {
-                result.hits.push(hit(row, snippet)?);
-            }
+            reply.total = row.get("total")?;
+            numbers.push(row.get("number")?);
+            reply.results.push(SearchResult {
+                chat_id: row.get("chat_id")?,
+                count: row.get("count")?,
+                hit: hit(row)?,
+            });
+        }
+        let mut snippets = match &wanted {
+            Some(wanted) => matching_snippets(&snapshot, wanted, &numbers)?,
+            None => first_words(&snapshot, &numbers)?,
+        };
+        // The index is a file of its own, which can be saved a moment after the rows, so it may lack a message.
+        for (number, result) in numbers.iter().zip(&mut reply.results) {
+            result.hit.snippet = snippets.remove(number).unwrap_or_default();
         }
         Ok(reply)
     }
+}
+
+/// The messages that match. The one that fits best is in the first `place` of its chat.
+fn matching_messages() -> String {
+    format!(
+        "SELECT message.rowid AS number, message.chat_id, turn.started_at,
+           ROW_NUMBER() OVER (
+             PARTITION BY message.chat_id ORDER BY message_search.rank, message.position DESC
+           ) AS place,
+           COUNT(*) OVER (PARTITION BY message.chat_id) AS count
+         FROM message_search
+         JOIN message ON message.rowid = message_search.rowid
+         JOIN chat ON chat.id = message.chat_id
+         {MESSAGES_IN_SCOPE} AND {CHATS_IN_SCOPE} AND message_search MATCH :wanted"
+    )
+}
+
+/// The last message of each chat.
+fn last_messages() -> String {
+    format!(
+        "SELECT last.rowid AS number, last.chat_id, turn.started_at, 1 AS place, 1 AS count
+         FROM chat
+         JOIN message AS last ON last.rowid = (
+           SELECT message.rowid FROM message
+           {MESSAGES_IN_SCOPE} AND message.final AND message.role IN ('user', 'agent')
+           ORDER BY message.position DESC LIMIT 1
+         )
+         JOIN turn ON turn.id = last.turn_id
+         WHERE {CHATS_IN_SCOPE} AND :wanted IS NULL"
+    )
 }
 
 fn attach(connection: &Connection, folder: &DataFolder) -> Result<(), StoreError> {
@@ -243,27 +304,53 @@ fn match_expression(text: &str) -> Option<String> {
     Some(format!("{} *", words.join(" AND ")))
 }
 
-fn snippet(
+/// The snippets of messages, by the number of each.
+type Snippets = HashMap<i64, Vec<SnippetPiece>>;
+
+/// The words around the first matches of each message. The index has the text with its secrets hidden.
+fn matching_snippets(
     connection: &Connection,
     wanted: &str,
-    number: i64,
-) -> Result<Vec<SnippetPiece>, StoreError> {
-    let text: String = connection
-        .prepare_cached(
-            "SELECT snippet(message_search, 0, ?3, ?4, '…', ?5) FROM message_search
-             WHERE message_search MATCH ?1 AND rowid = ?2",
-        )?
-        .query_row(
-            (
-                wanted,
-                number,
-                MATCH_START.to_string(),
-                MATCH_END.to_string(),
-                SNIPPET_WORDS,
-            ),
-            |row| row.get(0),
-        )?;
-    Ok(pieces(&text))
+    numbers: &[i64],
+) -> Result<Snippets, StoreError> {
+    // The plus keeps SQLite from looking up the text again for each message, which is slow for a short or a common word.
+    let mut statement = connection.prepare_cached(
+        "SELECT rowid, snippet(message_search, 0, ?3, ?4, '…', ?5) FROM message_search
+         WHERE message_search MATCH ?1 AND +rowid IN (SELECT value FROM json_each(?2))",
+    )?;
+    let mut rows = statement.query((
+        wanted,
+        Value::from(numbers).to_string(),
+        MATCH_START.to_string(),
+        MATCH_END.to_string(),
+        SNIPPET_WORDS,
+    ))?;
+    let mut snippets = Snippets::new();
+    while let Some(row) = rows.next()? {
+        snippets.insert(row.get(0)?, pieces(&row.get::<_, String>(1)?));
+    }
+    Ok(snippets)
+}
+
+/// The start of each message, with its secrets hidden.
+fn first_words(connection: &Connection, numbers: &[i64]) -> Result<Snippets, StoreError> {
+    let mut statement = connection.prepare_cached(
+        "SELECT rowid, text FROM message_search WHERE rowid IN (SELECT value FROM json_each(?1))",
+    )?;
+    let mut rows = statement.query([Value::from(numbers).to_string()])?;
+    let mut snippets = Snippets::new();
+    while let Some(row) = rows.next()? {
+        let text: String = row.get(1)?;
+        let mut words = text.split_whitespace();
+        let start: Vec<&str> = words.by_ref().take(SNIPPET_WORDS as usize).collect();
+        let end = if words.next().is_some() { "…" } else { "" };
+        let piece = SnippetPiece {
+            text: format!("{}{end}", start.join(" ")),
+            is_match: false,
+        };
+        snippets.insert(row.get(0)?, vec![piece]);
+    }
+    Ok(snippets)
 }
 
 /// Cuts a snippet at the marks around each match.
@@ -282,7 +369,8 @@ fn pieces(text: &str) -> Vec<SnippetPiece> {
     pieces
 }
 
-fn hit(row: &SQLRow, snippet: Vec<SnippetPiece>) -> Result<SearchHit, StoreError> {
+/// A message that was found, with no snippet yet.
+fn hit(row: &SQLRow) -> Result<SearchHit, StoreError> {
     let named = |name: &str| -> Result<Value, StoreError> { Ok(Value::String(row.get(name)?)) };
     Ok(SearchHit {
         message_id: row.get("id")?,
@@ -291,7 +379,7 @@ fn hit(row: &SQLRow, snippet: Vec<SnippetPiece>) -> Result<SearchHit, StoreError
         agent: serde_json::from_value(named("agent")?).map_err(StoreError::BadRow)?,
         subagent_id: row.get("subagent_id")?,
         at: row.get("started_at")?,
-        snippet,
+        snippet: Vec::new(),
     })
 }
 
@@ -329,8 +417,8 @@ mod tests {
 
     /// The IDs of the messages that are found, in order.
     fn found(reader: &mut Reader, text: &str) -> Vec<String> {
-        let reply = reader.find_text(text, 10, None).unwrap();
-        let hits = reply.results.into_iter().flat_map(|result| result.hits);
+        let reply = reader.find_text(text, 10, &SearchScope::default()).unwrap();
+        let hits = reply.results.into_iter().map(|result| result.hit);
         hits.map(|hit| hit.message_id).collect()
     }
 
@@ -373,19 +461,21 @@ mod tests {
             "Prune the café roses in src/garden.rs",
             "The roses AND the thorns",
         ];
-        database.write(&chat_that_says("one", &texts)).unwrap();
+        for (id, text) in ["one", "two"].into_iter().zip(texts) {
+            database.write(&chat_that_says(id, &[text])).unwrap();
+        }
         for (text, expected) in [
-            ("roses", vec!["one-2", "one-1"]),
+            ("roses", vec!["two-1", "one-1"]),
             ("ROSES prune", vec!["one-1"]),
             ("roses pru", vec!["one-1"]),
             ("ros prune", vec![]),
             ("cafe", vec!["one-1"]),
             ("src/garden.rs", vec!["one-1"]),
             ("garden/src", vec![]),
-            ("roses and", vec!["one-2"]),
-            ("roses -", vec!["one-2", "one-1"]),
-            ("(\"thorns", vec!["one-2"]),
-            ("", vec![]),
+            ("roses and", vec!["two-1"]),
+            ("roses -", vec!["two-1", "one-1"]),
+            ("(\"thorns", vec!["two-1"]),
+            ("", vec!["two-1", "one-1"]),
             (" * \" \0", vec![]),
             ("ro\0ses", vec![]),
         ] {
@@ -394,49 +484,114 @@ mod tests {
     }
 
     #[test]
-    fn a_reply_has_the_newest_hits_of_each_chat_and_says_what_it_leaves_out() {
+    fn a_search_keeps_to_one_project_and_one_agent() {
         let parent = tempfile::tempdir().unwrap();
         let (mut database, mut reader) = open(&folder(&parent));
-        for id in ["old", "hidden", "away", "note", "new"] {
-            let texts = ["bed one", "bed two", "bed three", "bed four"];
+        for id in ["filed", "loose"] {
+            database.write(&chat_that_says(id, &["The bed"])).unwrap();
+        }
+        let project = json!({ "name": "garden", "path": "/work/garden" });
+        let place = json!({ "project_id": "garden" });
+        database
+            .write(&[
+                patch(Table::Project, "garden", project),
+                patch(Table::Chat, "filed", place),
+                segment("filed-next", "filed", 2),
+                patch(Table::Segment, "filed-next", json!({ "agent": "codex" })),
+                turn("filed-turn", "filed-next", 1),
+                message("filed-2", "filed", "filed-turn", 2),
+                patch(
+                    Table::Message,
+                    "filed-2",
+                    json!({ "text": "Another bed", "final": true }),
+                ),
+            ])
+            .unwrap();
+        let mut found = |project_id: Option<&str>, agent| {
+            let scope = SearchScope {
+                project_id: project_id.map(str::to_string),
+                agent,
+                ..SearchScope::default()
+            };
+            let results = reader.find_text("bed", 10, &scope).unwrap().results;
+            let hits = results.into_iter().map(|result| result.hit);
+            hits.map(|hit| hit.message_id).collect::<Vec<String>>()
+        };
+        assert_eq!(found(None, None), ["loose-1", "filed-2"]);
+        assert_eq!(found(Some("garden"), None), ["filed-2"]);
+        assert_eq!(found(Some("garden"), Some(Agent::Claude)), ["filed-1"]);
+        assert_eq!(found(None, Some(Agent::Codex)), ["filed-2"]);
+        assert_eq!(found(Some("gone"), None), [""; 0]);
+    }
+
+    #[test]
+    fn a_reply_has_the_best_hit_of_each_chat_and_counts_what_it_leaves_out() {
+        let parent = tempfile::tempdir().unwrap();
+        let (mut database, mut reader) = open(&folder(&parent));
+        for id in ["old", "hidden", "away", "summary", "new"] {
+            let texts = [
+                "bed one",
+                "a long way round to the bed",
+                "bed three",
+                "wall",
+            ];
             database.write(&chat_that_says(id, &texts)).unwrap();
         }
         database
             .write(&[
                 patch(Table::Segment, "hidden-s", json!({ "hidden": true })),
                 patch(Table::Chat, "away", json!({ "folder": "/work/scratch/a" })),
-                patch(Table::Turn, "note-t", json!({ "kind": "note" })),
-                patch(Table::Message, "note-1", json!({ "role": "user" })),
+                patch(Table::Turn, "summary-t", json!({ "kind": "summary" })),
+                patch(Table::Message, "summary-3", json!({ "role": "user" })),
+                patch(Table::Turn, "new-t", json!({ "started_at": 3 })),
+                patch(Table::Turn, "summary-t", json!({ "started_at": 2 })),
             ])
             .unwrap();
 
-        let mut find = |limit| {
-            let reply = reader.find_text("bed", limit, Some("/work/scratch"));
-            let reply = reply.unwrap();
-            let chats: Vec<(String, i64)> = reply
+        let mut find = |text, limit, since| {
+            let scope = SearchScope {
+                hidden_folder: Some("/work/scratch".to_string()),
+                since,
+                ..SearchScope::default()
+            };
+            let reply = reader.find_text(text, limit, &scope).unwrap();
+            let hits: Vec<(String, i64)> = reply
                 .results
                 .iter()
-                .map(|result| (result.chat_id.clone(), result.count))
+                .map(|result| (result.hit.message_id.clone(), result.count))
                 .collect();
-            (chats, reply)
+            (hits, reply)
         };
-        let (chats, reply) = find(10);
         let counted = |id: &str, count: i64| (id.to_string(), count);
+        let (hits, reply) = find("bed", 10, None);
         assert_eq!(
-            chats,
-            [counted("new", 4), counted("note", 3), counted("old", 4)]
+            hits,
+            [
+                counted("new-3", 3),
+                counted("summary-1", 2),
+                counted("old-3", 3)
+            ]
         );
-        assert!(!reply.more);
-        let hits = &reply.results[0].hits;
-        let positions: Vec<i64> = hits.iter().map(|hit| hit.position).collect();
-        assert_eq!(positions, [4, 3, 2]);
+        assert_eq!(reply.total, 3);
         let piece = |text: &str, is_match: bool| SnippetPiece {
             text: text.to_string(),
             is_match,
         };
-        assert_eq!(hits[0].snippet, [piece("bed", true), piece(" four", false)]);
-        let (chats, reply) = find(1);
-        assert_eq!((chats.len(), reply.more), (1, true));
+        assert_eq!(
+            reply.results[0].hit.snippet,
+            [piece("bed", true), piece(" three", false)]
+        );
+        let (hits, reply) = find("bed", 1, None);
+        assert_eq!((hits.len(), reply.total), (1, 3));
+        let (hits, reply) = find("bed", 10, Some(3));
+        assert_eq!((hits, reply.total), (vec![counted("new-3", 3)], 1));
+
+        let (hits, reply) = find("", 2, None);
+        assert_eq!(hits, [counted("new-4", 1), counted("summary-4", 1)]);
+        assert_eq!(reply.total, 3);
+        assert_eq!(reply.results[0].hit.snippet, [piece("wall", false)]);
+        let (hits, _) = find(" ", 10, Some(3));
+        assert_eq!(hits, [counted("new-4", 1)]);
     }
 
     #[test]
@@ -455,8 +610,11 @@ mod tests {
             .write(&[patch(Table::Message, "two-1", fields)])
             .unwrap();
         assert_eq!(found(&mut reader, "abc123def"), [""; 0]);
-        let reply = reader.find_text("jars", 10, None).unwrap();
-        let text: String = reply.results[0].hits[0]
+        let reply = reader
+            .find_text("jars", 10, &SearchScope::default())
+            .unwrap();
+        let text: String = reply.results[0]
+            .hit
             .snippet
             .iter()
             .map(|piece| piece.text.as_str())
@@ -529,7 +687,8 @@ mod tests {
             let (mut database, mut reader) = open(&folder(&parent));
             database.write(&chat_that_says("one", &[&text])).unwrap();
             let is_found = !found(&mut reader, &text).is_empty();
-            prop_assert_eq!(is_found, match_expression(&text).is_some());
+            let is_empty = text.trim().is_empty();
+            prop_assert_eq!(is_found, is_empty || match_expression(&text).is_some());
             // FTS5 takes it, whatever is in it.
             found(&mut reader, &other);
         }

@@ -1,0 +1,73 @@
+/* The colours are those of the interface, in ui/src/lib/styles/tokens.css. */
+:root {
+  color-scheme: light dark;
+  background: light-dark(oklch(0.995 0.001 270), oklch(0.178 0.005 270));
+  color: light-dark(oklch(0.21 0.012 270), oklch(0.95 0.004 270));
+  font:
+    14px/1.5 system-ui,
+    sans-serif;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  display: grid;
+  align-items: center;
+}
+
+main {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 24px;
+  overflow-wrap: anywhere;
+}
+
+h1 {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+}
+
+p {
+  margin: 8px 0 16px;
+  color: light-dark(oklch(0.43 0.012 270), oklch(0.74 0.008 270));
+}
+
+code,
+pre {
+  display: block;
+  margin: 0 0 16px;
+  font:
+    13px/1.5 ui-monospace,
+    Consolas,
+    monospace;
+  white-space: pre-wrap;
+}
+
+code {
+  padding: 8px 12px;
+  border-radius: 6px;
+  background: light-dark(oklch(0.955 0.004 270), oklch(0.225 0.006 270));
+}
+
+pre {
+  max-height: 40vh;
+  overflow-y: auto;
+  color: light-dark(oklch(0.43 0.012 270), oklch(0.74 0.008 270));
+}
+
+[hidden] {
+  display: none;
+}
+
+a {
+  display: inline-block;
+  padding: 4px 12px;
+  border-radius: 6px;
+  background: light-dark(oklch(0.24 0.012 270), oklch(0.93 0.004 270));
+  color: light-dark(oklch(0.985 0.002 270), oklch(0.18 0.006 270));
+  font-weight: 500;
+  text-decoration: none;
+}

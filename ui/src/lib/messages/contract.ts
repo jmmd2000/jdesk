@@ -1,7 +1,7 @@
 import type { z } from "zod";
 import type { Changed, ContentReply, ErrorMessage, Gone, JsonValue, Methods, ReplyMessage, Row, Stream } from "$lib/generated/api";
 import type { failure, result } from "./envelope";
-import type { PlannedParams, replySchemas } from "./methods";
+import type { replySchemas } from "./methods";
 import type { changedMessage, goneMessage, streamMessage } from "./notifications";
 import type { contentReply } from "./replies";
 import type { tableRow } from "./rows";
@@ -47,7 +47,6 @@ type Holds<Check extends true> = Check;
 export type Contract = [
   Holds<Same<keyof RowMisfits, never>>,
   Holds<Same<keyof MessageMisfits, never>>,
-  Holds<Same<keyof Methods & keyof PlannedParams, never>>,
   Holds<Same<Misfit<Changed, z.input<typeof changedMessage>>, never>>,
   Holds<Same<Misfit<Stream, z.input<typeof streamMessage>>, never>>,
   Holds<Same<Misfit<Gone, z.input<typeof goneMessage>>, never>>,

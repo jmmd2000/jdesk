@@ -1,15 +1,17 @@
 <script lang="ts">
-  import { onMount, tick } from "svelte";
+  import { onMount, tick, untrack } from "svelte";
   import ArchivedBox from "$lib/archive/ArchivedBox.svelte";
   import { findLanding } from "$lib/chats/landing";
   import { agentNames } from "$lib/chats/labels";
   import { startingPrompt } from "$lib/chats/queue";
   import { buildThread } from "$lib/chats/thread";
   import Button from "$lib/components/Button.svelte";
+  import Icon from "$lib/components/Icon.svelte";
   import Notice from "$lib/components/Notice.svelte";
   import ChatComposer from "$lib/composer/ChatComposer.svelte";
   import { helper } from "$lib/helper.svelte";
-  import OutsideBox from "$lib/outside/OutsideBox.svelte";
+  import ChatLoading from "$lib/loading/ChatLoading.svelte";
+  import { hasRun } from "$lib/loading/loadingRun";
   import { lateAnswers } from "$lib/requests/lateAnswers";
   import type { ChatRow } from "$lib/messages/rows";
   import Prompt from "./Prompt.svelte";
@@ -18,6 +20,8 @@
 
   /** The next page is asked for this far before the top. */
   const loadDistance = 600;
+  /** How long the messages wait for the rest of a chat, in milliseconds. */
+  const longestWait = 4_000;
   /** Within this of the end, the view follows new text. */
   const followDistance = 40;
 
@@ -36,16 +40,36 @@
   const history = $derived(helper.rows.findHistory(chat.id));
   const hasOlder = $derived(history?.before !== null);
   const rows = $derived(helper.rows.chatRows(chat.id));
-  /** The text in front of a chat's first message is a note, because nothing was handed over yet. */
-  const hasNote = $derived(rows.messages.some(message => message.role === "handover" && rows.turns.get(message.turn_id)?.segment_id === rows.segments[0]?.id));
+  /** The text in front of a chat's first message is a summary, because nothing was handed over yet. */
+  const hasSummary = $derived(rows.messages.some(message => message.role === "handover" && rows.turns.get(message.turn_id)?.segment_id === rows.segments[0]?.id));
   const items = $derived(history?.status === "ready" ? buildThread(rows, hasOlder, { isStopping: chat.state === "stopping", keptIDs: lateAnswers }) : []);
 
   const starting = $derived(history?.status === "ready" ? startingPrompt(chat, rows) : null);
+
+  /** Only the messages are there. The helper reads the rest now that the chat is open. */
+  const isPartial = $derived(rows.segments.some(segment => segment.messages_only && !segment.hidden));
+
+  // A new chat gets a new component.
+  // svelte-ignore state_referenced_locally
+  let isArriving = $state(history?.status !== "ready" || hasRun(chat.id) || isPartial);
+  let column = $state<HTMLElement>();
+
+  /** A large chat takes long to read, so its messages show before the rest is there. */
+  let isTooLong = $state(false);
+
+  $effect(() => {
+    const timer = setTimeout(() => (isTooLong = true), longestWait);
+    return () => clearTimeout(timer);
+  });
 
   let scroller: HTMLElement;
   let scrollerHeight = $state(0);
   /** The end of the chat is in view, so it stays in view as the chat grows. */
   let isFollowing = true;
+  let columnHeight = $state(0);
+  /** The newest change to the chat when its end went out of view. Null while the end is in view. */
+  let leftAtChange = $state<number | null>(null);
+  const hasNewBelow = $derived(leftAtChange !== null && helper.rows.latestChange(chat.id) > leftAtChange);
   let drawnBefore: number | null | undefined;
 
   let visibility = $state<DocumentVisibilityState>("visible");
@@ -70,7 +94,7 @@
   $effect(() => {
     const isBusy = chat.state === "working" || chat.state === "stopping";
     if (visibility === "hidden" || isBusy || history?.status !== "ready") return;
-    const change = helper.rows.latestChange(chat.id);
+    const change = Math.max(helper.rows.latestChange(chat.id), chat.activity_change);
     if (change > Math.max(chat.seen_change, toldChange)) void markSeen(change);
   });
 
@@ -86,10 +110,17 @@
 
   function checkFollowing(): void {
     isFollowing = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < followDistance;
+    if (isFollowing) leftAtChange = null;
+    else leftAtChange ??= helper.rows.latestChange(chat.id);
   }
 
   function scrollToEnd(): void {
     scroller.scrollTop = scroller.scrollHeight;
+  }
+
+  function showNewest(): void {
+    scrollToEnd();
+    checkFollowing();
   }
 
   function loadOlderNearTop(): void {
@@ -110,21 +141,30 @@
     if (scrollerHeight > 0 && isFollowing) scrollToEnd();
   });
 
+  // A group that is opened, or an image that arrives, moves the end without a scroll.
+  $effect(() => {
+    if (columnHeight > 0) untrack(checkFollowing);
+  });
+
   // Runs before new rows are drawn. The end stays in view, or what is being read stays where it is when rows are added above it.
   $effect.pre(() => {
     const before = history?.before;
     if (items.length === 0 || !scroller) return;
     const isOlderPage = before !== drawnBefore;
     drawnBefore = before;
-    checkFollowing();
+    untrack(checkFollowing);
     const distanceFromEnd = scroller.scrollHeight - scroller.scrollTop;
     void tick().then(() => {
+      // Another page may have taken the chat's place meanwhile.
+      if (!scroller) return;
       if (isFollowing) scrollToEnd();
       else if (isOlderPage) scroller.scrollTop = scroller.scrollHeight - distanceFromEnd;
       loadOlderNearTop();
     });
   });
   $effect(() => {
+    // The rows are read anew when the rest of the chat has come in, and the place has moved then.
+    if (history?.status !== "ready") shownID = null;
     if (!wantedRow || wantedRow.id === shownID || history?.status !== "ready") return;
     shownID = wantedRow.id;
     // With no position, only the pages that are loaded are searched.
@@ -149,26 +189,46 @@
 
 <svelte:document bind:visibilityState={visibility} />
 
-<div class="scroller" bind:this={scroller} bind:clientHeight={scrollerHeight} onscroll={handleScroll}>
-  <div class="column">
-    {#if history?.status === "failed"}
-      <Notice title="The chat didn't load">
-        {#snippet footer()}<Button onclick={() => helper.openChat(chat.id)}>Retry</Button>{/snippet}
-      </Notice>
-    {/if}
-    <Thread {chat} {items} {wantedCall} wantedSubagentID={wantedSubagent?.id ?? landing?.laneID} wantedMessageKey={landing?.itemKey} {hasNote} />
-    {#if starting}
-      <div class="starting">
-        <Prompt text={starting.text} attachments={starting.attachments} />
-        <TurnStatus label="Starting {chat.agent ? agentNames[chat.agent] : 'the agent'}" tone="accent" />
-      </div>
-    {/if}
-    {#if chat.last_error}<div class="error"><Notice title="The agent didn't start">{chat.last_error}</Notice></div>{/if}
+<div class="stage" style:--agent-colour={chat.agent ? `var(--agent-${chat.agent})` : null}>
+  <div class="scroller" bind:this={scroller} bind:clientHeight={scrollerHeight} onscroll={handleScroll}>
+    <div class="column" bind:this={column} bind:clientHeight={columnHeight}>
+      {#if history?.status === "failed"}
+        <Notice title="The chat didn't load">
+          {#snippet footer()}<Button onclick={() => helper.openChat(chat.id)}>Retry</Button>{/snippet}
+        </Notice>
+      {/if}
+      <Thread {chat} {items} {wantedCall} wantedSubagentID={wantedSubagent?.id ?? landing?.laneID} wantedMessageKey={landing?.itemKey} {hasSummary} />
+      {#if starting}
+        <div class="starting">
+          <Prompt text={starting.text} attachments={starting.attachments} />
+          <TurnStatus label="Starting {chat.agent ? agentNames[chat.agent] : 'the agent'}" tone="accent" />
+        </div>
+      {/if}
+      {#if isPartial && isTooLong}<div class="starting"><TurnStatus label="Reading the rest of the chat" tone="accent" /></div>{/if}
+      {#if chat.last_error}<div class="error"><Notice title="The agent didn't start">{chat.last_error}</Notice></div>{/if}
+    </div>
   </div>
+  {#if isArriving && chat.agent && history?.status !== "failed"}
+    <ChatLoading id={chat.id} agent={chat.agent} content={column} isReady={history?.status === "ready" && (!isPartial || isTooLong)} onend={() => (isArriving = false)} />
+  {:else if leftAtChange !== null}
+    <div class="newest">
+      <Button aria-label={hasNewBelow ? "Newest, with new text" : undefined} onclick={showNewest}
+        >{#if hasNewBelow}<i></i>{:else}<Icon name="arrowDown" size={14} />{/if}Newest</Button
+      >
+    </div>
+  {/if}
 </div>
-{#if chat.archived_at !== null}<ArchivedBox {chat} />{:else if chat.source === "live"}<ChatComposer {chat} />{:else}<OutsideBox {chat} />{/if}
+{#if chat.archived_at !== null}<ArchivedBox {chat} />{:else}<ChatComposer {chat} />{/if}
 
 <style>
+  .stage {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
   .scroller {
     flex: 1;
     min-height: 0;
@@ -193,6 +253,31 @@
     margin: auto auto 0;
     padding-bottom: 32px;
     font-size: 15px;
+  }
+
+  .newest {
+    position: absolute;
+    bottom: 4px;
+    left: 50%;
+    translate: -50%;
+    border-radius: var(--radius-small);
+    box-shadow: var(--shadow-medium);
+    animation: appear 160ms var(--ease);
+  }
+
+  /* As wide as the arrow it takes the place of. */
+  i {
+    width: 8px;
+    height: 8px;
+    margin: 3px;
+    border-radius: 50%;
+    background: var(--agent-colour, var(--accent));
+  }
+
+  @keyframes appear {
+    from {
+      opacity: 0;
+    }
   }
 
   .starting {

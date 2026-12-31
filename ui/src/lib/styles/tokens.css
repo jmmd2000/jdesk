@@ -10,15 +10,29 @@
   --text: light-dark(oklch(0.21 0.012 270), oklch(0.95 0.004 270));
   --text-secondary: light-dark(oklch(0.43 0.012 270), oklch(0.74 0.008 270));
   --text-tertiary: light-dark(oklch(0.55 0.01 270), oklch(0.6 0.008 270));
-  --accent: light-dark(oklch(0.52 0.19 268), oklch(0.72 0.14 272));
-  --accent-ring: light-dark(oklch(0.52 0.19 268 / 0.14), oklch(0.72 0.14 272 / 0.2));
+  /* The app's own accent has no hue, because a colour stands for an agent. */
+  --accent: light-dark(oklch(0.36 0.012 270), oklch(0.84 0.006 270));
+  --accent-ring: light-dark(oklch(0.36 0.012 270 / 0.12), oklch(0.84 0.006 270 / 0.18));
   --primary: light-dark(oklch(0.24 0.012 270), oklch(0.93 0.004 270));
   --on-primary: light-dark(oklch(0.985 0.002 270), oklch(0.18 0.006 270));
+  /* Each is at least 3 to 1 against the background, for a border. */
+  --agent-claude: light-dark(oklch(0.66 0.14 42), oklch(0.72 0.13 42));
+  --agent-codex: light-dark(oklch(0.52 0.19 268), oklch(0.72 0.14 272));
+  --agent-antigravity: light-dark(oklch(0.62 0.17 255), oklch(0.72 0.13 250));
+  /* A bar that is nearly full. Its hue is further from orange than a usual red, because Claude has orange. */
+  --nearly-full: light-dark(oklch(0.53 0.22 18), oklch(0.63 0.23 16));
   --warning: light-dark(oklch(0.66 0.15 62), oklch(0.78 0.14 72));
+  --work-read: light-dark(oklch(0.62 0.13 245), oklch(0.72 0.11 245));
+  --work-edit: light-dark(oklch(0.6 0.13 155), oklch(0.75 0.12 155));
+  --work-run: light-dark(oklch(0.7 0.14 70), oklch(0.79 0.13 75));
+  --work-search: light-dark(oklch(0.6 0.15 310), oklch(0.74 0.12 310));
+  --work-other: light-dark(oklch(0.7 0.01 270), oklch(0.55 0.01 270));
   --added: light-dark(oklch(0.4 0.1 155), oklch(0.84 0.11 155));
   --added-background: light-dark(oklch(0.965 0.03 155), oklch(0.27 0.045 155));
   --removed: light-dark(oklch(0.48 0.15 25), oklch(0.82 0.09 25));
   --removed-background: light-dark(oklch(0.965 0.022 25), oklch(0.27 0.045 25));
+  --dots-text: light-dark(oklch(0.74 0.01 270), oklch(0.46 0.01 270));
+  --dots-bubble: light-dark(oklch(0.82 0.04 270), oklch(0.4 0.045 270));
   --dots: light-dark(oklch(0.92 0.005 270), oklch(0.225 0.006 270));
 
   --shadow-small: 0 1px 2px light-dark(oklch(0.2 0.01 270 / 0.05), oklch(0 0 0 / 0.3));
@@ -29,13 +43,13 @@
   --radius-small: 6px;
   --radius-medium: 8px;
   --radius-large: 10px;
-  --radius-bubble: 14px;
+  --radius-bubble: 18px;
 
   --sans: "Inter Variable", system-ui, sans-serif;
   --mono: "Geist Mono Variable", ui-monospace, monospace;
 
   /* Grows with the main area. */
-  --chat-width: clamp(800px, 60cqw, 1120px);
+  --chat-width: clamp(720px, 48cqw, 880px);
   --ease: cubic-bezier(0.25, 1, 0.5, 1);
 }
 

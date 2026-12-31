@@ -8,11 +8,14 @@ use serde_json::{Value, json};
 
 use crate::change::{Change, NewRequest, PromptEnd};
 use crate::chat::Event;
+use crate::child_mode::AgentMode;
 use crate::line::{RawLine, SentRequests};
+use crate::mcp_use::{ServerCall, StoredCall};
 use crate::options::OptionChoice;
 use crate::own_server::{OwnServer, ServerFiles, own_servers_in_json};
 use crate::quota::MeterNews;
 use crate::record::Agent as AgentKind;
+use crate::setup::SetupFiles;
 use crate::translate::translate_standard;
 use crate::trust::{RunKind, runs_in_json};
 
@@ -46,8 +49,18 @@ pub trait Agent: Send + Sync {
     /// Whether the agent tells how much of the plan is used in the reply to `quota/status`.
     fn answers_quota_status(&self) -> bool;
 
+    /// Adds a text to the agent's own instructions, in the request that opens a session.
+    fn add_instructions(&self, params: &mut Value, text: &str) {
+        let content = json!([{ "type": "text", "text": text }]);
+        params["systemPrompt"] = json!({ "mode": "append", "content": content });
+    }
+
     /// The `_meta` of a session that is only opened to ask about the plan, so it starts without the user's own set-up.
     fn bare_session(&self) -> Option<Value>;
+
+    /// How to start the agent for a session that only writes a text, with no tools and none of the user's own set-up, as
+    /// far as the agent can leave them out. `own_servers` names the MCP servers in its own config.
+    fn text_session(&self, own_servers: &[String]) -> TextSession;
 
     /// The meters of the plan in what the quota command printed. `None` when the text tells of none.
     fn quota_from_text(&self, text: &str) -> Option<Vec<MeterNews>>;
@@ -57,6 +70,9 @@ pub trait Agent: Send + Sync {
 
     /// Whether a chat may run in this mode of the agent.
     fn offers_mode(&self, mode: &str) -> bool;
+
+    /// The agent's modes that have a shared name.
+    fn shared_modes(&self) -> &'static [AgentMode];
 
     /// Leaves the modes that a chat may run in, and adds the ones that the session does not list as modes.
     fn complete_modes(&self, modes: &mut Vec<OptionChoice>);
@@ -77,9 +93,28 @@ pub trait Agent: Send + Sync {
     /// Whether the error in a reply to `session/resume` means that the session no longer exists.
     fn session_is_gone(&self, error: &Value) -> bool;
 
+    /// How to find out whether another program has one of the agent's sessions open.
+    fn open_check(&self) -> OpenCheck;
+
+    /// The IDs of the processes that have the session open, in what the program of `OpenCheck::List` printed. `None` when
+    /// the text can't be understood.
+    fn holders(&self, text: &str, session_id: &str) -> Option<Vec<i32>>;
+
+    /// Whether the error in a reply to `session/resume` means that another program has the session open.
+    fn session_is_open_elsewhere(&self, error: &Value) -> bool;
+
+    /// Whether a history has this text as a prompt where a turn was cancelled.
+    fn marks_cancel(&self, prompt: &str) -> bool;
+
+    /// Whether a history has this text as a reply that the model never gave.
+    fn fills_gap(&self, reply: &str) -> bool;
+
     /// Where the user's own skills are, as paths from the home folder. Each skill is a folder there. Empty for an agent
     /// that tells by itself which commands are the user's skills.
     fn skill_folders(&self) -> &[&'static str];
+
+    /// Where the user's own set-up of the agent is. `None` for an agent of which nothing is known.
+    fn setup_files(&self) -> Option<SetupFiles>;
 
     /// The files that can make this agent run something without asking, as paths from the working folder.
     fn trust_files(&self) -> &[&'static str];
@@ -93,6 +128,9 @@ pub trait Agent: Send + Sync {
     /// The servers that one of `server_files` names for a chat in the first of `folders`. The others are the folders
     /// above it that count. `None` when the text can't be understood.
     fn own_servers(&self, text: &str, folders: &[String]) -> Option<Vec<OwnServer>>;
+
+    /// The tool of an MCP server that a call was to. `None` for a call to another tool.
+    fn server_call(&self, call: &StoredCall) -> Option<ServerCall>;
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -100,6 +138,54 @@ pub struct AgentCommand {
     pub program: String,
     pub arguments: Vec<String>,
     pub environment: BTreeMap<String, String>,
+}
+
+/// How to find out whether another program has a session open.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OpenCheck {
+    /// The program prints the sessions that are open. `Agent::holders` reads the text.
+    List {
+        program: &'static str,
+        arguments: &'static [&'static str],
+    },
+    /// The agent refuses to resume a session that is open elsewhere, and keeps others out of one that it has open.
+    Resume,
+    /// Nothing tells which session a process of this program has open, so `ForeignProcess::may_hold` decides.
+    Processes {
+        program: &'static str,
+        /// The arguments of a process that can have any session open.
+        shared: &'static [&'static str],
+    },
+    /// Nothing tells, so every session counts as open.
+    None,
+}
+
+/// A process of the agent's own program that jdesk did not start.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ForeignProcess {
+    /// Its working folder. `None` when that can't be read.
+    pub folder: Option<String>,
+    pub arguments: Vec<String>,
+}
+
+impl ForeignProcess {
+    /// Whether it may have the session open. `shared` are the arguments of a process that can have any session open.
+    pub fn may_hold(&self, session_id: &str, folder: &str, shared: &[&str]) -> bool {
+        let has_folder = self.folder.as_deref().is_none_or(|own| own == folder);
+        let names_session = |argument: &String| argument.contains(session_id);
+        let is_shared = |argument: &String| shared.contains(&argument.as_str());
+        has_folder
+            || self.arguments.iter().any(names_session)
+            || self.arguments.iter().any(is_shared)
+    }
+}
+
+/// How an agent is started when it only has to write a text.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TextSession {
+    pub command: AgentCommand,
+    /// The `_meta` of its `session/new`.
+    pub meta: Option<Value>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -296,6 +382,13 @@ impl Agent for StandardAgent {
         None
     }
 
+    fn text_session(&self, _own_servers: &[String]) -> TextSession {
+        TextSession {
+            command: self.command(),
+            meta: self.bare_session(),
+        }
+    }
+
     fn quota_from_text(&self, _text: &str) -> Option<Vec<MeterNews>> {
         None
     }
@@ -306,6 +399,10 @@ impl Agent for StandardAgent {
 
     fn offers_mode(&self, _mode: &str) -> bool {
         true
+    }
+
+    fn shared_modes(&self) -> &'static [AgentMode] {
+        &[]
     }
 
     fn complete_modes(&self, _modes: &mut Vec<OptionChoice>) {}
@@ -331,8 +428,32 @@ impl Agent for StandardAgent {
         error["code"] == RESOURCE_NOT_FOUND
     }
 
+    fn open_check(&self) -> OpenCheck {
+        OpenCheck::None
+    }
+
+    fn holders(&self, _text: &str, _session_id: &str) -> Option<Vec<i32>> {
+        None
+    }
+
+    fn session_is_open_elsewhere(&self, _error: &Value) -> bool {
+        false
+    }
+
+    fn marks_cancel(&self, _prompt: &str) -> bool {
+        false
+    }
+
+    fn fills_gap(&self, _reply: &str) -> bool {
+        false
+    }
+
     fn skill_folders(&self) -> &[&'static str] {
         &[]
+    }
+
+    fn setup_files(&self) -> Option<SetupFiles> {
+        None
     }
 
     fn trust_files(&self) -> &[&'static str] {
@@ -349,6 +470,10 @@ impl Agent for StandardAgent {
 
     fn own_servers(&self, text: &str, folders: &[String]) -> Option<Vec<OwnServer>> {
         own_servers_in_json(text, folders)
+    }
+
+    fn server_call(&self, _call: &StoredCall) -> Option<ServerCall> {
+        None
     }
 }
 

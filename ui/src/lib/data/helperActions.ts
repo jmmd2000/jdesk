@@ -1,9 +1,24 @@
-import type { AgentChoice, AgentSetup, FolderFiles, FolderInspection, FoundText, HandoverPreview, McpServer, SavedSettings, Settings, Usage } from "$lib/messages/replies";
+import { timeStart, type SearchFilters } from "$lib/search/filters";
+import type {
+  AgentChoice,
+  AgentSetup,
+  ChatServers,
+  FolderFiles,
+  FolderInspection,
+  FoundText,
+  HandoverPreview,
+  McpServer,
+  ProjectSummaryState,
+  SavedSettings,
+  ServerImage,
+  Settings,
+  SummaryWork,
+  UpdateCost,
+  Usage,
+} from "$lib/messages/replies";
 import type { Agent, Attachment, QuestionAnswer, SavedLayout } from "$lib/messages/rows";
 import type { PickedModel } from "$lib/chats/models";
 import type { HelperClient } from "./helperClient";
-
-const chatsPerSearch = 30;
 
 export interface NewMessage {
   text: string;
@@ -22,8 +37,8 @@ interface NewChat extends SentMessage {
   model: string | null;
   effort: string | null;
   mode: string | null;
-  /** The note to send with the first message, or null for none. */
-  note_id: string | null;
+  /** The summary of a project to send with the first message, or null for none. */
+  summary_id: string | null;
 }
 
 /** What the person using the app can ask the helper to do. Each one fails with a `RequestError` or a `ConnectionLostError`. */
@@ -48,6 +63,33 @@ export class HelperActions {
     await this.client.request("settings.set", { settings });
   }
 
+  /** The MCP servers of a chat, with how often and in which turns it has called them. */
+  async readChatServers(chatID: string): Promise<ChatServers> {
+    return this.client.request("chat.servers", { chat_id: chatID });
+  }
+
+  /** Has the backups go to another folder, once the helper has checked it. Returns the old folder when it is another one. */
+  async setBackupFolder(folder: string | null): Promise<string | null> {
+    const reply = await this.client.request("backup.setFolder", { folder });
+    return reply.old_folder;
+  }
+
+  /** Has a backup made. The settings say when it runs and what went wrong. */
+  async backUp(): Promise<void> {
+    await this.client.request("backup.run", {});
+  }
+
+  /** The other Windows accounts that can open the backup folder, or null when that can't be told. */
+  async readBackupAccess(): Promise<string[] | null> {
+    const reply = await this.client.request("backup.access", {});
+    return reply.others;
+  }
+
+  /** Tells which chat the user looks at, so no alert comes for it. Null for none. */
+  async tellLookedAt(chatID: string | null): Promise<void> {
+    await this.client.request("screen.set", { chat_id: chatID });
+  }
+
   async listServers(): Promise<McpServer[]> {
     const reply = await this.client.request("servers.list", {});
     return reply.servers;
@@ -60,6 +102,16 @@ export class HelperActions {
 
   async removeServer(serverID: string): Promise<void> {
     await this.client.request("servers.remove", { server_id: serverID });
+  }
+
+  async listServerImages(): Promise<ServerImage[]> {
+    const reply = await this.client.request("servers.images", {});
+    return reply.images;
+  }
+
+  /** Gives the servers of this name an image that was uploaded. Null takes theirs away. */
+  async setServerImage(server: string, hash: string | null): Promise<void> {
+    await this.client.request("servers.setImage", { server, hash });
   }
 
   /** Starts a chat with its first message and returns the chat's ID. */
@@ -99,14 +151,32 @@ export class HelperActions {
     await this.client.request("chat.handover", { chat_id: chatID, agent, model, preview_id: previewID });
   }
 
-  /** Asks the chat's agent for a note. It arrives as a row when the agent has written it. */
-  async writeNote(chatID: string): Promise<void> {
-    await this.client.request("note.write", { chat_id: chatID });
+  /** Has the summary model sum up a chat, in the background. The summary arrives as a row. */
+  async writeSummary(chatID: string): Promise<void> {
+    await this.client.request("summary.write", { chat_id: chatID });
   }
 
-  /** Looks for text in the messages of every chat, archived ones included. */
-  async findText(text: string): Promise<FoundText> {
-    return this.client.request("search.find", { text, limit: chatsPerSearch });
+  async readSummaryWork(): Promise<SummaryWork> {
+    return this.client.request("summary.work", {});
+  }
+
+  async readProjectSummary(projectID: string): Promise<ProjectSummaryState> {
+    return this.client.request("project.summary", { project_id: projectID });
+  }
+
+  /** What an update of the project's summary would take. Nothing is sent. */
+  async readUpdateCost(projectID: string): Promise<UpdateCost> {
+    return this.client.request("project.updateCost", { project_id: projectID });
+  }
+
+  /** Sums up the chats of a project that have a new turn, and then the project, in the background. */
+  async updateProjectSummary(projectID: string): Promise<void> {
+    await this.client.request("project.updateSummary", { project_id: projectID });
+  }
+
+  /** Looks for text in the messages of every chat, archived ones included. An empty text finds the last message of each. */
+  async findText(text: string, { projectID, agent, time }: SearchFilters, limit: number): Promise<FoundText> {
+    return this.client.request("search.find", { text, limit, project_id: projectID, agent, since: timeStart(time, Date.now()) });
   }
 
   /** Gives a chat a title of the user's own. An empty one goes back to the agent's. */
@@ -144,6 +214,11 @@ export class HelperActions {
   /** Continues a chat from outside in a copy that jdesk runs. */
   async forkOutside(chatID: string): Promise<void> {
     await this.client.request("outside.fork", { chat_id: chatID });
+  }
+
+  /** Archives a session from outside that is not a chat yet. It becomes one. */
+  async archiveSession(sessionID: string): Promise<void> {
+    await this.client.request("outside.archive", { id: sessionID });
   }
 
   async markSeen(chatID: string, change: number): Promise<void> {

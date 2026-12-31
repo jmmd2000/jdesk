@@ -85,14 +85,14 @@ test("a panel that is moved is there after a reload and in another window", asyn
   const otherProblems = watchProblems(other);
   await other.goto("/desk");
   await page.goto("/desk");
-  await expect(panelsIn(page, "Right dock")).toHaveText(["Usage", "Subagents", "Changes", "Artefacts", "Note"]);
+  await expect(panelsIn(page, "Right dock")).toHaveText(["Usage"]);
   await page.getByRole("button", { name: "Move Usage" }).click();
   await page.getByRole("menuitem", { name: "Move to bottom dock" }).click();
   await expect(panelsIn(page, "Bottom dock")).toHaveText(["Usage"]);
   await expect(panelsIn(other, "Bottom dock")).toHaveText(["Usage"]);
   await page.reload();
   await expect(panelsIn(page, "Bottom dock")).toHaveText(["Usage"]);
-  await expect(panelsIn(page, "Right dock")).toHaveText(["Subagents", "Changes", "Artefacts", "Note"]);
+  await expect(page.locator("[data-dock=right]")).toHaveCount(0);
   expect(otherProblems).toEqual([]);
 });
 
@@ -122,20 +122,4 @@ test("the limits of Antigravity's plan show without anybody asking for them", as
   const plan = page.getByRole("region", { name: "Usage" }).getByRole("region", { name: "Antigravity" });
   await expect(plan).toContainText("29%");
   await expect(page.getByText("No chats yet").first()).toBeVisible();
-});
-
-test("the parts that the helper doesn't have are hidden, and their addresses say so", async ({ page, helper }) => {
-  const folder = helper.makeFolder("cellar", { prompts: { "Count the jars.": [says("Forty."), ends()] } });
-  await startChat(page, folder, "Count the jars.");
-  await expectIdle(page);
-  await expect(panelsIn(page, "Right dock")).toHaveText(["Usage", "Subagents", "Changes", "Artefacts", "Note"]);
-  await page.getByRole("button", { name: "Panels", exact: true }).click();
-  await expect(page.getByRole("menuitemcheckbox")).toHaveText(["Chats", "Usage", "Subagents", "Changes", "Artefacts", "Note"]);
-  await page.keyboard.press("Escape");
-  await page.getByRole("searchbox", { name: "Find" }).fill("nothing has this name");
-  await expect(page.getByText("No matches")).toBeVisible();
-  await page.getByRole("button", { name: "Clear" }).click();
-  await expect(page.getByRole("link", { name: "Set-up" })).toHaveCount(0);
-  await page.goto("/set-up");
-  await expect(page.getByText("Not available yet")).toBeVisible();
 });

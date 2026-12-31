@@ -1,9 +1,10 @@
 <script lang="ts">
-  import { groupChats, type Grouping } from "$lib/chats/groups";
+  import { tick } from "svelte";
+  import { groupings, moveGroup, type ChatGroup, type Grouping } from "$lib/chats/groups";
   import { agentNames } from "$lib/chats/labels";
-  import { listEntries } from "$lib/chats/listEntries";
   import { clock } from "$lib/clock.svelte";
   import Button from "$lib/components/Button.svelte";
+  import ContextMenu, { type MenuPlace } from "$lib/components/ContextMenu.svelte";
   import Icon from "$lib/components/Icon.svelte";
   import type { MenuItem } from "$lib/components/Menu.svelte";
   import Picker from "$lib/components/Picker.svelte";
@@ -11,21 +12,18 @@
   import { helper } from "$lib/helper.svelte";
   import ChatLink from "./ChatLink.svelte";
   import Panel from "./Panel.svelte";
-  import { chatList } from "./chatList.svelte";
+  import { chatGroups, chatList, chooseGrouping } from "./chatList.svelte";
+  import { groupDrag } from "./groupDrag.svelte";
+  import { panelLayout } from "./panelLayout.svelte";
 
-  const groupingNames: Record<Grouping, string> = { project: "Project", state: "State" };
-  const groupings: Grouping[] = ["project", "state"];
+  const groupingNames: Record<Grouping, string> = { project: "Project", agent: "Agent", state: "State" };
 
   const minute = $derived(clock.minute);
-  const groups = $derived.by(() => {
-    const rows = helper.rows;
-    const entries = listEntries(rows.listChats(), rows.listUnopenedSessions());
-    return groupChats(entries, chatList.grouping, projectID => rows.findProject(projectID));
-  });
+  const groups = $derived(chatGroups());
   const foldedCount = $derived(groups.filter(group => chatList.foldedGroups.includes(group.key)).length);
 
   const menuItems: MenuItem[] = $derived([
-    ...groupings.map((grouping): MenuItem => ({ type: "choice", label: groupingNames[grouping], isChosen: grouping === chatList.grouping, choose: () => (chatList.grouping = grouping) })),
+    ...groupings.map((grouping): MenuItem => ({ type: "choice", label: groupingNames[grouping], isChosen: grouping === chatList.grouping, choose: () => chooseGrouping(grouping) })),
     { type: "line" },
     { type: "action", label: "Collapse all groups", icon: "collapse", isDisabled: foldedCount === groups.length, run: () => (chatList.foldedGroups = groups.map(group => group.key)) },
     { type: "action", label: "Expand all groups", icon: "expand", isDisabled: foldedCount === 0, run: () => (chatList.foldedGroups = []) },
@@ -46,6 +44,41 @@
     } finally {
       isRefreshing = false;
     }
+  }
+
+  /** The agents and the states have a fixed order. */
+  const canMove = $derived(chatList.grouping === "project" && groups.length > 1);
+  let menu = $state.raw<{ group: ChatGroup; place: MenuPlace } | null>(null);
+
+  const moveItems = (key: string): MenuItem[] => {
+    const index = groups.findIndex(group => group.key === key);
+    return [
+      { type: "action", label: "Move up", icon: "up", isDisabled: index === 0, run: () => void move(key, groups[index - 1].key) },
+      { type: "action", label: "Move down", icon: "arrowDown", isDisabled: index === groups.length - 1, run: () => void move(key, groups[index + 2]?.key ?? null) },
+    ];
+  };
+
+  function openMenu(event: MouseEvent & { currentTarget: Element }, group: ChatGroup): void {
+    if (!canMove) return;
+    event.preventDefault();
+    menu = { group, place: { x: event.clientX, y: event.clientY, owner: event.currentTarget } };
+  }
+
+  function closeMenu(): void {
+    if (menu) focusHeader(menu.group.key);
+    menu = null;
+  }
+
+  function focusHeader(key: string): void {
+    document.querySelector<HTMLElement>(`[data-group="${CSS.escape(key)}"] h3 button`)?.focus();
+  }
+
+  /** The browser takes focus from an element that is put in another place. */
+  async function move(key: string, before: string | null): Promise<void> {
+    const shown = groups.map(group => group.key);
+    panelLayout.change(layout => ({ ...layout, projects: moveGroup(layout.projects, shown, key, before) }));
+    await tick();
+    focusHeader(key);
   }
 
   function toggleGroup(key: string): void {
@@ -73,9 +106,15 @@
 
   {#each groups as group (group.key)}
     {@const isFolded = chatList.foldedGroups.includes(group.key)}
-    <section aria-label={group.label}>
+    <section aria-label={group.label} data-group={group.key} class={{ isLifted: groupDrag.lifted === group.key, isDropPlace: groupDrag.before === group.key }}>
       <h3>
-        <button type="button" aria-expanded={!isFolded} onclick={() => toggleGroup(group.key)}>
+        <button
+          type="button"
+          aria-expanded={!isFolded}
+          onclick={() => toggleGroup(group.key)}
+          oncontextmenu={event => openMenu(event, group)}
+          {@attach canMove ? groupDrag.handle(group.key, before => void move(group.key, before)) : undefined}
+        >
           {#if group.needsAnswer}<i></i>{/if}
           <span class="name">{group.label}</span>
           {#if isFolded || group.isCounted}<span class="count">{group.entries.length}</span>{/if}
@@ -85,7 +124,7 @@
       {#if !isFolded}
         <ul>
           {#each group.entries as entry (entry.id)}
-            <li><ChatLink {entry} now={minute} hasTwoLines={chatList.grouping === "state"} /></li>
+            <li><ChatLink {entry} now={minute} hasTwoLines={chatList.grouping !== "project"} isStateHidden={chatList.grouping === "state"} /></li>
           {/each}
         </ul>
       {/if}
@@ -93,11 +132,46 @@
   {:else}
     {#if helper.status === "ready"}<p>No chats yet</p>{/if}
   {/each}
+  {#if groupDrag.before === null}<div class="dropEnd"></div>{/if}
+  {#if menu}<ContextMenu label={menu.group.label} items={moveItems(menu.group.key)} place={menu.place} close={closeMenu} />{/if}
 </Panel>
 
 <style>
-  section + section {
-    margin-top: 8px;
+  section {
+    position: relative;
+
+    & + section {
+      margin-top: 8px;
+    }
+
+    &.isLifted {
+      opacity: 0.4;
+    }
+  }
+
+  /* Where the section that is being moved would go. */
+  .isDropPlace::before,
+  .dropEnd::before {
+    content: "";
+    position: absolute;
+    top: -5px;
+    left: 8px;
+    right: 8px;
+    height: 2px;
+    border-radius: 1px;
+    background: var(--accent);
+  }
+
+  .isDropPlace:first-of-type::before {
+    top: -1px;
+  }
+
+  .dropEnd {
+    position: relative;
+  }
+
+  .dropEnd::before {
+    top: 2px;
   }
 
   .grouping {

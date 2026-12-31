@@ -14,9 +14,10 @@ pub const INSTALLED_ADAPTERS: &str = ".local/lib/jdesk/adapters";
 /// Where the tests against a real agent run their chats, from the home folder.
 const SCRATCH_FOLDER: &str = ".local/share/jdesk-scratch";
 
-/// These two win over the user's settings.
+/// These win over the user's settings.
 pub const IDLE_VARIABLE: &str = "JDESK_IDLE_MINUTES";
 pub const LIVE_LIMIT_VARIABLE: &str = "JDESK_LIVE_LIMIT";
+pub const BACKUP_VARIABLE: &str = "JDESK_BACKUP";
 
 const USUAL_STALL: Duration = Duration::from_secs(5 * 60);
 
@@ -33,7 +34,7 @@ pub struct Config {
     pub instance: Instance,
     /// The folder that holds the database, logs and crash records.
     pub data: PathBuf,
-    /// Where the daily backup goes. With none set, it stays inside the data folder.
+    /// Where the daily backup goes. With none set, it goes where the user chose, or else inside the data folder.
     pub backup: Option<PathBuf>,
     /// The port on 127.0.0.1. Zero takes any free one, for the test instance only.
     pub port: u16,
@@ -57,6 +58,8 @@ pub struct Config {
     pub stall: Duration,
     /// The program that stands in for every agent, for the test instance only.
     pub fake_agent: Option<PathBuf>,
+    /// The program that stands in for `powershell.exe`, for the test instance only.
+    pub fake_power_shell: Option<PathBuf>,
 }
 
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
@@ -101,8 +104,8 @@ impl Config {
         check_tier(instance, &data)?;
         check_socket_fits(&data)?;
 
-        let backup = match variable("JDESK_BACKUP") {
-            Some(path) => Some(absolute_path("JDESK_BACKUP", path)?),
+        let backup = match variable(BACKUP_VARIABLE) {
+            Some(path) => Some(absolute_path(BACKUP_VARIABLE, path)?),
             None => None,
         };
 
@@ -158,19 +161,8 @@ impl Config {
         let idle = minutes(&variable, IDLE_VARIABLE)?;
         let stall = minutes(&variable, "JDESK_STALL_MINUTES")?.unwrap_or(USUAL_STALL);
 
-        let fake_agent = match variable("JDESK_FAKE_AGENT") {
-            Some(path) if instance == Instance::Test => {
-                Some(absolute_path("JDESK_FAKE_AGENT", path)?)
-            }
-            Some(value) => {
-                return Err(ConfigError::Invalid {
-                    name: "JDESK_FAKE_AGENT",
-                    value,
-                    expected: "left out, except for the test instance",
-                });
-            }
-            None => None,
-        };
+        let fake_agent = stand_in(&variable, instance, "JDESK_FAKE_AGENT")?;
+        let fake_power_shell = stand_in(&variable, instance, "JDESK_FAKE_POWERSHELL")?;
 
         Ok(Config {
             instance,
@@ -187,7 +179,25 @@ impl Config {
             idle,
             stall,
             fake_agent,
+            fake_power_shell,
         })
+    }
+}
+
+/// Reads the path of a program that takes the place of a real one in a test.
+fn stand_in(
+    variable: &impl Fn(&str) -> Option<String>,
+    instance: Instance,
+    name: &'static str,
+) -> Result<Option<PathBuf>, ConfigError> {
+    match variable(name) {
+        Some(path) if instance == Instance::Test => absolute_path(name, path).map(Some),
+        Some(value) => Err(ConfigError::Invalid {
+            name,
+            value,
+            expected: "left out, except for the test instance",
+        }),
+        None => Ok(None),
     }
 }
 

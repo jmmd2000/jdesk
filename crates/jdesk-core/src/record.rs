@@ -9,6 +9,7 @@ use ts_rs::TS;
 
 use crate::artefact::{Artefact, ArtefactVersion};
 use crate::attachment::Attachment;
+use crate::mcp_use::StartedServer;
 use crate::options::{SessionOptions, SlashCommand};
 
 /// One row of any table, with the table's name beside it.
@@ -24,7 +25,7 @@ pub enum Row {
     Subagent(Subagent),
     Approval(Approval),
     Question(Question),
-    Note(Note),
+    Summary(Summary),
     OutsideSession(OutsideSession),
     Usage(Usage),
     Layout(Layout),
@@ -47,7 +48,7 @@ impl Row {
             Row::Subagent(row) => row.change,
             Row::Approval(row) => row.change,
             Row::Question(row) => row.change,
-            Row::Note(row) => row.change,
+            Row::Summary(row) => row.change,
             Row::OutsideSession(row) => row.change,
             Row::Usage(row) => row.change,
             Row::Layout(row) => row.change,
@@ -69,7 +70,7 @@ impl Row {
             | Row::Segment(_)
             | Row::Turn(_)
             | Row::Subagent(_)
-            | Row::Note(_)
+            | Row::Summary(_)
             | Row::OutsideSession(_)
             | Row::Usage(_)
             | Row::Layout(_)
@@ -92,7 +93,7 @@ impl Row {
             | Row::Project(_)
             | Row::Segment(_)
             | Row::Turn(_)
-            | Row::Note(_)
+            | Row::Summary(_)
             | Row::OutsideSession(_)
             | Row::Layout(_)
             | Row::Artefact(_)
@@ -114,7 +115,7 @@ pub enum Table {
     Subagent,
     Approval,
     Question,
-    Note,
+    Summary,
     OutsideSession,
     Usage,
     Layout,
@@ -136,7 +137,7 @@ impl Table {
             Table::Subagent => "subagent",
             Table::Approval => "approval",
             Table::Question => "question",
-            Table::Note => "note",
+            Table::Summary => "summary",
             Table::OutsideSession => "outside_session",
             Table::Usage => "usage",
             Table::Layout => "layout",
@@ -156,7 +157,7 @@ pub struct Patch {
     pub fields: Map<String, Value>,
 }
 
-/// `agent`, `source`, `queue`, `turn_started_at` and `child` are read from other tables with the row. The store sends the chat again
+/// `agent`, `source`, `is_shared`, `queue`, `turn_started_at` and `child` are read from other tables with the row. The store sends the chat again
 /// when they change. The store sets `activity_change`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 pub struct Chat {
@@ -167,7 +168,7 @@ pub struct Chat {
     pub folder: String,
     /// The agent's title for the chat.
     pub title: Option<String>,
-    /// The title the user typed. It wins over `title`.
+    /// The title the user typed, or that the chat which started this one gave it. It wins over `title`.
     pub title_by_user: Option<String>,
     pub origin: Origin,
     /// Set for a chat that another chat started.
@@ -194,8 +195,12 @@ pub struct Chat {
     pub activity: Option<String>,
     /// The agent of the newest segment. Null for a chat with no segment.
     pub agent: Option<Agent>,
-    /// The source of the newest segment, or `live` for a chat with none. A chat takes prompts only while it is `live`.
+    /// Every agent that the chat used, each once, the newest first.
+    pub agents: Vec<Agent>,
+    /// The source of the newest segment, or `live` for a chat with none.
     pub source: SegmentSource,
+    /// Whether the chat is in the session that another program started it in, so that both can add to it.
+    pub is_shared: bool,
     /// The prompts that wait to be sent, in order.
     pub queue: Vec<WaitingPrompt>,
     /// When the running turn started. Null with none running.
@@ -220,7 +225,7 @@ pub struct ChildOrigin {
     /// The turn that started the chat.
     pub parent_turn_id: String,
     pub prompt: String,
-    /// `running` also while the agent starts.
+    /// `running` also while the chat waits for a place and while its agent starts.
     pub status: TurnStatus,
     pub started_at: i64,
     pub ended_at: Option<i64>,
@@ -273,6 +278,10 @@ pub enum HoldReason {
     StartFailed,
     /// The agent stopped by itself, or the helper did.
     AgentStopped,
+    /// The chat's session is open in another program, or nothing could tell whether it is.
+    OpenElsewhere,
+    /// As many chats as may be awake are working. The helper sends the prompt of a subagent once there is a place.
+    NoPlace,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -308,13 +317,21 @@ pub struct Segment {
     #[ts(skip)]
     pub handover_text: Option<String>,
     pub source: SegmentSource,
-    /// The session that the segment's own starts as a copy of. The helper's own.
+    /// The session that the segment's own starts as a copy of.
+    pub fork_of: Option<String>,
+    /// The MCP servers that the agent started with. The helper's own.
     #[serde(default, skip_serializing)]
     #[ts(skip)]
-    pub fork_of: Option<String>,
+    pub servers: Option<Vec<StartedServer>>,
+    /// The hash of the introduction that the session has been given. The helper's own.
+    #[serde(default, skip_serializing)]
+    #[ts(skip)]
+    pub introduction: Option<String>,
     pub read_cursor: Option<String>,
     /// True when a read did not reach the chat's first message.
     pub read_short: bool,
+    /// True while it has only what the user and the agent said. The rest comes when the chat is opened.
+    pub messages_only: bool,
     pub hidden: bool,
     pub started_at: i64,
     pub ended_at: Option<i64>,
@@ -381,6 +398,10 @@ pub struct OutsideSession {
     #[serde(default, skip_serializing)]
     #[ts(skip)]
     pub updated_when_read: Option<i64>,
+    /// What `updated_at` was when the session could not be read in the background. The helper's own.
+    #[serde(default, skip_serializing)]
+    #[ts(skip)]
+    pub updated_when_failed: Option<i64>,
     /// The chat that the session became.
     pub chat_id: Option<String>,
     /// True once its chat is deleted, or the agent no longer lists the session.
@@ -415,14 +436,14 @@ pub struct Turn {
 }
 
 /// `late` is a turn the agent started with no prompt open. `answer` is one whose prompt is the answer to a question.
-/// `note` is one that writes a note on the chat.
+/// `summary` is one that writes a summary of the chat.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
 pub enum TurnKind {
     Prompt,
     Late,
     Answer,
-    Note,
+    Summary,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -613,16 +634,24 @@ pub struct Question {
     pub extra: Map<String, Value>,
 }
 
-/// What a chat's agent wrote when it was asked for a note.
+/// A summary of a chat, written by a model that read the chat.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-pub struct Note {
+pub struct Summary {
     pub id: String,
     pub chat_id: String,
     /// The project of the chat. Null for a chat in a folder outside any repo.
     pub project_id: Option<String>,
     pub agent: Agent,
+    /// Null for one that the chat's own agent wrote in a turn, and for the agent's own default.
+    pub model: Option<String>,
+    /// In how many parts the chat was read. More than one for a chat that was too long for the model.
+    pub parts: i64,
     /// The whole reply, with secrets hidden.
     pub raw: String,
+    /// The newest turn that had ended when the chat was read. The helper's own.
+    #[serde(default, skip_serializing)]
+    #[ts(skip)]
+    pub last_turn_id: Option<String>,
     pub written_at: i64,
     pub change: i64,
 }
@@ -661,6 +690,9 @@ pub struct PanelLayout {
     pub docks: Docks,
     pub folded: Vec<String>,
     pub hidden: Vec<String>,
+    /// The projects that the user gave a place in the chat list, in order.
+    #[serde(default)]
+    pub projects: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]

@@ -11,11 +11,8 @@ mod common;
 
 use std::fs;
 use std::process::Output;
-use std::thread;
-use std::time::Duration;
 
 use agent::{Desk, edits, ends, says};
-use jdesk_core::note::NOTE_PROMPT;
 use rusqlite::Connection;
 use rusqlite::types::Value as SQLValue;
 use serde_json::{Value, json};
@@ -30,7 +27,7 @@ const TABLES: [&str; 14] = [
     "approval",
     "question",
     "usage",
-    "note",
+    "summary",
     "queued_prompt",
     "quota",
     "account",
@@ -115,7 +112,6 @@ fn full_script() -> Value {
         "Work": work,
         "Wait": [says("Waiting."), "wait_for_cancel", { "end": { "stopReason": "cancelled" } }],
         "Again": [says("Again."), ends()],
-        NOTE_PROMPT: [says("## Done"), ends()],
     }})
 }
 
@@ -151,10 +147,12 @@ fn a_rebuilt_chat_has_the_rows_that_the_live_one_made() {
         .result("chat.releaseQueue", json!({ "chat_id": id }));
     desk.wait_until(|desk| desk.statuses(&id) == ["ended", "cancelled", "ended"]);
     desk.wait_for_state(&id, "idle");
-    desk.client.result("note.write", json!({ "chat_id": id }));
-    desk.wait_until(|desk| desk.listed("note").len() == 1);
+    let summary =
+        json!({ "chat_id": id, "agent": "claude", "raw": "## Done", "parts": 1, "written_at": 1 });
+    desk.helper
+        .write(&[json!({ "table": "summary", "id": "summary", "fields": summary })]);
     desk.wait_until(|desk| desk.scopes().is_empty());
-    thread::sleep(Duration::from_millis(500));
+    desk.wait_for_kept_place(&id);
 
     let own = json!({ "table": "chat", "id": id, "fields": { "title_by_user": "My lists" } });
     desk.helper.write(&[own]);
@@ -199,7 +197,7 @@ fn a_rebuilt_chat_has_the_rows_that_the_live_one_made() {
     // The chat goes on from there.
     desk.client
         .result("chat.prompt", json!({ "chat_id": id, "text": "Again" }));
-    desk.wait_until(|desk| desk.statuses(&id).len() == 5 && desk.statuses(&id)[4] == "ended");
+    desk.wait_until(|desk| desk.statuses(&id).len() == 4 && desk.statuses(&id)[3] == "ended");
     desk.close();
 }
 
@@ -251,7 +249,7 @@ fn a_rebuilt_chat_has_its_questions_with_what_became_of_each() {
     ask(&mut desk, "Ask");
     ends_turn(&mut desk, 6);
     desk.wait_until(|desk| desk.scopes().is_empty());
-    thread::sleep(Duration::from_millis(500));
+    desk.wait_for_kept_place(&id);
 
     let live = snapshot(&desk.database());
     let questions = live.iter().filter(|row| row.starts_with("question "));

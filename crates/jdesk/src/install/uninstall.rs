@@ -4,12 +4,11 @@ use std::fs;
 
 use super::places::Places;
 use super::record::{Record, WslConfigEdit};
-use super::windows::Scripts;
-use super::{BACKUP_SETTING, files, user_name, wsl_config};
+use super::{files, remove_backup_setting, user_name, wsl_config};
 use crate::command;
-use crate::environment_file;
 use crate::error::HelperError;
 use crate::hold::SERVICE;
+use crate::windows::Scripts;
 
 /// Removes the service, the programs and the Windows changes. The data and the backups stay.
 /// The record goes last, so an uninstall that stops half way can be run again.
@@ -22,6 +21,8 @@ pub fn uninstall() -> Result<(), HelperError> {
     scripts.remove_start_task()?;
     // `jdesk hold` ends when this file is gone.
     files::remove_if_present(&places.session_file)?;
+    // They share a folder with the task's files, which goes with the last of them.
+    scripts.remove_alerts()?;
     scripts.remove_task_files()?;
 
     if places.unit.exists() {
@@ -53,6 +54,9 @@ pub fn uninstall() -> Result<(), HelperError> {
         "Left alone: the data in {}, and the backup folder if you set one",
         places.data.display()
     );
+    println!(
+        "If you installed the jdesk window, remove it in Windows, under Settings, Apps, Installed apps"
+    );
     Ok(())
 }
 
@@ -83,13 +87,4 @@ fn restore_wsl_config(edit: &WslConfigEdit) -> Result<(), HelperError> {
         copy.display()
     );
     Ok(())
-}
-
-fn remove_backup_setting(places: &Places) -> Result<(), HelperError> {
-    let settings = files::read_if_present(&places.settings)?.unwrap_or_default();
-    let settings = environment_file::with_setting(&settings, BACKUP_SETTING, None);
-    if settings.is_empty() {
-        return files::remove_if_present(&places.settings);
-    }
-    files::write(&places.settings, &settings)
 }

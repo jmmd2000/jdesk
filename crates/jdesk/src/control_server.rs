@@ -1,6 +1,6 @@
 //! The helper's side of the local socket.
 
-use std::path::PathBuf;
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use jdesk_store::DataFolder;
@@ -9,6 +9,7 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{UnixListener, UnixStream};
 
 use crate::api::{self, Api};
+use crate::backups::Backups;
 use crate::chats::InstalledAdapter;
 use crate::clock;
 use crate::config::Instance;
@@ -22,7 +23,7 @@ pub struct ControlServer {
     pub api: Arc<Api>,
     pub instance: Instance,
     pub folder: DataFolder,
-    pub backup_folder: PathBuf,
+    pub backups: Arc<Backups>,
     pub programs: Vec<Program>,
     pub adapters: Vec<InstalledAdapter>,
 }
@@ -63,6 +64,11 @@ impl ControlServer {
                 let rebuilt = self.api.chats.rebuild(&chat_id).await;
                 reply_line(rebuilt.map_err(|error| refused(&error.to_string())))
             }
+            Ok(Request::SetBackupFolder(folder)) => {
+                let chosen = self.backups.choose(Some(folder), HashMap::new(), true);
+                let chosen = chosen.await.map(|_| ());
+                reply_line(chosen.map_err(|error| refused(&error.to_string())))
+            }
             Ok(Request::Write(patches)) if self.instance == Instance::Test => {
                 reply_line(self.api.writer.write(patches).await)
             }
@@ -82,15 +88,20 @@ impl ControlServer {
     async fn status(&self) -> Result<Status, HelperError> {
         let address = api::address(self.api.port);
         let folder = self.folder.clone();
-        let backup_folder = self.backup_folder.clone();
+        let backups = self.backups.clone();
         let programs = self.programs.clone();
         let adapters = self.adapters.clone();
         let awake = self.api.chats.awake();
+        let alerts_problem = self.api.windows.alerts_problem();
         self.api
             .readers
             .read(move |reader| {
-                let found = Found { programs, adapters };
-                Status::gather(reader, address, &folder, &backup_folder, found, awake)
+                let found = Found {
+                    programs,
+                    adapters,
+                    alerts_problem,
+                };
+                Status::gather(reader, address, &folder, &backups, found, awake)
             })
             .await
     }

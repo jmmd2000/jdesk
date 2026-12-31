@@ -6,8 +6,9 @@ use jdesk_core::api::{
     ChatPromptParams, ChatReleaseQueueParams, ChatRemovePromptParams, ChatRenameParams,
     ChatSeenParams, ChatSetOptionParams, ChatStartParams, ChatStartReply, Done, ErrorCode,
     FolderFilesParams, FolderFilesReply, FolderInspectParams, FolderTrustParams, Method,
-    NoteWriteParams, OutsideForkParams, OutsideReadParams, OutsideReadReply, OutsideRefreshParams,
-    OutsideRefreshReply, QuestionAnswer, QuestionAnswerParams, RequestMessage,
+    OutsideArchiveParams, OutsideForkParams, OutsideReadParams, OutsideReadReply,
+    OutsideRefreshParams, OutsideRefreshReply, ProjectUpdateSummaryParams, QuestionAnswer,
+    QuestionAnswerParams, RequestMessage, SetupGetParams, SetupGetReply, SummaryWriteParams,
 };
 use jdesk_core::change::Answer;
 use jdesk_core::chat::Refused;
@@ -140,9 +141,13 @@ pub async fn call(api: &Api, request: &RequestMessage) -> Result<Value, ApiError
             };
             chats.answer(Table::Question, params.id, answer).await
         }
-        NoteWriteParams::NAME => {
-            let NoteWriteParams { chat_id } = params(request)?;
-            chats.write_note(&chat_id).await
+        ProjectUpdateSummaryParams::NAME => {
+            let ProjectUpdateSummaryParams { project_id } = params(request)?;
+            chats.update_project_summary(&project_id).await
+        }
+        SummaryWriteParams::NAME => {
+            let SummaryWriteParams { chat_id } = params(request)?;
+            chats.write_summary(&chat_id).await
         }
         OutsideRefreshParams::NAME => {
             let OutsideRefreshParams {} = params(request)?;
@@ -155,9 +160,18 @@ pub async fn call(api: &Api, request: &RequestMessage) -> Result<Value, ApiError
             let chat_id = read.map_err(|error| refusal(api, &error))?;
             return result::<OutsideReadParams>(api, &OutsideReadReply { chat_id });
         }
+        SetupGetParams::NAME => {
+            let SetupGetParams {} = params(request)?;
+            let agents = chats.setup().await.map_err(|error| failed(api, &error))?;
+            return result::<SetupGetParams>(api, &SetupGetReply { agents });
+        }
         OutsideForkParams::NAME => {
             let OutsideForkParams { chat_id } = params(request)?;
             chats.fork_outside(&chat_id).await
+        }
+        OutsideArchiveParams::NAME => {
+            let OutsideArchiveParams { id } = params(request)?;
+            chats.archive_outside(&id).await
         }
         other => return Err(unknown_method(other)),
     };
@@ -178,9 +192,11 @@ fn refusal(api: &Api, error: &ChatError) -> ApiError {
         ChatError::LowMemory => ErrorCode::LowMemory,
         ChatError::ContentMissing(_) => ErrorCode::ContentMissing,
         ChatError::OptionRefused { .. } => ErrorCode::OptionRefused,
-        ChatError::AgentFailed(_) => ErrorCode::AgentFailed,
+        ChatError::AgentFailed(_) | ChatError::NoSummary | ChatError::ChatNotSummedUp { .. } => {
+            ErrorCode::AgentFailed
+        }
         ChatError::Own
-        | ChatError::UnknownNote
+        | ChatError::UnknownSummary
         | ChatError::EmptyPrompt
         | ChatError::BadPromptID
         | ChatError::PromptIDTaken
@@ -195,8 +211,11 @@ fn refusal(api: &Api, error: &ChatError) -> ApiError {
         // The chat's own task asks for these two, never a client.
         ChatError::Refused(Refused::AlreadyAwake | Refused::NotIdle) => ErrorCode::Internal,
         ChatError::Working => ErrorCode::TurnRunning,
+        ChatError::SummariesOff => ErrorCode::SummariesOff,
+        ChatError::NothingSaid => ErrorCode::NothingSaid,
         ChatError::PreviewChanged => ErrorCode::PreviewChanged,
-        ChatError::Archived | ChatError::NotOwn => ErrorCode::ReadOnly,
+        ChatError::Archived => ErrorCode::ReadOnly,
+        ChatError::OpenElsewhere => ErrorCode::OpenElsewhere,
         ChatError::SessionGone => ErrorCode::SessionGone,
         ChatError::Agent(error) => {
             api.log

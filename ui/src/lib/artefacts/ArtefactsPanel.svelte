@@ -9,6 +9,7 @@
   import { openChat } from "$lib/shell/openChat.svelte";
   import ArtefactLink from "./ArtefactLink.svelte";
   import ArtefactPane from "./ArtefactPane.svelte";
+  import { artefactMotion } from "./artefactMotion.svelte";
   import ArtefactThumb from "./ArtefactThumb.svelte";
   import { kindNames, newestVersion } from "./display";
   import { openArtefact } from "./openArtefact.svelte";
@@ -18,16 +19,10 @@
   const artefacts = $derived(chatID !== undefined && status === "ready" ? helper.rows.chatArtefacts(chatID) : []);
   /** A phone shows an open artefact on a screen of its own. */
   const shown = $derived(screen.isPhone ? undefined : openArtefact.artefact);
-
-  $effect(() => {
-    if (chatID !== undefined) helper.openArtefacts(chatID);
-  });
 </script>
 
 <Panel panel="artefacts" note={artefacts.length > 0 ? artefacts.length : undefined} isWide={shown !== undefined}>
-  {#if chatID === undefined}
-    <p>No open chat</p>
-  {:else if status === "failed"}
+  {#if chatID !== undefined && status === "failed"}
     <p>The artefacts didn't load</p>
     <div class="retry"><Button onclick={() => helper.openArtefacts(chatID)}>Retry</Button></div>
   {:else if shown}
@@ -39,7 +34,7 @@
         <li>
           <ArtefactLink artefact={artefact.row}>
             <span class="row">
-              <span class="picture"><ArtefactThumb artefact={artefact.row} {version} /></span>
+              <span class="picture" style:view-transition-name={artefactMotion.transitionName(artefact.row.id)}><ArtefactThumb artefact={artefact.row} {version} /></span>
               <span class="words">
                 <b title={showUnseen(artefact.row.path)}>{showUnseen(artefact.row.path)}</b>
                 <small>{kindNames[artefact.row.kind]} · Version {version.position} · {formatWhen(version.seen_at, clock.minute)}</small>
@@ -47,8 +42,6 @@
             </span>
           </ArtefactLink>
         </li>
-      {:else}
-        <li class="none">No artefacts</li>
       {/each}
     </ul>
   {/if}
@@ -111,8 +104,7 @@
     }
   }
 
-  p,
-  .none {
+  p {
     padding: 4px 8px;
     font-size: 13px;
     color: var(--text-tertiary);

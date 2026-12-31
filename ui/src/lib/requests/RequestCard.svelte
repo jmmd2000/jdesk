@@ -4,13 +4,15 @@
   import { chatPlace, chatTitle } from "$lib/chats/labels";
   import { formatWhen } from "$lib/chats/times";
   import { clock } from "$lib/clock.svelte";
-  import AgentMark from "$lib/components/AgentMark.svelte";
+  import AgentStack from "$lib/components/AgentStack.svelte";
   import AskFrame from "$lib/components/AskFrame.svelte";
   import { helper } from "$lib/helper.svelte";
-  import type { ChatRow } from "$lib/messages/rows";
+  import type { Agent, ChatRow } from "$lib/messages/rows";
 
   interface Props {
     chat: ChatRow;
+    /** The agent that asks. The chat can be with another one by now. */
+    agent: Agent | null;
     /** What the agent asks, in a sentence. */
     sentence: string;
     askedAt: number;
@@ -21,13 +23,13 @@
     footer: Snippet;
   }
 
-  let { chat, sentence, askedAt, isOnDesk, problem, children, footer }: Props = $props();
+  let { chat, agent, sentence, askedAt, isOnDesk, problem, children, footer }: Props = $props();
 </script>
 
-<AskFrame label={isOnDesk ? chatTitle(chat) : sentence} isPlain={isOnDesk} {footer}>
+<AskFrame label={isOnDesk ? chatTitle(chat) : sentence} {agent} isPlain={isOnDesk} {footer}>
   {#snippet header()}
     {#if isOnDesk}
-      {#if chat.agent}<AgentMark agent={chat.agent} />{/if}
+      {#if chat.agents.length > 0}<AgentStack agents={chat.agents} />{/if}
       <a href={resolve("/chat/[id]", { id: chat.id })}>{chatTitle(chat)}</a>
       <span>{chatPlace(chat, helper.rows.findProject(chat.project_id))}</span>
       <time datetime={new Date(askedAt).toISOString()}>{formatWhen(askedAt, clock.minute)}</time>

@@ -1,8 +1,9 @@
-import type { Agent, ApprovalRow, ChatRow, QuestionRow, SegmentRow, ToolCallRow, TurnRow } from "../../src/lib/messages/rows.ts";
+import type { Agent, ApprovalRow, Attachment, ChatRow, QuestionRow, SegmentRow, ToolCallRow, TurnRow } from "../../src/lib/messages/rows.ts";
 import { approvalOptions, commands, firstChoices, homeFolder, sessionOptions } from "./agents.ts";
 import { hostileFile } from "./files.ts";
 import { diffs, fileDiff } from "./diffs.ts";
 import { drawnChatIDs, drawnChats } from "./drawnChats.ts";
+import { messageChatIDs, messageChats } from "./messageChats.ts";
 import { outsideChatIDs, outsideChats } from "./outsideChats.ts";
 import type { FakeRecord } from "./record.ts";
 import { explorer, subagentChatIDs, subagentChats, tester } from "./subagentChats.ts";
@@ -41,7 +42,7 @@ export interface FakeSubagent {
 }
 
 export type Step =
-  | { prompt: string }
+  | { prompt: string; images?: Attachment[] }
   | { subagent: FakeSubagent }
   | { thought: string }
   | { reply: string }
@@ -52,6 +53,7 @@ export type Step =
 
 interface FakeTurn {
   prompt: string;
+  images?: Attachment[];
   steps: Step[];
   status?: TurnRow["status"];
   stalled?: boolean;
@@ -63,6 +65,8 @@ export interface FakeSegment {
   age: number;
   /** `live` when it is left out. */
   source?: SegmentRow["source"];
+  /** The segment is a copy of the session before it. */
+  isCopy?: boolean;
   /** The history starts after the first message. */
   isShort?: boolean;
   turns: FakeTurn[];
@@ -79,6 +83,8 @@ export interface FakeChat {
   /** How long ago the chat was archived. */
   archivedAge?: number;
   activity?: string;
+  /** Its last turn ended while nobody looked. */
+  isUnread?: boolean;
   /** Messages that wait. They are held when no turn runs. */
   queue?: string[];
   model?: string;
@@ -94,6 +100,7 @@ export const chatIDs = {
   ...{ pruning: "pruning-dates", guide: "keeper-guide", hostile: "hostile", handedOver: "log-service", bait: baitChatID, archived: "door-paint" },
   ...subagentChatIDs,
   ...drawnChatIDs,
+  ...messageChatIDs,
   ...outsideChatIDs,
 };
 /** HTML that would run a script, as a title from an agent. */
@@ -115,6 +122,7 @@ const readFiles = (folder: string, names: string[]): Step[] => names.map(name =>
 const chats: FakeChat[] = [
   ...subagentChats,
   ...drawnChats,
+  ...messageChats,
   ...outsideChats,
   {
     id: chatIDs.tideAlerts,
@@ -427,13 +435,6 @@ export function lampRange(order: number, height: number): number { return Math.r
       { agent: "codex", age: 40 * day, source: "read", turns: [{ prompt: "How far apart are the rungs?", steps: [{ reply: "28 cm, measured from the top of one to the top of the next." }] }] },
     ],
   },
-  {
-    id: "no-spaces",
-    title: "Averyveryverylongtitlewithnospacesinitatallsoitcannotwrap",
-    project: null,
-    age: 6 * day,
-    segments: [{ agent: "codex", age: 6 * day, turns: [{ prompt: "a".repeat(300), steps: [{ reply: "b".repeat(300) }, { kind: "other", title: "c".repeat(200), seconds: 4 }] }] }],
-  },
 ];
 
 interface TurnPlace {
@@ -464,7 +465,7 @@ function saveTurn(record: FakeRecord, place: TurnPlace, turn: FakeTurn): number 
     table: "turn",
     row: { id: turnID, segment_id: segmentID, kind: "prompt", status: turn.status ?? "ended", stalled: turn.stalled ?? false, error: turn.error ?? null, started_at: startedAt },
   });
-  return saveSteps(record, place, [{ prompt: turn.prompt }, ...turn.steps]);
+  return saveSteps(record, place, [{ prompt: turn.prompt, images: turn.images }, ...turn.steps]);
 }
 
 /** Saves a subagent after the call that starts it, then what it did. */
@@ -498,14 +499,14 @@ function saveSubagent(record: FakeRecord, place: TurnPlace, subagent: FakeSubage
 function saveSteps(record: FakeRecord, place: TurnPlace, steps: Step[]): number {
   const { chatID, agent, turnID, startedAt, subagent } = place;
   let { position } = place;
-  const saveMessage = (role: "user" | "agent" | "thought", text: string) =>
+  const saveMessage = (role: "user" | "agent" | "thought", text: string, attachments: Attachment[] = []) =>
     record.save({
       table: "message",
-      row: { id: `${turnID}-${position}`, turn_id: turnID, chat_id: chatID, position: position++, role, subagent_id: subagent?.id ?? null, text, attachments: [], final: true },
+      row: { id: `${turnID}-${position}`, turn_id: turnID, chat_id: chatID, position: position++, role, subagent_id: subagent?.id ?? null, text, attachments, final: true },
     });
 
   for (const step of steps) {
-    if ("prompt" in step) saveMessage("user", step.prompt);
+    if ("prompt" in step) saveMessage("user", step.prompt, step.images);
     else if ("subagent" in step) position = saveSubagent(record, { ...place, position }, step.subagent);
     else if ("thought" in step) saveMessage("thought", step.thought);
     else if ("reply" in step) saveMessage("agent", step.reply);
@@ -550,7 +551,8 @@ export function saveSegment(record: FakeRecord, chat: Pick<FakeChat, "id" | "pro
   record.save({
     table: "segment",
     row: {
-      ...{ id: segmentID, chat_id: chat.id, position: place.index, agent: segment.agent, source: segment.source ?? "live", read_short: segment.isShort ?? false, hidden: false },
+      ...{ id: segmentID, chat_id: chat.id, position: place.index, agent: segment.agent, source: segment.source ?? "live", read_short: segment.isShort ?? false, messages_only: false, hidden: false },
+      fork_of: segment.isCopy ? "session" : null,
       ...{ options: sessionOptions(segment.agent), commands: [...commands[segment.agent], ...extraCommands], started_at: place.now - segment.age },
     },
   });
@@ -573,19 +575,20 @@ export function saveChat(record: FakeRecord, chat: FakeChat, now: number): void 
   chat.segments.forEach((segment, index) => {
     position = saveSegment(record, chat, segment, { index, position, now });
   });
-  const agent = chat.segments.at(-1)?.agent ?? null;
+  const { agent, source = "live" } = chat.segments.at(-1) ?? { agent: null };
   const isIdle = chat.state === undefined;
   const queue = (chat.queue ?? []).map((text, index) => ({ id: `${chat.id}-waiting-${index}`, text, attachments: [] }));
   record.save({
     table: "chat",
     row: {
       ...{ id: chat.id, project_id: chat.project, folder: chatFolder(chat), title: chat.title, title_by_user: null },
-      ...{ origin: chat.origin ?? "jdesk", archived_at: chat.archivedAge === undefined ? null : now - chat.archivedAge, last_error: null, last_activity_at: now - chat.age, seen_change: 0 },
+      ...{ origin: chat.origin ?? "jdesk", archived_at: chat.archivedAge === undefined ? null : now - chat.archivedAge, last_error: null, last_activity_at: now - chat.age },
       ...{ state: chat.state ?? "idle", agent, ...firstChoices(agent ?? "claude"), ...(chat.model && { model: chat.model }) },
       ...{ queue, queue_held: isIdle && queue.length > 0, activity: chat.activity ?? null, turn_started_at: isIdle ? null : now - 42_000 },
-      source: chat.segments.at(-1)?.source ?? "live",
+      agents: [...new Set(chat.segments.map(segment => segment.agent).reverse())],
+      ...{ source, is_shared: source !== "live", queue_held_reason: null },
       child: childOrigin(chat, now),
-      generation: 0,
+      ...{ generation: 0, seen_change: chat.isUnread ? 0 : record.change + 1 },
     },
   });
 }

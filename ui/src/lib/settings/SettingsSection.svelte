@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
 
-  let { title, note, action, children }: { title: string; note?: string; action?: Snippet; children: Snippet } = $props();
+  let { title, note, action, children }: { title: string; note?: string; action?: Snippet; children?: Snippet } = $props();
 </script>
 
 <section aria-label={title}>
@@ -12,7 +12,7 @@
     </div>
     {@render action?.()}
   </header>
-  {@render children()}
+  {@render children?.()}
 </section>
 
 <style>

@@ -9,7 +9,7 @@ export interface Landing {
 }
 
 /**
- * Where a message is in the thread. A message that has nothing of its own there, such as one in a turn that writes a note, is found at the
+ * Where a message is in the thread. A message that has nothing of its own there, such as one in a turn that writes a summary, is found at the
  * nearest message before it. Null while the message is not loaded.
  */
 export function findLanding(items: ThreadItem[], messages: MessageRow[], messageID: string): Landing | null {

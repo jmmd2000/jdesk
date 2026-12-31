@@ -2,16 +2,19 @@
 //!
 //! They run on a thread of their own with a connection of their own, so a chat never waits for one to end.
 
-use std::path::PathBuf;
+use std::path::Path;
 use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, SystemTime};
 
-use jdesk_store::{ContentStore, DataFolder, Database, MetaKey, StopSign, run_daily_backup};
+use jdesk_store::{
+    ContentStore, DataFolder, Database, MetaKey, Reader, StopSign, run_daily_backup,
+};
 use time::OffsetDateTime;
 use tokio::sync::oneshot;
 use tokio::sync::oneshot::error::TryRecvError;
 
+use crate::backups::Backups;
 use crate::clock;
 use crate::error::HelperError;
 use crate::log::Log;
@@ -31,7 +34,7 @@ pub struct Upkeep {
 /// What the jobs need.
 pub struct Jobs {
     pub folder: DataFolder,
-    pub backup_folder: PathBuf,
+    pub backups: Arc<Backups>,
     pub contents: Arc<ContentStore>,
     pub log: Arc<Log>,
     pub stop: StopSign,
@@ -89,11 +92,13 @@ impl Upkeep {
 impl Jobs {
     /// Runs each job that is due. A failure is logged and tried again next time. It never stops the helper.
     fn run(&self) {
+        let is_asked = self.backups.take_asked();
         let mut database = match Database::open_for_upkeep(&self.folder, &self.stop) {
             Ok(database) => database,
             Err(error) => {
                 self.log
                     .error(&format!("could not open the database: {error}"));
+                self.backups.finish(Some(error.to_string()));
                 return;
             }
         };
@@ -108,12 +113,13 @@ impl Jobs {
                 .log
                 .error(&format!("the sweep of the content files failed: {error}")),
         }
-        if let Err(error) = self.back_up_once_a_day(database) {
+        if let Err(error) = self.back_up_if_due(database, is_asked) {
             if self.stop.is_given() {
                 return;
             }
-            self.log.error(&format!("the daily backup failed: {error}"));
+            self.log.error(&format!("the backup failed: {error}"));
             self.record_failure(database, MetaKey::LastBackupFailedAt);
+            self.backups.finish(Some(error.to_string()));
         }
         if let Err(error) = self.check_once_a_week(database) {
             if self.stop.is_given() {
@@ -124,18 +130,30 @@ impl Jobs {
         }
     }
 
-    fn back_up_once_a_day(&self, database: &mut Database) -> Result<(), HelperError> {
-        let now = clock::now_milliseconds();
-        let today = OffsetDateTime::now_utc().date();
-        let last = database.meta_time(MetaKey::LastBackupAt)?;
-        let last_day = last
-            .and_then(|time| OffsetDateTime::from_unix_timestamp(time / 1000).ok())
-            .map(|time| time.date());
-        if last_day == Some(today) {
+    /// Makes the first backup of the day, unless the daily one is off, or one that the user asked for.
+    fn back_up_if_due(&self, database: &mut Database, is_asked: bool) -> Result<(), HelperError> {
+        let reader = Reader::open(&self.folder)?;
+        let is_on = reader.settings()?.backup.is_on;
+        if !is_asked && (!is_on || has_backup_of_today(database)?) {
             return Ok(());
         }
+        self.backups.start();
+        let target = self.backups.folder(&reader)?;
+        if !self.backups.is_there(&target) {
+            return Err(HelperError::NoBackupFolder(target));
+        }
+        self.back_up(database, &target)?;
+        // Another folder was chosen meanwhile, and that one has no backup yet.
+        if self.backups.folder(&reader)? == target {
+            database.set_meta_time(MetaKey::LastBackupAt, clock::now_milliseconds())?;
+            database.clear_meta(MetaKey::LastBackupFailedAt)?;
+        }
+        self.backups.finish(None);
+        Ok(())
+    }
 
-        let target = &self.backup_folder;
+    fn back_up(&self, database: &mut Database, target: &Path) -> Result<(), HelperError> {
+        let today = OffsetDateTime::now_utc().date();
         let backup = run_daily_backup(
             database,
             &self.contents,
@@ -150,8 +168,6 @@ impl Jobs {
                 backup.missing.len()
             ));
         }
-        database.set_meta_time(MetaKey::LastBackupAt, now)?;
-        database.clear_meta(MetaKey::LastBackupFailedAt)?;
         self.log
             .info(&format!("backed up to {}", backup.copy.display()));
         Ok(())
@@ -176,6 +192,13 @@ impl Jobs {
                 .error(&format!("could not record the failure: {error}"));
         }
     }
+}
+
+fn has_backup_of_today(database: &Database) -> Result<bool, HelperError> {
+    let last = database.meta_time(MetaKey::LastBackupAt)?;
+    let last = last.and_then(|time| OffsetDateTime::from_unix_timestamp(time / 1000).ok());
+    let today = OffsetDateTime::now_utc().date();
+    Ok(last.is_some_and(|time| time.date() == today))
 }
 
 pub fn check_database(database: &Database) -> Result<(), HelperError> {

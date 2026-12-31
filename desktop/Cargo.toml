@@ -1,0 +1,33 @@
+# The Windows window. It is outside the workspace at the root, because it builds only on Windows.
+[workspace]
+
+[package]
+name = "jdesk-window"
+description = "jdesk in a window of its own"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.94"
+license = "MIT"
+publish = false
+
+[build-dependencies]
+tauri-build = "=2.8.1"
+
+[dependencies]
+# The code that Tauri makes from its settings uses it, once a plugin has settings.
+serde_json = "=1.0.157"
+tauri = "=2.13.1"
+tauri-plugin-deep-link = "=2.6.3"
+tauri-plugin-opener = "=2.7.3"
+tauri-plugin-single-instance = { version = "=2.5.5", features = ["deep-link"] }
+tauri-plugin-window-state = "=2.5.1"
+thiserror = "=2.0.27"
+url = "=2.5.9"
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+dbg_macro = "deny"
+todo = "deny"
+unwrap_used = "deny"

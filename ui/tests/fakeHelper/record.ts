@@ -1,4 +1,4 @@
-import type { ApprovalRow, ArtefactRow, ArtefactVersionRow, ChatRow, LayoutRow, MessageRow, NoteRow, OutsideSessionRow } from "../../src/lib/messages/rows.ts";
+import type { ApprovalRow, ArtefactRow, ArtefactVersionRow, ChatRow, LayoutRow, MessageRow, SummaryRow, OutsideSessionRow } from "../../src/lib/messages/rows.ts";
 import type { ProjectRow, QuestionRow, SegmentRow, SubagentRow, TableRow, ToolCallRow, TurnRow } from "../../src/lib/messages/rows.ts";
 import type { Gone, Row } from "../../src/lib/generated/api.ts";
 import { ApiError } from "./apiError.ts";
@@ -40,7 +40,7 @@ export class FakeRecord {
       | { table: "message"; row: Columns<MessageRow> }
       | { table: "tool_call"; row: Columns<ToolCallRow> }
       | { table: "subagent"; row: Columns<SubagentRow> }
-      | { table: "note"; row: Columns<NoteRow> }
+      | { table: "summary"; row: Columns<SummaryRow> }
       | { table: "approval"; row: Columns<ApprovalRow> }
       | { table: "question"; row: Columns<QuestionRow> }
       | { table: "layout"; row: Columns<LayoutRow> }
@@ -120,12 +120,12 @@ export class FakeRecord {
     return this.positionedRows(chatID).reduce((last, entry) => Math.max(last, entry.row.position), 0) + 1;
   }
 
-  /** The chats, the projects and the sessions from outside, each chat's newest note, and what the chats wait for. */
+  /** The chats, the projects and the sessions from outside, each chat's newest summary, and what the chats wait for. */
   listChats(): Row[] {
-    const newestNotes = new Map(this.list("note").map(note => [note.chat_id, note.id]));
+    const newestSummaries = new Map(this.list("summary").map(summary => [summary.chat_id, summary.id]));
     return [...this.rows.values()].filter(entry => {
       if (entry.table === "approval" || entry.table === "question") return entry.row.answered_at === null;
-      if (entry.table === "note") return newestNotes.get(entry.row.chat_id) === entry.row.id;
+      if (entry.table === "summary") return newestSummaries.get(entry.row.chat_id) === entry.row.id;
       return entry.table === "chat" || entry.table === "project" || entry.table === "outside_session";
     });
   }

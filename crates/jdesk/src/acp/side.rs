@@ -14,7 +14,7 @@ use agent_client_protocol::{
 };
 use futures_channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use futures_util::{SinkExt, StreamExt};
-use jdesk_core::agent::Agent;
+use jdesk_core::agent::{Agent, AgentCommand};
 use serde_json::{Map, Value, json};
 use tokio::process::{ChildStderr, ChildStdin, ChildStdout};
 use tokio::sync::{Notify, oneshot};
@@ -34,6 +34,7 @@ const CLOSE_LIMIT: Duration = Duration::from_secs(2);
 /// What the agent's process is started with.
 pub struct SideStart {
     pub agent: Arc<dyn Agent>,
+    pub command: AgentCommand,
     pub environment: HashMap<String, String>,
     pub folder: PathBuf,
     pub scope: String,
@@ -51,10 +52,15 @@ pub struct SideAgent {
     keep_open: oneshot::Sender<()>,
 }
 
+/// Says of a `session/update` message whether it is kept.
+pub type Filter = Box<dyn Fn(&Value) -> bool + Send>;
+
 /// The agent's `session/update` messages that nobody has taken yet, in order.
 #[derive(Default)]
 struct Heard {
     updates: Mutex<Vec<String>>,
+    /// Which updates are kept. All of them when it is not set.
+    filter: Mutex<Option<Filter>>,
     news: Notify,
 }
 
@@ -63,11 +69,12 @@ impl SideAgent {
     pub async fn start(start: SideStart) -> Result<SideAgent, AgentError> {
         let SideStart {
             agent,
+            command,
             environment,
             folder,
             scope,
         } = start;
-        let mut child = process::start(&agent.command(), environment, &folder, &scope)?;
+        let mut child = process::start(&command, environment, &folder, &scope)?;
         let pipes = (child.stdin.take(), child.stdout.take(), child.stderr.take());
         let mut process = AgentProcess::hold(child);
         let (Some(input), Some(output), Some(errors)) = pipes else {
@@ -122,6 +129,20 @@ impl SideAgent {
             .map_err(refused(self.agent.as_ref(), what))
     }
 
+    /// The same for a request that may take longer than a usual one.
+    pub async fn ask_within(
+        &self,
+        limit: Duration,
+        method: &str,
+        params: Value,
+        what: &str,
+    ) -> Result<Value, AgentError> {
+        timeout(limit, ask(&self.client, method, params))
+            .await
+            .map_err(|_| AgentError::TooSlow(limit))?
+            .map_err(refused(self.agent.as_ref(), what))
+    }
+
     /// Gives an error of the agent as it came, for a caller that reads it.
     pub async fn ask_raw(
         &self,
@@ -131,6 +152,15 @@ impl SideAgent {
         timeout(ANSWER_LIMIT, ask(&self.client, method, params))
             .await
             .map_err(|_| AgentError::TooSlow(ANSWER_LIMIT))
+    }
+
+    /// Drops from now on every `session/update` that the filter does not keep, as soon as it comes.
+    pub fn keep_only(&self, filter: Option<Filter>) {
+        *self
+            .heard
+            .filter
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = filter;
     }
 
     /// Takes every `session/update` that has come so far. Those that came before a reply are there once the reply is.
@@ -178,6 +208,11 @@ async fn end(process: &mut AgentProcess, scope: &str) -> Result<(), HelperError>
 }
 
 impl Heard {
+    fn keeps(&self, message: &Value) -> bool {
+        let filter = self.filter.lock().unwrap_or_else(PoisonError::into_inner);
+        filter.as_ref().is_none_or(|filter| filter(message))
+    }
+
     fn lock(&self) -> std::sync::MutexGuard<'_, Vec<String>> {
         self.updates.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -203,12 +238,14 @@ async fn read_output(
         let Ok(message) = serde_json::from_str::<Map<String, Value>>(&text) else {
             continue;
         };
-        if message
-            .get("method")
-            .is_some_and(|method| method == "session/update")
-        {
-            heard.lock().push(text.clone());
-            heard.news.notify_waiters();
+        let message = Value::Object(message);
+        if message["method"] == "session/update" {
+            // The crate has no use for it.
+            if heard.keeps(&message) {
+                heard.lock().push(text);
+                heard.news.notify_waiters();
+            }
+            continue;
         }
         // Fails once the input is closed, and then nobody waits for a reply.
         let _ = to_client.unbounded_send(Ok(text));

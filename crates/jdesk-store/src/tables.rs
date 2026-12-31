@@ -32,7 +32,7 @@ pub(crate) const TABLES: [Table; 15] = [
     Table::Subagent,
     Table::Approval,
     Table::Question,
-    Table::Note,
+    Table::Summary,
     Table::OutsideSession,
     Table::Usage,
     Table::Layout,
@@ -66,6 +66,7 @@ pub(crate) fn columns(table: Table) -> &'static [Column] {
             ("archived_at", Integer),
             ("seen_change", Integer),
             ("last_error", Text),
+            ("auto_summary_turn_id", Text),
             ("state", Text),
             ("queue_held", Boolean),
             ("queue_held_reason", Text),
@@ -95,8 +96,11 @@ pub(crate) fn columns(table: Table) -> &'static [Column] {
             ("handover_text", Text),
             ("source", Text),
             ("fork_of", Text),
+            ("servers", Json),
+            ("introduction", Text),
             ("read_cursor", Text),
             ("read_short", Boolean),
+            ("messages_only", Boolean),
             ("hidden", Boolean),
             ("started_at", Integer),
             ("ended_at", Integer),
@@ -196,11 +200,14 @@ pub(crate) fn columns(table: Table) -> &'static [Column] {
             ("answer", Json),
             ("extra", Json),
         ],
-        Table::Note => &[
+        Table::Summary => &[
             ("chat_id", Text),
             ("project_id", Text),
             ("agent", Text),
+            ("model", Text),
+            ("parts", Integer),
             ("raw", Text),
+            ("last_turn_id", Text),
             ("written_at", Integer),
         ],
         Table::OutsideSession => &[
@@ -212,6 +219,7 @@ pub(crate) fn columns(table: Table) -> &'static [Column] {
             ("updated_at", Integer),
             ("updated_after_load", Integer),
             ("updated_when_read", Integer),
+            ("updated_when_failed", Integer),
             ("chat_id", Text),
             ("hidden", Boolean),
         ],
@@ -265,9 +273,23 @@ fn read_columns(table: Table) -> &'static [ReadColumn] {
                 "(SELECT agent FROM segment WHERE chat_id = chat.id ORDER BY position DESC LIMIT 1)",
             ),
             (
+                "agents",
+                Json,
+                "(SELECT json_group_array(agent ORDER BY newest DESC) FROM (
+                   SELECT agent, MAX(position) AS newest FROM segment WHERE chat_id = chat.id AND NOT hidden GROUP BY agent
+                 ))",
+            ),
+            (
                 "source",
                 Text,
                 "COALESCE((SELECT source FROM segment WHERE chat_id = chat.id ORDER BY position DESC LIMIT 1), 'live')",
+            ),
+            (
+                "is_shared",
+                Boolean,
+                "COALESCE(
+                   (SELECT session_id FROM segment WHERE chat_id = chat.id ORDER BY position DESC LIMIT 1)
+                     = (SELECT session_id FROM outside_session WHERE chat_id = chat.id), 0)",
             ),
             // It takes the place of the column of this name.
             (
@@ -292,7 +314,14 @@ fn read_columns(table: Table) -> &'static [ReadColumn] {
                         ORDER BY position LIMIT 1),
                        (SELECT text FROM queued_prompt WHERE chat_id = chat.id ORDER BY position LIMIT 1),
                        ''),
-                     'status', COALESCE(first.status, iif(chat.last_error IS NULL, 'running', 'failed')),
+                     'status', CASE
+                       WHEN first.status IS NOT NULL THEN first.status
+                       WHEN chat.last_error IS NOT NULL THEN 'failed'
+                       WHEN chat.queue_held_reason = 'agent_stopped' THEN 'cut_short'
+                       WHEN chat.queue_held_reason = 'cancelled' THEN 'cancelled'
+                       WHEN NOT EXISTS (SELECT 1 FROM queued_prompt WHERE chat_id = chat.id) THEN 'cancelled'
+                       ELSE 'running'
+                     END,
                      'started_at', COALESCE(first.started_at, chat.created_at),
                      'ended_at', first.ended_at
                    )

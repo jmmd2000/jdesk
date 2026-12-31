@@ -12,6 +12,7 @@
     mark?: { percent: number; label: string } | null;
   }
 
+  /** The bar has the colour of the agent it is about, from `--agent-colour`. */
   let { label, percent, isFull = false, isNear = false, detail, mark = null }: Props = $props();
 
   const width = $derived(isFull ? 100 : Math.min(100, percent ?? 0));
@@ -77,8 +78,10 @@
     min-width: 6px;
     height: 100%;
     border-radius: 3px;
-    background: var(--accent);
-    transition: width 320ms var(--ease);
+    background: var(--agent-colour, var(--accent));
+    transition:
+      width 700ms var(--ease),
+      background-color 700ms var(--ease);
   }
 
   .mark {
@@ -92,6 +95,6 @@
   }
 
   .isNear i {
-    background: var(--warning);
+    background: var(--nearly-full);
   }
 </style>

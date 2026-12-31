@@ -9,11 +9,12 @@ An artefact is a file that an agent makes for the user to look at, such as a rep
 
 ## The folder
 
-Each chat has a folder of its own, `artefacts/<chat>/` in the data folder. It is made when the chat's agent starts. The agent gets it in two ways:
+Each chat has a folder of its own, `artefacts/<chat>/` in the data folder. It is made when the chat's agent starts. The agent gets it in three ways:
 
 | Way                                                      | For                                               |
 | -------------------------------------------------------- | ------------------------------------------------- |
 | `additionalDirectories` in `session/new` and in `resume` | The agent's own file tools may write there        |
+| The [introduction](agents.md#the-introduction)           | The agent knows what the folder is for            |
 | The variable `JDESK_ARTEFACTS`                           | The agent, and every command it runs, can find it |
 
 ## Versions

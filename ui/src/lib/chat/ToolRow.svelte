@@ -1,19 +1,27 @@
 <script lang="ts">
   import { formatDuration, minutesBetween } from "$lib/chats/times";
+  import { workOf } from "$lib/chats/workStrip";
   import { clock } from "$lib/clock.svelte";
+  import CopyButton from "$lib/components/CopyButton.svelte";
   import Icon, { type IconName } from "$lib/components/Icon.svelte";
+  import { helper } from "$lib/helper.svelte";
   import type { ToolCallRow } from "$lib/messages/rows";
 
   let { toolCall }: { toolCall: ToolCallRow } = $props();
+
+  const hasTimes = $derived(helper.rows.hasTimes(toolCall.turn_id));
 
   const icons: Record<string, IconName> = { read: "file", edit: "pen", delete: "file", move: "file", search: "search" };
 </script>
 
 <div>
-  <Icon name={icons[toolCall.kind] ?? "terminal"} />
+  <span class={["icon", workOf(toolCall)]}><Icon name={icons[toolCall.kind] ?? "terminal"} /></span>
   <span class="title">{toolCall.title}</span>
+  {#if toolCall.kind === "execute"}<span class="copy"><CopyButton text={toolCall.title} /></span>{/if}
   {#if toolCall.status === "failed"}
     <span class="end">Failed</span>
+  {:else if !hasTimes}
+    <!-- Nothing tells how long it took. -->
   {:else if toolCall.ended_at !== null}
     <span class="end">{formatDuration(toolCall.ended_at - toolCall.started_at)}</span>
   {:else if toolCall.long_running}
@@ -26,18 +34,35 @@
 <style>
   div {
     height: 34px;
-    padding: 0 10px;
     display: flex;
     align-items: center;
-    gap: 8px;
-
-    & > :global(svg) {
-      color: var(--text-tertiary);
-    }
+    gap: 10px;
+    color: var(--text-secondary);
 
     @media (width < 720px) {
       height: 44px;
-      padding: 0 12px;
+    }
+  }
+
+  .icon {
+    flex: none;
+    display: grid;
+    color: var(--work-other);
+
+    &.read {
+      color: var(--work-read);
+    }
+
+    &.edit {
+      color: var(--work-edit);
+    }
+
+    &.run {
+      color: var(--work-run);
+    }
+
+    &.search {
+      color: var(--work-search);
     }
   }
 
@@ -52,6 +77,30 @@
 
     @media (width < 720px) {
       font-size: 13.5px;
+    }
+  }
+
+  /* As wide as its longest text, so the title keeps its room. */
+  .copy {
+    flex: none;
+    width: 84px;
+    margin-left: auto;
+    display: flex;
+    justify-content: flex-end;
+    opacity: 0;
+    transition: opacity 120ms var(--ease);
+
+    div:hover > &,
+    &:focus-within {
+      opacity: 1;
+    }
+
+    & + .end {
+      margin-left: 0;
+    }
+
+    @media (pointer: coarse) {
+      opacity: 1;
     }
   }
 

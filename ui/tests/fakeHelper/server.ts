@@ -10,7 +10,7 @@ import { ArtefactServer } from "./artefactServer.ts";
 import { chatIDs, fillRecord, liveReply } from "./chats.ts";
 import { serveContent, storeContent } from "./content.ts";
 import { fakeMethods } from "./methods.ts";
-import { fillNotes } from "./notes.ts";
+import { fillSummaries } from "./summaries.ts";
 import { FakeRecord } from "./record.ts";
 import { FakeSignIns } from "./signIns.ts";
 import { FakeTurns } from "./turns.ts";
@@ -114,7 +114,7 @@ export function startFakeHelper(port: number): Server {
   const interfaceOrigin = `http://127.0.0.1:${port}`;
   const record = new FakeRecord();
   fillRecord(record, Date.now());
-  fillNotes(record, Date.now());
+  fillSummaries(record, Date.now());
   fillArtefacts(record, Date.now(), interfaceOrigin);
   const artefactServer = new ArtefactServer(port + 1, [interfaceOrigin, ...developmentOrigins]);
   artefactServer.listen();
@@ -149,6 +149,7 @@ export function startFakeHelper(port: number): Server {
       broadcast("changed", { change: deleted.change, rows: [] });
     },
     settingsChanged: () => broadcast("settings_changed"),
+    summaryWorkChanged: () => broadcast("summary_work_changed"),
   });
 
   async function answer({ id, method, params }: Request): Promise<object> {

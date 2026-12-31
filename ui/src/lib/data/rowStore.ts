@@ -1,6 +1,6 @@
 import type { StreamMessage } from "$lib/messages/notifications";
-import type { ApprovalRow, ArtefactRow, ArtefactVersionRow, ChatRow, ChildChat, LayoutRow, MessageRow } from "$lib/messages/rows";
-import type { NoteRow, OutsideSessionRow, ProjectRow, QuestionRow, SegmentRow, SubagentRow, TableRow, ToolCallRow, TurnRow } from "$lib/messages/rows";
+import type { Agent, ApprovalRow, ArtefactRow, ArtefactVersionRow, ChatRow, ChildChat, LayoutRow, MessageRow } from "$lib/messages/rows";
+import type { SummaryRow, OutsideSessionRow, ProjectRow, QuestionRow, SegmentRow, SubagentRow, TableRow, ToolCallRow, TurnRow } from "$lib/messages/rows";
 import { Listeners } from "./listeners";
 
 /** How much of one chat's history is held. */
@@ -65,7 +65,7 @@ export class RowStore {
   private readonly messages = new Map<string, MessageRow>();
   private readonly toolCalls = new Map<string, ToolCallRow>();
   private readonly subagents = new Map<string, SubagentRow>();
-  private readonly notes = new Map<string, NoteRow>();
+  private readonly summaries = new Map<string, SummaryRow>();
   private readonly approvals = new Map<string, ApprovalRow>();
   private readonly questions = new Map<string, QuestionRow>();
   private readonly histories = new Map<string, ChatHistory>();
@@ -158,7 +158,7 @@ export class RowStore {
   /**
    * Messages, tool calls and subagents are kept only for a chat whose history is held. The rest are read when their chat is opened.
    * An approval or a question is always kept, because the Desk shows the open ones of every chat. So is an artefact, for the gallery,
-   * and a note, for a new chat in the same project.
+   * and a summary, for a new chat in the same project.
    */
   apply(rows: TableRow[]): void {
     for (const row of rows) this.keep(row);
@@ -187,8 +187,8 @@ export class RowStore {
       case "subagent":
         if (this.histories.has(entry.row.chat_id)) keepNewer(this.subagents, entry.row);
         return;
-      case "note":
-        return keepNewer(this.notes, entry.row);
+      case "summary":
+        return keepNewer(this.summaries, entry.row);
       case "approval":
         return keepNewer(this.approvals, entry.row);
       case "question":
@@ -250,9 +250,9 @@ export class RowStore {
       .sort((first, second) => first.child.started_at - second.child.started_at || first.id.localeCompare(second.id));
   }
 
-  /** The newest note that is wanted, such as those of one chat. */
-  newestNote(isWanted: (note: NoteRow) => boolean): NoteRow | undefined {
-    return [...this.notes.values()].filter(isWanted).sort((first, second) => second.written_at - first.written_at || second.change - first.change)[0];
+  /** The newest summary that is wanted, such as those of one chat. */
+  newestSummary(isWanted: (summary: SummaryRow) => boolean): SummaryRow | undefined {
+    return [...this.summaries.values()].filter(isWanted).sort((first, second) => second.written_at - first.written_at || second.change - first.change)[0];
   }
 
   /** The artefacts held, of every chat, with the newest version first. */
@@ -277,6 +277,18 @@ export class RowStore {
 
   findToolCall(toolCallID: string): ToolCallRow | undefined {
     return this.toolCalls.get(toolCallID);
+  }
+
+  /** The agent that asks for something: the one its turn runs in. The chat can be with another one by now. */
+  askingAgent(request: { turn_id: string; chat_id: string }): Agent | null {
+    const segment = this.segments.get(this.turns.get(request.turn_id)?.segment_id ?? "");
+    return segment?.agent ?? this.chats.get(request.chat_id)?.agent ?? null;
+  }
+
+  /** Whether the times of a turn are known. The history of a session from outside jdesk has none, so its rows have the time of the session. */
+  hasTimes(turnID: string): boolean {
+    const segmentID = this.turns.get(turnID)?.segment_id ?? "";
+    return (this.segments.get(segmentID)?.source ?? "live") === "live";
   }
 
   /** What a chat and its children wait for, oldest first. */
@@ -314,7 +326,7 @@ export class RowStore {
     removeRows(this.messages, isOwn);
     removeRows(this.toolCalls, isOwn);
     removeRows(this.subagents, isOwn);
-    removeRows(this.notes, isOwn);
+    removeRows(this.summaries, isOwn);
     removeRows(this.approvals, isOwn);
     removeRows(this.questions, isOwn);
     removeRows(this.artefacts, isOwn);
@@ -326,7 +338,7 @@ export class RowStore {
   }
 
   clear(): void {
-    for (const table of [this.chats, this.projects, this.segments, this.turns, this.messages, this.toolCalls, this.subagents, this.notes]) table.clear();
+    for (const table of [this.chats, this.projects, this.segments, this.turns, this.messages, this.toolCalls, this.subagents, this.summaries]) table.clear();
     for (const table of [this.outsideSessions, this.approvals, this.questions, this.artefacts, this.artefactVersions, this.histories]) table.clear();
     for (const part of chatParts) this.partStatuses[part].clear();
     this.currentGalleryStatus = undefined;

@@ -1,10 +1,9 @@
 //! What `jdesk status` reports, and how it is printed.
 
-use std::path::Path;
-
 use jdesk_store::{DataFolder, MetaKey, Reader, StoreError, TableSize, folder_bytes, free_bytes};
 use serde::{Deserialize, Serialize};
 
+use crate::backups::Backups;
 use crate::chats::{AwakeChat, InstalledAdapter};
 
 const LOW_SPACE_BYTES: u64 = 20 * 1024 * 1024 * 1024;
@@ -28,6 +27,12 @@ pub struct Status {
     /// False when the backups sit inside the data folder, where one disk failure takes both.
     pub backup_is_elsewhere: bool,
     pub backup_free_bytes: u64,
+    /// False when the daily backup is off. An older helper says nothing of it.
+    #[serde(default = "yes")]
+    pub backup_is_on: bool,
+    /// False when the folder is missing, or its drive is gone.
+    #[serde(default = "yes")]
+    pub backup_is_there: bool,
     pub last_backup_at: Option<i64>,
     pub last_backup_failed_at: Option<i64>,
     pub last_check_at: Option<i64>,
@@ -39,6 +44,13 @@ pub struct Status {
     /// The chats whose agent is running. An older helper says nothing of them.
     #[serde(default)]
     pub chats: Vec<LiveChat>,
+    /// Why alerts can't be sent. An older helper sends none.
+    #[serde(default)]
+    pub alerts_problem: Option<String>,
+}
+
+fn yes() -> bool {
+    true
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -60,10 +72,11 @@ pub struct Program {
     pub path: Option<String>,
 }
 
-/// What the helper found on the PC when it started.
+/// What the helper found on the PC.
 pub struct Found {
     pub programs: Vec<Program>,
     pub adapters: Vec<InstalledAdapter>,
+    pub alerts_problem: Option<String>,
 }
 
 impl Status {
@@ -71,7 +84,7 @@ impl Status {
         reader: &mut Reader,
         address: String,
         folder: &DataFolder,
-        backup_folder: &Path,
+        backups: &Backups,
         found: Found,
         awake: Vec<AwakeChat>,
     ) -> Result<Status, StoreError> {
@@ -94,9 +107,7 @@ impl Status {
         let database_bytes = std::fs::metadata(folder.database_file())
             .map(|metadata| metadata.len())
             .unwrap_or(0);
-        let backup_is_elsewhere = !backup_folder.starts_with(folder.root());
-        // A backup folder that is missing has no free space to report, and the warning about backups covers it.
-        let backup_free_bytes = free_bytes(backup_folder).unwrap_or(0);
+        let backup = backups.state(reader)?;
 
         Ok(Status {
             version: env!("CARGO_PKG_VERSION").to_string(),
@@ -108,16 +119,20 @@ impl Status {
             backups_bytes: folder_bytes(&folder.backups())?,
             logs_bytes: folder_bytes(&folder.logs())?,
             data_free_bytes: free_bytes(folder.root())?,
-            backup_folder: backup_folder.display().to_string(),
-            backup_is_elsewhere,
-            backup_free_bytes,
-            last_backup_at: reader.meta_time(MetaKey::LastBackupAt)?,
-            last_backup_failed_at: reader.meta_time(MetaKey::LastBackupFailedAt)?,
+            backup_folder: backup.folder,
+            backup_is_elsewhere: backup.is_elsewhere,
+            // A folder that is missing has none to report, and has a warning of its own.
+            backup_free_bytes: backup.free_bytes.unwrap_or(0),
+            backup_is_on: reader.settings()?.backup.is_on,
+            backup_is_there: backup.is_there,
+            last_backup_at: backup.last_at,
+            last_backup_failed_at: backup.failed_at,
             last_check_at: reader.meta_time(MetaKey::LastCheckAt)?,
             last_check_failed_at: reader.meta_time(MetaKey::LastCheckFailedAt)?,
             programs: found.programs,
             adapters: found.adapters,
             chats,
+            alerts_problem: found.alerts_problem,
         })
     }
 
@@ -135,26 +150,8 @@ impl Status {
                 format_bytes(self.data_free_bytes)
             ));
         }
-        if self.backup_is_elsewhere && self.backup_free_bytes < LOW_SPACE_BYTES {
-            warnings.push(format!(
-                "The backup folder's disk has {} free.",
-                format_bytes(self.backup_free_bytes)
-            ));
-        }
-        if !self.backup_is_elsewhere {
-            warnings.push(
-                "Backups are inside the data folder. Set JDESK_BACKUP to a folder on another disk."
-                    .to_string(),
-            );
-        }
-        if self.last_backup_failed_at.is_some() {
-            warnings.push("The last backup failed. The log has the reason.".to_string());
-        }
-        let backup_is_late = self
-            .last_backup_at
-            .is_none_or(|time| now - time > BACKUP_LATE_AFTER_MILLISECONDS);
-        if backup_is_late && self.last_backup_failed_at.is_none() {
-            warnings.push("No backup has been made in the last two days.".to_string());
+        if self.backup_is_on {
+            self.warn_about_backups(now, &mut warnings);
         }
         if self.last_check_failed_at.is_some() {
             warnings
@@ -175,7 +172,41 @@ impl Status {
                 warnings.push(format!("{} is not installed.", adapter.package));
             }
         }
+        if let Some(problem) = &self.alerts_problem {
+            warnings.push(format!("Alerts can't be sent: {problem}."));
+        }
         warnings
+    }
+
+    fn warn_about_backups(&self, now: i64, warnings: &mut Vec<String>) {
+        if !self.backup_is_there {
+            warnings.push(format!(
+                "The backup folder {} isn't there, so no backup is made. Is its drive gone?",
+                self.backup_folder
+            ));
+            return;
+        }
+        if self.backup_is_elsewhere && self.backup_free_bytes < LOW_SPACE_BYTES {
+            warnings.push(format!(
+                "The backup folder's disk has {} free.",
+                format_bytes(self.backup_free_bytes)
+            ));
+        }
+        if !self.backup_is_elsewhere {
+            warnings.push(
+                "Backups are inside the data folder. Choose a folder on another disk in the settings."
+                    .to_string(),
+            );
+        }
+        if self.last_backup_failed_at.is_some() {
+            warnings.push("The last backup failed. The log has the reason.".to_string());
+        }
+        let is_late = self
+            .last_backup_at
+            .is_none_or(|time| now - time > BACKUP_LATE_AFTER_MILLISECONDS);
+        if is_late && self.last_backup_failed_at.is_none() {
+            warnings.push("No backup has been made in the last two days.".to_string());
+        }
     }
 
     /// The report `jdesk status` prints. `access_warning` is about who can open the backup folder.
@@ -211,8 +242,13 @@ impl Status {
             format_bytes(self.backup_free_bytes)
         ));
         lines.push(format!(
-            "Last backup    {}",
-            format_time(self.last_backup_at)
+            "Last backup    {}{}",
+            format_time(self.last_backup_at),
+            if self.backup_is_on {
+                ""
+            } else {
+                ". The daily backup is off"
+            }
         ));
         lines.push(format!(
             "Last check     {}",
@@ -304,6 +340,8 @@ mod tests {
             backup_folder: "/backups".to_string(),
             backup_is_elsewhere: true,
             backup_free_bytes: 100 * GIGABYTE,
+            backup_is_on: true,
+            backup_is_there: true,
             last_backup_at: Some(NOW - 1000),
             last_backup_failed_at: None,
             last_check_at: Some(NOW - 1000),
@@ -314,6 +352,7 @@ mod tests {
                 path: Some("/usr/bin/node".to_string()),
             }],
             chats: Vec::new(),
+            alerts_problem: None,
         }
     }
 
@@ -343,7 +382,7 @@ mod tests {
         };
         let warnings = status.warnings(NOW);
         assert_eq!(warnings.len(), 1);
-        assert!(warnings[0].contains("JDESK_BACKUP"));
+        assert!(warnings[0].contains("inside the data folder"));
     }
 
     #[test]
@@ -385,5 +424,25 @@ mod tests {
         assert_eq!(format_bytes(5 * GIGABYTE), "5.0 GB");
         assert_eq!(format_time(None), "never");
         assert_eq!(format_time(Some(1_798_675_200_000)), "2026-12-31 00:00 UTC");
+    }
+
+    #[test]
+    fn says_only_that_the_backup_folder_is_gone_and_nothing_when_the_backup_is_off() {
+        let gone = Status {
+            backup_is_there: false,
+            backup_free_bytes: 0,
+            last_backup_failed_at: Some(NOW),
+            last_backup_at: None,
+            ..healthy()
+        };
+        let warnings = gone.warnings(NOW);
+        assert_eq!(warnings.len(), 1);
+        assert!(warnings[0].contains("/backups isn't there"));
+        let off = Status {
+            backup_is_on: false,
+            ..gone
+        };
+        assert_eq!(off.warnings(NOW), Vec::<String>::new());
+        assert!(off.report(NOW, None).contains("The daily backup is off"));
     }
 }

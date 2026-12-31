@@ -5,6 +5,7 @@ use super::*;
 use crate::change::{
     MessagePiece, SubagentChange, ToolCallChange, ToolKey, TurnClose, UsageChange,
 };
+use crate::mcp_use::no_states;
 use crate::options::{ChosenOptions, SessionOptions};
 use crate::record::{ChatStatus, HoldReason, Role, Table};
 use crate::standing_question::{StandingQuestion, answer_prompt_id};
@@ -36,6 +37,7 @@ fn options() -> StartOptions {
         mode: "default".to_string(),
         model: Some("small".to_string()),
         effort: Some("low".to_string()),
+        is_shared: false,
     }
 }
 
@@ -44,7 +46,7 @@ fn idle() -> ChatState {
         phase: Phase::Idle,
         process: PROCESS,
         last_tick: Some(clocks(0)),
-        ..ChatState::asleep(Vec::new())
+        ..ChatState::asleep(Vec::new(), HoldReason::AgentStopped)
     }
 }
 
@@ -296,7 +298,7 @@ fn assert_cleaned_up(step: &Step) {
 fn start_asked_while_asleep() {
     let asleep = ChatState {
         process: 2,
-        ..ChatState::asleep(Vec::new())
+        ..ChatState::asleep(Vec::new(), HoldReason::AgentStopped)
     };
     let step = take(&asleep, Event::StartAsked(options()), 4);
     assert_eq!(step.state.process, 3);
@@ -308,12 +310,12 @@ fn start_asked_while_asleep() {
             options: options()
         }]
     );
-    assert_eq!(changes(&step), [Change::LastError(None)]);
+    assert_eq!(changes(&step), [Change::LastError(None), no_states()]);
 }
 
 #[test]
 fn a_start_has_its_whole_time_from_the_first_tick_after_it() {
-    let asleep = ChatState::asleep(Vec::new());
+    let asleep = ChatState::asleep(Vec::new(), HoldReason::AgentStopped);
     let started = take(&asleep, Event::StartAsked(options()), 4).state;
     let ticked = tick(&started, 100, 0, &LIMITS);
     assert_eq!(ticked.effects, []);
@@ -389,7 +391,12 @@ fn sleep_asked_in_any_other_case() {
         scope_busy: true,
         ..idle()
     };
-    for state in [ChatState::asleep(Vec::new()), starting(), running(), busy] {
+    for state in [
+        ChatState::asleep(Vec::new(), HoldReason::AgentStopped),
+        starting(),
+        running(),
+        busy,
+    ] {
         assert_eq!(refused(&state, Event::SleepAsked), Refused::NotIdle);
     }
 }
@@ -441,7 +448,7 @@ fn an_event_from_an_old_process_or_for_a_sleeping_chat() {
 
     let asleep = ChatState {
         process: PROCESS,
-        ..ChatState::asleep(Vec::new())
+        ..ChatState::asleep(Vec::new(), HoldReason::AgentStopped)
     };
     for event in [
         update(message()),
@@ -477,7 +484,7 @@ fn prompt_submitted() {
     );
 
     for state in [
-        ChatState::asleep(Vec::new()),
+        ChatState::asleep(Vec::new(), HoldReason::AgentStopped),
         starting(),
         running(),
         stopping(CancelStep::CancelSent),
@@ -489,12 +496,12 @@ fn prompt_submitted() {
 }
 
 #[test]
-fn note_asked() {
-    let ask = || Event::NoteAsked {
-        turn_id: "note".to_string(),
+fn summary_asked() {
+    let ask = || Event::SummaryAsked {
+        turn_id: "summary".to_string(),
     };
     let sent = Effect::SendPrompt {
-        turn_id: "note".to_string(),
+        turn_id: "summary".to_string(),
         handover: None,
     };
     for held in [false, true] {
@@ -506,7 +513,6 @@ fn note_asked() {
 
         // The prompts that wait go out after it, unless they are held.
         let ended = take(&step.state, prompt_ended(Some("end_turn"), None), 3);
-        assert!(changes(&ended).contains(&Change::NoteWritten));
         assert_eq!(ended.state.turn.is_none(), held);
         assert_eq!(ended.state.queue_held.is_some(), held);
     }
@@ -515,23 +521,58 @@ fn note_asked() {
 }
 
 #[test]
-fn a_note_is_written_only_by_a_turn_that_ended_well() {
-    let ask = Event::NoteAsked {
-        turn_id: "note".to_string(),
+fn a_prompt_into_a_shared_session_waits_for_a_look_and_each_look_is_for_one() {
+    let shared = ChatState {
+        is_shared: true,
+        ..idle()
     };
-    let writing = take(&idle(), ask.clone(), 1).state;
-    let failed = take(&writing, prompt_ended(Some("refusal"), None), 2);
-    assert!(!changes(&failed).contains(&Change::NoteWritten));
-    let cancelled = take(&writing, cancel_turn("note"), 2).state;
-    let ended = take(&cancelled, prompt_ended(Some("end_turn"), None), 3);
-    assert!(!changes(&ended).contains(&Change::NoteWritten));
+    let asked = take(&with_queue(shared, false), Event::QueueReleased, 1);
+    assert!(asked.effects.contains(&Effect::CheckSession));
+    assert_eq!(asked.state.queue.len(), 2);
+    assert_eq!(asked.state.report().status, ChatStatus::Working);
 
-    // One that was asked for as the agent failed to start is not written later.
-    let waiting = take(&starting(), ask, 1).state;
-    let process = PROCESS;
-    let reason = "It is not there.".to_string();
-    let failed = take(&waiting, Event::AgentFailed { process, reason }, 2);
-    assert_eq!(failed.state.note, None);
+    let clear = Event::SessionClear { process: PROCESS };
+    let sent = take(&asked.state, clear, 2);
+    assert_eq!(sent.state.queue, ["after"]);
+    assert_eq!(sent.state.phase, Phase::Running);
+    let next = take(&sent.state, prompt_ended(Some("end_turn"), None), 3);
+    assert!(next.effects.contains(&Effect::CheckSession));
+    assert_eq!(next.state.queue, ["after"]);
+
+    let taken = Event::SessionTaken { process: PROCESS };
+    let held = take(&next.state, taken, 4).state;
+    assert_eq!(held.queue, ["after"]);
+    assert_eq!(held.queue_held, Some(HoldReason::OpenElsewhere));
+    assert_eq!(held.report().status, ChatStatus::Idle);
+    let again = take(&held, Event::QueueReleased, 5);
+    assert!(again.effects.contains(&Effect::CheckSession));
+}
+
+#[test]
+fn an_answer_is_held_too_while_another_program_has_the_session() {
+    let answer = answer_prompt_id("question");
+    let state = ChatState {
+        is_shared: true,
+        queue: vec![answer.clone()],
+        ..starting()
+    };
+    let taken = Event::SessionTaken { process: PROCESS };
+    let held = take(&state, taken, 1).state;
+    assert_eq!(held.phase, Phase::Asleep);
+    assert_eq!(held.queue, [answer]);
+    assert_eq!(held.queue_held, Some(HoldReason::OpenElsewhere));
+}
+
+#[test]
+fn a_queue_that_is_held_again_gets_the_new_reason() {
+    let released = take(&with_queue(starting(), true), Event::QueueReleased, 1);
+    let cancelled = Event::QueueHeld(HoldReason::Cancelled);
+    let held = take(&released.state, cancelled.clone(), 2);
+    assert_eq!(held.state.queue_held, Some(HoldReason::Cancelled));
+    let ready = take(&held.state, Event::AgentReady { process: PROCESS }, 3);
+    assert_eq!(ready.state.phase, Phase::Idle);
+    // With nothing in it there is nothing to hold.
+    assert_eq!(take(&idle(), cancelled, 1).state.queue_held, None);
 }
 
 #[test]
@@ -844,6 +885,7 @@ fn a_prompt_that_comes_during_a_cancel_waits_with_a_reason() {
     let report = Report {
         is_asleep: false,
         is_working: false,
+        is_waiting: false,
         status: ChatStatus::Idle,
         queue_held: Some(HoldReason::Cancelled),
     };
@@ -1179,7 +1221,10 @@ fn cancel_asked_for_work_that_has_ended() {
         (busy, cancel_turn("turn before")),
         (running_and_busy, cancel_background_work()),
         (idle(), cancel_background_work()),
-        (ChatState::asleep(Vec::new()), cancel_turn("turn")),
+        (
+            ChatState::asleep(Vec::new(), HoldReason::AgentStopped),
+            cancel_turn("turn"),
+        ),
         (starting(), cancel_background_work()),
         (stopping(CancelStep::CancelSent), cancel_turn("turn")),
     ] {
@@ -1191,7 +1236,7 @@ fn cancel_asked_for_work_that_has_ended() {
 
 #[test]
 fn prompts_left_by_an_earlier_run_wait_for_the_user() {
-    let asleep = ChatState::asleep(vec!["left".to_string()]);
+    let asleep = ChatState::asleep(vec!["left".to_string()], HoldReason::AgentStopped);
     let started = take(&asleep, Event::StartAsked(options()), 1);
     let ready = take(&started.state, Event::AgentReady { process: 1 }, 2);
     assert_eq!(ready.state.phase, Phase::Idle);
@@ -1335,7 +1380,7 @@ fn a_prompt_a_decline_or_a_cancel_closes_a_question_and_sends_nothing_for_it() {
 
     let asleep = ChatState {
         standing_questions: BTreeSet::from([question_id()]),
-        ..ChatState::asleep(Vec::new())
+        ..ChatState::asleep(Vec::new(), HoldReason::AgentStopped)
     };
     for state in [with_question(idle()), asleep] {
         for event in [
@@ -1391,6 +1436,7 @@ fn any_event() -> impl Strategy<Value = Event> {
         2 => Just(Event::LateTurnEnded { process, line: line() }),
         3 => "[a-z]{3}".prop_map(|prompt_id| Event::PromptSubmitted { prompt_id }),
         1 => Just(Event::QueueReleased),
+        1 => Just(Event::QueueHeld(HoldReason::Cancelled)),
         1 => Just(Event::PromptRemoved { prompt_id: String::new() }),
         2 => prop_oneof![Just(cancel_background_work()), Just(cancel_turn(""))],
         3 => (0i64..4).prop_map(move |number| Event::Update {
@@ -1446,7 +1492,7 @@ proptest! {
         marks_late_end in any::<bool>(),
     ) {
         let limits = Limits { agent_marks_late_turn_end: marks_late_end, ..LIMITS };
-        let mut state = ChatState::asleep(Vec::new());
+        let mut state = ChatState::asleep(Vec::new(), HoldReason::AgentStopped);
         let mut now = clocks(0);
         for (event, is_newest_process, passed, jump) in events {
             now.steady.0 += passed;
