@@ -84,7 +84,7 @@ impl Status {
         })
     }
 
-    /// Everything James should act on. `now` is in UTC milliseconds.
+    /// Everything the user should act on. `now` is in UTC milliseconds.
     pub fn warnings(&self, now: i64) -> Vec<String> {
         let mut warnings = Vec::new();
         if self.data_free_bytes < LOW_SPACE_BYTES {
@@ -131,8 +131,8 @@ impl Status {
         warnings
     }
 
-    /// The report `jdesk status` prints.
-    pub fn report(&self, now: i64) -> String {
+    /// The report `jdesk status` prints. `access_warning` is about who can open the backup folder.
+    pub fn report(&self, now: i64, access_warning: Option<String>) -> String {
         let mut lines = vec![
             format!("jdesk {}", self.version),
             format!("Data folder    {}", self.data_folder),
@@ -179,7 +179,8 @@ impl Status {
             ));
         }
 
-        let warnings = self.warnings(now);
+        let mut warnings = self.warnings(now);
+        warnings.extend(access_warning);
         if !warnings.is_empty() {
             lines.push(String::new());
             lines.push("Warnings".to_string());

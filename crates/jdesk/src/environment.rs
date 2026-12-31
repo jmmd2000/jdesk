@@ -1,4 +1,4 @@
-//! The environment of James's interactive login shell.
+//! The environment of the user's interactive login shell.
 //!
 //! A service doesn't get a terminal's `PATH`, and the agents are installed where only that `PATH` finds them.
 //! So the helper asks the login shell for its environment and starts the agents with it.

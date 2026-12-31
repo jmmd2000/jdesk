@@ -1,5 +1,6 @@
 //! The jdesk helper and its command line.
 
+mod backup_access;
 mod clock;
 mod config;
 mod control;
@@ -11,6 +12,7 @@ mod log;
 mod serve;
 mod status;
 
+use std::path::Path;
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
@@ -54,18 +56,29 @@ fn main() -> ExitCode {
 
 fn serve() -> Result<(), HelperError> {
     let config = Config::read(|name| std::env::var(name).ok())?;
-    let runtime = tokio::runtime::Builder::new_current_thread()
+    runtime()?.block_on(serve::serve(config))
+}
+
+fn runtime() -> Result<tokio::runtime::Runtime, HelperError> {
+    tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
-        .map_err(HelperError::Runtime)?;
-    runtime.block_on(serve::serve(config))
+        .map_err(HelperError::Runtime)
 }
 
 fn status() -> Result<(), HelperError> {
     let config = Config::read(|name| std::env::var(name).ok())?;
     match control::ask(&config.data, &control::Request::Status)? {
         control::Reply::Status(status) => {
-            println!("{}", status.report(clock::now_milliseconds()));
+            let access_warning = if status.backup_is_elsewhere {
+                runtime()?.block_on(backup_access::warning(Path::new(&status.backup_folder)))
+            } else {
+                None
+            };
+            println!(
+                "{}",
+                status.report(clock::now_milliseconds(), access_warning)
+            );
             Ok(())
         }
         control::Reply::Failed(reason) => Err(HelperError::Refused(reason)),
