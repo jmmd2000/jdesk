@@ -19,6 +19,11 @@
   --added-background: light-dark(oklch(0.965 0.03 155), oklch(0.27 0.045 155));
   --removed: light-dark(oklch(0.48 0.15 25), oklch(0.82 0.09 25));
   --removed-background: light-dark(oklch(0.965 0.022 25), oklch(0.27 0.045 25));
+  --dots-text: light-dark(oklch(0.74 0.01 270), oklch(0.46 0.01 270));
+  --dots-bubble: light-dark(oklch(0.82 0.04 270), oklch(0.4 0.045 270));
+  --dots-claude: light-dark(oklch(0.68 0.14 42), oklch(0.72 0.13 42));
+  --dots-codex: var(--accent);
+  --dots-antigravity: light-dark(oklch(0.62 0.17 255), oklch(0.72 0.13 250));
   --dots: light-dark(oklch(0.92 0.005 270), oklch(0.225 0.006 270));
 
   --shadow-small: 0 1px 2px light-dark(oklch(0.2 0.01 270 / 0.05), oklch(0 0 0 / 0.3));

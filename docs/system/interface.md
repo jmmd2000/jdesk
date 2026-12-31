@@ -28,6 +28,7 @@ It works with the helper, and shows only what that helper has. See [Parts the he
 | `lib/subagents`    | The Subagents panel, the lanes in the thread and the view of answers side by side                                                                                                                                                                                                            |                            |
 | `lib/notes`        | The Note panel and the note of a new chat                                                                                                                                                                                                                                                    |                            |
 | `lib/handover`     | The preview of a handover                                                                                                                                                                                                                                                                    |                            |
+| `lib/loading`      | What shows while a chat loads                                                                                                                                                                                                                                                                |                            |
 | `lib/newChat`      | The new chat screen and its folder picker                                                                                                                                                                                                                                                    |                            |
 | `lib/trust`        | The question about a folder that would run something                                                                                                                                                                                                                                         |                            |
 | `lib/desk`         | The Desk                                                                                                                                                                                                                                                                                     |                            |
@@ -344,13 +345,13 @@ sequenceDiagram
 
 ## Settings
 
-`/settings` has a section for each part, in this order: new chats, MCP servers, appearance, agents, chats and backups. The helper keeps all of it for every window, except the theme. A change is saved at once, and `settings_changed` has the other windows read it again.
+`/settings` has a section for each part, in this order: new chats, MCP servers, appearance, agents, chats and backups. The helper keeps all of it for every window, except the theme and the loading state. A change is saved at once, and `settings_changed` has the other windows read it again.
 
 - **New chats:** a model with its effort level, and a mode by its shared name. An effort level belongs to a model, so it can be set only with one.
 - **MCP servers:** see [MCP servers](mcp-servers.md). A secret that is set shows as "Set", and an empty field keeps it. A command is written as one line, and a part with a space goes in quotes. `commandLine.ts` splits it.
 - **Agents:** the version, and the name of the plan when it is known. An agent that is not signed in shows the command for it, and "Check" has the helper try again.
 - **Chats:** a limit that an environment variable sets can't be changed here, and names the variable.
-- **Appearance:** `theme.svelte.ts` keeps the theme in `localStorage` and sets `data-theme` on the root. A script in `app.html` does the same before the first paint.
+- **Appearance:** `theme.svelte.ts` keeps the theme in `localStorage` and sets `data-theme` on the root. A script in `app.html` does the same before the first paint. `loadingChoice.svelte.ts` keeps the [loading state](#the-loading-state) beside it.
 
 ## New chat
 
@@ -550,6 +551,7 @@ Scripts are off until they are allowed for that artefact. The choice covers all 
 - Icons are drawn in `Icon.svelte`. An agent is shown by the logo of its models: Claude, GPT or Gemini. The files are in `lib/assets/agents`, and the last two come from LobeHub Icons, under the MIT licence. The logos are trademarks of their owners.
 - The app's icons are drawn from `static/icon.svg` with `pnpm --filter jdesk-ui draw:icons`.
 - `lib/dither` draws the clouds behind an empty main area, as dots of 3 pixels on a canvas at 24 frames a second. They drift. With reduced motion set on the PC they stand still. Their colour is the theme's `--dots`.
+- `lib/loading` draws a chat that loads, in the same dots. See [The loading state](#the-loading-state).
 
 ## Content policy
 
@@ -606,3 +608,20 @@ pnpm fake-helper
 ```
 
 It takes the token `fake` any number of times. [Operations](operations.md#developing-the-interface) says how to use it with `pnpm dev`.
+
+## The loading state
+
+`ChatLoading` lies over the thread while a chat loads. It draws on a canvas, hides the messages, and lets them in once they are there. A chat that loads within 150 ms shows none of it. After 4 seconds a line says how long the read has taken.
+
+| Style | While it loads                                                  | When the messages are there                 |
+| ----- | --------------------------------------------------------------- | ------------------------------------------- |
+| Agent | The agent's logo with a ripple through it                       | Its dots fly to the words                   |
+| Tide  | Waves in the agent's colour go up over made-up messages         | The last wave leaves the messages behind it |
+| Sand  | Grains fall and pile up into made-up messages, the newest first | The grains sink away as the messages show   |
+
+"Mix" takes the next one each time.
+
+- An effect is a function of the time, in `agentEffect.ts`, `tideEffect.ts` and `sandEffect.ts`. It draws one frame and gives how much of the messages shows.
+- `messageShapes` makes the made-up messages from the chat's ID, so a chat has the same ones every time.
+- `loadingRun.ts` keeps the wait while a session from outside becomes a chat, because the screen changes then. The animation goes on where it was.
+- With reduced motion set on the PC, one still frame shows and the messages appear at once.

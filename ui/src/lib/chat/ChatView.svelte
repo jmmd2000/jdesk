@@ -9,6 +9,8 @@
   import Notice from "$lib/components/Notice.svelte";
   import ChatComposer from "$lib/composer/ChatComposer.svelte";
   import { helper } from "$lib/helper.svelte";
+  import ChatLoading from "$lib/loading/ChatLoading.svelte";
+  import { hasRun } from "$lib/loading/loadingRun";
   import OutsideBox from "$lib/outside/OutsideBox.svelte";
   import { lateAnswers } from "$lib/requests/lateAnswers";
   import type { ChatRow } from "$lib/messages/rows";
@@ -41,6 +43,11 @@
   const items = $derived(history?.status === "ready" ? buildThread(rows, hasOlder, { isStopping: chat.state === "stopping", keptIDs: lateAnswers }) : []);
 
   const starting = $derived(history?.status === "ready" ? startingPrompt(chat, rows) : null);
+
+  // A new chat gets a new component.
+  // svelte-ignore state_referenced_locally
+  let isArriving = $state(history?.status !== "ready" || hasRun(chat.id));
+  let column = $state<HTMLElement>();
 
   let scroller: HTMLElement;
   let scrollerHeight = $state(0);
@@ -149,26 +156,39 @@
 
 <svelte:document bind:visibilityState={visibility} />
 
-<div class="scroller" bind:this={scroller} bind:clientHeight={scrollerHeight} onscroll={handleScroll}>
-  <div class="column">
-    {#if history?.status === "failed"}
-      <Notice title="The chat didn't load">
-        {#snippet footer()}<Button onclick={() => helper.openChat(chat.id)}>Retry</Button>{/snippet}
-      </Notice>
-    {/if}
-    <Thread {chat} {items} {wantedCall} wantedSubagentID={wantedSubagent?.id ?? landing?.laneID} wantedMessageKey={landing?.itemKey} {hasNote} />
-    {#if starting}
-      <div class="starting">
-        <Prompt text={starting.text} attachments={starting.attachments} />
-        <TurnStatus label="Starting {chat.agent ? agentNames[chat.agent] : 'the agent'}" tone="accent" />
-      </div>
-    {/if}
-    {#if chat.last_error}<div class="error"><Notice title="The agent didn't start">{chat.last_error}</Notice></div>{/if}
+<div class="stage">
+  <div class="scroller" bind:this={scroller} bind:clientHeight={scrollerHeight} onscroll={handleScroll}>
+    <div class="column" bind:this={column}>
+      {#if history?.status === "failed"}
+        <Notice title="The chat didn't load">
+          {#snippet footer()}<Button onclick={() => helper.openChat(chat.id)}>Retry</Button>{/snippet}
+        </Notice>
+      {/if}
+      <Thread {chat} {items} {wantedCall} wantedSubagentID={wantedSubagent?.id ?? landing?.laneID} wantedMessageKey={landing?.itemKey} {hasNote} />
+      {#if starting}
+        <div class="starting">
+          <Prompt text={starting.text} attachments={starting.attachments} />
+          <TurnStatus label="Starting {chat.agent ? agentNames[chat.agent] : 'the agent'}" tone="accent" />
+        </div>
+      {/if}
+      {#if chat.last_error}<div class="error"><Notice title="The agent didn't start">{chat.last_error}</Notice></div>{/if}
+    </div>
   </div>
+  {#if isArriving && chat.agent && history?.status !== "failed"}
+    <ChatLoading id={chat.id} agent={chat.agent} content={column} isReady={history?.status === "ready"} onend={() => (isArriving = false)} />
+  {/if}
 </div>
 {#if chat.archived_at !== null}<ArchivedBox {chat} />{:else if chat.source === "live"}<ChatComposer {chat} />{:else}<OutsideBox {chat} />{/if}
 
 <style>
+  .stage {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
   .scroller {
     flex: 1;
     min-height: 0;

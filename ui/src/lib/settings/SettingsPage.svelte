@@ -3,6 +3,7 @@
   import Segments from "$lib/components/Segments.svelte";
   import { agentList } from "$lib/composer/agentList.svelte";
   import { helper } from "$lib/helper.svelte";
+  import { loadingChoice, type LoadingChoice } from "$lib/loading/loadingChoice.svelte";
   import TopBar from "$lib/shell/TopBar.svelte";
   import { themeChoice, type Theme } from "$lib/theme.svelte";
   import AgentsSection from "./AgentsSection.svelte";
@@ -19,6 +20,13 @@
     { value: "system", name: "System" },
     { value: "light", name: "Light" },
     { value: "dark", name: "Dark" },
+  ];
+
+  const loadingChoices: { value: LoadingChoice; name: string }[] = [
+    { value: "agent", name: "Agent" },
+    { value: "tide", name: "Tide" },
+    { value: "sand", name: "Sand" },
+    { value: "mix", name: "Mix" },
   ];
 
   const saved = $derived(helperSettings.saved);
@@ -45,6 +53,7 @@
       {#if helperSettings.servers}<ServersSection servers={helperSettings.servers} />{/if}
       <SettingsSection title="Appearance">
         <SettingRow label="Theme"><Segments label="Theme" options={themes} value={themeChoice.current} onpick={theme => themeChoice.pick(theme)} /></SettingRow>
+        <SettingRow label="Loading a chat"><Segments label="Loading a chat" options={loadingChoices} value={loadingChoice.current} onpick={choice => loadingChoice.pick(choice)} /></SettingRow>
       </SettingsSection>
       <AgentsSection />
       <SettingsSection title="Chats">
