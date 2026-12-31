@@ -79,6 +79,8 @@ The first message must be `hello`. After an error to it, the helper closes the s
 | `servers.list`          | None                                                                                                        | `servers`                                                         |
 | `servers.save`          | `server`                                                                                                    | Nothing                                                           |
 | `servers.remove`        | `server_id`                                                                                                 | Nothing                                                           |
+| `servers.found`         | None                                                                                                        | `servers`                                                         |
+| `servers.share`         | `server`, `agent`, `is_on`                                                                                  | Nothing                                                           |
 | `servers.images`        | None                                                                                                        | `images`                                                          |
 | `servers.setImage`      | `server`, `hash`                                                                                            | Nothing                                                           |
 | `settings.get`          | None                                                                                                        | `settings`, `idle_minutes`, `live_limit`, `older_chats`, `backup` |
@@ -190,11 +192,13 @@ What the user has chosen for every window.
 
 ### MCP servers
 
-The user's own list. See [MCP servers](mcp-servers.md) for what an agent gets of it.
+jdesk's own list, and the servers in the agents' own configs. See [MCP servers](mcp-servers.md) for what an agent gets of it.
 
 - **`servers.list`** gives the servers in the order they were added. The `value` of a secret is null.
 - **`servers.save`** adds a server, or replaces the one with the same `id`. The client makes the ID of a new one. A `value` of null keeps the text that the server has under that name. A server that can't be used gets `bad_params` with the reason in words.
 - **`servers.remove`** takes one off the list. One that is not there changes nothing.
+- **`servers.found`** reads the user's own config of each installed agent and gives its servers in the order of their names. `agents` has a server, `listed_id` is the same one on jdesk's list, and `has_token` tells of a secret. `sharing` is `on` or `off`, or why it has no switch: `not_needed`, `name_taken`, `needs_sign_in`, `missing_variable` or `unsupported`. No address, command, header or variable is in it.
+- **`servers.share`** hands a server that `agent` has to the agents that lack it, or stops that. One that can't be handed on gets `bad_params`.
 - **`servers.images`** gives the images that servers have, each as `server`, a name, and `hash`, its content file.
 - **`servers.setImage`** gives the servers of a name an uploaded image. A `hash` of null takes it away. The name doesn't have to be on the list. A file that is not a PNG, JPEG, WebP or GIF, or is over 1 MB, gets `bad_params`, and a hash with no file gets `content_missing`. See [marks and images](mcp-servers.md#marks-and-images).
 
@@ -241,17 +245,17 @@ No text of a file is in the reply, and neither is an address, a header or a vari
 
 ### Messages from the helper
 
-| Method                 | Parameters                        | Meaning                                                                                                           |
-| ---------------------- | --------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| `changed`              | `change`, `rows`                  | One write. Each row is whole, as it is after the write                                                            |
-| `stream`               | `id`, `offset`, `text`            | New text of a message that is still being written. See [Text as it is written](#text-as-it-is-written)            |
-| `gone`                 | `chat_id`, `generation`, `change` | The chat was rebuilt or deleted. See [A new generation](#a-new-generation). The `changed` of the write comes next |
-| `behind`               | None                              | The client missed messages. It asks for `changes.since` the last number it had before this                        |
-| `agents_changed`       | None                              | `agents.list` has something new to give                                                                           |
-| `quota_changed`        | None                              | The figures of a plan in `usage.get` are new                                                                      |
-| `settings_changed`     | None                              | `servers.list`, `servers.images` or `settings.get` has something new to give, also while older chats are read     |
-| `summary_work_changed` | None                              | `summary.work` has something new to give                                                                          |
-| `heartbeat`            | None                              | Sent every 5 seconds                                                                                              |
+| Method                 | Parameters                        | Meaning                                                                                                                        |
+| ---------------------- | --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `changed`              | `change`, `rows`                  | One write. Each row is whole, as it is after the write                                                                         |
+| `stream`               | `id`, `offset`, `text`            | New text of a message that is still being written. See [Text as it is written](#text-as-it-is-written)                         |
+| `gone`                 | `chat_id`, `generation`, `change` | The chat was rebuilt or deleted. See [A new generation](#a-new-generation). The `changed` of the write comes next              |
+| `behind`               | None                              | The client missed messages. It asks for `changes.since` the last number it had before this                                     |
+| `agents_changed`       | None                              | `agents.list` has something new to give                                                                                        |
+| `quota_changed`        | None                              | The figures of a plan in `usage.get` are new                                                                                   |
+| `settings_changed`     | None                              | `servers.list`, `servers.found`, `servers.images` or `settings.get` has something new to give, also while older chats are read |
+| `summary_work_changed` | None                              | `summary.work` has something new to give                                                                                       |
+| `heartbeat`            | None                              | Sent every 5 seconds                                                                                                           |
 
 A client may be 256 messages behind before it gets `behind`.
 

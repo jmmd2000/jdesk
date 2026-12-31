@@ -167,6 +167,12 @@ Their tokens have to be readable, because an agent gets them as they are. A file
 
 Turned down: the servers in a table and the tokens in a file. One list in two places can fall out of step.
 
+## A server of an agent is read, not copied
+
+A server that is set up in one agent can be used in the others with a switch. jdesk keeps its name and reads the rest from the agent's config at each start of a chat. So a new key counts at once, and jdesk holds no second copy of it. No agent is the one to start from.
+
+Turned down: a button that copies a server to jdesk's list. The copy falls out of step with the agent's config.
+
 ## A rebuilt chat is made in a database of its own
 
 `jdesk rebuild` makes the new rows in a scratch database and then puts them in the place of the old ones in one write. So a rebuild that fails changes nothing, and the live chats wait only for that one write.

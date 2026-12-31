@@ -67,17 +67,18 @@ flowchart LR
 
 The reply to `hello` names every method that the helper answers. `lib/data/features.ts` ties each part of the interface to one method. `helper.offers` tells whether the helper has it.
 
-| Part      | Method                 | Without it                                                       |
-| --------- | ---------------------- | ---------------------------------------------------------------- |
-| Archive   | `chat.archive`         | No link, and no menu in a chat                                   |
-| Handover  | `chat.previewHandover` | The model picker of a chat lists only its own agent              |
-| MCP       | `chat.servers`         | No MCP panel                                                     |
-| Summaries | `summary.write`        | No Summary panel                                                 |
-| Images    | `servers.setImage`     | A server has its mark, and Settings has no "Choose image"        |
-| Outside   | `outside.refresh`      | No refresh button                                                |
-| Search    | `search.find`          | The search page finds chats and artefacts, and no messages       |
-| Set-up    | `setup.get`            | No link                                                          |
-| Subagents | `chat.subagents`       | No Subagents panel. The lanes in the thread come with the thread |
+| Part                  | Method                 | Without it                                                       |
+| --------------------- | ---------------------- | ---------------------------------------------------------------- |
+| Archive               | `chat.archive`         | No link, and no menu in a chat                                   |
+| Handover              | `chat.previewHandover` | The model picker of a chat lists only its own agent              |
+| MCP                   | `chat.servers`         | No MCP panel                                                     |
+| Summaries             | `summary.write`        | No Summary panel                                                 |
+| Images                | `servers.setImage`     | A server has its mark, and Settings has no "Choose image"        |
+| Servers of the agents | `servers.share`        | Settings has jdesk's own servers only                            |
+| Outside               | `outside.refresh`      | No refresh button                                                |
+| Search                | `search.find`          | The search page finds chats and artefacts, and no messages       |
+| Set-up                | `setup.get`            | No link                                                          |
+| Subagents             | `chat.subagents`       | No Subagents panel. The lanes in the thread come with the thread |
 
 The helper that comes with this interface has them all. With another one, the addresses `/archive`, `/set-up` and `/outside/[id]` say "Not available yet". A panel that is left out keeps its place in the layout.
 
@@ -399,7 +400,7 @@ sequenceDiagram
 `/settings` has a section for each part, in this order: new chats, MCP servers, appearance, agents, alerts, chats, summaries, backups and shortcuts. The helper keeps all of it for every window, except the theme and the loading state. A change is saved at once, and `settings_changed` has the other windows read it again.
 
 - **New chats:** a model with its effort level, and a mode by its shared name. An effort level belongs to a model, so it can be set only with one.
-- **MCP servers:** see [MCP servers](mcp-servers.md). A secret that is set shows as "Set", and an empty field keeps it. A command is written as one line, and a part with a space goes in quotes. `commandLine.ts` splits it. A server's form has its image, which is saved at once. "Agents' own servers" has those of the agents' own configs, from `setup.get`, for their images only. `serverImage.ts` makes the picture square.
+- **MCP servers:** see [MCP servers](mcp-servers.md). A secret that is set shows as "Set", and an empty field keeps it. A command is written as one line, and a part with a space goes in quotes. `commandLine.ts` splits it. A server's form has its image, which is saved at once. The servers in the agents' own configs are in the same list, each with the marks of its agents and an "Image" button. `serverRows.ts` joins them. "Use in every agent" hands one to [the agents that lack it](mcp-servers.md#servers-of-the-agents). `serverImage.ts` makes the picture square.
 - **Agents:** the version, and the name of the plan when it is known. An agent that is not signed in shows the command for it, and "Check" has the helper try again. One switch lets chats start [subagents in other agents](flows/cross-agent-subagents.md).
 - **Chats:** a limit that an environment variable sets can't be changed here, and names the variable. "Keep the PC awake" is a switch.
 - **Alerts:** a switch for each kind. See [Alerts](alerts.md).
