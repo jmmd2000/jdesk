@@ -13,6 +13,7 @@ The helper reads its settings from the environment once, when it starts. A missi
 | `JDESK_DATA`          | For the test instance | The data folder, as an absolute path of 95 characters or fewer                                                                                                   |
 | `JDESK_BACKUP`        | No                    | Where the daily backup goes. With none set, it stays inside the data folder                                                                                      |
 | `JDESK_PORT`          | No                    | The port on `127.0.0.1`. See the table of instances for the defaults                                                                                             |
+| `JDESK_ARTEFACT_PORT` | No                    | The port on `127.0.0.1` that shows the pages agents make. See the table of instances for the defaults                                                            |
 | `JDESK_INTERFACE`     | No                    | The folder of the built interface, as an absolute path. The daily instance uses `~/.local/lib/jdesk/interface`. The others serve no interface when it is not set |
 | `JDESK_LIVE_LIMIT`    | No                    | The most chats that may have an agent running at once. 3 when it is not set                                                                                      |
 | `JDESK_IDLE_MINUTES`  | No                    | How long a chat does nothing before its agent is stopped. The next prompt starts it again. 20 when it is not set. A fraction works                               |
@@ -20,6 +21,8 @@ The helper reads its settings from the environment once, when it starts. A missi
 | `JDESK_FAKE_AGENT`    | No                    | A program that stands in for every agent, as an absolute path. Only the test instance takes it                                                                   |
 | `SHELL`               | No                    | The login shell to read the environment from. `/bin/sh` when it is not set                                                                                       |
 | `HOME`                | For the defaults      | Used to find the default folders                                                                                                                                 |
+
+An agent is started without any of these variables. It gets one of its own, `JDESK_ARTEFACTS`, with the path of its chat's [artefacts folder](artefacts.md#the-folder).
 
 ## Settings of the installed copy
 
@@ -36,13 +39,13 @@ After a change to `service.env`, run `systemctl --user restart jdesk.service`.
 
 Each instance has its own data folder, port and lock, so two can run side by side.
 
-| Instance | Default data folder        | The folder's name must        | Default port |
-| -------- | -------------------------- | ----------------------------- | ------------ |
-| `daily`  | `~/.local/share/jdesk`     | Be `jdesk`                    | 4820         |
-| `dev`    | `~/.local/share/jdesk_dev` | End in `_dev`                 | 4821         |
-| `test`   | None. Set `JDESK_DATA`     | End in `_test` or `_test_e2e` | Any free one |
+| Instance | Default data folder        | The folder's name must        | Default port | Default port for artefacts |
+| -------- | -------------------------- | ----------------------------- | ------------ | -------------------------- |
+| `daily`  | `~/.local/share/jdesk`     | Be `jdesk`                    | 4820         | 4830                       |
+| `dev`    | `~/.local/share/jdesk_dev` | End in `_dev`                 | 4821         | 4831                       |
+| `test`   | None. Set `JDESK_DATA`     | End in `_test` or `_test_e2e` | Any free one | Any free one               |
 
-`JDESK_PORT=0` also takes any free port, for the test instance only. The log and `jdesk status` show the port in use. A browser is signed in to one port, so a new `JDESK_PORT` needs a new sign-in.
+A port of 0 also takes any free one, for the test instance only. The log and `jdesk status` show the port in use. A browser is signed in to one port, so a new `JDESK_PORT` needs a new sign-in.
 
 The helper refuses a folder whose name does not fit its instance. That stops a test run or a development build from opening the daily data. Only a folder whose name ends in `_dev`, `_test` or `_test_e2e` can be wiped.
 
@@ -56,6 +59,7 @@ Only its owner can read the folder.
 | ------------------------ | ---------------------------------------------------------------------- |
 | `jdesk.sqlite`           | The database                                                           |
 | `content/`               | Large content, in files named by their hash                            |
+| `artefacts/`             | The files that agents make to be looked at, in a folder for each chat  |
 | `spool/`                 | Long messages still being written, and content files half written      |
 | `trace/`                 | The raw lines of each chat                                             |
 | `backups/before-change/` | A copy of the database from before each migration. The last three stay |

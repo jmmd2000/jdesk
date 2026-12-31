@@ -61,6 +61,7 @@ A turn is one of two kinds. A `prompt` turn starts when a prompt is sent. A `lat
 - A turn that does not end well holds the queue, and so does an agent that stops. The prompts then wait until the user releases them. Prompts left in the queue by an earlier run of the helper wait too.
 - `chat.queue_held` says that the queue is held, and `chat.queue_held_reason` says why: `turn_failed`, `cancelled`, `start_failed` or `agent_stopped`. A prompt that comes while a cancel is under way waits too. The chat's `state` is then `stopping`, and the queue is held as `cancelled` once the turn has ended.
 - A waiting prompt can be taken out of the queue. With none left, the queue is no longer held.
+- The mode, the model and the effort on the chat's row follow what the agent says is chosen. What a session opens with does not count, because the chat's own choices are set after that.
 - With no turn open, a message, a thought, a new tool call or a new subagent opens a late turn. Nothing else does. An update to a tool call belongs to a call from an earlier turn, and is written on that call's row.
 - A tool call still running when its turn ends is remembered, because a background command may end long after. It is forgotten when the scope stops being busy. After a cancel nothing is remembered: such a call is marked as cancelled.
 

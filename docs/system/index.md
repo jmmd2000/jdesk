@@ -17,7 +17,7 @@ These docs describe the commit before the one that last changed them (2026-12-31
 | Version              | `package.json` at the root, and `Cargo.toml` at the root        |
 | Language and runtime | Rust 1.97 for the helper. TypeScript on Node 26 for the tooling |
 | Frameworks           | Axum for the API. SvelteKit 2 with the static adapter, Svelte 5 |
-| Database             | SQLite, six migrations                                          |
+| Database             | SQLite, 15 migrations                                           |
 | Tests                | Rust unit tests, and tests that run the helper as a process     |
 | Error tracking       | None                                                            |
 | Where it runs        | The PC it is built on. It is not deployed                       |
@@ -42,6 +42,7 @@ The interface talks only to the helper. The helper uses the two libraries, and t
 - [Chat states](chat-states.md): the phases of a chat, its rules, and the way from an agent's line to a row.
 - [API](api.md): the routes, and every message on the WebSocket.
 - [Auth and security](auth-and-security.md): sign-in, the cookie, the header checks and the content policy.
+- [Artefacts](artefacts.md): the files agents make to be looked at, their versions, and the port that shows a page.
 - [Connecting](flows/connecting.md): the steps of a sign-in and of catching up.
 - [One turn](flows/one-turn.md): the steps of a prompt, its reply and an approval, and what happens when a chat wakes.
 - [Config](config.md): every environment variable, the instances and what the data folder holds.

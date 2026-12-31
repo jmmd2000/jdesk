@@ -11,12 +11,16 @@ At most 128 connections are open at once, WebSockets included. One more waits un
 
 ## Routes
 
-| Route                  | Needs the cookie | Answers                                                                                                                      |
-| ---------------------- | ---------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| `GET /health`          | No               | `{ status, version, gitSHA, builtAt }` after `select 1`. 503 with `status: "unhealthy"` when that fails                      |
-| `GET /start?token=...` | No               | Swaps a one-time token for the cookie and the page secret, and redirects to `/#page_secret=...`. 403 for a used or old token |
-| `/api`                 | Yes              | The WebSocket. 401 with no cookie                                                                                            |
-| Anything else          | No               | A file of the built interface, or its page when there is no such file                                                        |
+| Route                  | Needs the cookie                            | Answers                                                                                                                      |
+| ---------------------- | ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `GET /health`          | No                                          | `{ status, version, gitSHA, builtAt }` after `select 1`. 503 with `status: "unhealthy"` when that fails                      |
+| `GET /start?token=...` | No                                          | Swaps a one-time token for the cookie and the page secret, and redirects to `/#page_secret=...`. 403 for a used or old token |
+| `POST /content`        | Yes, and the page secret in `X-Page-Secret` | Keeps the bytes for a prompt and answers `{ hash }`. See [Attachments](#attachments)                                         |
+| `GET /content/<hash>`  | Yes                                         | One content file. An image has its own type, and anything else is `application/octet-stream`. 404 for an unknown hash        |
+| `/api`                 | Yes                                         | The WebSocket. 401 with no cookie                                                                                            |
+| Anything else          | No                                          | A file of the built interface, or its page when there is no such file                                                        |
+
+A second port shows the pages that agents make. See [Artefacts](artefacts.md#html-pages).
 
 A page can't read why a WebSocket failed. A plain `fetch("/api")` tells it: 401 means no good cookie, 400 or 426 means a good one, and no answer means the helper is not there.
 
@@ -28,43 +32,102 @@ The first message must be `hello`. After an error to it, the helper closes the s
 
 ### Methods
 
-| Method              | Parameters                                                        | Result                                       |
-| ------------------- | ----------------------------------------------------------------- | -------------------------------------------- |
-| `hello`             | `api_version`, `page_secret`                                      | `api_version`, `version`, `run_id`, `change` |
-| `chats.list`        | `before`, `limit`, both optional                                  | `change`, `chats`, `related`, `next`         |
-| `chat.history`      | `chat_id`, and optional `before`, `limit`                         | `change`, `rows`, `related`, `next`          |
-| `changes.since`     | `change`, and optional `limit`                                    | `change`, `rows`, `more`                     |
-| `chat.start`        | `folder`, `agent`, `text`, and optional `model`, `effort`, `mode` | `chat_id`                                    |
-| `chat.prompt`       | `chat_id`, `text`                                                 | Nothing                                      |
-| `chat.removePrompt` | `chat_id`, `prompt_id`                                            | Nothing                                      |
-| `chat.releaseQueue` | `chat_id`                                                         | Nothing                                      |
-| `chat.cancel`       | `chat_id`, `turn_id` or null                                      | Nothing                                      |
-| `chat.seen`         | `chat_id`, `change`                                               | Nothing                                      |
-| `approval.answer`   | `id`, `option_id`                                                 | Nothing                                      |
-| `question.answer`   | `id`, `answer`                                                    | Nothing                                      |
+| Method                | Parameters                                                                       | Result                                       |
+| --------------------- | -------------------------------------------------------------------------------- | -------------------------------------------- |
+| `hello`               | `api_version`, `page_secret`                                                     | `api_version`, `version`, `run_id`, `change` |
+| `chats.list`          | `after`, `limit`, both optional                                                  | `change`, `rows`, `next`                     |
+| `chat.history`        | `chat_id`, and optional `before`, `limit`                                        | `change`, `rows`, `before`                   |
+| `chat.changes`        | `chat_id`                                                                        | `change`, `rows`                             |
+| `chat.artefacts`      | `chat_id`                                                                        | `change`, `rows`                             |
+| `artefacts.list`      | `after`, `limit`, both optional                                                  | `change`, `rows`, `next`                     |
+| `artefact.open`       | `artefact_id`, `position`                                                        | `address`                                    |
+| `artefact.setScripts` | `artefact_id`, `allowed`                                                         | Nothing                                      |
+| `changes.since`       | `change`, and optional `limit`                                                   | `change`, `rows`, `more`                     |
+| `usage.get`           | `chat_id` or null                                                                | `quota`, `chat`                              |
+| `layout.get`          | None                                                                             | `layout`                                     |
+| `layout.set`          | `layout`                                                                         | Nothing                                      |
+| `agents.list`         | None                                                                             | `agents`                                     |
+| `folder.inspect`      | `folder`, `agent`                                                                | `folder`, `runs`, `listed`                   |
+| `folder.trust`        | `folder`, `agent`, `listed`                                                      | Nothing                                      |
+| `folder.files`        | `folder`                                                                         | `files`, `more`                              |
+| `chat.start`          | `folder`, `agent`, `text`, and optional `model`, `effort`, `mode`, `attachments` | `chat_id`                                    |
+| `chat.prompt`         | `chat_id`, `text`, and optional `attachments`                                    | Nothing                                      |
+| `chat.removePrompt`   | `chat_id`, `prompt_id`                                                           | Nothing                                      |
+| `chat.releaseQueue`   | `chat_id`                                                                        | Nothing                                      |
+| `chat.cancel`         | `chat_id`, `turn_id` or null                                                     | Nothing                                      |
+| `chat.setOption`      | `chat_id`, `option`, `value`                                                     | Nothing                                      |
+| `chat.seen`           | `chat_id`, `change`                                                              | Nothing                                      |
+| `approval.answer`     | `id`, `option_id`                                                                | Nothing                                      |
+| `question.answer`     | `id`, `answer`                                                                   | Nothing                                      |
 
 - **Rows** come as `{ "table": "message", "row": { ... } }`. [Data model](data-model.md) lists the tables.
 - **`change`** in `chats.list` and `chat.history` is the change number of the snapshot the page was read from. A client keeps the copy of a row with the higher change number.
 - **`run_id`** is new each time the helper starts. A client that sees a different one drops every row it holds and loads again. An older database may have been restored while the helper was stopped, and its change numbers then stand for other rows.
 - **`limit`** is from 1 to 200. It is 50 when left out, and 200 for `changes.since`.
-- **`next`** goes back as `before` for the next page. It is null on the last page.
+- **`next`** goes back as `after` for the next page, and `before` goes back as `before`. Each is null on the last page.
+- **Order.** The `changed` of what a request wrote comes before the reply to it.
 
-`chats.list` gives the chats that are not archived, the latest activity first. `related` holds what each chat's state is read from: its newest segment, its newest turn with that turn's segment, its open approvals and questions, and its prompts that wait to be sent. A waiting prompt's row goes when the prompt is sent, with no message of its own: the turn that then arrives has the prompt's ID. A prompt that the user took out of the queue comes as its row with `removed_at` set, and a client drops it.
+`chats.list` gives the chats that are not archived, the latest activity first. After them in `rows` come every project, on the first page only, and what each chat's state is read from: its newest segment, its newest turn with that turn's segment, and its open approvals and questions.
 
-`chat.history` gives a chat's messages, tool calls, approvals and questions, newest first. `related` holds the turns those rows belong to, with their segments, subagents and usage. A turn that spans two pages comes with both.
+`chat.history` gives a chat's messages, tool calls, approvals and questions, newest first. After them in `rows` come the turns they belong to, with their segments, subagents and usage. A turn that spans two pages comes with both.
+
+`chat.changes` gives every tool call that changed a file, with their turns and the chat's segments. A call that failed or was refused changed nothing.
+
+`chat.artefacts` and `artefacts.list` give artefacts with all their versions. The first gives those of one chat, and the second those of every chat in pages, the newest first.
 
 `changes.since` gives the rows written after a change number, the oldest change first. `change` in the reply is the number to ask from next. While `more` is true, there is another page. One write is never split, so a page can hold more rows than its limit. A number higher than the helper's own gets the helper's own number back with no rows. A client asks only with a number from the same `run_id`.
 
 ### What a chat can be asked
 
-A method with nothing to tell replies with `{}`. What it did comes in `changed`, and the `changed` of a new chat comes before the reply to `chat.start`. A method that fails has saved nothing.
+A method with nothing to tell replies with `{}`. What it did comes in `changed`. A method that fails has saved nothing.
 
 - **`chat.start`** takes a folder as a full path, or one that starts with `~`. With no `mode`, the chat gets the mode in which the agent asks before it acts. The reply does not wait for the agent. A start that fails later leaves its reason in `chat.last_error`.
 - **`chat.prompt`** puts the prompt in the queue. It goes out at once when the chat is free, and it wakes a chat that sleeps. In a chat whose queue is held it only waits.
 - **`chat.releaseQueue`** sends the prompts that are held, and wakes the chat for them.
 - **`chat.cancel`** names the turn, so a cancel that comes late can't hit the next one. A null `turn_id` cancels what a turn left running in the background, and stops the agent with it. Work that has ended gets `not_running`.
+- **`chat.setOption`** sets `model`, `effort` or `mode`. A chat that is awake asks its agent, which can refuse. A chat that sleeps gets the value at its next start, and takes only one that its last session offered. An effort level that a new model does not have is left out at the start.
 - **`chat.seen`** keeps the highest number it was given.
 - **`approval.answer`** takes the `optionId` of one of the approval's options. **`question.answer`** takes `{ "action": "accept", "content": { ... } }` with the form's values, or `{ "action": "decline" }`. The first answer wins, from whichever client, and a later one gets `already_answered`.
+
+`chat.start`, `chat.prompt` and `chat.releaseQueue` fail with `folder_not_trusted` in a folder that would make the agent run something that has not been allowed. See [Trusted folders](auth-and-security.md#trusted-folders).
+
+### The waiting prompts
+
+`chat.queue` in the chat's row is the only list of the prompts that wait. Each change to the queue sends the chat's row again. When a prompt is sent, the turn that opens has the prompt's ID.
+
+### Agents and their options
+
+`agents.list` gives all three agents. `is_available` is false for one that can't be started on this PC. `options` and `commands` are what the agent offered in its last session, and are empty before the first one. `model` and `effort` are those of that session. `mode` is the one in which the agent asks before it acts.
+
+Each agent names its options in its own way. The helper knows an option by its ACP category, so a client always reads `models`, `efforts` and `modes`.
+
+### Attachments
+
+A client uploads each file to `POST /content` first, and names it in the prompt with the hash it gets back.
+
+| File                      | Limit         |
+| ------------------------- | ------------- |
+| PNG, JPEG, GIF or WebP    | 5 MB          |
+| UTF-8 text                | 256 KB        |
+| Anything else, or nothing | None is taken |
+
+The helper reads the type from the bytes. The upload fails with 413 for a file that is too large, 415 for the wrong kind and 400 for an empty one. The `mime_type` and `size` that a client sends with a prompt are replaced by what the helper reads. A prompt takes 20 attachments, and may then have no text.
+
+An upload that no row names is kept for a day. After that a prompt with it gets `content_missing`.
+
+The agent gets an image as an ACP image, and a text file as an embedded resource with the address `attachment:///<name>`.
+
+### Folders
+
+A folder is a full path, or one that starts with `~`.
+
+- **`folder.inspect`** lists what the folder would make the agent run. `listed` stands for exactly that list.
+- **`folder.trust`** allows it. It fails with `folder_changed` when the folder has another list by now.
+- **`folder.files`** gives paths from the folder. In a git repo they are the files that the repo has or does not ignore. Elsewhere hidden folders and `node_modules` are left out. A link that leads out of the folder is left out everywhere. The list stops at 5,000 files, and `more` is then true.
+
+### Usage figures
+
+`usage.get` gives the newest figure of each meter of each plan, and what one chat has used. `context_used` and `context_size` are of the chat's newest turn that has them. `tokens` adds up every turn, by agent. `input` counts what was read for the first time, also what was then written to the cache. `cached` counts what came from the cache.
 
 ### Messages from the helper
 
@@ -90,8 +153,8 @@ A message over 256 KB keeps only its start in the row, with `text_bytes` set. It
 
 A chat's `generation` goes up when the chat is rebuilt or deleted. A client learns of it from `gone`, or from the chat's row in `changes.since`. It then does two things, in this order:
 
-1. It drops the rows it holds of that chat, except the chat's own row and its queued prompts.
-2. It asks for `chat.history` again. `unknown_chat` means that the chat was deleted, and the rows kept in step 1 go too.
+1. It drops the rows it holds of that chat, except the chat's own row.
+2. It asks for `chat.history` again. `unknown_chat` means that the chat was deleted, and its own row goes too.
 
 The second step is always needed. The rows of the rebuild may be written before the generation goes up, so the client may have had them already and dropped them in the first step. They don't come again.
 
@@ -101,28 +164,33 @@ In `changes.since`, the client takes every page first, and then does this once f
 
 An error has a JSON-RPC number, a message in words and a stable `data.code`.
 
-| `data.code`         | Number | Meaning                                                                     |
-| ------------------- | ------ | --------------------------------------------------------------------------- |
-| `bad_request`       | -32600 | Not a JSON-RPC request                                                      |
-| `unknown_method`    | -32601 | No such method                                                              |
-| `bad_params`        | -32602 | A parameter is missing, unknown or out of range                             |
-| `internal`          | -32603 | The helper failed. Its log has the reason                                   |
-| `hello_first`       | -32000 | The first message was not `hello`. The socket closes                        |
-| `wrong_version`     | -32000 | The API versions differ. The text names both. It closes                     |
-| `not_signed_in`     | -32000 | The page secret is missing or wrong. It closes, and the user signs in again |
-| `unknown_chat`      | -32000 | No such chat                                                                |
-| `unknown_request`   | -32000 | No such approval or question                                                |
-| `agent_unavailable` | -32000 | The agent can't be started on this PC                                       |
-| `folder_missing`    | -32000 | No such folder                                                              |
-| `live_limit`        | -32000 | As many chats as may be awake are working                                   |
-| `low_memory`        | -32000 | Too little memory is free to start an agent                                 |
-| `not_running`       | -32000 | The work to cancel has ended                                                |
-| `already_answered`  | -32000 | The request has an answer, or its turn has ended                            |
-| `not_queued`        | -32000 | The prompt has left the queue                                               |
+| `data.code`          | Number | Meaning                                                                     |
+| -------------------- | ------ | --------------------------------------------------------------------------- |
+| `bad_request`        | -32600 | Not a JSON-RPC request                                                      |
+| `unknown_method`     | -32601 | No such method                                                              |
+| `bad_params`         | -32602 | A parameter is missing, unknown or out of range                             |
+| `internal`           | -32603 | The helper failed. Its log has the reason                                   |
+| `hello_first`        | -32000 | The first message was not `hello`. The socket closes                        |
+| `wrong_version`      | -32000 | The API versions differ. The text names both. It closes                     |
+| `not_signed_in`      | -32000 | The page secret is missing or wrong. It closes, and the user signs in again |
+| `unknown_chat`       | -32000 | No such chat                                                                |
+| `unknown_request`    | -32000 | No such approval or question                                                |
+| `agent_unavailable`  | -32000 | The agent can't be started on this PC                                       |
+| `option_refused`     | -32000 | The agent did not take the model, the effort level or the mode              |
+| `folder_missing`     | -32000 | No such folder                                                              |
+| `folder_not_trusted` | -32000 | The folder would make the agent run something that has not been allowed     |
+| `folder_changed`     | -32000 | The folder's list is not the one that was shown                             |
+| `content_missing`    | -32000 | An attachment or the content of an artefact is not in the store             |
+| `unknown_artefact`   | -32000 | No such artefact, or no such version of it                                  |
+| `live_limit`         | -32000 | As many chats as may be awake are working                                   |
+| `low_memory`         | -32000 | Too little memory is free to start an agent                                 |
+| `not_running`        | -32000 | The work to cancel has ended                                                |
+| `already_answered`   | -32000 | The request has an answer, or its turn has ended                            |
+| `not_queued`         | -32000 | The prompt has left the queue                                               |
 
 ## Types
 
-The Rust types in `crates/jdesk-core/src/api.rs` and `record.rs` are the source. `pnpm types` writes the TypeScript copy with the `ts-rs` crate, and `pnpm typecheck` fails when the two differ.
+The Rust types in `crates/jdesk-core/src/` are the source, most of them in `api.rs` and `record.rs`. `pnpm types` writes the TypeScript copy with the `ts-rs` crate, and `pnpm typecheck` fails when the two differ.
 
 The copy can't say everything. It has no whole numbers or ranges, only `number`. JSON that jdesk passes on is `JsonValue`. `RequestMessage` and `ReplyMessage` don't tie a method to its parameters and result, so `Methods` lists the pairs.
 

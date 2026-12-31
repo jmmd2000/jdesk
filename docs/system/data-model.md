@@ -19,8 +19,13 @@ erDiagram
   turn ||--o{ usage : has
   chat |o--o{ chat : "started by"
   chat ||--o{ queued_prompt : has
+  project |o--o{ chat : groups
+  chat ||--o{ artefact : has
+  artefact ||--|{ artefact_version : has
+  turn |o--o{ artefact_version : "ran at"
   content }o..o{ message : "named by"
   content }o..o{ tool_call : "named by"
+  content }o..o{ artefact_version : "named by"
 ```
 
 A message, tool call, approval, question or subagent also names its chat, so a page of a chat is read without a join.
@@ -36,7 +41,7 @@ A message, tool call, approval, question or subagent also names its chat, so a p
 
 In `segment`, `position` counts within the chat. In `turn` it counts within the segment.
 
-`content`, `backup_file` and `meta` have none of these. They are the helper's own bookkeeping.
+`content`, `backup_file`, `folder_trust`, `quota` and `meta` have none of these, and no client gets their rows. `layout` has an ID and a change number only.
 
 Times are UTC milliseconds. A yes or no is stored as 1 or 0. Lists and objects are stored as JSON text.
 
@@ -50,27 +55,45 @@ Times are UTC milliseconds. A yes or no is stored as 1 or 0. Lists and objects a
 
 The same lines always give the same IDs. A line's number is its number in the segment's trace.
 
+A chat, a segment, a project, an artefact and a version get a random UUID.
+
 ## Tables
 
-| Table           | One row for each                                                                                                                                     |
-| --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `chat`          | Chat                                                                                                                                                 |
-| `segment`       | Stretch of a chat in one agent session                                                                                                               |
-| `turn`          | Prompt and the work that follows it, or work the agent started by itself                                                                             |
-| `message`       | Message from the user or the agent, thought, or handover text                                                                                        |
-| `tool_call`     | Tool call                                                                                                                                            |
-| `subagent`      | Subagent a turn started                                                                                                                              |
-| `approval`      | Permission the agent asked for                                                                                                                       |
-| `question`      | Question the agent asked. It has the columns of `approval`                                                                                           |
-| `usage`         | Turn's context size, tokens and cost                                                                                                                 |
-| `queued_prompt` | Prompt that waits to be sent. The row goes when it is sent. When the user takes it out of the queue, the row stays with `removed_at` set and no text |
-| `content`       | Content file, with its size and when it was first seen                                                                                               |
-| `backup_file`   | Content file in a backup folder, with the date of the newest daily copy that names it                                                                |
-| `meta`          | Value the helper keeps about itself: the change number, and when it last did a job                                                                   |
+| Table              | One row for each                                                                                                               |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------ |
+| `chat`             | Chat                                                                                                                           |
+| `segment`          | Stretch of a chat in one agent session                                                                                         |
+| `turn`             | Prompt and the work that follows it, or work the agent started by itself                                                       |
+| `message`          | Message from the user or the agent, thought, or handover text                                                                  |
+| `tool_call`        | Tool call                                                                                                                      |
+| `subagent`         | Subagent a turn started                                                                                                        |
+| `approval`         | Permission the agent asked for                                                                                                 |
+| `question`         | Question the agent asked. It has the columns of `approval`                                                                     |
+| `usage`            | Turn's context size, tokens and cost                                                                                           |
+| `queued_prompt`    | Prompt that waits to be sent. The row goes when it is sent or taken out of the queue. A client reads the queue in `chat.queue` |
+| `project`          | Git repo that chats work in                                                                                                    |
+| `artefact`         | File that an agent made to be looked at. See [Artefacts](artefacts.md)                                                         |
+| `artefact_version` | Content that such a file has had                                                                                               |
+| `layout`           | Layout of the interface's panels. There is one                                                                                 |
+| `quota`            | Meter of an agent's plan, with its newest figure                                                                               |
+| `folder_trust`     | Folder and agent, with a hash of what the user allowed it to run                                                               |
+| `content`          | Content file, with its size, when it was first seen and when a client last uploaded it                                         |
+| `backup_file`      | Content file in a backup folder, with the date of the newest daily copy that names it                                          |
+| `meta`             | Value the helper keeps about itself: the change number, and when it last did a job                                             |
 
 `crates/jdesk-core/src/record.rs` describes every column. `crates/jdesk-store/src/migrations/` has the SQL.
 
 Fixed sets of values, such as a turn's `status`, are checked when a row is written. The `kind` and `status` of a tool call and the `state` of a subagent are kept as the agent sent them. The helper adds two values of its own: `cut_short`, for a call or a subagent whose agent stopped first, and `cancelled`, for a call that still ran when its turn was cancelled.
+
+Some fields of a row are read from other tables with it: `chat.agent`, `chat.queue`, `chat.turn_started_at`, and `subagent_title` in `tool_call`, `approval` and `question`.
+
+`chat.activity` is one line on what the chat does or did last: the title of the newest tool call, or the first line of the newest reply. A subagent's work does not show there.
+
+`approval.kind`, `title`, `command` and `locations` are those of the tool call, as they were when the agent asked. `command` is set only for a call of kind `execute`.
+
+`tool_call.diffs` has the changes the agent sent. They count only when `status` is `completed`. An agent sends the text before and after, and `RecordWriter` makes a unified diff of the two. The agent may send a part of a file. The line numbers are then right when it also gives the place of that part, and count from 1 when it does not.
+
+A `quota/status_update` replaces every meter of the pools it is about.
 
 `usage.tokens` holds the counts of the whole turn under `total`. `usage.cost` is what the session has cost up to that turn, as the agent gives it.
 
@@ -78,13 +101,15 @@ A text inside `extra` is cut after 4 KB, and its full length follows. The trace 
 
 `chat.state`, `chat.queue_held` and `chat.queue_held_reason` are explained in [Chat states](chat-states.md).
 
-`chat.project_id` has no foreign key, because there is no table of projects yet.
+**Projects.** `chat.project_id` is set when the chat is made, and is null in a folder outside any repo. `project.remote` is the repo's remote address as `host/path`, which is the same for its SSH and HTTPS forms and has no user name or token in it. Two copies of a repo with one remote are one project. A repo with no remote is known by its path, and stays the same project when it gets a remote. A `git worktree` belongs to the repo it was made from. `chat.project_id` has no foreign key.
 
 ## Writes
 
 Only the writer thread writes. A write is a list of up to 200 patches. A patch names a table, a row's ID and the fields to set. A row that does not exist is created. The patches apply in order, all or none. `extra` is merged into what the row holds, objects inside objects too. Every other field is replaced.
 
 Each write raises the change number by one and stamps every row it touches. The rows are read back and checked against their Rust types before the write is kept. A row that names a content file the store does not have is refused.
+
+A write that changes a queued prompt also stamps the prompt's chat and gives the chat's row to clients.
 
 A patch that changes a chat's `generation` also sends `gone` to every client.
 
@@ -98,7 +123,9 @@ A large field is a file named by its SHA-256 hash, at `content/ab/cd/<hash>`. Th
 | ---------------------------- | ------------------------------------------------ | ---------------------- |
 | Tool call's input and output | Up to 4 KB. A longer one leaves its first 4 KB   | The whole, over 4 KB   |
 | Message text                 | Up to 256 KB. A longer one leaves its first 4 KB | The whole, over 256 KB |
-| Text of a file in a diff     | Never                                            | Always                 |
+| Diff of a change             | Never                                            | Always                 |
+| Version of an artefact       | Never                                            | Always                 |
+| File sent with a prompt      | Never                                            | Always                 |
 | Image                        | Never                                            | Always                 |
 
 `message.text_bytes` is set when the row holds only the start of the text.
@@ -109,7 +136,7 @@ An image that is not valid base64 is left out. The trace has what the agent sent
 
 **Order.** A file is written under another name, saved to disk and renamed. Its `content` row follows, then the row that names it. So a crash can leave a file that no row names, and never a row that names a missing file.
 
-**Sweep.** One sweep deletes. It removes a file that no row names and that was last saved over an hour ago. A save of content that already has a file sets the file's time to now. A lock keeps a save and a sweep apart. The helper runs the sweep once an hour.
+**Sweep.** One sweep deletes. It removes a file that no row names and that was last saved over an hour ago. A file that a client uploaded is left for a day, because it may belong to a prompt that is still being written. A save of content that already has a file sets the file's time to now. A lock keeps a save and a sweep apart. The helper runs the sweep once an hour.
 
 ## Traces
 
@@ -154,17 +181,29 @@ A page is cut at a position or at a change number, never between two rows that s
 | `approval_open`, `question_open`                                        | The requests that wait for an answer      |
 | `subagent_by_turn`, `usage_by_turn`                                     | The parts of a turn                       |
 | `queued_prompt_by_position`                                             | A chat's queue                            |
+| `project_by_remote`, `project_by_path`                                  | The project of a repo. Each allows one    |
+| `artefact_by_path`, `artefact_version_by_position`                      | A file's newest version. Each allows one  |
+| `artefact_by_time`                                                      | `artefacts.list`                          |
 | `turn_running`, `message_open`, `tool_call_running`, `subagent_running` | The rows to mark as cut short             |
 
 ## Migrations
 
 `user_version` in the database counts the migrations it has had. The helper copies the database before it applies one.
 
-| Migration                  | Adds                                                                         |
-| -------------------------- | ---------------------------------------------------------------------------- |
-| `0001_meta.sql`            | `meta`                                                                       |
-| `0002_record.sql`          | The nine tables of the record                                                |
-| `0003_content.sql`         | `content`, `queued_prompt`, `message.text_bytes` and `tool_call.attachments` |
-| `0004_removed_prompts.sql` | `queued_prompt.removed_at`                                                   |
-| `0005_chat_state.sql`      | `chat.state`, `chat.queue_held` and `chat.queue_held_reason`                 |
-| `0006_backup_file.sql`     | `backup_file`                                                                |
+| Migration                     | Adds                                                                                    |
+| ----------------------------- | --------------------------------------------------------------------------------------- |
+| `0001_meta.sql`               | `meta`                                                                                  |
+| `0002_record.sql`             | The nine tables of the record                                                           |
+| `0003_content.sql`            | `content`, `queued_prompt`, `message.text_bytes` and `tool_call.attachments`            |
+| `0004_removed_prompts.sql`    | `queued_prompt.removed_at`                                                              |
+| `0005_chat_state.sql`         | `chat.state`, `chat.queue_held` and `chat.queue_held_reason`                            |
+| `0006_backup_file.sql`        | `backup_file`                                                                           |
+| `0007_requests_and_queue.sql` | `chat.activity`, what an approval and a question show. Drops `queued_prompt.removed_at` |
+| `0008_session_options.sql`    | Clears `segment.options` and `segment.commands`, which have a new shape                 |
+| `0009_attachments.sql`        | `content.uploaded_at`, and a name, a type and a size for each attachment                |
+| `0010_folder_trust.sql`       | `folder_trust`                                                                          |
+| `0011_project.sql`            | `project`                                                                               |
+| `0012_layout.sql`             | `layout`                                                                                |
+| `0013_quota.sql`              | `quota`                                                                                 |
+| `0014_diffs.sql`              | Clears `tool_call.diffs`, which have a new shape                                        |
+| `0015_artefact.sql`           | `artefact` and `artefact_version`                                                       |

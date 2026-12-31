@@ -74,6 +74,24 @@ A patch is a table, an ID and a map of fields. The writer refuses a field the ta
 
 Turned down: a patch type for each table with every field optional. It would list each column a third time, and a field that can be null would need two layers of "maybe".
 
+## The queue is part of the chat's row
+
+A client reads the waiting prompts in `chat.queue`. A prompt taken out of the queue is gone from the next copy of the row, so a client that was away needs no mark that says so.
+
+Turned down: a row for each waiting prompt. A deleted row leaves nothing for `changes.since` to send, so a removed prompt would have to stay as a row of its own.
+
+## Diffs come from what the agent sends
+
+The helper makes each diff from the text before and after that the agent gives with a tool call. It uses the `similar` crate, which needs no other crate and has an Apache licence.
+
+Turned down: comparing the files on the disk. Two chats and the user can change one file at the same time, and the helper could not tell whose change it saw.
+
+## The file system tells of new artefacts
+
+The `notify` crate passes on Linux's own events for the artefacts folders. An event only says which chat's folder to look through, so a lost event costs nothing but time.
+
+Turned down: looking through every folder on a timer. Most chats never change again.
+
 ## Zstandard for the traces
 
 A trace repeats itself, so it compresses well. Zstandard files can be joined end to end, so a chat that wakes again adds to its trace without unpacking it. The `zstd` crate wraps the reference library. Both have a BSD licence.

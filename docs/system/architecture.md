@@ -48,14 +48,15 @@ flowchart TD
   socket --> cut[Mark what was running as cut short]
   cut --> scopes[End the agents an earlier run left]
   scopes --> threads[Start the API]
-  threads --> ready[Ready]
+  threads --> look[Look for artefacts that changed]
+  look --> ready[Ready]
 ```
 
 Each step stops the helper with a clear message when it fails, except the login shell: if the shell does not answer in 20 seconds, the helper uses the last environment it read.
 
 Once ready, the helper wakes every hour. It deletes content files that no row names, makes a backup if none was made today, and checks the whole database if a week has passed since the last check. A failure in either is logged and shown by `jdesk status`, and the helper keeps running.
 
-The helper stops with an error if the writer thread or the API ends by itself. systemd then starts it again.
+The helper stops with an error if the writer thread or one of its two ports ends by itself. systemd then starts it again.
 
 On SIGTERM or SIGINT the helper ends every agent, waits up to 5 seconds for the chats to save their turns as cut short, clears its "running" mark and stops. A start that finds the mark still set knows the last run crashed.
 
@@ -66,6 +67,7 @@ flowchart LR
   client[Client task, one per browser tab] -- read --> readers[Up to four read-only connections]
   client -- "start, prompt, cancel, answer" --> chat[Chat task, one per chat]
   tick[One-second timer] -- "tick, sleep" --> chat
+  watch[Artefact watcher] -- "new versions" --> writer
   chat <--> connection["Connection to the agent (acp)"]
   chat -- "writes" --> writer[Writer thread]
   upkeep[Hourly timer] -- "sweep, backup, check" --> writer
@@ -86,7 +88,7 @@ Each chat that is awake has one agent process, in a systemd scope of its own. Th
 
 - **Start.** `systemd-run --user --scope` puts itself in a new scope and then becomes the agent. The helper's pipes lead straight to the agent, and the program and its arguments go as a list.
 - **Name.** `jdesk-<instance>-<chat>-<process number>.scope`. The instance is `daily`, `dev`, or `test-` and a hash of the data folder. A helper ends only scopes with its own instance in the name.
-- **Environment.** The login shell's, with the variables of the WSL session that is open now, and without any `JDESK_` variable.
+- **Environment.** The login shell's, with the variables of the WSL session that is open now. `JDESK_ARTEFACTS` is the only `JDESK_` variable in it.
 - **Memory.** The agent has an `oom_score_adj` of 800, so when memory runs out Linux ends an agent before the helper.
 - **End.** The agent is asked to close its session, its input is closed and the scope is stopped. A process still there after 5 seconds is killed.
 
@@ -114,8 +116,14 @@ A chat that has been idle for `JDESK_IDLE_MINUTES` goes to sleep too.
 | `writer`          | The writer thread, and the messages it sends to every client                                              |
 | `chats`           | The supervisor: the task of each chat, the places for chats that are awake, and the tick                  |
 | `acp`             | One connection to one agent: starts the process, opens the session, traces each line and gives its events |
+| `trust`           | Lists what a folder would make an agent run, and compares it with what the user allowed                   |
+| `git`             | Runs `git` in a folder, with a time limit                                                                 |
+| `projects`        | Finds the repo that a folder is in                                                                        |
+| `folder_files`    | Lists a folder's files for the `@` list                                                                   |
+| `artefacts`       | Watches the artefacts folders and keeps the versions. See [Artefacts](artefacts.md)                       |
+| `artefact_server` | The second port, which shows HTML artefacts                                                               |
 | `readers`         | The read-only connections                                                                                 |
-| `api`             | The HTTP server: header checks, sign-in, health, the interface's files and the WebSocket                  |
+| `api`             | The HTTP server: header checks, sign-in, health, content files, the interface's files and the WebSocket   |
 | `control`         | The local socket's messages, and how a command sends one                                                  |
 | `control_server`  | The helper's answers on the local socket                                                                  |
 | `scope`           | Names, ends and watches the scopes, and tells whether a process runs inside one                           |
@@ -132,6 +140,12 @@ A chat that has been idle for `JDESK_IDLE_MINUTES` goes to sleep too.
 | `api`                  | The messages of the API                                                      |
 | `chat`                 | A chat's state and the rules that move it. See [Chat states](chat-states.md) |
 | `agent`                | What differs between agents, and a standard agent                            |
+| `options`              | The models, effort levels, modes and commands of a session                   |
+| `attachment`           | The kinds and limits of the files that go with a prompt                      |
+| `artefact`             | The rows and kinds of artefacts                                              |
+| `quota`                | Reads the figures of a plan                                                  |
+| `project`              | The one form of a repo's remote address                                      |
+| `trust`                | Reads the hooks and servers in a settings file                               |
 | `translate`            | Reads the standard ACP messages                                              |
 | `line`                 | A line from an agent, its row IDs, and the requests that wait for a reply    |
 | `change`               | What a line or a step changes in the record                                  |
@@ -148,6 +162,11 @@ A chat that has been idle for `JDESK_IDLE_MINUTES` goes to sleep too.
 | `content`               | Content files and their sweep                                        |
 | `growing`               | The text of a message still being written                            |
 | `record_writer`         | Carries out the recorder's writes and moves large content into files |
+| `diff`                  | Makes a unified diff from the text before and after                  |
+| `projects`              | Finds or makes the project of a repo                                 |
+| `folder_trust`          | What the user allowed each folder to run                             |
+| `artefacts`             | The artefacts and their versions                                     |
+| `usage`                 | The plans' figures, and what a chat has used                         |
 | `trace`                 | The raw lines of each segment                                        |
 | `read`                  | The read-only connection: pages of rows, and table sizes             |
 | `sizes`                 | Folder sizes and free space                                          |

@@ -18,7 +18,8 @@ sequenceDiagram
   participant Agent as Agent, in its scope
   participant Writer as Writer thread
   Client->>API: chat.start
-  API->>API: check the folder and the agent, take a place
+  API->>API: check the attachments, the agent and what the folder would run, take a place
+  API->>Writer: project, when the repo is new
   API->>Writer: chat and segment
   Writer-->>Client: changed
   API->>Chat: the prompt
@@ -71,4 +72,4 @@ A client that connects in the middle of a reply reads the text saved so far. The
 
 `handover_pending` says that the agent knows nothing of the chat so far. Nothing is sent to tell it.
 
-The mode, the model and the effort are set after each of these. A start that fails at any step ends the agent, holds the prompt and leaves the reason in `chat.last_error`.
+The mode, the model and the effort are set after each of these, and the chat's row then has what the session uses. A start that fails at any step ends the agent, holds the prompt and leaves the reason in `chat.last_error`.
