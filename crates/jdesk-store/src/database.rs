@@ -32,8 +32,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("migrations/0020_standing_question.sql"),
     include_str!("migrations/0021_note.sql"),
     include_str!("migrations/0022_message_owner.sql"),
-    include_str!("migrations/0023_group.sql"),
-    include_str!("migrations/0024_outside.sql"),
+    include_str!("migrations/0023_outside.sql"),
 ];
 
 /// A single value the helper keeps about itself, in the `meta` table.
@@ -381,7 +380,7 @@ mod tests {
     fn a_chat_from_before_the_outside_ones_keeps_its_place_among_them() {
         let parent = tempfile::tempdir().unwrap();
         let folder = test_folder(&parent);
-        let old = Database::open_with(&folder, &MIGRATIONS[..23]).unwrap();
+        let old = Database::open_with(&folder, &MIGRATIONS[..22]).unwrap();
         old.connection
             .execute_batch(
                 "INSERT INTO chat (id, folder, origin, created_at, last_activity_at, activity_change, change)

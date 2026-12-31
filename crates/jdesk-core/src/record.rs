@@ -175,8 +175,6 @@ pub struct Chat {
     pub parent_turn_id: Option<String>,
     /// How it goes with what the other chat asked. Null for a chat that no other one started.
     pub child: Option<ChildOrigin>,
-    /// The same for the chats that were started together with one prompt. Null for any other chat.
-    pub group_id: Option<String>,
     /// False once any part of the chat's trace is gone.
     pub trace_whole: bool,
     pub mode: Option<String>,

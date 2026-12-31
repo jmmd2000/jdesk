@@ -22,7 +22,7 @@ pub trait Method {
 }
 
 /// Every method that the helper answers. One that is not in the list is an unknown one.
-pub const METHODS: [&str; 38] = [
+pub const METHODS: [&str; 37] = [
     HelloParams::NAME,
     ChatsListParams::NAME,
     ChatHistoryParams::NAME,
@@ -41,7 +41,6 @@ pub const METHODS: [&str; 38] = [
     FolderTrustParams::NAME,
     FolderFilesParams::NAME,
     ChatStartParams::NAME,
-    ChatCompareParams::NAME,
     ChatPromptParams::NAME,
     ChatRemovePromptParams::NAME,
     ChatReleaseQueueParams::NAME,
@@ -703,49 +702,6 @@ pub struct ChatStartReply {
 impl Method for ChatStartParams {
     const NAME: &'static str = "chat.start";
     type Reply = ChatStartReply;
-}
-
-/// Sends one prompt to two or three agents or models, each in a chat of its own in the same folder. When one of the chats
-/// can't start, none is made.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[serde(deny_unknown_fields)]
-pub struct ChatCompareParams {
-    /// The working folder: a full path, or one that starts with `~`.
-    pub folder: String,
-    pub text: String,
-    #[ts(optional = nullable)]
-    pub attachments: Option<Vec<Attachment>>,
-    pub choices: Vec<ComparedChoice>,
-    /// A UUID that the client makes. The same comparison sent again with it makes no chat, and gives the first ones.
-    #[ts(optional = nullable)]
-    pub group_id: Option<String>,
-}
-
-/// What one chat of a comparison starts with. See `chat.start`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-#[serde(deny_unknown_fields)]
-pub struct ComparedChoice {
-    pub agent: Agent,
-    #[ts(optional = nullable)]
-    pub model: Option<String>,
-    #[ts(optional = nullable)]
-    pub effort: Option<String>,
-    #[ts(optional = nullable)]
-    pub mode: Option<String>,
-}
-
-/// The chats' rows have gone out in a `changed` before this.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
-pub struct ChatCompareReply {
-    /// The `group_id` of each of the chats.
-    pub group_id: String,
-    /// In the order of the choices.
-    pub chat_ids: Vec<String>,
-}
-
-impl Method for ChatCompareParams {
-    const NAME: &'static str = "chat.compare";
-    type Reply = ChatCompareReply;
 }
 
 /// Sends a prompt. It waits in the queue while a turn runs, and it wakes a chat that sleeps.

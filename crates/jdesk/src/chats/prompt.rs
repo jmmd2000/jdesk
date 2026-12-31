@@ -96,8 +96,8 @@ impl Prompt {
     }
 }
 
-/// One thing has one ID, so only lower case is taken.
-pub fn is_uuid(id: &str) -> bool {
+/// One prompt has one ID, so only lower case is taken.
+fn is_uuid(id: &str) -> bool {
     id.len() == 36
         && id.char_indices().all(|(place, character)| match place {
             8 | 13 | 18 | 23 => character == '-',

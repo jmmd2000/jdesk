@@ -150,10 +150,6 @@ function builtMethods(record: FakeRecord, turns: FakeTurns, artefactServer: Arte
     },
     "folder.files": ({ folder }) => ({ files: listFiles(checkFolder(folder)), more: false }),
     "chat.start": params => ({ chat_id: startChat(record, turns, params) }),
-    "chat.compare": ({ folder, text, attachments, choices, group_id: groupID }) => ({
-      group_id: groupID ?? randomUUID(),
-      chat_ids: choices.map(choice => startChat(record, turns, { folder, text, attachments, ...choice })),
-    }),
     "chat.prompt": ({ chat_id: chatID, prompt_id: promptID, text, attachments }) => {
       turns.submit(chatID, { promptID, text, attachments: checkAttachments(attachments) });
       return done;

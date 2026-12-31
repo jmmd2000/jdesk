@@ -28,7 +28,6 @@ The build is under way. The parts under In progress are not ready to use yet.
 ## In progress
 
 - **Starts at sign-in:** a Windows task starts WSL and the helper, with no terminal open. `make install` sets it up, and it has not been tried through a restart of Windows yet.
-- **One prompt, several agents:** their answers side by side.
 - **Set-up check:** the instructions, skills, MCP servers and push guard of each agent, side by side.
 
 ## Stack

@@ -99,8 +99,6 @@ Some fields of a row are read from other tables with it: `chat.agent`, `chat.sou
 
 **Children.** A chat that another chat started names it in `parent_chat_id`, with the turn in `parent_turn_id`. `chat.child` is then what was asked and how the chat's first turn goes, and null for any other chat. While a child waits for an answer, `chat.state` of its parent says so too, and the parent's row is sent again when that changes. Nothing starts such a chat yet.
 
-`chat.group_id` is the same for the chats that `chat.compare` started together.
-
 `chat.activity` is one line on what the chat does or did last: the title of the newest tool call, or the first line of the newest reply. A subagent's work does not show there, and neither does a note.
 
 `approval.kind`, `title`, `command` and `locations` are those of the tool call, as they were when the agent asked. `command` is set only for a call of kind `execute`.
@@ -215,7 +213,6 @@ A page is cut at a position or at a change number, never between two rows that s
 | `outside_session_by_session`, `outside_session_by_chat`                                                                      | The row of a session. The first allows one                          |
 | `<table>_by_position`                                                                                                        | `chat.history`, on the four thread tables                           |
 | `chat_by_activity`                                                                                                           | `chats.list`                                                        |
-| `chat_by_group`                                                                                                              | The chats of a comparison                                           |
 | `segment_by_chat`, `turn_by_segment`, `note_by_chat`                                                                         | The newest segment, turn and note of a chat                         |
 | `approval_open`, `question_open`                                                                                             | The requests that wait for an answer                                |
 | `subagent_by_turn`, `usage_by_turn`                                                                                          | The parts of a turn                                                 |
@@ -254,5 +251,4 @@ A page is cut at a position or at a change number, never between two rows that s
 | `0020_standing_question.sql`  | Lets `question.request_id` be null                                                      |
 | `0021_note.sql`               | `note` and `segment.handover_text`                                                      |
 | `0022_message_owner.sql`      | Indexes for the messages and calls of a turn or a subagent                              |
-| `0023_group.sql`              | `chat.group_id`                                                                         |
-| `0024_outside.sql`            | `outside_session` and `segment.fork_of`. Puts the time in `chat_by_activity`            |
+| `0023_outside.sql`            | `outside_session` and `segment.fork_of`. Puts the time in `chat_by_activity`            |

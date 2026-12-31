@@ -489,16 +489,6 @@ impl Reader {
         Ok(chat_id)
     }
 
-    /// The chats that were started together, in order.
-    pub fn chats_of_group(&mut self, group_id: &str) -> Result<Vec<String>, StoreError> {
-        let ids = self
-            .connection
-            .prepare_cached("SELECT id FROM chat WHERE group_id = ?1 ORDER BY rowid")?
-            .query_map([group_id], |row| row.get(0))?
-            .collect::<Result<Vec<String>, rusqlite::Error>>()?;
-        Ok(ids)
-    }
-
     /// The approval or the question with this ID.
     pub fn agent_request(
         &mut self,

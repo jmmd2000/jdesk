@@ -120,9 +120,6 @@ export const outsideReadReply = z.object({ chat_id: z.string() });
 
 export const chatStartReply = z.object({ chat_id: z.string() });
 
-/** The chats that got one prompt, in the order of the choices. */
-export const chatCompareReply = z.object({ group_id: z.string(), chat_ids: z.array(z.string()) });
-
 /**
  * `options` and `commands` are what the agent offered in its last session, with empty lists before the first one. `model`, `effort` and `mode`
  * are the ones a new chat gets.

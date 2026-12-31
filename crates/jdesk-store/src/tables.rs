@@ -59,7 +59,6 @@ pub(crate) fn columns(table: Table) -> &'static [Column] {
             ("origin", Text),
             ("parent_chat_id", Text),
             ("parent_turn_id", Text),
-            ("group_id", Text),
             ("trace_whole", Boolean),
             ("mode", Text),
             ("model", Text),

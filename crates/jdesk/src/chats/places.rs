@@ -112,44 +112,6 @@ impl Places {
         }
     }
 
-    /// Takes a place for each of the chats, or for none of them.
-    pub async fn take_all(&self, chat_ids: &[String]) -> Result<(), ChatError> {
-        self.check_room_for(chat_ids.len())?;
-        for (count, id) in chat_ids.iter().enumerate() {
-            if let Err(error) = self.take(id).await {
-                for taken in &chat_ids[..count] {
-                    self.give_back(taken);
-                }
-                return Err(error);
-            }
-        }
-        Ok(())
-    }
-
-    /// Fails when there is too little room even with every idle chat asleep. No chat goes to sleep for that.
-    fn check_room_for(&self, count: usize) -> Result<(), ChatError> {
-        let awake = self.lock();
-        // What was asked to sleep, and work beside the chats, gives its place back soon.
-        let working = awake
-            .values()
-            .filter(|chat| chat.is_working && !chat.is_asked_to_sleep)
-            .count();
-        if working + count > self.limit {
-            return Err(ChatError::NoRoomForGroup {
-                count,
-                working,
-                limit: self.limit,
-            });
-        }
-        // An agent takes its memory only some time after its chat has a place, so the chats are counted together here.
-        let freed_by_sleep = (awake.len() - working) as u64 * CHAT_BYTES;
-        let needed = count as u64 * CHAT_BYTES + RESERVE_BYTES;
-        match (self.free_memory)() {
-            Some(free) if free + freed_by_sleep < needed => Err(ChatError::LowMemory),
-            _ => Ok(()),
-        }
-    }
-
     /// Takes a place for work beside the chats, if one is free. No chat goes to sleep for it. The place is given back
     /// when the result is dropped, and a chat that needs it meanwhile waits for that.
     pub fn take_free(self: &Arc<Self>, name: &str) -> Option<SidePlace> {
@@ -416,41 +378,6 @@ mod tests {
         let (taken, ()) = tokio::join!(third, stop);
         assert!(matches!(taken, Err(ChatError::Stopping)));
         assert!(matches!(places.take("two").await, Err(ChatError::Stopping)));
-    }
-
-    #[tokio::test]
-    async fn a_group_gets_a_place_for_each_chat_or_none() {
-        let ids = ["a".to_string(), "b".to_string()];
-        let (places, asked) = places(|| Some(2 * CHAT_BYTES + RESERVE_BYTES));
-        places.take("one").await.unwrap();
-        assert!(matches!(
-            places.take_all(&ids).await,
-            Err(ChatError::NoRoomForGroup {
-                count: 2,
-                working: 1,
-                limit: 2
-            })
-        ));
-        places.report("one", report(false, false));
-        assert!(asked.lock().unwrap().is_empty() && is_awake(&places, "one"));
-
-        // An idle chat makes room.
-        let sleep = async {
-            tokio::task::yield_now().await;
-            assert_eq!(*asked.lock().unwrap(), ["one"]);
-            places.report("one", report(true, false));
-        };
-        let (taken, ()) = tokio::join!(places.take_all(&ids), sleep);
-        taken.unwrap();
-        assert!(is_awake(&places, "a") && is_awake(&places, "b"));
-
-        // There is memory for one of the two.
-        let (places, _) = self::places(PLENTY);
-        assert!(matches!(
-            places.take_all(&ids).await,
-            Err(ChatError::LowMemory)
-        ));
-        assert_eq!(places.awake(), []);
     }
 
     #[tokio::test]

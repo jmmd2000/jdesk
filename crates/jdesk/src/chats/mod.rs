@@ -3,7 +3,6 @@
 
 mod agents;
 mod beside;
-mod compare;
 mod error;
 mod handover;
 mod offers;
@@ -170,21 +169,16 @@ impl Services {
             return Err(ChatError::NotOwn);
         }
         self.agent(to.agent)?;
-        self.check_model(to.agent, to.model.as_deref()).await
-    }
-
-    /// Fails for a model that is not among those that the agent has offered.
-    async fn check_model(&self, agent: Agent, model: Option<&str>) -> Result<(), ChatError> {
-        let (Some(model), Some(offer)) = (model, self.offer(agent).await?) else {
+        let (Some(model), Some(offer)) = (&to.model, self.offer(to.agent).await?) else {
             return Ok(());
         };
         let models = &offer.options.models;
-        if models.iter().any(|choice| choice.value == model) {
+        if models.iter().any(|choice| choice.value == *model) {
             return Ok(());
         }
         Err(ChatError::NotOffered {
             option: OptionKind::Model,
-            value: model.to_string(),
+            value: model.clone(),
         })
     }
 
@@ -198,18 +192,6 @@ impl Services {
             scope: self.scopes.name(name, number),
         }
     }
-}
-
-/// What a chat is made with. An option that is `None` is the agent's own choice.
-struct NewChat {
-    id: String,
-    agent: Agent,
-    model: Option<String>,
-    effort: Option<String>,
-    mode: Option<String>,
-    /// What goes to the agent in front of the first prompt.
-    handover: Option<String>,
-    group_id: Option<String>,
 }
 
 type Tasks = Arc<Mutex<HashMap<String, mpsc::Sender<Request>>>>;
@@ -358,16 +340,10 @@ impl Chats {
         let chat_id = random::uuid()?;
         // The place comes first, because a chat that can't start is not saved.
         self.services.places.take(&chat_id).await?;
-        let chat = NewChat {
-            id: chat_id.clone(),
-            agent: params.agent,
-            model: params.model,
-            effort: params.effort,
-            mode: params.mode,
-            handover,
-            group_id: None,
-        };
-        if let Err(error) = self.save_new_chats(&folder, &[chat]).await {
+        let saved = self
+            .save_new_chat(&chat_id, &folder, &params, handover)
+            .await;
+        if let Err(error) = saved {
             self.services.places.give_back(&chat_id);
             return Err(error);
         }
@@ -382,42 +358,45 @@ impl Chats {
         Ok(note_text(&note.ok_or(ChatError::UnknownNote)?.raw))
     }
 
-    /// Writes the rows of the chats, all or none, and starts their tasks.
-    async fn save_new_chats(&self, folder: &Path, chats: &[NewChat]) -> Result<(), ChatError> {
+    /// Writes the rows of a chat and starts its task. `handover` goes to the agent in front of the first prompt.
+    async fn save_new_chat(
+        &self,
+        chat_id: &str,
+        folder: &Path,
+        params: &ChatStartParams,
+        handover: Option<String>,
+    ) -> Result<(), ChatError> {
         let project_id = match projects::repo_of(folder).await {
             Some(repo) => Some(self.services.writer.project_of(repo).await?),
             None => None,
         };
+        let segment_id = random::uuid()?;
         let now = clock::now_milliseconds();
-        let mut rows = Vec::new();
-        for new in chats {
-            let chat = json!({
-                "project_id": project_id,
-                "folder": folder,
-                "origin": "jdesk",
-                "mode": new.mode,
-                "model": new.model,
-                "effort": new.effort,
-                "group_id": new.group_id,
-                "created_at": now,
-                "last_activity_at": now,
-            });
-            let segment = json!({
-                "chat_id": new.id,
-                "position": 1,
-                "agent": new.agent,
-                "source": "live",
-                "started_at": now,
-                "handover_pending": new.handover.is_some(),
-                "handover_text": new.handover,
-            });
-            rows.push(patch(Table::Chat, &new.id, chat));
-            rows.push(patch(Table::Segment, &random::uuid()?, segment));
-        }
+        let chat = json!({
+            "project_id": project_id,
+            "folder": folder,
+            "origin": "jdesk",
+            "mode": params.mode,
+            "model": params.model,
+            "effort": params.effort,
+            "created_at": now,
+            "last_activity_at": now,
+        });
+        let segment = json!({
+            "chat_id": chat_id,
+            "position": 1,
+            "agent": params.agent,
+            "source": "live",
+            "started_at": now,
+            "handover_pending": handover.is_some(),
+            "handover_text": handover,
+        });
+        let rows = vec![
+            patch(Table::Chat, chat_id, chat),
+            patch(Table::Segment, &segment_id, segment),
+        ];
         self.services.writer.write(rows).await?;
-        for new in chats {
-            self.task(&new.id).await?;
-        }
+        self.task(chat_id).await?;
         Ok(())
     }
 
