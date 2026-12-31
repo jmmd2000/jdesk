@@ -9,6 +9,7 @@ export interface Methods {
   "chats.list": { params: ChatsListParams; result: ChatsListReply };
   "chat.history": { params: ChatHistoryParams; result: ChatHistoryReply };
   "chat.changes": { params: ChatChangesParams; result: ChatRowsReply };
+  "chat.subagents": { params: ChatSubagentsParams; result: ChatRowsReply };
   "chat.artefacts": { params: ChatArtefactsParams; result: ChatRowsReply };
   "artefacts.list": { params: ArtefactsListParams; result: ArtefactsListReply };
   "artefact.open": { params: ArtefactOpenParams; result: ArtefactOpenReply };
@@ -37,6 +38,16 @@ export interface Methods {
   "approval.answer": { params: ApprovalAnswerParams; result: Done };
   "question.answer": { params: QuestionAnswerParams; result: Done };
   "note.write": { params: NoteWriteParams; result: Done };
+  "outside.refresh": { params: OutsideRefreshParams; result: OutsideRefreshReply };
+  "outside.read": { params: OutsideReadParams; result: OutsideReadReply };
+  "outside.follow": { params: OutsideFollowParams; result: Done };
+  "outside.fork": { params: OutsideForkParams; result: Done };
+  "servers.list": { params: ServersListParams; result: ServersListReply };
+  "servers.save": { params: ServersSaveParams; result: Done };
+  "servers.remove": { params: ServersRemoveParams; result: Done };
+  "settings.get": { params: SettingsGetParams; result: SettingsGetReply };
+  "settings.set": { params: SettingsSetParams; result: Done };
+  "agents.check": { params: AgentsCheckParams; result: Done };
 }
 
 /** The first message on every connection. */
@@ -111,6 +122,9 @@ export type ChatRowsReply = {
   change: number;
   rows: Array<Row>;
 };
+
+/** Asks for every subagent of a chat, however old. */
+export type ChatSubagentsParams = { chat_id: string };
 
 /** Asks for every artefact of a chat, with all its versions. */
 export type ChatArtefactsParams = { chat_id: string };
@@ -282,6 +296,12 @@ export type AgentChoice = {
    * and for an agent that never does.
    */
   plan: string | null;
+  /** The version of the agent itself, not of its adapter. Null when it is not known. */
+  version: string | null;
+  /** Whether its stored sign-in worked when it was last used. Null when it has not been used yet. */
+  is_signed_in: boolean | null;
+  /** What signs it in, to run in a terminal. Null for an agent that is not available. */
+  sign_in_command: string | null;
   options: SessionOptions;
   commands: Array<SlashCommand>;
   /** The model of its last session, to offer for a new chat. Null before the first one, like `effort`. */
@@ -460,6 +480,127 @@ export type QuestionAnswer = { action: "accept"; content: { [key in string]: Jso
  */
 export type NoteWriteParams = { chat_id: string };
 
+/**
+ * Asks each agent for the sessions that jdesk did not start. Their rows go out before the reply. The helper also does it
+ * by itself, when a client opens the chat list and the last time was over an hour ago.
+ */
+export type OutsideRefreshParams = Record<symbol, never>;
+
+export type OutsideRefreshReply = {
+  /** The agents that did not answer. */
+  failed: Array<Agent>;
+};
+
+/** Brings a session from outside in as a chat, or brings in what is new in it. */
+export type OutsideReadParams = {
+  /** The ID of the session's row. */
+  id: string;
+};
+
+export type OutsideReadReply = { chat_id: string };
+
+/** Keeps one chat from outside in step with its session until the connection closes. Each connection follows one chat. */
+export type OutsideFollowParams = {
+  /** Null follows no chat. */
+  chat_id: string | null;
+};
+
+/** Goes on with a chat from outside in a copy of its session, which jdesk runs. */
+export type OutsideForkParams = { chat_id: string };
+
+/** Asks for the user's list of MCP servers. */
+export type ServersListParams = Record<symbol, never>;
+
+export type ServersListReply = {
+  /** In the order they were added. A secret has no text in it. */
+  servers: Array<McpServer>;
+};
+
+/** Adds a server, or replaces the one with the same ID. A chat gets it from its next start on. */
+export type ServersSaveParams = { server: McpServer };
+
+/** Takes a server off the list. One that is not there changes nothing. */
+export type ServersRemoveParams = { server_id: string };
+
+/** One MCP server. */
+export type McpServer = {
+  /** A UUID that the client makes for a new server. */
+  id: string;
+  /** Letters, digits, `-` and `_`. No two servers have the same one. */
+  name: string;
+  /** False for a server that no agent gets. */
+  is_on: boolean;
+  connection: ServerConnection;
+};
+
+/** How an agent reaches a server. */
+export type ServerConnection = { kind: "command"; command: string; arguments: Array<string>; variables: Array<ServerValue> } | { kind: "http"; address: string; headers: Array<ServerValue> };
+
+/** An environment variable of a command, or a header of an address. */
+export type ServerValue = {
+  name: string;
+  /** Null in a reply when the value is secret. Null in `servers.save` keeps the value that the server has. */
+  value: string | null;
+  is_secret: boolean;
+};
+
+/** Asks for what the user has chosen, and for what counts now. */
+export type SettingsGetParams = Record<symbol, never>;
+
+export type SettingsGetReply = { settings: Settings; idle_minutes: Limit; live_limit: Limit; backup: BackupState };
+
+/** A limit that counts now. */
+export type Limit = {
+  value: number;
+  /** The environment variable that sets it, and that wins over the user's choice. Null when it is not set. */
+  variable: string | null;
+};
+
+export type BackupState = {
+  folder: string;
+  /** False when it is inside the data folder, where one disk failure takes both. */
+  is_elsewhere: boolean;
+  /** Null when there is no such folder now. */
+  free_bytes: number | null;
+  /** Null until the first backup. */
+  last_at: number | null;
+  /** Set when the last one failed. */
+  failed_at: number | null;
+};
+
+/** Replaces what the user has chosen. It counts at once. */
+export type SettingsSetParams = { settings: Settings };
+
+/** A field that is null has not been chosen. */
+export type Settings = {
+  new_chat: NewChatSettings;
+  /** How many minutes a chat does nothing before it sleeps. */
+  idle_minutes: number | null;
+  /** How many chats may be awake at once. */
+  live_limit: number | null;
+};
+
+/** What a new chat starts with. A client puts it in `chat.start`. */
+export type NewChatSettings = {
+  /** The model with the agent that runs it. Null for those of the last chat. */
+  model: ChosenModel | null;
+  /** A level of that model. Null for that of the agent's last chat. */
+  effort: string | null;
+  mode: SharedMode;
+};
+
+export type ChosenModel = {
+  agent: Agent;
+  /** Null for the agent's own default. */
+  model: string | null;
+};
+
+/** What an agent may do without asking, under one name for every agent. */
+export type SharedMode = "ask" | "edits" | "auto" | "full" | "plan";
+
+/** Has an agent open a session with no prompt, to see whether its sign-in works. `agents.list` then has the answer. */
+export type AgentsCheckParams = { agent: Agent };
+
 /** The protocol's own version, `"2.0"` in every message. */
 export type Protocol = "2.0";
 
@@ -497,6 +638,7 @@ export type ErrorCode =
   | "unknown_chat"
   | "unknown_request"
   | "agent_unavailable"
+  | "agent_failed"
   | "option_refused"
   | "folder_missing"
   | "folder_not_trusted"
@@ -510,6 +652,7 @@ export type ErrorCode =
   | "not_queued"
   | "preview_changed"
   | "turn_running"
+  | "session_gone"
   | "read_only"
   | "internal";
 
@@ -521,6 +664,7 @@ export type HelperMessage = { jsonrpc: Protocol } & (
   | { method: "behind" }
   | { method: "agents_changed" }
   | { method: "quota_changed" }
+  | { method: "settings_changed" }
   | { method: "heartbeat" }
 );
 
@@ -531,6 +675,7 @@ export type HelperEvent =
   | { method: "behind" }
   | { method: "agents_changed" }
   | { method: "quota_changed" }
+  | { method: "settings_changed" }
   | { method: "heartbeat" };
 
 /** The rows of one write, each as it is after the write. */
@@ -568,13 +713,14 @@ export type Row =
   | { table: "approval"; row: Approval }
   | { table: "question"; row: Question }
   | { table: "note"; row: Note }
+  | { table: "outside_session"; row: OutsideSession }
   | { table: "usage"; row: Usage }
   | { table: "layout"; row: Layout }
   | { table: "artefact"; row: Artefact }
   | { table: "artefact_version"; row: ArtefactVersion };
 
 /**
- * `agent`, `queue` and `turn_started_at` are read from other tables with the row. The store sends the chat again
+ * `agent`, `source`, `queue`, `turn_started_at` and `child` are read from other tables with the row. The store sends the chat again
  * when they change. The store sets `activity_change`.
  */
 export type Chat = {
@@ -591,6 +737,8 @@ export type Chat = {
   /** Set for a chat that another chat started. */
   parent_chat_id: string | null;
   parent_turn_id: string | null;
+  /** How it goes with what the other chat asked. Null for a chat that no other one started. */
+  child: ChildOrigin | null;
   /** False once any part of the chat's trace is gone. */
   trace_whole: boolean;
   mode: string | null;
@@ -601,6 +749,7 @@ export type Chat = {
   seen_change: number;
   /** Why the last start failed. */
   last_error: string | null;
+  /** A chat waits for an answer while a chat that it started does. */
   state: ChatStatus;
   /** True while the waiting prompts stay in the queue until the user sends them. */
   queue_held: boolean;
@@ -609,6 +758,8 @@ export type Chat = {
   activity: string | null;
   /** The agent of the newest segment. Null for a chat with no segment. */
   agent: Agent | null;
+  /** The source of the newest segment, or `live` for a chat with none. A chat takes prompts only while it is `live`. */
+  source: SegmentSource;
   /** The prompts that wait to be sent, in order. */
   queue: Array<WaitingPrompt>;
   /** When the running turn started. Null with none running. */
@@ -622,11 +773,24 @@ export type Chat = {
   last_activity_at: number;
   /**
    * The change number of the write that last set `last_activity_at`. The chat list has the highest first. A time is
-   * no guide to the order, because the clock can jump back.
+   * no guide to the order, because the clock can jump back. A chat that another program runs has the number of the chat
+   * before it in time, and those with the same number are in the order of `last_activity_at`.
    */
   activity_change: number;
   change: number;
   extra: { [key in string]: JsonValue };
+};
+
+/** What another chat asked of a chat that it started, and how that goes. It is about the chat's first turn only. */
+export type ChildOrigin = {
+  parent_chat_id: string;
+  /** The turn that started the chat. */
+  parent_turn_id: string;
+  prompt: string;
+  /** `running` also while the agent starts. */
+  status: TurnStatus;
+  started_at: number;
+  ended_at: number | null;
 };
 
 /** A git repo, which its chats are grouped under. */
@@ -734,6 +898,8 @@ export type Turn = {
   plan: JsonValue | null;
   started_at: number;
   ended_at: number | null;
+  /** The start of what the user asked, 300 characters at most. Null for a turn with no prompt. */
+  prompt_start: string | null;
   change: number;
   extra: { [key in string]: JsonValue };
 };
@@ -845,6 +1011,15 @@ export type Subagent = {
   /** As the agent gave it, such as `running` or `idle`. */
   state: string;
   stop_reason: string | null;
+  /**
+   * Where the subagent started in the chat's thread: at the call that started it, or else at the first thing it
+   * said or did.
+   */
+  position: number | null;
+  /** The start of what the subagent was asked, 300 characters at most. Null when its agent does not send it. */
+  prompt_start: string | null;
+  /** The start of its answer, in the same way. Null until it is done. */
+  answer_start: string | null;
   started_at: number;
   ended_at: number | null;
   change: number;
@@ -922,6 +1097,30 @@ export type Note = {
   /** The whole reply, with secrets hidden. */
   raw: string;
   written_at: number;
+  change: number;
+};
+
+/** A session that an agent lists and that jdesk did not start. */
+export type OutsideSession = {
+  id: string;
+  agent: Agent;
+  /** The agent's own ID for the session. */
+  session_id: string;
+  project_id: string | null;
+  /** The session's working folder. */
+  folder: string;
+  title: string | null;
+  /** When the session last changed, as the agent says. */
+  updated_at: number;
+  /**
+   * The same time just after jdesk loaded the session, because a load can move it. Null for an agent whose sessions are
+   * read.
+   */
+  updated_after_load: number | null;
+  /** The chat that the session became. */
+  chat_id: string | null;
+  /** True once its chat is deleted, or the agent no longer lists the session. */
+  hidden: boolean;
   change: number;
 };
 

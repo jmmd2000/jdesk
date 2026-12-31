@@ -10,6 +10,7 @@ use crate::change::{Change, NewRequest, PromptEnd};
 use crate::chat::Event;
 use crate::line::{RawLine, SentRequests};
 use crate::options::OptionChoice;
+use crate::own_server::{OwnServer, ServerFiles, own_servers_in_json};
 use crate::quota::MeterNews;
 use crate::record::Agent as AgentKind;
 use crate::translate::translate_standard;
@@ -85,6 +86,13 @@ pub trait Agent: Send + Sync {
 
     /// What one of `trust_files` makes the agent run. `None` when the text can't be understood.
     fn folder_runs(&self, text: &str) -> Option<Vec<(RunKind, String)>>;
+
+    /// The files that name the MCP servers the agent has by itself.
+    fn server_files(&self) -> ServerFiles;
+
+    /// The servers that one of `server_files` names for a chat in the first of `folders`. The others are the folders
+    /// above it that count. `None` when the text can't be understood.
+    fn own_servers(&self, text: &str, folders: &[String]) -> Option<Vec<OwnServer>>;
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -224,6 +232,7 @@ pub struct StandardAgent {
     pub command: AgentCommand,
     pub sign_in_command: &'static str,
     pub trust_files: Vec<&'static str>,
+    pub server_files: ServerFiles,
 }
 
 impl Agent for StandardAgent {
@@ -333,6 +342,14 @@ impl Agent for StandardAgent {
     fn folder_runs(&self, text: &str) -> Option<Vec<(RunKind, String)>> {
         runs_in_json(text)
     }
+
+    fn server_files(&self) -> ServerFiles {
+        self.server_files
+    }
+
+    fn own_servers(&self, text: &str, folders: &[String]) -> Option<Vec<OwnServer>> {
+        own_servers_in_json(text, folders)
+    }
 }
 
 #[cfg(test)]
@@ -350,6 +367,10 @@ mod tests {
             },
             sign_in_command: "made-up login",
             trust_files: Vec::new(),
+            server_files: ServerFiles {
+                in_home: ".made-up.json",
+                in_folder: ".made-up/servers.json",
+            },
         }
     }
 

@@ -167,7 +167,7 @@ impl Reader {
                 Row::ArtefactVersion(version) if version.artefact_id == id => Some(version.change),
                 _ => None,
             })?;
-            Some(ListPlace { change, id }.to_cursor())
+            Some(ListPlace { change, at: 0, id }.to_cursor())
         });
         Ok(ArtefactsListReply {
             change: change_number(&snapshot)?,

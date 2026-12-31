@@ -64,7 +64,7 @@ Turned down:
 
 ## The trace is read before the ACP crate
 
-The `agent-client-protocol` crate gives requests their IDs and joins replies to them. It drops a kind of update and a field that it has no type for. So the helper reads each raw line itself for the record, and passes the same line to the crate.
+The `agent-client-protocol` crate gives requests their IDs and joins replies to them. It drops a kind of update and a field that it has no type for. So the helper hides the tokens of the MCP servers in each raw line, reads the line for the record, and passes the same line to the crate.
 
 Turned down: a client without the crate. It would do again what the official crate does.
 
@@ -126,6 +126,18 @@ Turned down:
 `jdesk install` edits `.wslconfig`, keeps a record and reverses its own changes. Rust gives those steps types, lints and tests like the rest of the helper.
 
 Turned down: a shell script. It is shorter for running commands, but the edit and its reversal would be harder to test.
+
+## jdesk hands over the MCP servers that an agent lacks
+
+Each agent takes MCP servers with the request that opens a session. So one list serves all three, a server with a header of any kind works in each, and no file of an agent is changed.
+
+Turned down: adding each server with the agent's own command. Codex has no option for a header with Basic auth, and Antigravity takes a token only on its command line.
+
+## A file for the MCP servers
+
+Their tokens have to be readable, because an agent gets them as they are. A file of its own keeps them out of the database, and so out of its backups.
+
+Turned down: the servers in a table and the tokens in a file. One list in two places can fall out of step.
 
 ## A rebuilt chat is made in a database of its own
 

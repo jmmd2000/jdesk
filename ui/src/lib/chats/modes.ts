@@ -35,6 +35,11 @@ export function modeOptions(agent: Agent, offered: Option[]): ModeOption[] {
   return [...shared, ...offered.filter(({ value }) => findShared(agent, value) === undefined)];
 }
 
+/** The agent's own ID of a shared mode, or null when it doesn't offer that one. */
+export function agentMode(agent: Agent, mode: SharedMode, offered: Option[]): string | null {
+  return offered.find(({ value }) => value === agentModes[agent][mode])?.value ?? null;
+}
+
 /** The same mode in another agent, or null when that agent does not have it. */
 export function convertMode(from: Agent, mode: string, to: Agent): string | null {
   const shared = findShared(from, mode);

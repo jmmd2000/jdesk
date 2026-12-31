@@ -569,6 +569,42 @@ fn a_command_left_in_the_background_keeps_the_chat_working_until_it_ends() {
 }
 
 #[test]
+fn the_row_of_a_subagent_has_its_answer_also_when_that_comes_after_its_end() {
+    let mut desk = Desk::open();
+    let state = |state: &str| {
+        json!({ "update": {
+            "sessionUpdate": "subagent_update", "sessionId": "child", "state": { "state": state },
+        }})
+    };
+    let passed_on = |from: &str, to: &str, text: &str| {
+        json!({ "notify": { "method": "session/update", "params": { "sessionId": "child", "update": {
+            "sessionUpdate": "session_message", "senderSessionId": from, "recipientSessionId": to,
+            "content": [{ "type": "text", "text": text }], "messageId": text,
+        }}}})
+    };
+    let script = json!({ "prompts": { "Count": [
+        state("running"), passed_on("main", "child", "Count the jars"), state("idle"),
+        passed_on("child", "main", "Twelve jars"), says("They are counted."), ends(),
+    ]}});
+    let id = desk.start_chat(&script, "Count");
+    desk.wait_until(|desk| desk.statuses(&id) == ["ended"]);
+    let missed = desk.client.result("changes.since", json!({ "change": 0 }));
+    let whole = desk
+        .client
+        .result("chat.subagents", json!({ "chat_id": id }));
+    for reply in [missed, whole] {
+        let subagent = &agent::rows_of(&reply, "subagent")[0];
+        assert_eq!(
+            (&subagent["prompt_start"], &subagent["answer_start"]),
+            (&json!("Count the jars"), &json!("Twelve jars"))
+        );
+        let turn = &agent::rows_of(&reply, "turn")[0];
+        assert_eq!(turn["prompt_start"], "Count");
+    }
+    desk.close();
+}
+
+#[test]
 fn a_subagent_left_at_work_keeps_the_chat_working_until_it_ends() {
     let mut desk = Desk::open();
     let news = |state: &str| {

@@ -14,7 +14,8 @@ mod session;
 mod side;
 
 pub use self::connection::Connection;
-pub use self::greeting::AgentError;
+pub use self::greeting::{AgentError, error_value, refused, shows_sign_in};
 pub use self::line_log::LineLog;
+pub use self::pages::Pages;
 pub use self::session::{FromAgent, RunningAgent, Start, start};
 pub use self::side::{SideAgent, SideStart};

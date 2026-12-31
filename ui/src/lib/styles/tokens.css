@@ -38,3 +38,11 @@
   --chat-width: clamp(800px, 60cqw, 1120px);
   --ease: cubic-bezier(0.25, 1, 0.5, 1);
 }
+
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+}

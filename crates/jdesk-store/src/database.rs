@@ -5,6 +5,9 @@ use rusqlite::{Connection, OptionalExtension, TransactionBehavior};
 
 use crate::{DataFolder, StopSign, StoreError, backup};
 
+/// How long slow work waits for its turn to write.
+const UPKEEP_WAIT: Duration = Duration::from_secs(30);
+
 /// Each entry takes the schema from one version to the next. Never change or remove one: add another.
 const MIGRATIONS: &[&str] = &[
     include_str!("migrations/0001_meta.sql"),
@@ -28,6 +31,9 @@ const MIGRATIONS: &[&str] = &[
     include_str!("migrations/0019_deleted.sql"),
     include_str!("migrations/0020_standing_question.sql"),
     include_str!("migrations/0021_note.sql"),
+    include_str!("migrations/0022_message_owner.sql"),
+    include_str!("migrations/0023_outside.sql"),
+    include_str!("migrations/0024_settings.sql"),
 ];
 
 /// A single value the helper keeps about itself, in the `meta` table.
@@ -77,6 +83,8 @@ impl Database {
     /// is given, every query on it fails.
     pub fn open_for_upkeep(folder: &DataFolder, stop: &StopSign) -> Result<Database, StoreError> {
         let mut database = Database::open(folder)?;
+        // Chats that write without a pause leave it few chances, and it has the time.
+        database.connection.busy_timeout(UPKEEP_WAIT)?;
         stop.watch(&mut database.connection)?;
         Ok(database)
     }
@@ -191,7 +199,7 @@ pub(crate) fn check_connection(connection: &Connection) -> Result<(), StoreError
 mod tests {
     use std::fs;
 
-    use jdesk_core::record::{Row, Table};
+    use jdesk_core::record::{Row, SegmentSource, Table};
     use serde_json::json;
 
     use super::*;
@@ -366,6 +374,53 @@ mod tests {
         let mut reader = Reader::open(&folder).unwrap();
         let resume = reader.resume_point("one").unwrap().unwrap();
         assert_eq!(resume.segment.handover_text, None);
+        database.check().unwrap();
+    }
+
+    #[test]
+    fn a_chat_from_before_the_outside_ones_keeps_its_place_among_them() {
+        let parent = tempfile::tempdir().unwrap();
+        let folder = test_folder(&parent);
+        let old = Database::open_with(&folder, &MIGRATIONS[..22]).unwrap();
+        old.connection
+            .execute_batch(
+                "INSERT INTO chat (id, folder, origin, created_at, last_activity_at, activity_change, change)
+                   VALUES ('one', '/work', 'jdesk', 1, 5, 1, 1), ('two', '/work', 'jdesk', 1, 9, 2, 2);
+                 INSERT INTO segment (id, chat_id, position, agent, source, started_at, change)
+                   VALUES ('s', 'one', 1, 'claude', 'live', 1, 1);",
+            )
+            .unwrap();
+        drop(old);
+
+        let mut database = Database::open(&folder).unwrap();
+        let read = json!({ "chat_id": "outside", "position": 1, "agent": "claude", "source": "read", "started_at": 1 });
+        database
+            .write(&[chat("outside", 1), patch(Table::Segment, "read", read)])
+            .unwrap();
+        database.write(&[chat("outside", 7)]).unwrap();
+        let mut reader = Reader::open(&folder).unwrap();
+        let order: Vec<(String, SegmentSource)> = reader
+            .chats(None, 10, None)
+            .unwrap()
+            .rows
+            .into_iter()
+            .filter_map(|row| match row {
+                Row::Chat(chat) => Some((chat.id, chat.source)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            order,
+            [
+                ("two".to_string(), SegmentSource::Live),
+                ("outside".to_string(), SegmentSource::Read),
+                ("one".to_string(), SegmentSource::Live),
+            ]
+        );
+        assert_eq!(
+            reader.resume_point("one").unwrap().unwrap().segment.fork_of,
+            None
+        );
         database.check().unwrap();
     }
 

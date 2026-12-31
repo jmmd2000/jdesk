@@ -26,7 +26,7 @@ use tokio::time::{sleep, timeout};
 
 use super::answers::Answers;
 use super::connection::{Connection, ask, mode_requests, option_ids};
-use super::greeting::{AgentError, error_value, greet, refused};
+use super::greeting::{AgentError, error_value, greet, refused, shows_sign_in};
 use super::line_log::LineLog;
 use super::process::{self, AgentProcess, ExitWatch, LineReader};
 use crate::clock;
@@ -49,6 +49,8 @@ pub struct Start {
     pub folder: PathBuf,
     /// Where the agent may put files for the user to look at.
     pub artefacts: PathBuf,
+    /// The MCP servers that the agent lacks, as ACP names them.
+    pub servers: Vec<Value>,
     /// The user's home folder.
     pub home: Option<PathBuf>,
     pub scope: String,
@@ -203,6 +205,7 @@ async fn read_output(
 ) {
     let mut reader = LineReader::new(output, exit);
     while let Some(text) = reader.next().await {
+        let text = start.lines.hide(&text).into_owned();
         let agent = start.agent.as_ref();
         let at = clock::now();
         let mut events = start.lines.heard(&text, at, agent, start.process);
@@ -275,7 +278,9 @@ async fn connect(
     let session = start.clone();
     let result = client
         .connect_with(transport, async move |client: ConnectionTo<AgentRole>| {
-            let (session_id, config) = match session.open_session(&client).await {
+            let opened = session.open_session(&client).await;
+            session.note_sign_in(&opened).await;
+            let (session_id, config) = match opened {
                 Ok(opened) => opened,
                 Err(AgentError::Closed) => return Ok(()),
                 Err(error) => {
@@ -316,6 +321,19 @@ impl Start {
         let _ = self.news.send(FromAgent::Event(event)).await;
     }
 
+    /// Keeps whether the agent is signed in, when the start of its session tells.
+    async fn note_sign_in<Opened>(&self, opened: &Result<Opened, AgentError>) {
+        let Some(is_signed_in) = shows_sign_in(opened) else {
+            return;
+        };
+        let kind = self.agent.kind();
+        if let Err(error) = self.writer.save_sign_in(kind, is_signed_in).await {
+            // It is only shown, so the chat goes on without it.
+            let text = format!("the state of the sign-in was not saved: {error}");
+            self.lines.note_error(&text);
+        }
+    }
+
     async fn tell_failure(&self, error: &AgentError) {
         self.tell(Event::AgentFailed {
             process: self.process,
@@ -337,9 +355,14 @@ impl Start {
         let version = self.greet(client).await?;
 
         let mut segment_id = self.segment.id.clone();
-        let resumed = match &self.segment.session_id {
-            Some(session_id) => {
-                let resumed = self.resume(client, session_id).await?;
+        let earlier = match (&self.segment.session_id, &self.segment.fork_of) {
+            (Some(own), _) => Some(("session/resume", own)),
+            (None, Some(other)) => Some(("session/fork", other)),
+            (None, None) => None,
+        };
+        let resumed = match earlier {
+            Some((method, session_id)) => {
+                let resumed = self.go_on_from(client, method, session_id).await?;
                 if resumed.is_none() {
                     segment_id = self.start_segment().await?;
                 }
@@ -392,20 +415,21 @@ impl Start {
     fn session_params(&self) -> Value {
         json!({
             "cwd": self.folder,
-            "mcpServers": [],
+            "mcpServers": self.servers,
             "additionalDirectories": [self.artefacts],
         })
     }
 
-    /// Opens the session of an earlier process again. `None` when the agent no longer has it.
-    async fn resume(
+    /// Opens a session that the agent has, or a copy of it. `None` when the agent no longer has it.
+    async fn go_on_from(
         &self,
         client: &ConnectionTo<AgentRole>,
+        method: &str,
         session_id: &str,
     ) -> Result<Option<Value>, AgentError> {
         let mut params = self.session_params();
         params["sessionId"] = json!(session_id);
-        match ask(client, "session/resume", params).await {
+        match ask(client, method, params).await {
             Ok(session) => Ok(Some(session)),
             // An agent may take any error for a missing session. One that has stopped still has it.
             Err(error)

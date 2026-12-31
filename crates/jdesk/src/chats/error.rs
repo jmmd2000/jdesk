@@ -5,6 +5,7 @@ use jdesk_core::chat::Refused;
 use jdesk_core::options::OptionKind;
 use jdesk_core::record::Agent;
 
+use crate::acp::AgentError;
 use crate::error::HelperError;
 
 /// Why a chat did not do what was asked. Nothing was saved.
@@ -32,6 +33,14 @@ pub enum ChatError {
     Working,
     #[error("the chat is archived. Restore it, then try again")]
     Archived,
+    #[error("another program runs the chat. Continue it in a copy, then try again")]
+    NotOwn,
+    #[error("jdesk runs the chat already")]
+    Own,
+    #[error("the agent no longer has the session")]
+    SessionGone,
+    #[error(transparent)]
+    Agent(#[from] AgentError),
     #[error("the text of the handover is another one by now")]
     PreviewChanged,
     #[error("there is no such note")]
@@ -52,6 +61,8 @@ pub enum ChatError {
     NotOffered { option: OptionKind, value: String },
     #[error("the agent did not take the {option}: {reason}", option = .option.name())]
     OptionRefused { option: OptionKind, reason: String },
+    #[error("{0}")]
+    AgentFailed(String),
     #[error("the approval has no option {0:?}")]
     UnknownOption(String),
     #[error(transparent)]

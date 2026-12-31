@@ -1,8 +1,10 @@
-//! An agent for tests. It speaks ACP on its standard input and output, and does what a script file says.
+//! An agent for tests. It speaks ACP on its standard input and output, and does what a script file says. Its argument is
+//! the name of the agent that it stands for.
 //!
 //! The script is `fake-agent.json` in the working folder. With none there, it is the one in the folder that
-//! `FAKE_AGENT_HOME` names. With none there either, the agent knows no prompt. That folder also gets the file
-//! `prompts.txt`, with a line for each prompt that comes, and `sessions.txt`, with one for each session that is opened.
+//! `FAKE_AGENT_HOME` names. With none there either, the agent knows no prompt. That folder also gets three files:
+//! `prompts.txt`, with a line for each prompt that comes, `sessions.txt`, with one for each session that is opened, and
+//! `servers.txt`, with the working folder and the MCP servers that came with each session, as a line of JSON.
 
 mod script;
 
@@ -18,7 +20,7 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
-use crate::script::{Script, Step};
+use crate::script::{Script, Session, Step};
 
 const SCRIPT_FILE: &str = "fake-agent.json";
 const INVALID_REQUEST: i64 = -32600;
@@ -38,6 +40,7 @@ fn main() -> ExitCode {
 fn run() -> Result<(), Box<dyn Error>> {
     let script = read_script()?;
     let agent = Arc::new(Agent {
+        name: std::env::args().nth(1).unwrap_or_default(),
         script,
         heard: Mutex::default(),
         news: Condvar::new(),
@@ -64,6 +67,8 @@ fn read_script() -> Result<Script, Box<dyn Error>> {
 }
 
 struct Agent {
+    /// The agent that it stands for.
+    name: String,
     script: Script,
     heard: Mutex<Heard>,
     /// Wakes a prompt that waits for something in `heard`.
@@ -79,6 +84,8 @@ struct Heard {
     last_request: u64,
     /// What the client chose, by the option's ID.
     chosen: HashMap<String, Value>,
+    /// The MCP servers that came with the session.
+    servers: Value,
 }
 
 impl Agent {
@@ -99,6 +106,10 @@ impl Agent {
         if matches!(method, "session/new" | "session/resume") {
             let session_id = params["sessionId"].as_str().unwrap_or_default();
             add_line("sessions.txt", format!("{method} {session_id}").trim());
+            let servers = &params["mcpServers"];
+            let given = json!({ "folder": params["cwd"], "servers": servers });
+            add_line("servers.txt", &given.to_string());
+            self.heard(|heard| heard.servers = servers.clone());
         }
         match method {
             "initialize" => reply(
@@ -107,6 +118,7 @@ impl Agent {
                     "protocolVersion": 1,
                     "agentInfo": { "name": "fake-agent", "version": env!("CARGO_PKG_VERSION") },
                     "agentCapabilities": {},
+                    "_meta": { "sessionRead": { "supported": self.reads_sessions() } },
                 }),
             ),
             "auth/status" => match &self.script.sign_in {
@@ -120,6 +132,9 @@ impl Agent {
             "session/resume" if self.crashes_now() => std::process::exit(9),
             "session/resume" if self.script.forgets_sessions => {
                 refuse(id, RESOURCE_NOT_FOUND, "Session not found");
+            }
+            "session/new" if self.script.refuses_sessions => {
+                refuse(id, INVALID_REQUEST, &format!("Not these: {params}"));
             }
             "session/new" => {
                 let mut session = self.options();
@@ -149,6 +164,10 @@ impl Agent {
                 self.choose("mode", &params["modeId"]);
                 reply(id, &json!({}));
             }
+            "session/list" if self.script.sessions.is_some() => self.list_sessions(id, params),
+            "_session/read" if self.reads_sessions() => self.read_session(id, params),
+            "session/load" if self.script.sessions.is_some() => self.load_session(id, params),
+            "session/fork" if self.script.sessions.is_some() => self.fork_session(id, params),
             "session/close" => reply(id, &json!({})),
             "quota/status" => match &self.script.quota {
                 Some(quota) => reply(id, quota),
@@ -157,6 +176,90 @@ impl Agent {
             "session/cancel" => self.heard(|heard| heard.is_cancelled = true),
             "session/prompt" => self.start_prompt(id.clone(), params),
             _ => refuse(id, METHOD_NOT_FOUND, "Method not found"),
+        }
+    }
+
+    fn reads_sessions(&self) -> bool {
+        self.script.reads_sessions.contains(&self.name)
+    }
+
+    /// The sessions as they are now, because another program goes on writing them.
+    fn sessions(&self) -> Vec<Session> {
+        let script = read_script().unwrap_or_else(|_| self.script.clone());
+        let mut sessions = script.sessions.unwrap_or_default();
+        sessions.retain(|session| session.agent == self.name);
+        sessions
+    }
+
+    /// Gives one session a page.
+    fn list_sessions(&self, id: &Value, params: &Value) {
+        let page: usize = params["cursor"].as_str().map_or(0, number);
+        let sessions = self.sessions();
+        let on_page: Vec<Value> = sessions
+            .iter()
+            .skip(page)
+            .take(1)
+            .map(|session| {
+                json!({
+                    "sessionId": session.id,
+                    "cwd": session.folder,
+                    "title": session.title,
+                    "updatedAt": session.updated_at,
+                })
+            })
+            .collect();
+        let mut result = json!({ "sessions": on_page });
+        if page + 1 < sessions.len() {
+            result["nextCursor"] = json!((page + 1).to_string());
+        }
+        reply(id, &result);
+    }
+
+    /// `None` once the client is told that there is no such session.
+    fn find_session(&self, id: &Value, params: &Value) -> Option<Session> {
+        let found = self
+            .sessions()
+            .into_iter()
+            .find(|session| params["sessionId"] == session.id && !session.is_gone);
+        if found.is_none() {
+            refuse(id, RESOURCE_NOT_FOUND, "Session not found");
+        }
+        found
+    }
+
+    fn read_session(&self, id: &Value, params: &Value) {
+        let Some(session) = self.find_session(id, params) else {
+            return;
+        };
+        let cursor = params["replayFrom"]["cursorId"].as_str();
+        if session.forgets_cursors && cursor.is_some() {
+            refuse(id, -32602, "Unknown cursor");
+            return;
+        }
+        let from = cursor.map_or(0, number);
+        for update in session.updates.iter().skip(from) {
+            send_update(&params["sessionId"], update);
+        }
+        let cursor = session.updates.len().to_string();
+        let update = json!({ "sessionUpdate": "cursor_update", "cursorId": cursor });
+        send_update(&params["sessionId"], &update);
+        reply(id, &json!({ "cursorId": cursor }));
+    }
+
+    fn load_session(&self, id: &Value, params: &Value) {
+        if let Some(session) = self.find_session(id, params) {
+            for update in &session.updates {
+                send_update(&params["sessionId"], update);
+            }
+            reply(id, &self.options());
+        }
+    }
+
+    fn fork_session(&self, id: &Value, params: &Value) {
+        if let Some(session) = self.find_session(id, params) {
+            let mut copy = self.options();
+            copy["sessionId"] = json!(format!("copy-of-{}", session.id));
+            reply(id, &copy);
         }
     }
 
@@ -275,6 +378,7 @@ impl Agent {
                 let update = json!({ "sessionUpdate": "agent_message_chunk", "content": content });
                 send_update(session_id, &update);
             }
+            Step::TellServers => self.tell_servers(session_id),
             Step::WriteArtefact { path, text } => write_artefact(path, text),
             Step::Wait(milliseconds) => thread::sleep(Duration::from_millis(*milliseconds)),
             Step::WaitForCancel => self.wait_for(|heard| heard.is_cancelled.then_some(())),
@@ -285,6 +389,25 @@ impl Agent {
             }
             Step::Exit(code) => std::process::exit(*code),
         }
+    }
+
+    fn tell_servers(&self, session_id: &Value) {
+        let mut servers = Value::Null;
+        self.heard(|heard| servers = heard.servers.clone());
+        eprintln!("fake-agent: the servers are {servers}");
+        let content = json!({ "type": "text", "text": format!("I have {servers}.") });
+        let message = json!({ "sessionUpdate": "agent_message_chunk", "content": content });
+        send_update(session_id, &message);
+        let call = json!({
+            "sessionUpdate": "tool_call",
+            "toolCallId": "servers",
+            "title": "List the servers",
+            "kind": "execute",
+            "status": "completed",
+            "rawInput": { "command": format!("echo '{servers}'") },
+            "rawOutput": servers,
+        });
+        send_update(session_id, &call);
     }
 
     fn ask(&self, method: &str, params: &Value, session_id: &Value) -> Value {
@@ -298,6 +421,10 @@ impl Agent {
         send(&json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params }));
         self.wait_for(|heard| heard.answers.remove(&id.to_string()))
     }
+}
+
+fn number(cursor: &str) -> usize {
+    cursor.parse().unwrap_or_default()
 }
 
 /// A failure shows in the test that waits for the file.
@@ -321,13 +448,14 @@ fn note_prompts(params: &Value) {
     }
 }
 
-/// Adds a line to a file in the folder that `FAKE_AGENT_HOME` names.
+/// Adds a line to a file in the folder that `FAKE_AGENT_HOME` names. With no such folder there is no test that reads it.
 fn add_line(file: &str, line: &str) {
     let Some(home) = std::env::var_os("FAKE_AGENT_HOME") else {
         return;
     };
     let file = Path::new(&home).join(file);
-    if let Ok(mut file) = fs::OpenOptions::new().create(true).append(true).open(file) {
+    let opened = fs::OpenOptions::new().create(true).append(true).open(file);
+    if let Ok(mut file) = opened {
         let _ = writeln!(file, "{line}");
     }
 }

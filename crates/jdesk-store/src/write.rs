@@ -19,7 +19,8 @@ pub const LARGEST_WRITE: usize = 200;
 #[derive(Debug, Clone, PartialEq)]
 pub struct Written {
     pub change: i64,
-    /// Each row the write touched, as it is now. A queued prompt shows in its chat's row.
+    /// Each row the write touched, as it is now. A queued prompt shows in its chat's row, and what a chat waits for in the
+    /// row of the chat that started it too.
     pub rows: Vec<Row>,
     /// The chats whose generation the write changed.
     pub gone: Vec<Gone>,
@@ -55,11 +56,12 @@ impl Database {
             }
             apply(&transaction, patch, change)?;
         }
-        let chats_with_new_queue = chats_of_prompts(&transaction, patches, prompts_to_drop)?;
+        let mut chats_to_send_again = chats_of_prompts(&transaction, patches, prompts_to_drop)?;
+        chats_to_send_again.extend(parents_of_chats(&transaction, patches)?);
         for prompt_id in prompts_to_drop {
             transaction.execute("DELETE FROM queued_prompt WHERE id = ?1", [prompt_id])?;
         }
-        for chat_id in &chats_with_new_queue {
+        for chat_id in &chats_to_send_again {
             transaction.execute(
                 "UPDATE chat SET change = ?2 WHERE id = ?1",
                 (chat_id, change),
@@ -75,12 +77,12 @@ impl Database {
                 .iter()
                 .any(|later| later.table == patch.table && later.id == patch.id);
             let is_read_below =
-                patch.table == Table::Chat && chats_with_new_queue.contains(&patch.id);
+                patch.table == Table::Chat && chats_to_send_again.contains(&patch.id);
             if !patched_again && !is_read_below {
                 rows.extend(read_row(&transaction, patch.table, &patch.id)?);
             }
         }
-        for chat_id in &chats_with_new_queue {
+        for chat_id in &chats_to_send_again {
             rows.extend(read_row(&transaction, Table::Chat, chat_id)?);
         }
         for row in &rows {
@@ -130,6 +132,26 @@ fn chats_of_prompts(
     Ok(chats)
 }
 
+/// The chats that started a chat whose state a write changes, because a chat waits while one that it started does.
+fn parents_of_chats(
+    connection: &Connection,
+    patches: &[Patch],
+) -> Result<BTreeSet<String>, StoreError> {
+    let mut parents = BTreeSet::new();
+    for patch in patches {
+        if patch.table != Table::Chat || !patch.fields.contains_key("state") {
+            continue;
+        }
+        let parent: Option<String> = connection
+            .prepare_cached("SELECT parent_chat_id FROM chat WHERE id = ?1")?
+            .query_row([&patch.id], |row| row.get(0))
+            .optional()?
+            .flatten();
+        parents.extend(parent);
+    }
+    Ok(parents)
+}
+
 /// Fails when the row names a content file that the store does not have.
 fn check_content(connection: &Connection, row: &Row) -> Result<(), StoreError> {
     for hash in named_hashes(row) {
@@ -170,7 +192,7 @@ pub(crate) fn set_change_number(connection: &Connection, change: i64) -> Result<
     Ok(())
 }
 
-fn apply(connection: &Connection, patch: &Patch, change: i64) -> Result<(), StoreError> {
+pub(crate) fn apply(connection: &Connection, patch: &Patch, change: i64) -> Result<(), StoreError> {
     let table = patch.table.name();
     let mut names = vec!["id", "change"];
     let mut values = vec![SQLValue::Text(patch.id.clone()), SQLValue::Integer(change)];
@@ -209,6 +231,9 @@ fn apply(connection: &Connection, patch: &Patch, change: i64) -> Result<(), Stor
         .prepare_cached(&update)?
         .execute(params_from_iter(&values))?;
     if updated > 0 {
+        if names.contains(&"activity_change") {
+            place_by_time(connection, &patch.id)?;
+        }
         return Ok(());
     }
 
@@ -223,6 +248,23 @@ fn apply(connection: &Connection, patch: &Patch, change: i64) -> Result<(), Stor
     connection
         .prepare_cached(&insert)?
         .execute(params_from_iter(&values))?;
+    Ok(())
+}
+
+/// Gives a chat that another program runs its place in the chat list by its time: the number of the chat before it.
+/// Any other chat keeps its place.
+pub(crate) fn place_by_time(connection: &Connection, chat_id: &str) -> Result<(), StoreError> {
+    connection
+        .prepare_cached(
+            "UPDATE chat SET activity_change = COALESCE(
+               (SELECT MAX(other.activity_change) FROM chat AS other
+                WHERE other.id != chat.id AND other.last_activity_at <= chat.last_activity_at),
+               (SELECT MIN(other.activity_change) - 1 FROM chat AS other WHERE other.id != chat.id),
+               change)
+             WHERE id = ?1
+               AND (SELECT source FROM segment WHERE chat_id = chat.id ORDER BY position DESC LIMIT 1) != 'live'",
+        )?
+        .execute([chat_id])?;
     Ok(())
 }
 

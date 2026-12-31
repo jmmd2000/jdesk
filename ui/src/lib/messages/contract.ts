@@ -40,20 +40,12 @@ type MessageMisfits = {
   [Name in keyof Methods as [ReplyMisfit<Name>] extends [never] ? never : Name]: ReplyMisfit<Name>;
 };
 
-/** What the rows have that the helper is still to send. A column that it starts to send goes from this list. */
-interface PlannedColumns {
-  chat: "source" | "child";
-  subagent: "position";
-  outside_session: "no such table";
-}
-
 type Same<Found extends Listed, Listed> = [Listed] extends [Found] ? true : { listedButFits: Listed };
 type Holds<Check extends true> = Check;
 
 /** An error on one of these names the column, the message or the method that no longer fits. */
 export type Contract = [
-  Holds<Same<RowMisfits, PlannedColumns>>,
-  Holds<Same<keyof RowMisfits, keyof PlannedColumns>>,
+  Holds<Same<keyof RowMisfits, never>>,
   Holds<Same<keyof MessageMisfits, never>>,
   Holds<Same<keyof Methods & keyof PlannedParams, never>>,
   Holds<Same<Misfit<Changed, z.input<typeof changedMessage>>, never>>,

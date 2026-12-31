@@ -39,19 +39,23 @@ pub struct ResumePoint {
     pub line_after_rows: i64,
 }
 
-/// Where a page of a list ended: the change number that its last row is ordered by, and the row's ID.
+/// Where a page of a list ended: what its last row is ordered by.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ListPlace {
     pub change: i64,
+    /// The time that comes after the change number in the order. Zero for a list whose order has none.
+    pub at: i64,
     pub id: String,
 }
 
 impl ListPlace {
     /// Reads what `to_cursor` gave. `None` for any other text.
     pub fn from_cursor(cursor: &str) -> Option<ListPlace> {
-        let (change, id) = cursor.split_once(' ')?;
+        let (change, rest) = cursor.split_once(' ')?;
+        let (at, id) = rest.split_once(' ')?;
         Some(ListPlace {
             change: change.parse().ok()?,
+            at: at.parse().ok()?,
             id: id.to_string(),
         })
     }
@@ -60,12 +64,13 @@ impl ListPlace {
     pub(crate) fn newest() -> ListPlace {
         ListPlace {
             change: i64::MAX,
+            at: i64::MAX,
             id: String::new(),
         }
     }
 
     pub(crate) fn to_cursor(&self) -> String {
-        format!("{} {}", self.change, self.id)
+        format!("{} {} {}", self.change, self.at, self.id)
     }
 }
 
@@ -143,7 +148,8 @@ impl Reader {
     }
 
     /// A page of the chats, archived ones included, the latest activity first, starting after `after`.
-    /// Those that work in `hidden_folder`, or in a folder inside it, are left out.
+    /// Those that work in `hidden_folder`, or in a folder inside it, are left out. The first page also has every project, and
+    /// the sessions from outside jdesk that are not hidden.
     pub fn chats(
         &mut self,
         after: Option<&ListPlace>,
@@ -152,19 +158,31 @@ impl Reader {
     ) -> Result<ChatsListReply, StoreError> {
         let snapshot = self.connection.transaction()?;
         let newest = ListPlace::newest();
-        let projects = match after {
-            None => read_rows(&snapshot, Table::Project, "ORDER BY name, id", [])?,
-            Some(_) => Vec::new(),
-        };
+        let mut beside = Vec::new();
+        if after.is_none() {
+            beside.extend(read_rows(
+                &snapshot,
+                Table::Project,
+                "ORDER BY name, id",
+                [],
+            )?);
+            beside.extend(read_rows(
+                &snapshot,
+                Table::OutsideSession,
+                "WHERE NOT hidden AND (?1 IS NULL OR substr(folder || '/', 1, length(?1) + 1) != ?1 || '/')
+                 ORDER BY updated_at DESC, id",
+                [hidden_folder],
+            )?);
+        }
         let after = after.unwrap_or(&newest);
         // One more than the page holds, to see whether another page follows.
         let mut chats: Vec<Chat> = read_rows(
             &snapshot,
             Table::Chat,
-            "WHERE (activity_change, id) < (?1, ?2)
+            "WHERE (activity_change, last_activity_at, id) < (?1, ?5, ?2)
              AND (?4 IS NULL OR substr(folder || '/', 1, length(?4) + 1) != ?4 || '/')
-             ORDER BY activity_change DESC, id DESC LIMIT ?3",
-            (after.change, &after.id, limit + 1, hidden_folder),
+             ORDER BY activity_change DESC, last_activity_at DESC, id DESC LIMIT ?3",
+            (after.change, &after.id, limit + 1, hidden_folder, after.at),
         )?
         .into_iter()
         .filter_map(|row| match row {
@@ -178,6 +196,7 @@ impl Reader {
         let next = chats.last().filter(|_| more).map(|chat| {
             let place = ListPlace {
                 change: chat.activity_change,
+                at: chat.last_activity_at,
                 id: chat.id.clone(),
             };
             place.to_cursor()
@@ -191,7 +210,7 @@ impl Reader {
             rows: chats
                 .into_iter()
                 .map(Row::Chat)
-                .chain(projects)
+                .chain(beside)
                 .chain(related)
                 .collect(),
             next,
@@ -296,6 +315,31 @@ impl Reader {
             Some(Row::Layout(layout)) => Some(layout),
             _ => None,
         })
+    }
+
+    /// Every subagent of a chat, with the turns that started one or started a chat, and the chat's segments. `None` when there
+    /// is no such chat.
+    pub fn chat_subagents(&mut self, chat_id: &str) -> Result<Option<ChatRowsReply>, StoreError> {
+        let snapshot = self.connection.transaction()?;
+        if read_rows(&snapshot, Table::Chat, "WHERE id = ?1", [chat_id])?.is_empty() {
+            return Ok(None);
+        }
+        let mut rows = Vec::new();
+        for (table, rest) in [
+            (Table::Segment, "WHERE chat_id = ?1 ORDER BY position"),
+            (
+                Table::Turn,
+                "WHERE id IN (SELECT turn_id FROM subagent WHERE chat_id = ?1
+                   UNION SELECT parent_turn_id FROM chat WHERE parent_chat_id = ?1)",
+            ),
+            (Table::Subagent, "WHERE chat_id = ?1 ORDER BY rowid"),
+        ] {
+            rows.extend(read_rows(&snapshot, table, rest, [chat_id])?);
+        }
+        Ok(Some(ChatRowsReply {
+            change: change_number(&snapshot)?,
+            rows,
+        }))
     }
 
     /// What a chat that is about to wake has to know of its own past. `None` when there is no such chat.
@@ -632,7 +676,9 @@ fn turns_of_rows(connection: &Connection, rows: &[Row]) -> Result<Vec<Row>, Stor
 #[cfg(test)]
 mod tests {
     use jdesk_core::options::SessionOptions;
-    use jdesk_core::record::Patch;
+    use std::collections::BTreeMap;
+
+    use jdesk_core::record::{ChatStatus, Patch, TurnStatus};
     use proptest::prelude::*;
     use serde_json::json;
 
@@ -658,6 +704,7 @@ mod tests {
             Row::Layout(row) => &row.id,
             Row::Artefact(row) => &row.id,
             Row::ArtefactVersion(row) => &row.id,
+            Row::OutsideSession(row) => &row.id,
             Row::QueuedPrompt(row) => &row.id,
         }
     }
@@ -735,6 +782,72 @@ mod tests {
         );
         assert_eq!(page.next, None);
         assert_eq!(page.change, 13);
+    }
+
+    #[test]
+    fn a_chat_tells_how_it_goes_with_what_another_chat_asked_and_the_other_waits_with_it() {
+        let started_by = json!({ "parent_chat_id": "one", "parent_turn_id": "t" });
+        let mut asked = queued_prompt("asked", "child", 1);
+        asked
+            .fields
+            .insert("text".to_string(), json!("Check the rope"));
+        let (_parent, mut database, _) = store_with(&[
+            chat("one", 1),
+            segment("s", "one", 1),
+            turn("t", "s", 1),
+            chat("child", 2),
+            patch(Table::Chat, "child", started_by),
+            segment("cs", "child", 1),
+            asked,
+        ]);
+        // The rows of a write, by ID.
+        let mut write = |patches: &[Patch]| -> BTreeMap<String, Chat> {
+            let rows = database.write(patches).unwrap().rows.into_iter();
+            let chats = rows.filter_map(|row| match row {
+                Row::Chat(chat) => Some((chat.id.clone(), chat)),
+                _ => None,
+            });
+            chats.collect()
+        };
+        let set = |id: &str, fields: Value| patch(Table::Chat, id, fields);
+
+        let chats = write(&[set("child", json!({ "state": "approval" }))]);
+        let child = chats["child"].child.as_ref().unwrap();
+        assert_eq!(
+            (child.prompt.as_str(), child.status, child.started_at),
+            ("Check the rope", TurnStatus::Running, 1)
+        );
+        assert_eq!(child.parent_turn_id, "t");
+        assert_eq!(chats["one"].state, ChatStatus::Approval);
+        assert_eq!(chats["one"].child, None);
+
+        let chats = write(&[set(
+            "child",
+            json!({ "state": "idle", "last_error": "It is not there." }),
+        )]);
+        let child = chats["child"].child.as_ref().unwrap();
+        assert_eq!(child.status, TurnStatus::Failed);
+        assert_eq!(chats["one"].state, ChatStatus::Idle);
+
+        // Only the first turn counts.
+        let mut said = message("m", "child", "first", 1);
+        said.fields.insert("role".to_string(), json!("user"));
+        let chats = write(&[
+            turn("first", "cs", 1),
+            patch(
+                Table::Turn,
+                "first",
+                json!({ "status": "ended", "ended_at": 5 }),
+            ),
+            said,
+            turn("second", "cs", 2),
+            set("child", json!({ "last_error": null })),
+        ]);
+        let child = chats["child"].child.as_ref().unwrap();
+        assert_eq!(
+            (child.prompt.as_str(), child.status, child.ended_at),
+            ("Done.", TurnStatus::Ended, Some(5))
+        );
     }
 
     #[test]
@@ -833,6 +946,98 @@ mod tests {
                 ("outer".to_string(), None, Some("opus".to_string())),
             ]
         );
+    }
+
+    /// The columns of a subagent that are read from other rows.
+    fn shown_of_subagents(rows: &[Row]) -> Vec<(&str, i64, Option<&str>, Option<&str>)> {
+        let shown = rows.iter().filter_map(|row| match row {
+            Row::Subagent(row) => Some((
+                row.id.as_str(),
+                row.position.unwrap(),
+                row.prompt_start.as_deref(),
+                row.answer_start.as_deref(),
+            )),
+            _ => None,
+        });
+        shown.collect()
+    }
+
+    #[test]
+    fn every_subagent_comes_with_its_place_and_how_its_prompt_and_answer_start() {
+        let said = |id: &str, turn_id: &str, position: i64, fields: Value| {
+            [
+                message(id, "one", turn_id, position),
+                patch(Table::Message, id, fields),
+            ]
+        };
+        let subagent = |id: &str, turn_id: &str, state: &str, call: Value| {
+            let fields = json!({ "chat_id": "one", "turn_id": turn_id, "agent_tool_id": call, "state": state, "started_at": 1 });
+            patch(Table::Subagent, id, fields)
+        };
+        let of = |id: &str, role: &str, text: &str| json!({ "subagent_id": id, "role": role, "text": text });
+        let long = "é".repeat(301);
+        let mut rows = vec![
+            chat("one", 1),
+            segment("s", "one", 1),
+            turn("t1", "s", 1),
+            turn("t2", "s", 2),
+            turn("t3", "s", 3),
+        ];
+        rows.extend(said("p1", "t1", 1, json!({ "role": "user", "text": long })));
+        rows.extend(said("p2", "t2", 10, json!({ "role": "user" })));
+        rows.extend([
+            // Its call has the place, and it says what it was asked and what it found.
+            subagent("called", "t1", "idle", json!("launch")),
+            tool_call("launch", "one", "t1", 2),
+            patch(
+                Table::ToolCall,
+                "launch",
+                json!({ "agent_tool_id": "launch" }),
+            ),
+            // It names no call.
+            subagent("alone", "t1", "running", Value::Null),
+            // Nothing is said of what it was asked.
+            subagent("silent", "t1", "idle", Value::Null),
+            tool_call("its-call", "one", "t1", 8),
+            patch(
+                Table::ToolCall,
+                "its-call",
+                json!({ "subagent_id": "silent" }),
+            ),
+        ]);
+        rows.extend(said("a", "t1", 3, of("called", "user", "Count them")));
+        rows.extend(said("b", "t1", 4, of("called", "agent", "I start")));
+        rows.extend(said("c", "t1", 5, of("called", "agent", "Twelve")));
+        rows.extend(said("d", "t1", 6, of("alone", "user", "Label them")));
+        rows.extend(said("e", "t1", 7, of("alone", "agent", "I start")));
+        // A chat that the third turn started.
+        rows.push(chat("child", 2));
+        let started_by = json!({ "parent_chat_id": "one", "parent_turn_id": "t3" });
+        rows.push(patch(Table::Chat, "child", started_by));
+        let (_parent, _database, mut reader) = store_with(&rows);
+
+        let reply = reader.chat_subagents("one").unwrap().unwrap();
+        assert_eq!(
+            shown_of_subagents(&reply.rows),
+            [
+                ("called", 2, Some("Count them"), Some("Twelve")),
+                ("alone", 6, Some("Label them"), None),
+                ("silent", 8, None, None),
+            ]
+        );
+        let turns: Vec<(&str, Option<usize>)> = reply
+            .rows
+            .iter()
+            .filter_map(|row| match row {
+                Row::Turn(row) => {
+                    let start = row.prompt_start.as_ref();
+                    Some((row.id.as_str(), start.map(|text| text.chars().count())))
+                }
+                _ => None,
+            })
+            .collect();
+        assert_eq!(turns, [("t1", Some(300)), ("t3", None)]);
+        assert_eq!(reader.chat_subagents("none").unwrap(), None);
     }
 
     #[test]

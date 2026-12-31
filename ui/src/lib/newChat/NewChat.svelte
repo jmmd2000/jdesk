@@ -12,11 +12,13 @@
   import OptionPicker from "$lib/composer/OptionPicker.svelte";
   import type { NewMessage } from "$lib/data/helperActions";
   import { helper } from "$lib/helper.svelte";
-  import type { Agent, ProjectRow } from "$lib/messages/rows";
+  import type { ProjectRow } from "$lib/messages/rows";
   import NoteCard from "$lib/notes/NoteCard.svelte";
+  import { helperSettings } from "$lib/settings/savedSettings.svelte";
   import { FolderTrust } from "$lib/trust/folderTrust.svelte";
   import TrustQuestion from "$lib/trust/TrustQuestion.svelte";
   import FolderPicker from "./FolderPicker.svelte";
+  import { startingChoice } from "./startingChoice";
 
   /** `folder` is empty until one is picked, or taken from the newest chat. */
   let { folder, project, chooseFolder }: { folder: string; project?: ProjectRow; chooseFolder: (folder: string) => void } = $props();
@@ -31,19 +33,20 @@
   let removedNoteID = $state<string | null>(null);
 
   const agents = $derived(agentList.agents);
-  const isAvailable = (agent: Agent | null | undefined) => agents.some(choice => choice.agent === agent && choice.is_available);
-  const usualAgent = $derived(newestChat(helper.rows.listChats())?.agent);
-  const agent = $derived(picked?.agent ?? (usualAgent && isAvailable(usualAgent) ? usualAgent : agents.find(choice => choice.is_available)?.agent) ?? "claude");
+  const settings = $derived(helperSettings.saved?.settings.new_chat);
+  const picks = $derived({ model: picked, effort: pickedEffort, mode: pickedMode });
+  const { agent, model, effort, mode } = $derived(startingChoice(agents, newestChat(helper.rows.listChats())?.agent, settings, picks));
   const choice = $derived(agents.find(candidate => candidate.agent === agent));
-  const model = $derived(picked ? picked.model : (choice?.model ?? null));
-  const effort = $derived(pickedEffort ?? choice?.effort ?? null);
-  const mode = $derived(pickedMode ?? choice?.mode ?? null);
 
   const latestNote = $derived(project && helper.rows.newestNote(candidate => candidate.project_id === project.id));
   const note = $derived(latestNote?.id === removedNoteID ? undefined : latestNote);
 
   $effect(() => {
     if (helper.agentsVersion > 0) void loadAgents();
+  });
+
+  $effect(() => {
+    if (helper.settingsVersion > 0 && helper.offers("settings")) void helperSettings.load();
   });
 
   async function loadAgents(): Promise<void> {

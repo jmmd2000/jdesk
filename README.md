@@ -13,10 +13,13 @@ The build is under way. The parts under In progress are not ready to use yet.
 - **Handover:** a chat continues in another agent, after a look at the exact text that goes out, with secrets hidden.
 - **Notes:** an agent sums up a chat, and the next chat in the project starts with it.
 - **Search:** the text of every chat, with each result opened at its place.
+- **Chats from outside:** what was started in a terminal is in the list, can be read as it grows, and continues in a copy.
 - **Usage:** how much of each plan's limits is gone, and when they reset.
 - **Desk:** every chat in one table, with the ones that wait for an answer first.
 - **Archive:** a chat is kept until it is archived or deleted by hand.
 - **Private address:** the interface opens only on this PC, after a sign-in with a one-time address from `jdesk open`.
+- **MCP servers:** one list, added once, that every agent gets. No agent's own config is changed.
+- **Settings:** the model, effort level and mode that new chats start with, the theme, and when a chat sleeps.
 - **Trusted folders:** a folder's hooks and MCP servers run only after a yes to the exact list.
 - **Artefacts:** each version of a file that an agent makes to be looked at is kept, and an HTML one is shown with no network.
 - **Projects:** chats are grouped by the git repo they work in.
@@ -27,8 +30,6 @@ The build is under way. The parts under In progress are not ready to use yet.
 ## In progress
 
 - **Starts at sign-in:** a Windows task starts WSL and the helper, with no terminal open. `make install` sets it up, and it has not been tried through a restart of Windows yet.
-- **One prompt, several agents:** their answers side by side.
-- **Chats from outside:** what was started in a terminal is in the list, can be read as it grows, and continues in a copy.
 - **Set-up check:** the instructions, skills, MCP servers and push guard of each agent, side by side.
 
 ## Stack

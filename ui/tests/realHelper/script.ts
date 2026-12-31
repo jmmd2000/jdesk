@@ -11,8 +11,28 @@ export interface Script {
   commands?: { name: string; description: string }[];
   /** What each prompt does, by its text. */
   prompts: Record<string, Step[]>;
+  /** The sessions that other programs made. */
+  sessions?: Session[];
+  /** The agents that give a session's history without opening it. */
+  reads_sessions?: string[];
   /** What any other prompt does. */
   other_prompts?: Step[];
+}
+
+/** A session that another program made. */
+export interface Session {
+  id: string;
+  agent: string;
+  folder: string;
+  title: string;
+  updated_at: string;
+  /** Its history. */
+  updates: JsonValue[];
+}
+
+/** A message of a session's history. */
+export function messageChunk(role: "user" | "agent", messageId: string, text: string): JsonValue {
+  return { sessionUpdate: `${role}_message_chunk`, messageId, content: { type: "text", text } };
 }
 
 export function update(sessionUpdate: string, fields: Record<string, JsonValue>): Step {

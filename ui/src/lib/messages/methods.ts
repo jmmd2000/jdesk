@@ -18,6 +18,8 @@ import {
   outsideReadReply,
   outsideRefreshReply,
   searchFindReply,
+  serversListReply,
+  settingsGetReply,
   setupGetReply,
   usageGetReply,
 } from "./replies";
@@ -27,11 +29,6 @@ import {
  * names them in its reply to `hello`.
  */
 export interface PlannedParams {
-  "chat.subagents": { chat_id: string };
-  "outside.refresh": Record<never, never>;
-  "outside.read": { id: string };
-  "outside.follow": { chat_id: string | null };
-  "outside.fork": { chat_id: string };
   "setup.get": Record<never, never>;
 }
 
@@ -73,6 +70,12 @@ export const replySchemas = {
   "approval.answer": doneReply,
   "question.answer": doneReply,
   "note.write": doneReply,
+  "servers.list": serversListReply,
+  "servers.save": doneReply,
+  "servers.remove": doneReply,
+  "settings.get": settingsGetReply,
+  "settings.set": doneReply,
+  "agents.check": doneReply,
   "outside.refresh": outsideRefreshReply,
   "outside.read": outsideReadReply,
   "outside.follow": doneReply,

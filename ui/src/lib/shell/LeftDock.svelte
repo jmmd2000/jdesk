@@ -82,6 +82,9 @@
     {#if helper.offers("setUp")}
       <a href={resolve("/set-up")} aria-current={page.route.id === "/set-up" ? "page" : undefined}><Icon name="list" />Set-up</a>
     {/if}
+    {#if helper.offers("settings")}
+      <a href={resolve("/settings")} aria-current={page.route.id === "/settings" ? "page" : undefined}><Icon name="sliders" />Settings</a>
+    {/if}
     {#if screen.isPhone}
       <PanelView panel="chats" />
     {:else if panelLayout.isLoaded}

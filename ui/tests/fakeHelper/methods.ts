@@ -11,7 +11,8 @@ import { handOver, holdText, previewHandover } from "./handover.ts";
 import { FakeOutside } from "./outside.ts";
 import type { FakeRecord } from "./record.ts";
 import { findText } from "./search.ts";
-import { asHelperRows } from "./sentRows.ts";
+import { listServers, removeServer, saveServer } from "./servers.ts";
+import { readSettings, saveSettings } from "./settings.ts";
 import { agentSetups } from "./setup.ts";
 import type { FakeTurns } from "./turns.ts";
 import { readUsage } from "./usage.ts";
@@ -20,7 +21,26 @@ type ResultOf<Name extends MethodName> = Name extends keyof Methods ? Methods[Na
 type Handlers<Name extends MethodName> = { [Method in Name]: (params: ParamsOf<Method>) => ResultOf<Method> | Promise<ResultOf<Method>> };
 
 /** The methods of the parts beside a chat's turns. */
-type PartMethod = keyof PlannedParams | "chat.rename" | "chat.archive" | "chat.delete" | "note.write" | "search.find" | "chat.previewHandover" | "chat.handover";
+type PartMethod =
+  | keyof PlannedParams
+  | "outside.refresh"
+  | "outside.read"
+  | "outside.follow"
+  | "outside.fork"
+  | "chat.rename"
+  | "chat.archive"
+  | "chat.delete"
+  | "note.write"
+  | "search.find"
+  | "chat.subagents"
+  | "chat.previewHandover"
+  | "chat.handover"
+  | "servers.list"
+  | "servers.save"
+  | "servers.remove"
+  | "settings.get"
+  | "settings.set"
+  | "agents.check";
 
 const done = {};
 const runID = randomUUID();
@@ -93,7 +113,7 @@ function startChat(record: FakeRecord, turns: FakeTurns, params: ParamsOf<"chat.
 /** What each method of the helper does. */
 function builtMethods(record: FakeRecord, turns: FakeTurns, artefactServer: ArtefactServer): Omit<Handlers<keyof Methods>, "hello" | PartMethod> {
   /** Reads the number before the rows, as one snapshot. */
-  const rowsAt = (rows: ReturnType<FakeRecord["listChats"]>) => ({ change: record.change, rows: asHelperRows(rows) });
+  const rowsAt = (rows: ReturnType<FakeRecord["listChats"]>) => ({ change: record.change, rows });
   return {
     "chats.list": ({ limit }) => {
       checkLimit(limit);
@@ -120,7 +140,7 @@ function builtMethods(record: FakeRecord, turns: FakeTurns, artefactServer: Arte
     },
     "changes.since": ({ change, limit }) => {
       const page = record.changedSince(change, checkLimit(limit, largestPage));
-      return { ...page, rows: asHelperRows(page.rows) };
+      return page;
     },
     "usage.get": ({ chat_id: chatID }) => readUsage(chatID ?? null, Date.now()),
     "layout.get": () => ({ layout: record.list("layout")[0] ?? null }),
@@ -173,11 +193,17 @@ function builtMethods(record: FakeRecord, turns: FakeTurns, artefactServer: Arte
   };
 }
 
-/** What the methods of the other parts do. `tellGone` is called for a chat that is deleted. */
-function partMethods(record: FakeRecord, turns: FakeTurns, tellGone: (chatID: string) => void): Handlers<PartMethod> {
+/** What the pages have to be told of beside the rows. */
+export interface News {
+  chatGone: (chatID: string) => void;
+  settingsChanged: () => void;
+}
+
+/** What the methods of the other parts do. */
+function partMethods(record: FakeRecord, turns: FakeTurns, news: News): Handlers<PartMethod> {
   const outside = new FakeOutside(record, checkTrust);
   return {
-    "chat.subagents": ({ chat_id: chatID }) => ({ change: record.change, rows: record.chatSubagents(record.findChat(chatID).id) }),
+    "chat.subagents": ({ chat_id: chatID }) => ({ change: record.change, rows: record.listSubagents(record.findChat(chatID).id) }),
     "chat.previewHandover": ({ chat_id: chatID }) => previewHandover(record, chatID),
     "chat.handover": ({ chat_id: chatID, agent, model, preview_id: previewID }) => {
       handOver(record, chatID, { agent, model, previewID });
@@ -196,7 +222,7 @@ function partMethods(record: FakeRecord, turns: FakeTurns, tellGone: (chatID: st
       checkIdle(record, chatID);
       const children = record.list("chat").filter(chat => chat.child?.parent_chat_id === chatID);
       for (const id of [chatID, ...children.map(child => child.id)]) {
-        tellGone(id);
+        news.chatGone(id);
         record.hideSession(id);
       }
       return done;
@@ -216,6 +242,28 @@ function partMethods(record: FakeRecord, turns: FakeTurns, tellGone: (chatID: st
       return done;
     },
     "search.find": ({ text, limit }) => findText(record, text, checkLimit(limit)),
+    "servers.list": () => ({ servers: listServers() }),
+    "servers.save": ({ server }) => {
+      saveServer(server);
+      news.settingsChanged();
+      return done;
+    },
+    "servers.remove": ({ server_id: serverID }) => {
+      removeServer(serverID);
+      news.settingsChanged();
+      return done;
+    },
+    "settings.get": () => readSettings(Date.now()),
+    "settings.set": ({ settings }) => {
+      saveSettings(settings);
+      news.settingsChanged();
+      return done;
+    },
+    "agents.check": ({ agent }) => {
+      const choice = agentChoices.find(candidate => candidate.agent === agent);
+      if (choice) choice.is_signed_in = true;
+      return done;
+    },
     "setup.get": () => ({ agents: agentSetups }),
   };
 }
@@ -223,8 +271,8 @@ function partMethods(record: FakeRecord, turns: FakeTurns, tellGone: (chatID: st
 export type AnyHandler = (params: unknown) => object | Promise<object>;
 
 /** Every method by its name. The caller checks the version and the sign-in of a `hello`. */
-export function fakeMethods(record: FakeRecord, turns: FakeTurns, artefactServer: ArtefactServer, tellGone: (chatID: string) => void): Map<string, AnyHandler> {
-  const methods = { ...builtMethods(record, turns, artefactServer), ...partMethods(record, turns, tellGone) };
+export function fakeMethods(record: FakeRecord, turns: FakeTurns, artefactServer: ArtefactServer, news: News): Map<string, AnyHandler> {
+  const methods = { ...builtMethods(record, turns, artefactServer), ...partMethods(record, turns, news) };
   const names = ["hello", ...Object.keys(methods)];
   const hello = (): Methods["hello"]["result"] => ({ api_version: API_VERSION, version: "0.0.0", run_id: runID, change: record.change, methods: names });
   return new Map(Object.entries({ hello, ...methods }) as [string, AnyHandler][]);

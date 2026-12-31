@@ -3,9 +3,11 @@
 use jdesk_core::api::*;
 use jdesk_core::artefact::*;
 use jdesk_core::attachment::*;
+use jdesk_core::mcp_server::*;
 use jdesk_core::options::*;
 use jdesk_core::quota::*;
 use jdesk_core::record::*;
+use jdesk_core::settings::*;
 use jdesk_core::trust::*;
 use ts_rs::{Config, TS};
 
@@ -23,6 +25,7 @@ fn main() {
     print_method::<ChatsListParams>(&config);
     print_method::<ChatHistoryParams>(&config);
     print_method::<ChatChangesParams>(&config);
+    print_method::<ChatSubagentsParams>(&config);
     print_method::<ChatArtefactsParams>(&config);
     print_method::<ArtefactsListParams>(&config);
     print_method::<ArtefactOpenParams>(&config);
@@ -51,6 +54,16 @@ fn main() {
     print_method::<ApprovalAnswerParams>(&config);
     print_method::<QuestionAnswerParams>(&config);
     print_method::<NoteWriteParams>(&config);
+    print_method::<OutsideRefreshParams>(&config);
+    print_method::<OutsideReadParams>(&config);
+    print_method::<OutsideFollowParams>(&config);
+    print_method::<OutsideForkParams>(&config);
+    print_method::<ServersListParams>(&config);
+    print_method::<ServersSaveParams>(&config);
+    print_method::<ServersRemoveParams>(&config);
+    print_method::<SettingsGetParams>(&config);
+    print_method::<SettingsSetParams>(&config);
+    print_method::<AgentsCheckParams>(&config);
     println!("}}\n");
 
     print_type::<HelloParams>(&config);
@@ -61,6 +74,7 @@ fn main() {
     print_type::<ChatHistoryReply>(&config);
     print_type::<ChatChangesParams>(&config);
     print_type::<ChatRowsReply>(&config);
+    print_type::<ChatSubagentsParams>(&config);
     print_type::<ChatArtefactsParams>(&config);
     print_type::<ArtefactsListParams>(&config);
     print_type::<ArtefactsListReply>(&config);
@@ -112,6 +126,29 @@ fn main() {
     print_type::<QuestionAnswerParams>(&config);
     print_type::<QuestionAnswer>(&config);
     print_type::<NoteWriteParams>(&config);
+    print_type::<OutsideRefreshParams>(&config);
+    print_type::<OutsideRefreshReply>(&config);
+    print_type::<OutsideReadParams>(&config);
+    print_type::<OutsideReadReply>(&config);
+    print_type::<OutsideFollowParams>(&config);
+    print_type::<OutsideForkParams>(&config);
+    print_type::<ServersListParams>(&config);
+    print_type::<ServersListReply>(&config);
+    print_type::<ServersSaveParams>(&config);
+    print_type::<ServersRemoveParams>(&config);
+    print_type::<McpServer>(&config);
+    print_type::<ServerConnection>(&config);
+    print_type::<ServerValue>(&config);
+    print_type::<SettingsGetParams>(&config);
+    print_type::<SettingsGetReply>(&config);
+    print_type::<Limit>(&config);
+    print_type::<BackupState>(&config);
+    print_type::<SettingsSetParams>(&config);
+    print_type::<Settings>(&config);
+    print_type::<NewChatSettings>(&config);
+    print_type::<ChosenModel>(&config);
+    print_type::<SharedMode>(&config);
+    print_type::<AgentsCheckParams>(&config);
 
     print_type::<Protocol>(&config);
     print_type::<RequestID>(&config);
@@ -129,6 +166,7 @@ fn main() {
 
     print_type::<Row>(&config);
     print_type::<Chat>(&config);
+    print_type::<ChildOrigin>(&config);
     print_type::<Project>(&config);
     print_type::<WaitingPrompt>(&config);
     print_type::<ChatStatus>(&config);
@@ -156,6 +194,7 @@ fn main() {
     print_type::<Approval>(&config);
     print_type::<Question>(&config);
     print_type::<Note>(&config);
+    print_type::<OutsideSession>(&config);
     print_type::<Usage>(&config);
     print_type::<Artefact>(&config);
     print_type::<ArtefactKind>(&config);

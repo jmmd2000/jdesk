@@ -25,6 +25,7 @@ pub enum Row {
     Approval(Approval),
     Question(Question),
     Note(Note),
+    OutsideSession(OutsideSession),
     Usage(Usage),
     Layout(Layout),
     Artefact(Artefact),
@@ -47,6 +48,7 @@ impl Row {
             Row::Approval(row) => row.change,
             Row::Question(row) => row.change,
             Row::Note(row) => row.change,
+            Row::OutsideSession(row) => row.change,
             Row::Usage(row) => row.change,
             Row::Layout(row) => row.change,
             Row::Artefact(row) => row.change,
@@ -68,6 +70,7 @@ impl Row {
             | Row::Turn(_)
             | Row::Subagent(_)
             | Row::Note(_)
+            | Row::OutsideSession(_)
             | Row::Usage(_)
             | Row::Layout(_)
             | Row::Artefact(_)
@@ -90,6 +93,7 @@ impl Row {
             | Row::Segment(_)
             | Row::Turn(_)
             | Row::Note(_)
+            | Row::OutsideSession(_)
             | Row::Layout(_)
             | Row::Artefact(_)
             | Row::ArtefactVersion(_)
@@ -111,6 +115,7 @@ pub enum Table {
     Approval,
     Question,
     Note,
+    OutsideSession,
     Usage,
     Layout,
     Artefact,
@@ -132,6 +137,7 @@ impl Table {
             Table::Approval => "approval",
             Table::Question => "question",
             Table::Note => "note",
+            Table::OutsideSession => "outside_session",
             Table::Usage => "usage",
             Table::Layout => "layout",
             Table::Artefact => "artefact",
@@ -150,7 +156,7 @@ pub struct Patch {
     pub fields: Map<String, Value>,
 }
 
-/// `agent`, `queue` and `turn_started_at` are read from other tables with the row. The store sends the chat again
+/// `agent`, `source`, `queue`, `turn_started_at` and `child` are read from other tables with the row. The store sends the chat again
 /// when they change. The store sets `activity_change`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 pub struct Chat {
@@ -167,6 +173,8 @@ pub struct Chat {
     /// Set for a chat that another chat started.
     pub parent_chat_id: Option<String>,
     pub parent_turn_id: Option<String>,
+    /// How it goes with what the other chat asked. Null for a chat that no other one started.
+    pub child: Option<ChildOrigin>,
     /// False once any part of the chat's trace is gone.
     pub trace_whole: bool,
     pub mode: Option<String>,
@@ -177,6 +185,7 @@ pub struct Chat {
     pub seen_change: i64,
     /// Why the last start failed.
     pub last_error: Option<String>,
+    /// A chat waits for an answer while a chat that it started does.
     pub state: ChatStatus,
     /// True while the waiting prompts stay in the queue until the user sends them.
     pub queue_held: bool,
@@ -185,6 +194,8 @@ pub struct Chat {
     pub activity: Option<String>,
     /// The agent of the newest segment. Null for a chat with no segment.
     pub agent: Option<Agent>,
+    /// The source of the newest segment, or `live` for a chat with none. A chat takes prompts only while it is `live`.
+    pub source: SegmentSource,
     /// The prompts that wait to be sent, in order.
     pub queue: Vec<WaitingPrompt>,
     /// When the running turn started. Null with none running.
@@ -195,10 +206,24 @@ pub struct Chat {
     pub created_at: i64,
     pub last_activity_at: i64,
     /// The change number of the write that last set `last_activity_at`. The chat list has the highest first. A time is
-    /// no guide to the order, because the clock can jump back.
+    /// no guide to the order, because the clock can jump back. A chat that another program runs has the number of the chat
+    /// before it in time, and those with the same number are in the order of `last_activity_at`.
     pub activity_change: i64,
     pub change: i64,
     pub extra: Map<String, Value>,
+}
+
+/// What another chat asked of a chat that it started, and how that goes. It is about the chat's first turn only.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct ChildOrigin {
+    pub parent_chat_id: String,
+    /// The turn that started the chat.
+    pub parent_turn_id: String,
+    pub prompt: String,
+    /// `running` also while the agent starts.
+    pub status: TurnStatus,
+    pub started_at: i64,
+    pub ended_at: Option<i64>,
 }
 
 /// A git repo, which its chats are grouped under.
@@ -283,6 +308,10 @@ pub struct Segment {
     #[ts(skip)]
     pub handover_text: Option<String>,
     pub source: SegmentSource,
+    /// The session that the segment's own starts as a copy of. The helper's own.
+    #[serde(default, skip_serializing)]
+    #[ts(skip)]
+    pub fork_of: Option<String>,
     pub read_cursor: Option<String>,
     /// True when a read did not reach the chat's first message.
     pub read_short: bool,
@@ -332,6 +361,33 @@ pub enum SegmentSource {
     Load,
 }
 
+/// A session that an agent lists and that jdesk did not start.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct OutsideSession {
+    pub id: String,
+    pub agent: Agent,
+    /// The agent's own ID for the session.
+    pub session_id: String,
+    pub project_id: Option<String>,
+    /// The session's working folder.
+    pub folder: String,
+    pub title: Option<String>,
+    /// When the session last changed, as the agent says.
+    pub updated_at: i64,
+    /// The same time just after jdesk loaded the session, because a load can move it. Null for an agent whose sessions are
+    /// read.
+    pub updated_after_load: Option<i64>,
+    /// What `updated_at` was when the session was last read. The helper's own.
+    #[serde(default, skip_serializing)]
+    #[ts(skip)]
+    pub updated_when_read: Option<i64>,
+    /// The chat that the session became.
+    pub chat_id: Option<String>,
+    /// True once its chat is deleted, or the agent no longer lists the session.
+    pub hidden: bool,
+    pub change: i64,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 pub struct Turn {
     pub id: String,
@@ -352,6 +408,8 @@ pub struct Turn {
     pub plan: Option<Value>,
     pub started_at: i64,
     pub ended_at: Option<i64>,
+    /// The start of what the user asked, 300 characters at most. Null for a turn with no prompt.
+    pub prompt_start: Option<String>,
     pub change: i64,
     pub extra: Map<String, Value>,
 }
@@ -483,6 +541,13 @@ pub struct Subagent {
     /// As the agent gave it, such as `running` or `idle`.
     pub state: String,
     pub stop_reason: Option<String>,
+    /// Where the subagent started in the chat's thread: at the call that started it, or else at the first thing it
+    /// said or did.
+    pub position: Option<i64>,
+    /// The start of what the subagent was asked, 300 characters at most. Null when its agent does not send it.
+    pub prompt_start: Option<String>,
+    /// The start of its answer, in the same way. Null until it is done.
+    pub answer_start: Option<String>,
     pub started_at: i64,
     pub ended_at: Option<i64>,
     pub change: i64,

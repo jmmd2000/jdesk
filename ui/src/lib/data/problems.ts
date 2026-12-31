@@ -1,10 +1,7 @@
 import type { ErrorCode } from "$lib/generated/api";
 import { ConnectionLostError, RequestError } from "./rpcSocket";
 
-/** The problem of a part that the helper doesn't have yet. */
-export type PlannedErrorCode = "session_gone";
-
-const problems: Partial<Record<ErrorCode | PlannedErrorCode, string>> = {
+const problems: Partial<Record<ErrorCode, string>> = {
   already_answered: "Already answered",
   agent_unavailable: "The agent isn't installed",
   content_missing: "An attachment is gone. Add it again",
@@ -24,7 +21,7 @@ const problems: Partial<Record<ErrorCode | PlannedErrorCode, string>> = {
 };
 
 /** Whether the helper gave this name to the problem. */
-export function hasCode(error: unknown, code: ErrorCode | PlannedErrorCode): boolean {
+export function hasCode(error: unknown, code: ErrorCode): boolean {
   return error instanceof RequestError && error.code === code;
 }
 

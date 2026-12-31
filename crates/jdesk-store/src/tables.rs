@@ -22,7 +22,7 @@ use Kind::{Boolean, Integer, Json, Real, Text};
 pub(crate) type Column = (&'static str, Kind);
 
 /// The tables whose rows go to clients.
-pub(crate) const TABLES: [Table; 14] = [
+pub(crate) const TABLES: [Table; 15] = [
     Table::Chat,
     Table::Project,
     Table::Segment,
@@ -33,6 +33,7 @@ pub(crate) const TABLES: [Table; 14] = [
     Table::Approval,
     Table::Question,
     Table::Note,
+    Table::OutsideSession,
     Table::Usage,
     Table::Layout,
     Table::Artefact,
@@ -93,6 +94,7 @@ pub(crate) fn columns(table: Table) -> &'static [Column] {
             ("handover_pending", Boolean),
             ("handover_text", Text),
             ("source", Text),
+            ("fork_of", Text),
             ("read_cursor", Text),
             ("read_short", Boolean),
             ("hidden", Boolean),
@@ -201,6 +203,18 @@ pub(crate) fn columns(table: Table) -> &'static [Column] {
             ("raw", Text),
             ("written_at", Integer),
         ],
+        Table::OutsideSession => &[
+            ("agent", Text),
+            ("session_id", Text),
+            ("project_id", Text),
+            ("folder", Text),
+            ("title", Text),
+            ("updated_at", Integer),
+            ("updated_after_load", Integer),
+            ("updated_when_read", Integer),
+            ("chat_id", Text),
+            ("hidden", Boolean),
+        ],
         Table::Usage => &[
             ("turn_id", Text),
             ("subagent_id", Text),
@@ -250,6 +264,44 @@ fn read_columns(table: Table) -> &'static [ReadColumn] {
                 Text,
                 "(SELECT agent FROM segment WHERE chat_id = chat.id ORDER BY position DESC LIMIT 1)",
             ),
+            (
+                "source",
+                Text,
+                "COALESCE((SELECT source FROM segment WHERE chat_id = chat.id ORDER BY position DESC LIMIT 1), 'live')",
+            ),
+            // It takes the place of the column of this name.
+            (
+                "state",
+                Text,
+                "(SELECT CASE
+                    WHEN chat.state IN ('approval', 'stopping') THEN chat.state
+                    WHEN MAX(child.state = 'approval') THEN 'approval'
+                    WHEN MAX(child.state = 'question') THEN 'question'
+                    ELSE chat.state
+                  END FROM chat AS child WHERE child.parent_chat_id = chat.id)",
+            ),
+            (
+                "child",
+                Json,
+                "CASE WHEN chat.parent_turn_id IS NOT NULL THEN (
+                   SELECT json_object(
+                     'parent_chat_id', chat.parent_chat_id,
+                     'parent_turn_id', chat.parent_turn_id,
+                     'prompt', COALESCE(
+                       (SELECT text FROM message WHERE turn_id = first.id AND role = 'user' AND subagent_id IS NULL
+                        ORDER BY position LIMIT 1),
+                       (SELECT text FROM queued_prompt WHERE chat_id = chat.id ORDER BY position LIMIT 1),
+                       ''),
+                     'status', COALESCE(first.status, iif(chat.last_error IS NULL, 'running', 'failed')),
+                     'started_at', COALESCE(first.started_at, chat.created_at),
+                     'ended_at', first.ended_at
+                   )
+                   FROM (SELECT 1) LEFT JOIN turn AS first ON first.id = (
+                     SELECT turn.id FROM turn JOIN segment ON segment.id = turn.segment_id
+                     WHERE segment.chat_id = chat.id ORDER BY segment.position, turn.position LIMIT 1
+                   )
+                 ) END",
+            ),
             // An answer that waits to be sent is on the question that it is for.
             (
                 "queue",
@@ -273,7 +325,36 @@ fn read_columns(table: Table) -> &'static [ReadColumn] {
             Text,
             "(SELECT title FROM subagent WHERE id = tool_call.subagent_id)",
         )],
+        Table::Turn => &[(
+            "prompt_start",
+            Text,
+            "(SELECT substr(text, 1, 300) FROM message
+              WHERE turn_id = turn.id AND role = 'user' AND subagent_id IS NULL ORDER BY position LIMIT 1)",
+        )],
         Table::Subagent => &[
+            (
+                "position",
+                Integer,
+                "COALESCE(
+                   (SELECT MIN(position) FROM tool_call
+                    WHERE turn_id = subagent.turn_id AND agent_tool_id = subagent.agent_tool_id),
+                   (SELECT MIN(position) FROM message WHERE subagent_id = subagent.id),
+                   (SELECT MIN(position) FROM tool_call WHERE subagent_id = subagent.id),
+                   (SELECT MIN(position) FROM message WHERE turn_id = subagent.turn_id))",
+            ),
+            // The prompt is the first message, and the answer is the last one.
+            (
+                "prompt_start",
+                Text,
+                "(SELECT CASE role WHEN 'user' THEN substr(text, 1, 300) END FROM message
+                  WHERE subagent_id = subagent.id ORDER BY position LIMIT 1)",
+            ),
+            (
+                "answer_start",
+                Text,
+                "(SELECT CASE WHEN role = 'agent' AND subagent.state != 'running' THEN substr(text, 1, 300) END
+                  FROM message WHERE subagent_id = subagent.id ORDER BY position DESC LIMIT 1)",
+            ),
             (
                 "parent_subagent_id",
                 Text,

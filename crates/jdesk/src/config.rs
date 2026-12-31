@@ -14,6 +14,12 @@ pub const INSTALLED_ADAPTERS: &str = ".local/lib/jdesk/adapters";
 /// Where the tests against a real agent run their chats, from the home folder.
 const SCRATCH_FOLDER: &str = ".local/share/jdesk-scratch";
 
+/// These two win over the user's settings.
+pub const IDLE_VARIABLE: &str = "JDESK_IDLE_MINUTES";
+pub const LIVE_LIMIT_VARIABLE: &str = "JDESK_LIVE_LIMIT";
+
+const USUAL_STALL: Duration = Duration::from_secs(5 * 60);
+
 /// Which copy of jdesk this is. Each has its own data folder and lock.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Instance {
@@ -39,12 +45,14 @@ pub struct Config {
     pub adapters: Option<PathBuf>,
     /// The folder of the tests against a real agent, for the daily instance only. Its chats are not listed.
     pub hidden_folder: Option<String>,
+    /// The only folder whose chats from outside jdesk are listed. `None` for every folder.
+    pub outside_folder: Option<String>,
     /// The login shell whose environment the agents are started with.
     pub shell: PathBuf,
-    /// How many chats may have an agent running at once.
-    pub live_limit: usize,
-    /// How long a chat may do nothing before it goes to sleep.
-    pub idle: Duration,
+    /// How many chats may have an agent running at once. `None` leaves it to the user's settings.
+    pub live_limit: Option<usize>,
+    /// How long a chat may do nothing before it goes to sleep. `None` leaves it to the user's settings.
+    pub idle: Option<Duration>,
     /// How long a turn may go with no news before it is marked as stalled.
     pub stall: Duration,
     /// The program that stands in for every agent, for the test instance only.
@@ -127,10 +135,15 @@ impl Config {
             (None, Instance::Dev | Instance::Test) => None,
         };
 
-        let hidden_folder = match (variable("JDESK_SCRATCH"), instance) {
-            (_, Instance::Dev | Instance::Test) => None,
-            (Some(path), Instance::Daily) => Some(absolute_path("JDESK_SCRATCH", path)?),
-            (None, Instance::Daily) => Some(home(&variable)?.join(SCRATCH_FOLDER)),
+        let scratch = match (variable("JDESK_SCRATCH"), instance) {
+            (_, Instance::Test) => None,
+            (Some(path), _) => Some(absolute_path("JDESK_SCRATCH", path)?),
+            (None, _) => Some(home(&variable)?.join(SCRATCH_FOLDER)),
+        };
+        let scratch = scratch.map(|folder| folder.display().to_string());
+        let (hidden_folder, outside_folder) = match instance {
+            Instance::Dev => (None, scratch),
+            Instance::Daily | Instance::Test => (scratch, None),
         };
 
         let shell = match variable("SHELL") {
@@ -138,12 +151,12 @@ impl Config {
             None => PathBuf::from("/bin/sh"),
         };
 
-        let live_limit = match variable("JDESK_LIVE_LIMIT") {
-            Some(value) => live_limit(value)?,
-            None => 3,
+        let live_limit = match variable(LIVE_LIMIT_VARIABLE) {
+            Some(value) => Some(live_limit(value)?),
+            None => None,
         };
-        let idle = minutes(&variable, "JDESK_IDLE_MINUTES", 20.0)?;
-        let stall = minutes(&variable, "JDESK_STALL_MINUTES", 5.0)?;
+        let idle = minutes(&variable, IDLE_VARIABLE)?;
+        let stall = minutes(&variable, "JDESK_STALL_MINUTES")?.unwrap_or(USUAL_STALL);
 
         let fake_agent = match variable("JDESK_FAKE_AGENT") {
             Some(path) if instance == Instance::Test => {
@@ -167,7 +180,8 @@ impl Config {
             artefact_port,
             interface,
             adapters,
-            hidden_folder: hidden_folder.map(|folder| folder.display().to_string()),
+            hidden_folder,
+            outside_folder,
             shell,
             live_limit,
             idle,
@@ -181,7 +195,7 @@ fn live_limit(value: String) -> Result<usize, ConfigError> {
     match value.parse() {
         Ok(limit) if limit > 0 => Ok(limit),
         _ => Err(ConfigError::Invalid {
-            name: "JDESK_LIVE_LIMIT",
+            name: LIVE_LIMIT_VARIABLE,
             value,
             expected: "a whole number from 1",
         }),
@@ -192,15 +206,14 @@ fn live_limit(value: String) -> Result<usize, ConfigError> {
 fn minutes(
     variable: &impl Fn(&str) -> Option<String>,
     name: &'static str,
-    usual: f64,
-) -> Result<Duration, ConfigError> {
+) -> Result<Option<Duration>, ConfigError> {
     const WEEK: f64 = 7.0 * 24.0 * 60.0;
     let Some(value) = variable(name) else {
-        return Ok(Duration::from_secs_f64(usual * 60.0));
+        return Ok(None);
     };
     match value.parse::<f64>() {
         Ok(minutes) if minutes > 0.0 && minutes <= WEEK => {
-            Ok(Duration::from_secs_f64(minutes * 60.0))
+            Ok(Some(Duration::from_secs_f64(minutes * 60.0)))
         }
         _ => Err(ConfigError::Invalid {
             name,
@@ -432,8 +445,9 @@ mod tests {
             ])
         };
         let usual = with("JDESK_LIVE_LIMIT", "").unwrap();
-        assert_eq!(usual.live_limit, 3);
-        assert_eq!(usual.idle, Duration::from_secs(20 * 60));
+        assert_eq!((usual.live_limit, usual.idle), (None, None));
+        let set = with("JDESK_IDLE_MINUTES", "20").unwrap();
+        assert_eq!(set.idle, Some(Duration::from_secs(20 * 60)));
         assert_eq!(usual.stall, Duration::from_secs(5 * 60));
         let half = with("JDESK_STALL_MINUTES", "0.5").unwrap();
         assert_eq!(half.stall, Duration::from_secs(30));

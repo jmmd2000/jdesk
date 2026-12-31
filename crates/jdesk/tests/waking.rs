@@ -242,6 +242,9 @@ fn an_agent_that_is_starting_when_the_helper_stops_does_not_outlive_it() {
     let chat = desk.chat(&id);
     assert_eq!(chat["queue_held_reason"], "start_failed");
     assert_eq!(desk.waiting(&id).len(), 1);
+    // The list has the agents asked for their sessions, and the slow program of one can be left for a moment.
+    desk.helper.stop();
+    thread::sleep(Duration::from_millis(3500));
     desk.close();
 }
 
@@ -365,7 +368,7 @@ fn the_agents_list_has_what_each_agent_offered_last() {
         .collect();
     assert_eq!(kinds, ["claude", "codex", "antigravity"]);
     let nothing_yet = json!({
-        "agent": "claude", "is_available": true, "plan": null, "commands": [], "model": null, "effort": null, "mode": "default",
+        "agent": "claude", "is_available": true, "plan": null, "version": null, "is_signed_in": null, "sign_in_command": "claude auth login", "commands": [], "model": null, "effort": null, "mode": "default",
         "options": { "models": [], "efforts": [], "modes": [] },
     });
     assert_eq!(before["agents"][0], nothing_yet);

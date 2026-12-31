@@ -98,7 +98,8 @@ fn every_agent_is_asked_once_when_a_client_wants_figures() {
     assert_eq!(lines(home.path(), "sessions.txt").len(), 3);
     let list = desk.client.result("chats.list", json!({}));
     assert_eq!(list["rows"], json!([]));
-    assert_eq!(desk.processes(), Vec::<String>::new());
+    // The list has the agents asked for their sessions too.
+    desk.wait_until(|desk| desk.processes().is_empty());
     desk.close();
 }
 

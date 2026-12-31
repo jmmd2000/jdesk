@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use futures_util::FutureExt;
-use jdesk_core::agent::Agent;
+use jdesk_core::agent::{Agent, asks_for_sign_in};
 use jdesk_core::change::{Answer, Change, RecordWrite};
 use jdesk_core::chat::{
     ChatState, Clocks, Effect, Event, Limits, Phase, Refused, Report, StartOptions, step,
@@ -15,7 +15,7 @@ use jdesk_core::handover::{LONGEST_HANDOVER, Reason, handover_text};
 use jdesk_core::line::LinePlace;
 use jdesk_core::note::NOTE_PROMPT;
 use jdesk_core::options::OptionKind;
-use jdesk_core::record::{Chat, Patch, Table};
+use jdesk_core::record::{Chat, Patch, SegmentSource, Table};
 use jdesk_core::recorder::Recorder;
 use jdesk_core::replay::OwnEvent;
 use jdesk_store::{ResumePoint, Trace, TraceFiles, mark_trace_lost};
@@ -34,6 +34,7 @@ use crate::clock;
 use crate::error::HelperError;
 use crate::random;
 use crate::scope::{self, ScopeWatch};
+use crate::servers::HandedServers;
 
 /// The variable that names the chat's artefacts folder to its agent and to what the agent runs.
 const ARTEFACTS_VARIABLE: &str = "JDESK_ARTEFACTS";
@@ -141,6 +142,8 @@ struct Awake {
     start: ResumePoint,
     /// Where the agent may put files for the user to look at.
     artefacts: PathBuf,
+    /// The MCP servers that the agent lacks. They stay the same until the chat sleeps.
+    servers: Vec<Value>,
     /// Set once the session is open. Dropping it closes the agent's input.
     connection: Option<Connection>,
     /// Set once the start is carried out.
@@ -213,6 +216,7 @@ impl ChatTask {
                 }
                 self.last_line = event.line().cloned();
                 let has_ended = matches!(event, Event::TurnEnded { .. });
+                self.note_lost_sign_in(&event).await;
                 let done = self.step_at(event, at).await;
                 self.log_refusal(done);
                 if let Some(awake) = self.awake.as_ref().filter(|_| has_ended) {
@@ -260,6 +264,21 @@ impl ChatTask {
         let now = clock::now_milliseconds();
         if let Err(error) = self.services.writer.record(vec![write], now).await {
             self.log_failure("save the figures of a plan", &error);
+        }
+    }
+
+    /// Keeps that the agent is not signed in any more, when a prompt failed for that.
+    async fn note_lost_sign_in(&self, event: &Event) {
+        let Event::TurnEnded { end, .. } = event else {
+            return;
+        };
+        let is_lost = end.extra.get("error").is_some_and(asks_for_sign_in);
+        let Some(awake) = self.awake.as_ref().filter(|_| is_lost) else {
+            return;
+        };
+        let kind = awake.agent.kind();
+        if let Err(error) = self.services.writer.save_sign_in(kind, false).await {
+            self.log_failure("save that an agent is not signed in", &error);
         }
     }
 
@@ -459,6 +478,9 @@ impl ChatTask {
         if chat.archived_at.is_some() {
             return Err(ChatError::Archived);
         }
+        if segment.source != SegmentSource::Live {
+            return Err(ChatError::NotOwn);
+        }
         let agent = self.services.agent(segment.agent)?;
         let folder = Path::new(&chat.folder);
         if !self.services.trust.allows(agent, folder).await? {
@@ -583,7 +605,11 @@ impl ChatTask {
     /// Saves an option for the next start, if the chat's last session offered it.
     /// Nothing is known of a chat whose agent has never started.
     async fn save_offered_option(&self, option: OptionKind, value: &str) -> Result<(), ChatError> {
-        let offered = self.resume_point().await?.segment.options;
+        let segment = self.resume_point().await?.segment;
+        if segment.source != SegmentSource::Live {
+            return Err(ChatError::NotOwn);
+        }
+        let offered = segment.options;
         let is_offered = offered.is_none_or(|offered| {
             offered
                 .choices(option)
@@ -695,15 +721,19 @@ impl ChatTask {
             .data
             .open_chat_artefacts(&self.id)
             .map_err(HelperError::Store)?;
+        let folder = Path::new(&resume.chat.folder);
+        let HandedServers { servers, secrets } =
+            self.services.servers.hand_to(&agent, folder).await?;
         let options = start_options(&resume.chat, agent.as_ref());
         self.recorder = recorder(&resume);
         self.awake = Some(Awake {
             agent,
-            lines: Arc::new(LineLog::new(resume.segment.id.clone(), trace)),
+            lines: Arc::new(LineLog::new(resume.segment.id.clone(), trace, secrets)),
             is_trace_whole: resume.chat.trace_whole,
             quota_reply: QuotaReply::default(),
             start: resume,
             artefacts,
+            servers,
             connection: None,
             running: None,
             scope: None,
@@ -732,6 +762,7 @@ impl ChatTask {
             environment,
             folder: awake.start.chat.folder.clone().into(),
             artefacts: awake.artefacts.clone(),
+            servers: awake.servers.clone(),
             home: services.environment.home(),
             scope: services.scopes.name(&self.id, process),
             options,

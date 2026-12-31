@@ -1,12 +1,13 @@
 //! The methods that ask something of a chat.
 
 use jdesk_core::api::{
-    AgentsListParams, AgentsListReply, ApprovalAnswerParams, ChatArchiveParams, ChatCancelParams,
-    ChatDeleteParams, ChatHandoverParams, ChatPreviewHandoverParams, ChatPromptParams,
-    ChatReleaseQueueParams, ChatRemovePromptParams, ChatRenameParams, ChatSeenParams,
-    ChatSetOptionParams, ChatStartParams, ChatStartReply, Done, ErrorCode, FolderFilesParams,
-    FolderFilesReply, FolderInspectParams, FolderTrustParams, Method, NoteWriteParams,
-    QuestionAnswer, QuestionAnswerParams, RequestMessage,
+    AgentsCheckParams, AgentsListParams, AgentsListReply, ApprovalAnswerParams, ChatArchiveParams,
+    ChatCancelParams, ChatDeleteParams, ChatHandoverParams, ChatPreviewHandoverParams,
+    ChatPromptParams, ChatReleaseQueueParams, ChatRemovePromptParams, ChatRenameParams,
+    ChatSeenParams, ChatSetOptionParams, ChatStartParams, ChatStartReply, Done, ErrorCode,
+    FolderFilesParams, FolderFilesReply, FolderInspectParams, FolderTrustParams, Method,
+    NoteWriteParams, OutsideForkParams, OutsideReadParams, OutsideReadReply, OutsideRefreshParams,
+    OutsideRefreshReply, QuestionAnswer, QuestionAnswerParams, RequestMessage,
 };
 use jdesk_core::change::Answer;
 use jdesk_core::chat::Refused;
@@ -25,6 +26,10 @@ pub async fn call(api: &Api, request: &RequestMessage) -> Result<Value, ApiError
             let AgentsListParams {} = params(request)?;
             let agents = chats.agents().await.map_err(|error| failed(api, &error))?;
             return result::<AgentsListParams>(api, &AgentsListReply { agents });
+        }
+        AgentsCheckParams::NAME => {
+            let AgentsCheckParams { agent } = params(request)?;
+            chats.check_agent(agent).await
         }
         FolderInspectParams::NAME => {
             let params: FolderInspectParams = params(request)?;
@@ -139,6 +144,21 @@ pub async fn call(api: &Api, request: &RequestMessage) -> Result<Value, ApiError
             let NoteWriteParams { chat_id } = params(request)?;
             chats.write_note(&chat_id).await
         }
+        OutsideRefreshParams::NAME => {
+            let OutsideRefreshParams {} = params(request)?;
+            let failed = chats.refresh_outside().await;
+            return result::<OutsideRefreshParams>(api, &OutsideRefreshReply { failed });
+        }
+        OutsideReadParams::NAME => {
+            let OutsideReadParams { id } = params(request)?;
+            let read = chats.read_outside(&id).await;
+            let chat_id = read.map_err(|error| refusal(api, &error))?;
+            return result::<OutsideReadParams>(api, &OutsideReadReply { chat_id });
+        }
+        OutsideForkParams::NAME => {
+            let OutsideForkParams { chat_id } = params(request)?;
+            chats.fork_outside(&chat_id).await
+        }
         other => return Err(unknown_method(other)),
     };
     done.map_err(|error| refusal(api, &error))?;
@@ -158,7 +178,9 @@ fn refusal(api: &Api, error: &ChatError) -> ApiError {
         ChatError::LowMemory => ErrorCode::LowMemory,
         ChatError::ContentMissing(_) => ErrorCode::ContentMissing,
         ChatError::OptionRefused { .. } => ErrorCode::OptionRefused,
-        ChatError::UnknownNote
+        ChatError::AgentFailed(_) => ErrorCode::AgentFailed,
+        ChatError::Own
+        | ChatError::UnknownNote
         | ChatError::EmptyPrompt
         | ChatError::BadPromptID
         | ChatError::PromptIDTaken
@@ -174,7 +196,13 @@ fn refusal(api: &Api, error: &ChatError) -> ApiError {
         ChatError::Refused(Refused::AlreadyAwake | Refused::NotIdle) => ErrorCode::Internal,
         ChatError::Working => ErrorCode::TurnRunning,
         ChatError::PreviewChanged => ErrorCode::PreviewChanged,
-        ChatError::Archived => ErrorCode::ReadOnly,
+        ChatError::Archived | ChatError::NotOwn => ErrorCode::ReadOnly,
+        ChatError::SessionGone => ErrorCode::SessionGone,
+        ChatError::Agent(error) => {
+            api.log
+                .warn(&format!("an agent did not do what it was asked: {error}"));
+            ErrorCode::AgentUnavailable
+        }
         // The client loses its connection next.
         ChatError::Stopping => ErrorCode::Internal,
         ChatError::Helper(error) => return failed(api, error),

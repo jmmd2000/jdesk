@@ -12,6 +12,7 @@ use jdesk_core::api::Gone;
 use jdesk_core::change::RecordWrite;
 use jdesk_core::record::{Chat, Patch, Question, Row, Segment, SegmentSource, Table};
 use jdesk_core::replay::Recorded;
+use rusqlite::Connection;
 use serde_json::{Map, Value, json};
 
 use crate::backup::copy_before_change;
@@ -233,10 +234,19 @@ impl Database {
     /// The chat must be asleep.
     pub fn replace_chat(&mut self, rebuilt: &RebuiltChat) -> Result<Written, StoreError> {
         let file = rebuilt.file.display().to_string();
+        self.with_rebuilt(&file, |database| database.swap_rows(&rebuilt.chat_id))
+    }
+
+    /// Attaches the file as `rebuilt` while `work` runs.
+    pub(crate) fn with_rebuilt(
+        &mut self,
+        file: &str,
+        work: impl FnOnce(&mut Database) -> Result<Written, StoreError>,
+    ) -> Result<Written, StoreError> {
         self.connection
             .execute("ATTACH DATABASE ?1 AS rebuilt", [file])?;
-        let written = self.swap_rows(&rebuilt.chat_id);
-        // It fails only when the swap has left a transaction open, and then that error is the one to tell.
+        let written = work(self);
+        // It fails only when the work has left a transaction open, and then that error is the one to tell.
         let detached = self.connection.execute("DETACH DATABASE rebuilt", []);
         let written = written?;
         detached?;
@@ -248,11 +258,6 @@ impl Database {
         // The versions of artefacts point at turns that are gone for a moment.
         transaction.pragma_update(None, "defer_foreign_keys", true)?;
         let change = change_number(&transaction)? + 1;
-        transaction.execute(
-            "INSERT OR IGNORE INTO main.content (hash, size, first_seen)
-             SELECT hash, size, first_seen FROM rebuilt.content",
-            [],
-        )?;
         for table in REBUILT_TABLES.into_iter().rev() {
             let name = table.name();
             let of_chat = match table {
@@ -268,17 +273,7 @@ impl Database {
                 [chat_id],
             )?;
         }
-        for table in REBUILT_TABLES {
-            let name = table.name();
-            let names: Vec<&str> = columns(table).iter().map(|(column, _)| *column).collect();
-            let names = names.join(", ");
-            transaction.execute(
-                &format!(
-                    "INSERT INTO main.{name} (id, change, {names}) SELECT id, ?1, {names} FROM rebuilt.{name}"
-                ),
-                [change],
-            )?;
-        }
+        add_rebuilt_rows(&transaction, change)?;
         // A turn that the agent started may have another ID now.
         transaction.execute(
             "UPDATE main.artefact_version SET turn_id = NULL, change = ?2
@@ -328,6 +323,27 @@ impl Database {
         transaction.commit()?;
         Ok(Written { change, rows, gone })
     }
+}
+
+/// Copies every row of a chat's thread from the attached database, with the content files that they name.
+pub(crate) fn add_rebuilt_rows(connection: &Connection, change: i64) -> Result<(), StoreError> {
+    connection.execute(
+        "INSERT OR IGNORE INTO main.content (hash, size, first_seen)
+         SELECT hash, size, first_seen FROM rebuilt.content",
+        [],
+    )?;
+    for table in REBUILT_TABLES {
+        let name = table.name();
+        let names: Vec<&str> = columns(table).iter().map(|(column, _)| *column).collect();
+        let names = names.join(", ");
+        connection.execute(
+            &format!(
+                "INSERT INTO main.{name} (id, change, {names}) SELECT id, ?1, {names} FROM rebuilt.{name}"
+            ),
+            [change],
+        )?;
+    }
+    Ok(())
 }
 
 fn patch(table: Table, id: &str, fields: Value) -> Patch {

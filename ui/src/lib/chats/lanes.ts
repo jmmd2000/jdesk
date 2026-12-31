@@ -113,20 +113,24 @@ export function plainLine(text: string): string {
 }
 
 /** An agent may give its subagent no title. What it was asked says more than its kind then. */
-export function subagentTitle({ title, kind }: SubagentRow, { prompt }: LaneWork): string {
-  return title || plainLine(prompt) || kind || "Subagent";
+export function subagentTitle({ title, kind, prompt_start }: SubagentRow, { prompt }: LaneWork): string {
+  return title || plainLine(prompt || (prompt_start ?? "")) || kind || "Subagent";
 }
 
-/** One line on what a subagent does now, or on what came of it. Empty when its agent tells nothing more than its title. */
-export function subagentLine({ state, title }: SubagentRow, { prompt, steps, answer, toolCalls }: LaneWork): string {
-  if (answer) return plainLine(answer);
+/**
+ * One line on what a subagent does now, or on what came of it. Empty when its agent tells nothing more than its title. The row says how the
+ * prompt and the answer start, for a subagent whose messages are not loaded.
+ */
+export function subagentLine({ state, title, prompt_start, answer_start }: SubagentRow, { prompt, steps, answer, toolCalls }: LaneWork): string {
+  const result = answer || answer_start;
+  if (result) return plainLine(result);
   const last = steps.at(-1);
   if (state === "running" && last) {
     if (last.type === "calls") return (last.toolCalls.findLast(call => call.ended_at === null) ?? last.toolCalls[last.toolCalls.length - 1]).title;
     return last.type === "reply" ? plainLine(last.text) : "Thinking";
   }
   if (toolCalls.length > 0) return summariseToolCalls(toolCalls).join(", ");
-  return title ? plainLine(prompt) : "";
+  return title ? plainLine(prompt || (prompt_start ?? "")) : "";
 }
 
 const working = { label: "Working", tone: "working" } as const;
