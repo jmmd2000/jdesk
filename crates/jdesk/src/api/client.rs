@@ -424,6 +424,8 @@ fn number(code: ErrorCode) -> i32 {
         | ErrorCode::LowMemory
         | ErrorCode::NotRunning
         | ErrorCode::AlreadyAnswered
-        | ErrorCode::NotQueued => -32000,
+        | ErrorCode::NotQueued
+        | ErrorCode::TurnRunning
+        | ErrorCode::ReadOnly => -32000,
     }
 }

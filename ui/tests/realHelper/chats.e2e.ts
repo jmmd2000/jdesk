@@ -136,14 +136,18 @@ test("a message whose reply was lost with the connection is taken once", async (
   await page.routeWebSocket(/\/api$/, socket => {
     const server = socket.connectToServer();
     let startID: number | undefined;
+    let isClosed = false;
     socket.onMessage(message => {
+      if (isClosed) return;
       const request = JSON.parse(String(message));
       if (request.method === "chat.start") startID = request.id;
       server.send(message);
     });
     server.onMessage(message => {
+      if (isClosed) return;
       if (!isLost && startID !== undefined && JSON.parse(String(message)).id === startID) {
         isLost = true;
+        isClosed = true;
         void socket.close();
         void server.close();
         return;

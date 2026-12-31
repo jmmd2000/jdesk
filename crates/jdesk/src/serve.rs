@@ -120,6 +120,9 @@ pub async fn serve(config: Config) -> Result<(), HelperError> {
     let contents = Arc::new(ContentStore::new(&folder));
     let mut record = RecordWriter::new(contents.clone());
     record.cut_short_all(&mut database, now)?;
+    if let Err(error) = database.delete_files_left(&folder) {
+        log.warn(&format!("files of a deleted chat are left: {error}"));
+    }
     let mut upkeep = Upkeep::new(Jobs {
         folder: folder.clone(),
         backup_folder: backup_folder.clone(),

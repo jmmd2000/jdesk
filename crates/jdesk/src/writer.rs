@@ -64,6 +64,10 @@ enum Command {
         rebuilt: RebuiltChat,
         reply: oneshot::Sender<Result<(), StoreError>>,
     },
+    DeleteChat {
+        chat_id: String,
+        reply: oneshot::Sender<Result<(), StoreError>>,
+    },
     Stop,
 }
 
@@ -192,6 +196,14 @@ impl Writer {
         Ok(())
     }
 
+    /// Deletes the rows of a chat and of the chats that its turns started.
+    pub async fn delete_chat(&self, chat_id: String) -> Result<(), HelperError> {
+        let (reply, deleted) = oneshot::channel();
+        self.send(Command::DeleteChat { chat_id, reply })?;
+        deleted.await.map_err(|_| HelperError::WriterStopped)??;
+        Ok(())
+    }
+
     pub fn stop(&self) -> Result<(), HelperError> {
         self.send(Command::Stop)
     }
@@ -309,6 +321,10 @@ impl Work {
             Command::ReplaceChat { rebuilt, reply } => {
                 let replaced = self.database.replace_chat(&rebuilt);
                 let _ = reply.send(replaced.map(|written| self.announce(written)));
+            }
+            Command::DeleteChat { chat_id, reply } => {
+                let deleted = self.database.delete_chat(&chat_id);
+                let _ = reply.send(deleted.map(|written| self.announce(written)));
             }
             Command::Stop => {}
         }

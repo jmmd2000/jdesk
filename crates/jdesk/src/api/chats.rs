@@ -1,11 +1,11 @@
 //! The methods that ask something of a chat.
 
 use jdesk_core::api::{
-    AgentsListParams, AgentsListReply, ApprovalAnswerParams, ChatCancelParams, ChatPromptParams,
-    ChatReleaseQueueParams, ChatRemovePromptParams, ChatSeenParams, ChatSetOptionParams,
-    ChatStartParams, ChatStartReply, Done, ErrorCode, FolderFilesParams, FolderFilesReply,
-    FolderInspectParams, FolderTrustParams, Method, QuestionAnswer, QuestionAnswerParams,
-    RequestMessage,
+    AgentsListParams, AgentsListReply, ApprovalAnswerParams, ChatArchiveParams, ChatCancelParams,
+    ChatDeleteParams, ChatPromptParams, ChatReleaseQueueParams, ChatRemovePromptParams,
+    ChatSeenParams, ChatSetOptionParams, ChatStartParams, ChatStartReply, Done, ErrorCode,
+    FolderFilesParams, FolderFilesReply, FolderInspectParams, FolderTrustParams, Method,
+    QuestionAnswer, QuestionAnswerParams, RequestMessage,
 };
 use jdesk_core::change::Answer;
 use jdesk_core::chat::Refused;
@@ -87,6 +87,14 @@ pub async fn call(api: &Api, request: &RequestMessage) -> Result<Value, ApiError
             let params: ChatSeenParams = params(request)?;
             chats.mark_seen(&params.chat_id, params.change).await
         }
+        ChatArchiveParams::NAME => {
+            let ChatArchiveParams { chat_id, archived } = params(request)?;
+            chats.archive(&chat_id, archived).await
+        }
+        ChatDeleteParams::NAME => {
+            let ChatDeleteParams { chat_id } = params(request)?;
+            chats.delete(&chat_id).await
+        }
         ApprovalAnswerParams::NAME => {
             let params: ApprovalAnswerParams = params(request)?;
             let option_id = params.option_id;
@@ -133,8 +141,8 @@ fn refusal(api: &Api, error: &ChatError) -> ApiError {
         ChatError::Refused(Refused::AnswerDoesNotFit) => ErrorCode::BadParams,
         // The chat's own task asks for these two, never a client.
         ChatError::Refused(Refused::AlreadyAwake | Refused::NotIdle) => ErrorCode::Internal,
-        // Only the command line asks for a rebuild.
-        ChatError::Working => ErrorCode::Internal,
+        ChatError::Working => ErrorCode::TurnRunning,
+        ChatError::Archived => ErrorCode::ReadOnly,
         // The client loses its connection next.
         ChatError::Stopping => ErrorCode::Internal,
         ChatError::Helper(error) => return failed(api, error),

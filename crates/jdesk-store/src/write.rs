@@ -65,10 +65,7 @@ impl Database {
                 (chat_id, change),
             )?;
         }
-        transaction.execute(
-            "INSERT INTO meta (key, value) VALUES ('change', ?1) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
-            [change.to_string()],
-        )?;
+        set_change_number(&transaction, change)?;
 
         // Reading a row back also checks it: a value that the row's type does not allow undoes the write.
         let mut rows = Vec::new();
@@ -163,6 +160,14 @@ pub(crate) fn change_number(connection: &Connection) -> Result<i64, StoreError> 
         |row| row.get(0),
     )?;
     Ok(number)
+}
+
+pub(crate) fn set_change_number(connection: &Connection, change: i64) -> Result<(), StoreError> {
+    connection.execute(
+        "INSERT INTO meta (key, value) VALUES ('change', ?1) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+        [change.to_string()],
+    )?;
+    Ok(())
 }
 
 fn apply(connection: &Connection, patch: &Patch, change: i64) -> Result<(), StoreError> {

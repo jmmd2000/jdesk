@@ -302,6 +302,7 @@ export class HelperClient {
       const page = await this.request("changes.since", { change: this.syncedChange, limit: changesPerPage });
       const rows = this.readRows(page.rows);
       this.noteRebuilt(rows);
+      for (const { chat_id: chatID } of page.gone) this.rebuiltChats.add(chatID);
       this.store.apply(rows);
       this.syncedChange = page.change;
       hasMore = page.more || this.isBehind;
@@ -325,7 +326,6 @@ export class HelperClient {
     }
   }
 
-  /** A chat that is not held counts too, because it can have been made and deleted since the last connection. */
   private noteRebuilt(rows: TableRow[]): void {
     for (const { table, row } of rows) {
       if (table === "chat" && row.generation > (this.store.findChat(row.id)?.generation ?? 0)) this.rebuiltChats.add(row.id);

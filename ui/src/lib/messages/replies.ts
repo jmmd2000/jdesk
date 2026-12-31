@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { goneMessage } from "./notifications";
 import { agent, layoutRow, messageRole, sessionOptions, slashCommand, uncheckedRow } from "./rows";
 
 // The helper's replies to requests. Every read carries the change number of the snapshot it was made from.
@@ -20,10 +21,11 @@ export const chatHistoryReply = z.object({
   before: z.number().int().nullable(),
 });
 
-/** `change` is the number the page reaches. */
+/** `change` is the number the page reaches. `gone` names the chats that were deleted meanwhile. */
 export const changesSinceReply = z.object({
   change: z.number().int(),
   rows: z.array(uncheckedRow),
+  gone: z.array(goneMessage),
   more: z.boolean(),
 });
 

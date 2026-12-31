@@ -63,6 +63,11 @@ pub enum Request {
     Rebuild {
         reply: Reply,
     },
+    /// Go to sleep and do nothing more until `release` is dropped. Refused while the chat has work to do.
+    Hold {
+        reply: Reply,
+        release: oneshot::Receiver<()>,
+    },
     /// End the agent, if there is one. Answered once that is saved.
     Finish {
         reply: Reply,
@@ -254,6 +259,14 @@ impl ChatTask {
             Request::Rebuild { reply } => {
                 let _ = reply.send(self.rebuild().await);
             }
+            Request::Hold { reply, release } => {
+                let is_held = self.rest().await;
+                if is_held.is_err() {
+                    let _ = reply.send(is_held);
+                } else if reply.send(is_held).is_ok() {
+                    let _ = release.await;
+                }
+            }
             Request::Finish { reply } => {
                 let process = self.state.process;
                 let code = None;
@@ -275,7 +288,7 @@ impl ChatTask {
             }
             return Err(ChatError::PromptIDTaken);
         }
-        self.check_trust().await?;
+        self.check_can_run().await?;
         if self.state.queue_held.is_none() {
             self.wake().await?;
         }
@@ -295,17 +308,20 @@ impl ChatTask {
     }
 
     async fn release_queue(&mut self) -> Result<(), ChatError> {
-        self.check_trust().await?;
+        self.check_can_run().await?;
         if !self.state.queue.is_empty() {
             self.wake().await?;
         }
         self.step(Event::QueueReleased).await
     }
 
-    /// Fails when the folder would make the agent run something that has not been allowed. A chat that is awake is
-    /// checked too, because an agent may take up a new hook while it runs.
-    async fn check_trust(&self) -> Result<(), ChatError> {
+    /// Fails for a chat that takes no prompt, and when the folder would make the agent run something that has not been
+    /// allowed. A chat that is awake is checked too, because an agent may take up a new hook while it runs.
+    async fn check_can_run(&self) -> Result<(), ChatError> {
         let ResumePoint { chat, segment, .. } = self.resume_point().await?;
+        if chat.archived_at.is_some() {
+            return Err(ChatError::Archived);
+        }
         let agent = self.services.agent(segment.agent)?;
         let folder = Path::new(&chat.folder);
         if !self.services.trust.allows(agent, folder).await? {
@@ -314,14 +330,20 @@ impl ChatTask {
         Ok(())
     }
 
-    /// The chat hears nothing else meanwhile, so it stays asleep.
-    async fn rebuild(&mut self) -> Result<(), ChatError> {
+    /// Puts an idle chat to sleep. Fails when the chat has work to do.
+    async fn rest(&mut self) -> Result<(), ChatError> {
         if self.state.phase != Phase::Asleep {
             self.sleep().await;
         }
         if self.state.phase != Phase::Asleep {
             return Err(ChatError::Working);
         }
+        Ok(())
+    }
+
+    /// The chat hears nothing else meanwhile, so it stays asleep.
+    async fn rebuild(&mut self) -> Result<(), ChatError> {
+        self.rest().await?;
         let data = self.services.data.clone();
         let contents = Arc::clone(&self.services.contents);
         let id = self.id.clone();

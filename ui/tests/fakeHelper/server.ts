@@ -144,8 +144,8 @@ export function startFakeHelper(port: number): Server {
   const turns = new FakeTurns(record, message => broadcast("stream", message));
   const methods = fakeMethods(record, turns, artefactServer, chatID => {
     const deleted = record.deleteChat(chatID);
-    broadcast("gone", { chat_id: chatID, generation: deleted.row.generation, change: deleted.row.change });
-    broadcast("changed", { change: deleted.row.change, rows: [deleted] });
+    broadcast("gone", deleted);
+    broadcast("changed", { change: deleted.change, rows: [] });
   });
 
   async function answer({ id, method, params }: Request): Promise<object> {

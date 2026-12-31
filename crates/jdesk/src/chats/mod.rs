@@ -328,6 +328,53 @@ impl Chats {
         self.ask(chat_id, |reply| Request::Rebuild { reply }).await
     }
 
+    /// Archives a chat or brings it back. Its agent is ended first.
+    pub async fn archive(&self, chat_id: &str, archived: bool) -> Result<(), ChatError> {
+        let _held = self.hold(&[chat_id.to_string()]).await?;
+        let archived_at = archived.then(clock::now_milliseconds);
+        let row = patch(Table::Chat, chat_id, json!({ "archived_at": archived_at }));
+        self.services.writer.write(vec![row]).await?;
+        Ok(())
+    }
+
+    /// Deletes a chat for good, with the chats that its turns started. Refused while one of them has work to do.
+    pub async fn delete(&self, chat_id: &str) -> Result<(), ChatError> {
+        let id = chat_id.to_string();
+        let readers = &self.services.readers;
+        let family = readers.read(move |reader| reader.family(&id)).await?;
+        if family.is_empty() {
+            return Err(ChatError::UnknownChat);
+        }
+        // What was asked of them meanwhile finds no chat once they are released.
+        let _held = self.hold(&family).await?;
+        self.services
+            .writer
+            .delete_chat(chat_id.to_string())
+            .await?;
+        for id in &family {
+            lock(&self.tasks).remove(id);
+            // The helper tries again at its next start.
+            if let Err(error) = self.services.data.delete_chat_files(id) {
+                let log = &self.services.log;
+                log.warn(&format!("could not delete the files of a chat: {error}"));
+            }
+        }
+        Ok(())
+    }
+
+    /// Puts the chats to sleep and keeps them from doing anything until the result is dropped. When one has work to do,
+    /// none is held.
+    async fn hold(&self, chat_ids: &[String]) -> Result<Vec<oneshot::Sender<()>>, ChatError> {
+        let mut held = Vec::new();
+        for id in chat_ids {
+            let (keep, release) = oneshot::channel();
+            self.ask(id, |reply| Request::Hold { reply, release })
+                .await?;
+            held.push(keep);
+        }
+        Ok(held)
+    }
+
     /// Sets the chat's model, effort level or mode. A chat that sleeps gets it at its next start.
     pub async fn set_option(
         &self,

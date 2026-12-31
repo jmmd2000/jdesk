@@ -119,7 +119,6 @@ test("the parts that the helper doesn't have are hidden, and their addresses say
   const folder = helper.makeFolder("cellar", { prompts: { "Count the jars.": [says("Forty."), ends()] } });
   await startChat(page, folder, "Count the jars.");
   await expectIdle(page);
-  await expect(page.getByRole("button", { name: "Chat menu" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Refresh chats from outside jdesk" })).toHaveCount(0);
   await expect(panelsIn(page, "Right dock")).toHaveText(["Usage", "Changes", "Artefacts"]);
   await page.getByRole("button", { name: "Panels", exact: true }).click();
@@ -133,8 +132,8 @@ test("the parts that the helper doesn't have are hidden, and their addresses say
   await page.getByRole("searchbox", { name: "Find" }).fill("nothing has this name");
   await expect(page.getByText("No matches")).toBeVisible();
   await page.getByRole("button", { name: "Clear" }).click();
-  for (const name of ["Archive", "Set-up"]) await expect(page.getByRole("link", { name })).toHaveCount(0);
-  for (const address of ["/archive", "/set-up", "/outside/none"]) {
+  await expect(page.getByRole("link", { name: "Set-up" })).toHaveCount(0);
+  for (const address of ["/set-up", "/outside/none"]) {
     await page.goto(address);
     await expect(page.getByText("Not available yet")).toBeVisible();
   }

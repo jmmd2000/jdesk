@@ -7,6 +7,7 @@ mod backup_content;
 mod backup_size;
 mod content;
 mod database;
+mod delete;
 mod diff;
 mod error;
 mod folder_trust;

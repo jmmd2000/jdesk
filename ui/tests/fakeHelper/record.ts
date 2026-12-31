@@ -1,5 +1,6 @@
 import type { ApprovalRow, ArtefactRow, ArtefactVersionRow, ChatRow, LayoutRow, MessageRow, NoteRow, OutsideSessionRow } from "../../src/lib/messages/rows.ts";
 import type { ProjectRow, QuestionRow, SegmentRow, SubagentRow, TableRow, ToolCallRow, TurnRow } from "../../src/lib/messages/rows.ts";
+import type { Gone } from "../../src/lib/generated/api.ts";
 import { ApiError } from "./apiError.ts";
 import { completeRow, type SentRow } from "./sentRows.ts";
 
@@ -7,8 +8,6 @@ type PositionedRow = Extract<SentRow, { table: "message" | "tool_call" | "approv
 type RowOf<Table extends TableRow["table"]> = Extract<TableRow, { table: Table }>["row"];
 /** The record puts in the numbers of the write. */
 type Columns<Row> = Omit<Row, "change" | "activity_change">;
-
-type DeletedChat = Extract<SentRow, { table: "chat" }>;
 
 export interface HistoryPage {
   rows: SentRow[];
@@ -24,8 +23,8 @@ function isPositioned(entry: SentRow): entry is PositionedRow {
 /** The fake helper's tables, in memory. Each write raises the change number, as in the real helper. */
 export class FakeRecord {
   private readonly rows = new Map<string, SentRow>();
-  /** The own rows of deleted chats. A page that was away learns of the deletion from them. */
-  private readonly deleted: DeletedChat[] = [];
+  /** The deleted chats. A page that was away learns of the deletion from them. */
+  private readonly deleted: Gone[] = [];
   change = 0;
   /** Called with each row that is written, as it goes over the connection. */
   onSave: (row: SentRow) => void = () => undefined;
@@ -76,11 +75,11 @@ export class FakeRecord {
     this.save({ table: "chat", row: { ...this.findChat(chatID), ...columns } });
   }
 
-  /** Removes a chat and every row that belongs to it. Returns its own row with the next generation, which is only in `changes.since` from now on. */
-  deleteChat(chatID: string): DeletedChat {
+  /** Removes a chat and every row that belongs to it. */
+  deleteChat(chatID: string): Gone {
     this.change += 1;
     const chat = this.findChat(chatID);
-    const deleted = completeRow({ table: "chat", row: { ...chat, generation: chat.generation + 1, change: this.change } }) as DeletedChat;
+    const deleted: Gone = { chat_id: chatID, generation: chat.generation + 1, change: this.change };
     this.deleted.push(deleted);
     const segmentIDs = new Set(
       this.list("segment")
@@ -184,12 +183,12 @@ export class FakeRecord {
     return [...segments, ...turns, ...subagents];
   }
 
-  changedSince(change: number, limit: number): { rows: SentRow[]; change: number; more: boolean } {
-    const newer = [...this.rows.values(), ...this.deleted].filter(entry => entry.row.change > change).sort((first, second) => first.row.change - second.row.change);
+  changedSince(change: number, limit: number): { rows: SentRow[]; gone: Gone[]; change: number; more: boolean } {
+    const newer = [...this.rows.values()].filter(entry => entry.row.change > change).sort((first, second) => first.row.change - second.row.change);
     const page = newer.slice(0, limit);
     const hasMore = newer.length > limit;
     const reached = hasMore ? (page.at(-1)?.row.change ?? change) : this.change;
-    return { rows: page, change: reached, more: hasMore };
+    return { rows: page, gone: this.deleted.filter(chat => chat.change > change && chat.change <= reached), change: reached, more: hasMore };
   }
 
   private positionedRows(chatID: string): PositionedRow[] {

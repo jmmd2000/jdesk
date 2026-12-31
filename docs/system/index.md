@@ -17,7 +17,7 @@ These docs describe the commit before the one that last changed them (2026-12-31
 | Version              | `package.json` at the root, and `Cargo.toml` at the root                                                                        |
 | Language and runtime | Rust 1.97 for the helper. TypeScript on Node 26 for the tooling                                                                 |
 | Frameworks           | Axum for the API. SvelteKit 2 with the static adapter, Svelte 5                                                                 |
-| Database             | SQLite, 18 migrations                                                                                                           |
+| Database             | SQLite, 19 migrations                                                                                                           |
 | Tests                | Rust and Vitest unit tests, tests that run the helper as a process, Playwright tests, and tests by hand against the real Claude |
 | Error tracking       | None                                                                                                                            |
 | Where it runs        | The PC it is built on. It is not deployed                                                                                       |

@@ -28,6 +28,8 @@ export interface Methods {
   "chat.cancel": { params: ChatCancelParams; result: Done };
   "chat.setOption": { params: ChatSetOptionParams; result: Done };
   "chat.seen": { params: ChatSeenParams; result: Done };
+  "chat.archive": { params: ChatArchiveParams; result: Done };
+  "chat.delete": { params: ChatDeleteParams; result: Done };
   "approval.answer": { params: ApprovalAnswerParams; result: Done };
   "question.answer": { params: QuestionAnswerParams; result: Done };
 }
@@ -54,7 +56,7 @@ export type HelloReply = {
   methods: Array<string>;
 };
 
-/** Asks for a page of the chats that are not archived, the latest activity first. */
+/** Asks for a page of the chats, the latest activity first. Those that are archived are in it too. */
 export type ChatsListParams = {
   /** The `next` of the page before. Leave it out for the first page. */
   after?: string | null;
@@ -154,6 +156,8 @@ export type ChangesSinceReply = {
   /** The change number to ask from next time. The client now has everything up to it. */
   change: number;
   rows: Array<Row>;
+  /** The chats that were deleted meanwhile, as `gone` told of them. */
+  gone: Array<Gone>;
   /** True when there are later changes to ask for now. */
   more: boolean;
 };
@@ -344,6 +348,12 @@ export type ChatSetOptionParams = {
 /** Records that the user has seen the chat up to a change number. A lower number than before changes nothing. */
 export type ChatSeenParams = { chat_id: string; change: number };
 
+/** Archives a chat, or brings it back. An archived chat takes no prompt. */
+export type ChatArchiveParams = { chat_id: string; archived: boolean };
+
+/** Deletes a chat for good, with the chats that its turns started. The agent's own session is left alone. */
+export type ChatDeleteParams = { chat_id: string };
+
 /** Answers an approval. The first answer wins, and a later one gets `already_answered`. */
 export type ApprovalAnswerParams = {
   /** The ID of the approval's row. */
@@ -409,6 +419,8 @@ export type ErrorCode =
   | "not_running"
   | "already_answered"
   | "not_queued"
+  | "turn_running"
+  | "read_only"
   | "internal";
 
 /** A message the helper sends without being asked. */
