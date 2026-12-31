@@ -23,7 +23,7 @@ use serde_json::{Map, Value, json};
 use tokio::process::{ChildStderr, ChildStdin, ChildStdout};
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
-use tokio::time::timeout;
+use tokio::time::{sleep, timeout};
 
 use super::answers::Answers;
 use super::connection::{Connection, ask, option_ids};
@@ -35,10 +35,10 @@ use crate::random;
 use crate::writer::Writer;
 
 const PROTOCOL_VERSION: i64 = 1;
-/// How long the last lines of an agent that has exited may take to arrive. A process it left can hold its output open.
-const LAST_LINES_LIMIT: Duration = Duration::from_secs(1);
 /// How long an agent that has closed its output may take to exit.
 const EXIT_LIMIT: Duration = Duration::from_secs(2);
+/// How long the unread lines of an agent that has ended may take to reach the trace.
+const HEAR_OUT_LIMIT: Duration = Duration::from_secs(3);
 
 /// What an agent's process is started with.
 pub struct Start {
@@ -57,6 +57,13 @@ pub struct Start {
     pub data: DataFolder,
     pub writer: Writer,
     pub news: mpsc::Sender<FromAgent>,
+}
+
+/// An agent that has been started.
+pub struct RunningAgent {
+    process: AgentProcess,
+    /// Ends once the agent has ended and all it said has been passed on.
+    listening: JoinHandle<()>,
 }
 
 /// What a chat hears from its agent's connection, in the order it happened.
@@ -108,7 +115,7 @@ impl StartError {
 
 /// Starts the agent, and tasks that carry what passes between it and the chat. All news of it comes through
 /// `start.news`. `None` when there is no process.
-pub fn start(start: Start) -> Option<AgentProcess> {
+pub fn start(start: Start) -> Option<RunningAgent> {
     let start = Arc::new(start);
     let started = process::start(
         &start.agent.command(),
@@ -129,6 +136,8 @@ pub fn start(start: Start) -> Option<AgentProcess> {
         return None;
     };
 
+    let process_id = child.id();
+    let process = AgentProcess::hold(child);
     let answers = Arc::new(Answers::default());
     let (to_client, from_agent) = unbounded();
     let (from_client, to_agent) = unbounded::<String>();
@@ -137,31 +146,62 @@ pub fn start(start: Start) -> Option<AgentProcess> {
     let reading = tokio::spawn(read_output(
         output,
         to_client,
+        process.exit(),
         Arc::clone(&start),
         Arc::clone(&answers),
     ));
-    tokio::spawn(read_errors(errors, Arc::clone(&start.lines)));
-    tokio::spawn(connect(transport, Arc::clone(&start), answers, child.id()));
-    let process = AgentProcess::hold(child);
-    tokio::spawn(tell_exit(start, process.exit(), reading));
-    Some(process)
+    let reading_errors = tokio::spawn(read_errors(
+        errors,
+        process.exit(),
+        Arc::clone(&start.lines),
+    ));
+    tokio::spawn(connect(transport, Arc::clone(&start), answers, process_id));
+    let listening = tokio::spawn(tell_exit(start, process.exit(), reading, reading_errors));
+    Some(RunningAgent { process, listening })
 }
 
-/// Waits for the end of the agent's process, and then for what it said last.
-async fn tell_exit(start: Arc<Start>, mut exit: ExitWatch, mut reading: JoinHandle<()>) {
-    let code = tokio::select! {
-        ended = exit.wait() => {
-            let _ = timeout(LAST_LINES_LIMIT, &mut reading).await;
+/// Tells of the agent's exit, after everything it said.
+async fn tell_exit(
+    start: Arc<Start>,
+    mut exit: ExitWatch,
+    reading: JoinHandle<()>,
+    mut reading_errors: JoinHandle<()>,
+) {
+    let _ = reading.await;
+    // An agent that can't be heard any more counts as gone, whether or not it exits.
+    let code = match timeout(EXIT_LIMIT, exit.wait()).await {
+        Ok(ended) => {
+            let _ = (&mut reading_errors).await;
             ended.code
         }
-        // An agent that can't be heard any more counts as gone, whether or not it exits.
-        _ = &mut reading => {
-            let ended = timeout(EXIT_LIMIT, exit.wait()).await.ok();
-            ended.and_then(|ended| ended.code)
-        }
+        Err(_) => None,
     };
     let process = start.process;
     start.tell(Event::AgentExited { process, code }).await;
+    if !reading_errors.is_finished() {
+        let _ = reading_errors.await;
+    }
+}
+
+impl RunningAgent {
+    /// Kills the agent's own process, if it still runs, and waits until it is gone.
+    pub async fn end(&mut self) {
+        self.process.end().await;
+    }
+
+    /// Waits until every line of an agent that has ended is in the trace. Gives false when that takes too long.
+    /// The chat needs none of the news that comes meanwhile, but without room for it the reader would stand still.
+    pub async fn hear_out(mut self, news: &mut mpsc::Receiver<FromAgent>) -> bool {
+        let too_long = sleep(HEAR_OUT_LIMIT);
+        tokio::pin!(too_long);
+        loop {
+            tokio::select! {
+                heard = &mut self.listening => return heard.is_ok(),
+                Some(_) = news.recv() => {}
+                () = &mut too_long => return false,
+            }
+        }
+    }
 }
 
 async fn write_input(
@@ -180,10 +220,11 @@ async fn write_input(
 async fn read_output(
     output: ChildStdout,
     to_client: UnboundedSender<io::Result<String>>,
+    exit: ExitWatch,
     start: Arc<Start>,
     answers: Arc<Answers>,
 ) {
-    let mut reader = LineReader::new(output);
+    let mut reader = LineReader::new(output, exit);
     while let Some(text) = reader.next().await {
         let agent = start.agent.as_ref();
         let events = start.lines.heard(&text, agent, start.process);
@@ -203,8 +244,8 @@ async fn read_output(
     }
 }
 
-async fn read_errors(errors: ChildStderr, lines: Arc<LineLog>) {
-    let mut reader = LineReader::new(errors);
+async fn read_errors(errors: ChildStderr, exit: ExitWatch, lines: Arc<LineLog>) {
+    let mut reader = LineReader::new(errors, exit);
     while let Some(text) = reader.next().await {
         lines.note(Direction::Stderr, &text);
     }

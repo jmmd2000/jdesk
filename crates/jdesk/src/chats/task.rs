@@ -17,7 +17,7 @@ use tokio::sync::{mpsc, oneshot};
 use super::Services;
 use super::error::ChatError;
 use super::prompt::Prompt;
-use crate::acp::{self, AgentProcess, Connection, FromAgent, LineLog};
+use crate::acp::{self, Connection, FromAgent, LineLog, RunningAgent};
 use crate::clock;
 use crate::error::HelperError;
 use crate::random;
@@ -102,7 +102,7 @@ struct Awake {
     /// Set once the session is open. Dropping it closes the agent's input.
     connection: Option<Connection>,
     /// Set once the start is carried out.
-    process: Option<AgentProcess>,
+    running: Option<RunningAgent>,
     scope: Option<ScopeWatch>,
     is_trace_whole: bool,
     /// Options chosen before the session was open.
@@ -418,7 +418,7 @@ impl ChatTask {
             start: resume,
             artefacts,
             connection: None,
-            process: None,
+            running: None,
             scope: None,
             options_to_send: Vec::new(),
         });
@@ -435,7 +435,7 @@ impl ChatTask {
             ARTEFACTS_VARIABLE.to_string(),
             awake.artefacts.display().to_string(),
         );
-        awake.process = acp::start(acp::Start {
+        awake.running = acp::start(acp::Start {
             agent: Arc::clone(&awake.agent),
             process,
             environment,
@@ -451,8 +451,14 @@ impl ChatTask {
         });
     }
 
-    /// Keeps the number of the segment's next line, and compresses the trace.
+    /// Waits for the last lines of the agent, keeps the number of the segment's next line, and compresses the trace.
     async fn put_away(&mut self) {
+        if let Some(awake) = &mut self.awake
+            && let Some(running) = awake.running.take()
+            && !running.hear_out(&mut self.from_agent).await
+        {
+            awake.lines.note_gap();
+        }
         self.note_gap_in_trace().await;
         let Some(awake) = self.awake.take() else {
             return;
@@ -642,7 +648,7 @@ impl ChatTask {
     async fn end_scope(&mut self, process: u32) {
         let scope = self.services.scopes.name(&self.id, process);
         let mut ended = scope::end(&scope).await;
-        if let Some(agent) = self.awake.as_mut().and_then(|awake| awake.process.as_mut()) {
+        if let Some(agent) = self.awake.as_mut().and_then(|awake| awake.running.as_mut()) {
             // The process joins its scope first and then becomes the agent, so it can start nothing outside one.
             agent.end().await;
             if !matches!(ended, Ok(true)) {

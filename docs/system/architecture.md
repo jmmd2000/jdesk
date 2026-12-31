@@ -82,7 +82,7 @@ The sweep, the backup and the weekly check run on a thread of their own, which s
 
 A stop of the helper asks the upkeep to stop between two steps, and waits 5 seconds at most. A backup that was stopped is made at the next start.
 
-A chat gets its task when it is first asked for something after a start of the helper, and keeps it while it sleeps. The task owns the chat's state. It takes one event at a time and carries out the effects in order. Requests come in on one queue and the agent's events on another. An agent with 256 events waiting is held up until the chat has caught up.
+A chat gets its task when it is first asked for something after a start of the helper, and keeps it while it sleeps. The task owns the chat's state. It takes one event at a time and carries out the effects in order. Requests come in on one queue and the agent's events on another. An agent with 256 events waiting is held up until the chat has caught up. The chat hears of an agent's exit after everything the agent said, however far behind it is. If lines are lost all the same, `trace_whole` in the chat's row is false.
 
 Reads run on blocking threads, at most four at a time. The rest of the helper runs on one async thread.
 

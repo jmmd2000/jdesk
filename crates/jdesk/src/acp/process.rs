@@ -10,7 +10,7 @@ use jdesk_core::agent::AgentCommand;
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWriteExt, BufReader};
 use tokio::process::{Child, ChildStdin, Command};
 use tokio::sync::{oneshot, watch};
-use tokio::time::timeout;
+use tokio::time::{Instant, sleep, timeout};
 
 use crate::error::HelperError;
 
@@ -20,6 +20,8 @@ const OUT_OF_MEMORY_SCORE: &str = "800";
 const STOP_LIMIT: &str = "--property=TimeoutStopSec=5";
 /// How long Linux may take to end a process that has been killed.
 const KILL_LIMIT: Duration = Duration::from_secs(2);
+/// How long the lines that come after the agent's exit may take.
+const LAST_LINES_LIMIT: Duration = Duration::from_secs(1);
 /// What systemd needs to find the user's own instance of it.
 const RUNTIME_FOLDER: &str = "XDG_RUNTIME_DIR";
 
@@ -71,6 +73,7 @@ pub struct AgentProcess {
 pub struct Exit {
     /// `None` for one that was killed.
     pub code: Option<i32>,
+    pub at: Instant,
 }
 
 /// Hears of the end of a process. Every clone hears of it.
@@ -84,9 +87,16 @@ impl ExitWatch {
     pub async fn wait(&mut self) -> Exit {
         let news = self.news.wait_for(Option::is_some).await;
         // It is an error only when the runtime stops.
-        news.ok()
-            .and_then(|exit| *exit)
-            .unwrap_or(Exit { code: None })
+        let exit = news.ok().and_then(|exit| *exit);
+        exit.unwrap_or(Exit {
+            code: None,
+            at: Instant::now(),
+        })
+    }
+
+    /// When the process ended. `None` while it runs.
+    fn ended_at(&self) -> Option<Instant> {
+        self.news.borrow().map(|exit| exit.at)
     }
 }
 
@@ -105,7 +115,8 @@ impl AgentProcess {
                 }
             };
             let code = status.ok().and_then(|status| status.code());
-            tell.send_replace(Some(Exit { code }));
+            let at = Instant::now();
+            tell.send_replace(Some(Exit { code, at }));
         });
         AgentProcess {
             keep: Some(keep),
@@ -126,24 +137,49 @@ impl AgentProcess {
 }
 
 /// Reads an agent's output line by line.
+///
+/// A process that the agent left can hold the output open. So after the agent's exit the reader waits for more lines
+/// for a second in all. What the agent wrote before its exit is there already and takes no waiting.
 pub struct LineReader<Output> {
     reader: BufReader<Output>,
     bytes: Vec<u8>,
+    exit: ExitWatch,
+    /// How long the reader may still wait after the exit.
+    patience: Duration,
 }
 
 impl<Output: AsyncRead + Unpin> LineReader<Output> {
-    pub fn new(output: Output) -> LineReader<Output> {
+    pub fn new(output: Output, exit: ExitWatch) -> LineReader<Output> {
         LineReader {
             reader: BufReader::new(output),
             bytes: Vec::new(),
+            exit,
+            patience: LAST_LINES_LIMIT,
         }
     }
 
-    /// The next line without its line ending. `None` once the output has ended.
+    /// The next line without its line ending. `None` once no more will come.
     pub async fn next(&mut self) -> Option<String> {
         self.bytes.clear();
-        let count = self.reader.read_until(b'\n', &mut self.bytes).await.ok()?;
-        if count == 0 {
+        let asked_at = Instant::now();
+        let mut exit = self.exit.clone();
+        let patience = self.patience;
+        let out_of_patience = async {
+            exit.wait().await;
+            sleep(patience).await;
+        };
+        tokio::select! {
+            biased;
+            read = self.reader.read_until(b'\n', &mut self.bytes) => {
+                read.ok()?;
+            }
+            () = out_of_patience => {}
+        }
+        if let Some(ended_at) = self.exit.ended_at() {
+            let waited = asked_at.elapsed().min(ended_at.elapsed());
+            self.patience = self.patience.saturating_sub(waited);
+        }
+        if self.bytes.is_empty() {
             return None;
         }
         if self.bytes.last() == Some(&b'\n') {

@@ -13,5 +13,4 @@ mod session;
 
 pub use self::connection::Connection;
 pub use self::line_log::LineLog;
-pub use self::process::AgentProcess;
-pub use self::session::{FromAgent, Start, start};
+pub use self::session::{FromAgent, RunningAgent, Start, start};

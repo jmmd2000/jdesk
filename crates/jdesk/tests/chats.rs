@@ -341,6 +341,31 @@ fn an_agent_is_ended_and_its_place_is_free_when_the_end_of_its_turn_can_not_be_s
 }
 
 #[test]
+fn the_last_lines_of_an_agent_are_kept_when_the_chat_is_behind() {
+    let mut desk = Desk::open();
+    // More than may wait for the chat, and few enough for the agent to write them all and exit.
+    let count = 450;
+    let mut steps = vec![says("Start "), json!({ "wait": 1000 })];
+    steps.extend(vec![says("on "); count]);
+    steps.push(json!({ "exit": 3 }));
+    let id = desk.start_chat(&json!({ "prompts": { "Go": steps } }), "Go");
+    desk.wait_until(|desk| desk.messages(&id).len() == 2);
+    let database = desk.database();
+    database.execute_batch("BEGIN IMMEDIATE").unwrap();
+    thread::sleep(Duration::from_millis(3500));
+    database.execute_batch("ROLLBACK").unwrap();
+
+    let chat = desk.wait_for_state(&id, "idle");
+    let text = format!("agent: Start {}", "on ".repeat(count));
+    assert_eq!(desk.messages(&id)[1], text);
+    let is_piece = |line: &String| line.starts_with("from_agent") && line.contains("\"on \"");
+    let trace = desk.trace(&id);
+    assert_eq!(trace.iter().filter(|line| is_piece(line)).count(), count);
+    assert_eq!(chat["trace_whole"], true);
+    desk.close();
+}
+
+#[test]
 fn an_agent_whose_scope_is_not_there_yet_is_ended_too() {
     let programs = tempfile::tempdir().unwrap();
     let slow = "sleep 1\nexec /usr/bin/systemd-run \"$@\"";

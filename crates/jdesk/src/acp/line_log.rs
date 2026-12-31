@@ -19,6 +19,8 @@ struct OpenSegment {
     id: String,
     trace: Trace,
     sent: SentRequests,
+    /// Set when a line has not reached the trace.
+    has_gap: bool,
 }
 
 impl LineLog {
@@ -28,6 +30,7 @@ impl LineLog {
                 id: segment_id,
                 trace,
                 sent: SentRequests::default(),
+                has_gap: false,
             })),
         }
     }
@@ -76,11 +79,18 @@ impl LineLog {
         Some(next_line)
     }
 
+    /// Call it when lines of the agent will not be added.
+    pub fn note_gap(&self) {
+        if let Some(segment) = self.lock().as_mut() {
+            segment.has_gap = true;
+        }
+    }
+
     /// False once a line is missing from the trace.
     pub fn is_whole(&self) -> bool {
         self.lock()
             .as_ref()
-            .is_none_or(|segment| segment.trace.is_whole())
+            .is_none_or(|segment| !segment.has_gap && segment.trace.is_whole())
     }
 
     /// Closes the trace. A line that comes later is lost. Gives the segment's ID and the number its next line gets.
