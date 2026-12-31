@@ -346,15 +346,7 @@ impl ChatTask {
     async fn step(&mut self, event: Event) -> Result<(), ChatError> {
         let own_event = own_event_line(&event);
         let is_tick = event == Event::Tick;
-        let limits = Limits {
-            stall: self.services.stall,
-            long_running: LONG_RUNNING,
-            agent_marks_late_turn_end: self
-                .awake
-                .as_ref()
-                .is_some_and(|awake| awake.agent.marks_late_turn_end()),
-        };
-        let step = step(&self.state, event, clock::now(), &limits)?;
+        let step = step(&self.state, event, clock::now(), &self.limits())?;
         self.state = step.state;
         if let (Some(line), Some(awake)) = (own_event, &self.awake)
             && !(is_tick && step.effects.is_empty())
@@ -375,6 +367,15 @@ impl ChatTask {
         Ok(())
     }
 
+    fn limits(&self) -> Limits {
+        let agent = self.awake.as_ref().map(|awake| &awake.agent);
+        Limits {
+            stall: self.services.stall,
+            long_running: LONG_RUNNING,
+            agent_marks_late_turn_end: agent.is_some_and(|agent| agent.marks_late_turn_end()),
+        }
+    }
+
     /// Stops the agent of a chat whose rows can't be written, because what it does would be lost.
     async fn give_up(&mut self) {
         let process = self.state.process;
@@ -382,12 +383,7 @@ impl ChatTask {
             process,
             code: None,
         };
-        let limits = Limits {
-            stall: self.services.stall,
-            long_running: LONG_RUNNING,
-            agent_marks_late_turn_end: false,
-        };
-        let Ok(step) = step(&self.state, exited, clock::now(), &limits) else {
+        let Ok(step) = step(&self.state, exited, clock::now(), &self.limits()) else {
             return;
         };
         self.state = step.state;
