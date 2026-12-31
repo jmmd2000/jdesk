@@ -1,6 +1,7 @@
 //! The helper's settings, read from the environment and checked once at start.
 
 use std::path::PathBuf;
+use std::time::Duration;
 
 use jdesk_store::Tier;
 
@@ -28,6 +29,14 @@ pub struct Config {
     pub interface: Option<PathBuf>,
     /// The login shell whose environment the agents are started with.
     pub shell: PathBuf,
+    /// How many chats may have an agent running at once.
+    pub live_limit: usize,
+    /// How long a chat may do nothing before it goes to sleep.
+    pub idle: Duration,
+    /// How long a turn may go with no news before it is marked as stalled.
+    pub stall: Duration,
+    /// The program that stands in for every agent, for the test instance only.
+    pub fake_agent: Option<PathBuf>,
 }
 
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
@@ -97,6 +106,27 @@ impl Config {
             None => PathBuf::from("/bin/sh"),
         };
 
+        let live_limit = match variable("JDESK_LIVE_LIMIT") {
+            Some(value) => live_limit(value)?,
+            None => 3,
+        };
+        let idle = minutes(&variable, "JDESK_IDLE_MINUTES", 20.0)?;
+        let stall = minutes(&variable, "JDESK_STALL_MINUTES", 5.0)?;
+
+        let fake_agent = match variable("JDESK_FAKE_AGENT") {
+            Some(path) if instance == Instance::Test => {
+                Some(absolute_path("JDESK_FAKE_AGENT", path)?)
+            }
+            Some(value) => {
+                return Err(ConfigError::Invalid {
+                    name: "JDESK_FAKE_AGENT",
+                    value,
+                    expected: "left out, except for the test instance",
+                });
+            }
+            None => None,
+        };
+
         Ok(Config {
             instance,
             data,
@@ -104,7 +134,44 @@ impl Config {
             port,
             interface,
             shell,
+            live_limit,
+            idle,
+            stall,
+            fake_agent,
         })
+    }
+}
+
+fn live_limit(value: String) -> Result<usize, ConfigError> {
+    match value.parse() {
+        Ok(limit) if limit > 0 => Ok(limit),
+        _ => Err(ConfigError::Invalid {
+            name: "JDESK_LIVE_LIMIT",
+            value,
+            expected: "a whole number from 1",
+        }),
+    }
+}
+
+/// Reads a number of minutes, which may be a fraction.
+fn minutes(
+    variable: &impl Fn(&str) -> Option<String>,
+    name: &'static str,
+    usual: f64,
+) -> Result<Duration, ConfigError> {
+    const WEEK: f64 = 7.0 * 24.0 * 60.0;
+    let Some(value) = variable(name) else {
+        return Ok(Duration::from_secs_f64(usual * 60.0));
+    };
+    match value.parse::<f64>() {
+        Ok(minutes) if minutes > 0.0 && minutes <= WEEK => {
+            Ok(Duration::from_secs_f64(minutes * 60.0))
+        }
+        _ => Err(ConfigError::Invalid {
+            name,
+            value,
+            expected: "a number of minutes, more than 0 and at most a week",
+        }),
     }
 }
 
@@ -318,6 +385,49 @@ mod tests {
         ] {
             assert!(port(instance, value).is_err(), "{instance} took {value}");
         }
+    }
+
+    #[test]
+    fn the_limits_on_chats_take_only_numbers_that_make_sense() {
+        let with = |name: &str, value: &str| {
+            read(&[
+                ("JDESK_INSTANCE", "daily"),
+                ("HOME", "/home/someone"),
+                (name, value),
+            ])
+        };
+        let usual = with("JDESK_LIVE_LIMIT", "").unwrap();
+        assert_eq!(usual.live_limit, 3);
+        assert_eq!(usual.idle, Duration::from_secs(20 * 60));
+        assert_eq!(usual.stall, Duration::from_secs(5 * 60));
+        let half = with("JDESK_STALL_MINUTES", "0.5").unwrap();
+        assert_eq!(half.stall, Duration::from_secs(30));
+
+        for (name, value) in [
+            ("JDESK_LIVE_LIMIT", "0"),
+            ("JDESK_LIVE_LIMIT", "-1"),
+            ("JDESK_IDLE_MINUTES", "0"),
+            ("JDESK_IDLE_MINUTES", "NaN"),
+            ("JDESK_STALL_MINUTES", "inf"),
+        ] {
+            assert!(with(name, value).is_err(), "{name} took {value}");
+        }
+    }
+
+    #[test]
+    fn only_a_test_can_replace_the_agents() {
+        let result = read(&[
+            ("JDESK_INSTANCE", "daily"),
+            ("HOME", "/home/someone"),
+            ("JDESK_FAKE_AGENT", "/work/fake-agent"),
+        ]);
+        assert!(matches!(
+            result,
+            Err(ConfigError::Invalid {
+                name: "JDESK_FAKE_AGENT",
+                ..
+            })
+        ));
     }
 
     #[test]

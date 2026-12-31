@@ -1,10 +1,13 @@
 //! The one thread that writes to the database, and the news it sends to every client.
 
-use std::sync::{Arc, mpsc};
+use std::sync::Arc;
+use std::sync::mpsc::{self, RecvTimeoutError};
+use std::time::{Duration, Instant};
 
 use jdesk_core::api::{Changed, HelperEvent, HelperMessage};
+use jdesk_core::change::RecordWrite;
 use jdesk_core::record::Patch;
-use jdesk_store::{Database, StoreError, Written};
+use jdesk_store::{Applied, Database, RecordWriter, StoreError, Written};
 use tokio::sync::{broadcast, oneshot};
 use tokio::task::JoinHandle;
 
@@ -13,14 +16,29 @@ use crate::upkeep::Upkeep;
 
 /// How many messages a client may be behind before it has to catch up with `changes.since`.
 const BROADCAST_ROOM: usize = 256;
+/// How long new text of a message waits before its row has it.
+const SAVE_TEXT_EVERY: Duration = Duration::from_millis(250);
 
 enum Command {
     Write {
         patches: Vec<Patch>,
         reply: oneshot::Sender<Result<i64, StoreError>>,
     },
+    Record {
+        writes: Vec<RecordWrite>,
+        at: i64,
+        reply: oneshot::Sender<Result<(), StoreError>>,
+    },
     Upkeep,
     Stop,
+}
+
+/// What the thread owns.
+struct Work {
+    database: Database,
+    record: RecordWriter,
+    upkeep: Upkeep,
+    events: broadcast::Sender<Arc<HelperMessage>>,
 }
 
 /// Sends commands to the writer thread, which carries them out one at a time.
@@ -32,12 +50,20 @@ pub struct Writer {
 
 impl Writer {
     /// Starts the thread. It gives the database back when it is told to stop.
-    pub fn start(database: Database, upkeep: Upkeep) -> (Writer, JoinHandle<Database>) {
+    pub fn start(
+        database: Database,
+        record: RecordWriter,
+        upkeep: Upkeep,
+    ) -> (Writer, JoinHandle<Database>) {
         let (commands, received) = mpsc::channel();
         let (events, _) = broadcast::channel(BROADCAST_ROOM);
-        let sender = events.clone();
-        let thread =
-            tokio::task::spawn_blocking(move || run(database, &upkeep, &received, &sender));
+        let work = Work {
+            database,
+            record,
+            upkeep,
+            events: events.clone(),
+        };
+        let thread = tokio::task::spawn_blocking(move || work.run(&received));
         (Writer { commands, events }, thread)
     }
 
@@ -47,6 +73,15 @@ impl Writer {
         self.send(Command::Write { patches, reply })?;
         let change = written.await.map_err(|_| HelperError::WriterStopped)??;
         Ok(change)
+    }
+
+    /// Carries out a chat's own writes in order. New text of a message counts as written once the thread holds it.
+    /// `at` is the time in UTC milliseconds.
+    pub async fn record(&self, writes: Vec<RecordWrite>, at: i64) -> Result<(), HelperError> {
+        let (reply, written) = oneshot::channel();
+        self.send(Command::Record { writes, at, reply })?;
+        written.await.map_err(|_| HelperError::WriterStopped)??;
+        Ok(())
     }
 
     /// Asks for the background jobs that are due.
@@ -70,39 +105,88 @@ impl Writer {
     }
 }
 
-fn run(
-    mut database: Database,
-    upkeep: &Upkeep,
-    commands: &mpsc::Receiver<Command>,
-    events: &broadcast::Sender<Arc<HelperMessage>>,
-) -> Database {
-    while let Ok(command) = commands.recv() {
+impl Work {
+    fn run(mut self, commands: &mpsc::Receiver<Command>) -> Database {
+        let mut text_saved_at = Instant::now();
+        loop {
+            let command = if self.record.has_unsaved_text() {
+                let wait = SAVE_TEXT_EVERY.saturating_sub(text_saved_at.elapsed());
+                match commands.recv_timeout(wait) {
+                    Ok(command) => Some(command),
+                    Err(RecvTimeoutError::Timeout) => None,
+                    Err(RecvTimeoutError::Disconnected) => break,
+                }
+            } else {
+                match commands.recv() {
+                    Ok(command) => Some(command),
+                    Err(mpsc::RecvError) => break,
+                }
+            };
+            match command {
+                Some(Command::Stop) => break,
+                Some(command) => self.carry_out(command),
+                None => {}
+            }
+            if text_saved_at.elapsed() >= SAVE_TEXT_EVERY {
+                self.save_text();
+                text_saved_at = Instant::now();
+            }
+        }
+        self.save_text();
+        self.database
+    }
+
+    fn carry_out(&mut self, command: Command) {
         match command {
             Command::Write { patches, reply } => {
-                let result = database.write(&patches).map(|written| {
+                let result = self.database.write(&patches).map(|written| {
                     let change = written.change;
-                    announce(written, events);
+                    self.announce(written);
                     change
                 });
                 // The caller may have gone. The write stands either way.
                 let _ = reply.send(result);
             }
-            Command::Upkeep => upkeep.run(&database),
-            Command::Stop => break,
+            Command::Record { writes, at, reply } => {
+                let result = self.record.apply(&mut self.database, writes, at);
+                let result = result.map(|applied| {
+                    for one in applied {
+                        match one {
+                            Applied::Written(written) => self.announce(written),
+                            Applied::Streamed(stream) => self.send(HelperEvent::Stream(stream)),
+                        }
+                    }
+                });
+                let _ = reply.send(result);
+            }
+            Command::Upkeep => self.upkeep.run(&self.database),
+            Command::Stop => {}
         }
     }
-    database
-}
 
-/// `gone` goes first, so a client that drops a chat's rows does it before it gets the new ones.
-fn announce(written: Written, events: &broadcast::Sender<Arc<HelperMessage>>) {
-    let changed = HelperEvent::Changed(Changed {
-        change: written.change,
-        rows: written.rows,
-    });
-    let gone = written.gone.into_iter().map(HelperEvent::Gone);
-    for event in gone.chain([changed]) {
+    fn save_text(&mut self) {
+        match self.record.save_growing(&mut self.database) {
+            Ok(written) => written.into_iter().for_each(|one| self.announce(one)),
+            Err(error) => {
+                let log = &self.upkeep.log;
+                log.error(&format!("could not save the text of a message: {error}"));
+            }
+        }
+    }
+
+    /// `gone` goes first, so a client that drops a chat's rows does it before it gets the new ones.
+    fn announce(&self, written: Written) {
+        for gone in written.gone {
+            self.send(HelperEvent::Gone(gone));
+        }
+        self.send(HelperEvent::Changed(Changed {
+            change: written.change,
+            rows: written.rows,
+        }));
+    }
+
+    fn send(&self, event: HelperEvent) {
         // Sending fails only when no client is connected.
-        let _ = events.send(Arc::new(HelperMessage::new(event)));
+        let _ = self.events.send(Arc::new(HelperMessage::new(event)));
     }
 }

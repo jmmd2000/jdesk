@@ -1,5 +1,6 @@
 //! The HTTP server: the interface's files, the sign-in, the health route and the WebSocket.
 
+mod chats;
 mod client;
 mod connections;
 mod headers;
@@ -24,6 +25,7 @@ use serde::Deserialize;
 use tokio::net::TcpListener;
 
 use self::connections::{Limits, Place};
+use crate::chats::Chats;
 use crate::clock;
 use crate::error::HelperError;
 use crate::log::Log;
@@ -47,8 +49,9 @@ pub struct Api {
     pub port: u16,
     /// New each time the helper starts.
     pub run_id: String,
-    pub readers: Readers,
+    pub readers: Arc<Readers>,
     pub writer: Writer,
+    pub chats: Arc<Chats>,
     pub sign_in: SignIn,
     /// The folder of the built interface.
     pub interface: Option<PathBuf>,

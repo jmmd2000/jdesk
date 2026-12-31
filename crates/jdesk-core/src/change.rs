@@ -50,7 +50,7 @@ pub enum Change {
     ToolCallLongRunning(ToolKey),
     /// The call still ran when its turn was cancelled.
     ToolCallCancelled(ToolKey),
-    RequestOpened(NewRequest),
+    RequestOpened(Box<NewRequest>),
     RequestAnswered {
         row_id: String,
         kind: RequestKind,
@@ -245,8 +245,7 @@ impl Answer {
     pub fn to_column(&self) -> Value {
         match self {
             Answer::Chosen { option_id } => json!(option_id),
-            Answer::Filled { values } => json!(values),
-            Answer::Declined => json!("declined"),
+            Answer::Filled { .. } | Answer::Declined => self.to_reply(RequestKind::Question),
             Answer::Cancelled => json!("cancelled"),
         }
     }

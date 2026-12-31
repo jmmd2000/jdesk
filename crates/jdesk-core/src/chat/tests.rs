@@ -787,7 +787,7 @@ fn request_received_while_running() {
     let step = take(&running(), request_received(), 1);
     let row_id = line().row_id(Table::Approval);
     assert_eq!(step.state.open_requests[&row_id].request_id, json!(9));
-    assert_eq!(changes(&step), [Change::RequestOpened(request())]);
+    assert_eq!(changes(&step), [Change::RequestOpened(Box::new(request()))]);
     assert_eq!(
         actions(&step),
         [Effect::Alert(Alert::AnswerNeeded(RequestKind::Approval))]
@@ -803,7 +803,7 @@ fn request_received_while_idle() {
         changes(&step),
         [
             Change::TurnOpened(TurnKind::Late),
-            Change::RequestOpened(request())
+            Change::RequestOpened(Box::new(request()))
         ]
     );
 }
@@ -818,7 +818,7 @@ fn request_received_while_stopping() {
     assert_eq!(
         changes(&step),
         [
-            Change::RequestOpened(request()),
+            Change::RequestOpened(Box::new(request())),
             answered_change(&row_id, Answer::Cancelled)
         ]
     );

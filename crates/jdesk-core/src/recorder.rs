@@ -82,6 +82,15 @@ impl Recorder {
         }
     }
 
+    /// Goes on in another segment of the same chat, in which nothing is known yet.
+    pub fn start_segment(&mut self, segment_id: String) {
+        let next = NextPositions {
+            thread: self.next.thread,
+            turn: 1,
+        };
+        *self = Recorder::new(self.chat_id.clone(), segment_id, next);
+    }
+
     pub fn record(&mut self, write: &Write) -> Vec<RecordWrite> {
         let context = Context {
             turn_id: write.turn_id.as_deref(),
@@ -803,7 +812,7 @@ mod tests {
     #[test]
     fn a_request_points_at_its_tool_call_or_keeps_the_agents_id() {
         let request = |agent_tool_id: &str, tool_call: Option<ToolCallChange>| {
-            Change::RequestOpened(NewRequest {
+            Change::RequestOpened(Box::new(NewRequest {
                 kind: RequestKind::Question,
                 session_id: "main".to_string(),
                 request_id: json!(1),
@@ -811,7 +820,7 @@ mod tests {
                 tool_call,
                 options: json!({}),
                 extra: Map::new(),
-            })
+            }))
         };
         let mut thread = Thread::new();
         thread.add(tool("t-1", true, None));
@@ -923,7 +932,7 @@ mod tests {
             (
                 filled,
                 question,
-                json!({ "colour": "Blue" }),
+                json!({ "action": "accept", "content": { "colour": "Blue" } }),
                 json!({ "action": "accept", "content": { "colour": "Blue" } }),
             ),
             (

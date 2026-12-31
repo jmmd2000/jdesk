@@ -3,10 +3,10 @@
 //! These types are the source of the interface's TypeScript types. `pnpm types` writes them.
 
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Map, Value};
 use ts_rs::TS;
 
-use crate::record::{Chat, Row};
+use crate::record::{Agent, Chat, Row};
 
 /// Goes up when a message or a row changes in a way that breaks an older interface.
 pub const API_VERSION: u32 = 2;
@@ -84,6 +84,21 @@ pub enum ErrorCode {
     /// The page secret is missing or wrong. The user signs in again with `jdesk open`. The socket closes.
     NotSignedIn,
     UnknownChat,
+    /// There is no such approval or question.
+    UnknownRequest,
+    /// The agent can't be started on this PC.
+    AgentUnavailable,
+    FolderMissing,
+    /// As many chats as may be awake are working.
+    LiveLimit,
+    /// Too little memory is free to start an agent.
+    LowMemory,
+    /// The work to cancel has ended.
+    NotRunning,
+    /// The request was answered first by someone else, or its turn has ended.
+    AlreadyAnswered,
+    /// The prompt has left the queue.
+    NotQueued,
     /// The helper failed. Its log has the reason.
     Internal,
 }
@@ -262,4 +277,140 @@ pub struct ChangesSinceReply {
 impl Method for ChangesSinceParams {
     const NAME: &'static str = "changes.since";
     type Reply = ChangesSinceReply;
+}
+
+/// The reply of a method that has nothing to tell.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+pub struct Done {}
+
+/// Makes a chat and sends its first prompt.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct ChatStartParams {
+    /// The working folder: a full path, or one that starts with `~`.
+    pub folder: String,
+    pub agent: Agent,
+    /// The agent's own choice when left out, like `effort`.
+    #[ts(optional = nullable)]
+    pub model: Option<String>,
+    #[ts(optional = nullable)]
+    pub effort: Option<String>,
+    /// The mode in which the agent asks before it acts when left out.
+    #[ts(optional = nullable)]
+    pub mode: Option<String>,
+    pub text: String,
+}
+
+/// The chat's rows have gone out in a `changed` before this.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+pub struct ChatStartReply {
+    pub chat_id: String,
+}
+
+impl Method for ChatStartParams {
+    const NAME: &'static str = "chat.start";
+    type Reply = ChatStartReply;
+}
+
+/// Sends a prompt. It waits in the queue while a turn runs, and it wakes a chat that sleeps.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct ChatPromptParams {
+    pub chat_id: String,
+    pub text: String,
+}
+
+impl Method for ChatPromptParams {
+    const NAME: &'static str = "chat.prompt";
+    type Reply = Done;
+}
+
+/// Takes a waiting prompt out of the queue. With none left, the queue is no longer held.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct ChatRemovePromptParams {
+    pub chat_id: String,
+    pub prompt_id: String,
+}
+
+impl Method for ChatRemovePromptParams {
+    const NAME: &'static str = "chat.removePrompt";
+    type Reply = Done;
+}
+
+/// Sends the prompts that are held.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct ChatReleaseQueueParams {
+    pub chat_id: String,
+}
+
+impl Method for ChatReleaseQueueParams {
+    const NAME: &'static str = "chat.releaseQueue";
+    type Reply = Done;
+}
+
+/// Cancels a turn. Naming it keeps a late cancel from hitting the turn that follows.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct ChatCancelParams {
+    pub chat_id: String,
+    /// The turn to cancel. Null cancels what a turn left running in the background.
+    pub turn_id: Option<String>,
+}
+
+impl Method for ChatCancelParams {
+    const NAME: &'static str = "chat.cancel";
+    type Reply = Done;
+}
+
+/// Records that the user has seen the chat up to a change number. A lower number than before changes nothing.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct ChatSeenParams {
+    pub chat_id: String,
+    pub change: i64,
+}
+
+impl Method for ChatSeenParams {
+    const NAME: &'static str = "chat.seen";
+    type Reply = Done;
+}
+
+/// Answers an approval. The first answer wins, and a later one gets `already_answered`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct ApprovalAnswerParams {
+    /// The ID of the approval's row.
+    pub id: String,
+    /// The `optionId` of one of its options.
+    pub option_id: String,
+}
+
+impl Method for ApprovalAnswerParams {
+    const NAME: &'static str = "approval.answer";
+    type Reply = Done;
+}
+
+/// Answers a question, in the same way.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct QuestionAnswerParams {
+    /// The ID of the question's row.
+    pub id: String,
+    pub answer: QuestionAnswer,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(tag = "action", rename_all = "snake_case")]
+pub enum QuestionAnswer {
+    /// The values of the question's form, by field.
+    Accept { content: Map<String, Value> },
+    /// The turn goes on without an answer.
+    Decline,
+}
+
+impl Method for QuestionAnswerParams {
+    const NAME: &'static str = "question.answer";
+    type Reply = Done;
 }

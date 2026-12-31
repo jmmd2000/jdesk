@@ -4,11 +4,12 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use jdesk_store::{DataFolder, Database, MetaKey};
+use jdesk_store::{ContentStore, DataFolder, Database, MetaKey, RecordWriter};
 use tokio::net::UnixListener;
 use tokio::signal::unix::{SignalKind, signal};
 
 use crate::api::{self, Api, SignIn};
+use crate::chats::{Agents, Chats, Settings};
 use crate::clock;
 use crate::config::Config;
 use crate::control;
@@ -16,10 +17,12 @@ use crate::control_server::ControlServer;
 use crate::crash;
 use crate::environment::{self, Source};
 use crate::error::HelperError;
+use crate::hold;
 use crate::lock::InstanceLock;
 use crate::log::Log;
 use crate::random;
 use crate::readers::Readers;
+use crate::scope::Scopes;
 use crate::status::Program;
 use crate::upkeep::{Upkeep, check_database};
 use crate::writer::Writer;
@@ -41,7 +44,7 @@ pub async fn serve(config: Config) -> Result<(), HelperError> {
     crash::record_panics_in(folder.crashes());
     let _lock = InstanceLock::take(&folder.root().join("helper.lock"))?;
 
-    let database = Database::open(&folder)?;
+    let mut database = Database::open(&folder)?;
     if database.meta_time(MetaKey::RunningSince)?.is_some() {
         log.warn("the last run did not stop cleanly, so the database is being checked");
         check_database(&database)?;
@@ -90,18 +93,41 @@ pub async fn serve(config: Config) -> Result<(), HelperError> {
         .port();
     warn_without_interface(config.interface.as_deref(), &log);
 
-    database.set_meta_time(MetaKey::RunningSince, clock::now_milliseconds())?;
+    let now = clock::now_milliseconds();
+    database.set_meta_time(MetaKey::RunningSince, now)?;
+    let contents = Arc::new(ContentStore::new(&folder));
+    let mut record = RecordWriter::new(contents);
+    record.cut_short_all(&mut database, now)?;
     let upkeep = Upkeep {
         folder: folder.clone(),
         backup_folder: backup_folder.clone(),
         log: log.clone(),
     };
-    let (writer, mut writer_thread) = Writer::start(database, upkeep);
+    let (writer, mut writer_thread) = Writer::start(database, record, upkeep);
+    let readers = Arc::new(Readers::new(folder.clone()));
+    let runtime_folder = std::env::var("XDG_RUNTIME_DIR").unwrap_or_default();
+    let chats = Arc::new(Chats::new(Settings {
+        readers: readers.clone(),
+        writer: writer.clone(),
+        log: log.clone(),
+        data: folder.clone(),
+        environment: login_environment,
+        session_file: hold::session_file(Path::new(&runtime_folder)),
+        agents: Agents {
+            fake: config.fake_agent,
+        },
+        scopes: Scopes::new(config.instance, &config.data),
+        live_limit: config.live_limit,
+        idle: config.idle,
+        stall: config.stall,
+    }));
+    chats.end_scopes().await;
     let api = Arc::new(Api {
         port,
         run_id: random::token()?,
-        readers: Readers::new(folder.clone()),
+        readers,
         writer: writer.clone(),
+        chats: chats.clone(),
         sign_in,
         interface: config.interface,
         log: log.clone(),
@@ -115,6 +141,7 @@ pub async fn serve(config: Config) -> Result<(), HelperError> {
     });
     let control_task = tokio::spawn(control.serve(control_listener));
     let mut api_task = tokio::spawn(api::serve(api_listener, api));
+    let time_task = tokio::spawn(chats.clone().keep_time());
     log.info(&format!(
         "ready: version {}, address {}, data in {}",
         env!("CARGO_PKG_VERSION"),
@@ -136,6 +163,9 @@ pub async fn serve(config: Config) -> Result<(), HelperError> {
 
     api_task.abort();
     control_task.abort();
+    time_task.abort();
+    // Their turns are marked as cut short now, or at the next start.
+    chats.end_scopes().await;
     writer.stop()?;
     let database = writer_thread.await.map_err(HelperError::Task)?;
     database.clear_meta(MetaKey::RunningSince)?;

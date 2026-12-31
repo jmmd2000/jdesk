@@ -1,0 +1,461 @@
+//! Starts an agent and opens the chat's session in it.
+
+use std::collections::HashMap;
+use std::io;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Duration;
+
+use agent_client_protocol::v1::{ConnectionTo, Responder};
+use agent_client_protocol::{
+    Agent as AgentRole, Client, Error, Lines, UntypedMessage, is_incoming_transport_closed,
+    on_receive_notification, on_receive_request,
+};
+use futures_channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
+use futures_util::{SinkExt, StreamExt};
+use jdesk_core::agent::{Agent, SignIn};
+use jdesk_core::chat::{Event, StartOptions};
+use jdesk_core::record::{Patch, Segment, Table};
+use jdesk_core::translate::error_text;
+use jdesk_store::{DataFolder, Direction, Trace, TraceFiles};
+use serde_json::{Map, Value, json};
+use tokio::process::{Child, ChildStderr, ChildStdin, ChildStdout};
+use tokio::sync::{mpsc, oneshot};
+use tokio::task::JoinHandle;
+use tokio::time::timeout;
+
+use super::answers::Answers;
+use super::connection::{Connection, ask};
+use super::line_log::LineLog;
+use super::process::{self, LineReader};
+use crate::clock;
+use crate::error::HelperError;
+use crate::random;
+use crate::writer::Writer;
+
+const PROTOCOL_VERSION: i64 = 1;
+/// How long the last lines of an agent that has exited may take to arrive. A process it left can hold its output open.
+const LAST_LINES_LIMIT: Duration = Duration::from_secs(1);
+/// How long an agent that has closed its output may take to exit.
+const EXIT_LIMIT: Duration = Duration::from_secs(2);
+
+/// What an agent's process is started with.
+pub struct Start {
+    pub agent: Arc<dyn Agent>,
+    pub process: u32,
+    pub environment: HashMap<String, String>,
+    /// The chat's working folder.
+    pub folder: PathBuf,
+    pub scope: String,
+    pub options: StartOptions,
+    /// The chat's newest segment.
+    pub segment: Segment,
+    pub lines: Arc<LineLog>,
+    pub data: DataFolder,
+    pub writer: Writer,
+    pub news: mpsc::Sender<FromAgent>,
+}
+
+/// What a chat hears from its agent's connection, in the order it happened.
+pub enum FromAgent {
+    Event(Event),
+    /// The agent's session is gone, so what follows belongs to a new segment.
+    NewSegment {
+        process: u32,
+        id: String,
+    },
+    /// Comes just before `AgentReady`.
+    Opened {
+        process: u32,
+        connection: Connection,
+    },
+}
+
+/// Why a session did not open. The text is shown in the chat.
+#[derive(Debug, thiserror::Error)]
+enum StartError {
+    #[error("The agent speaks version {0} of ACP, and jdesk speaks version {PROTOCOL_VERSION}.")]
+    WrongProtocol(Value),
+    #[error("The agent is not signed in.")]
+    NotSignedIn,
+    #[error("The agent refused {what}: {reason}")]
+    Refused { what: String, reason: String },
+    #[error("The agent has no setting for the {0}.")]
+    NoSuchSetting(&'static str),
+    #[error("jdesk could not start the agent: {0}")]
+    Helper(#[from] HelperError),
+    /// The agent's exit comes as an event of its own, with the reason.
+    #[error("The agent closed its output.")]
+    Closed,
+}
+
+impl StartError {
+    /// For use with `map_err`. `what` is what was asked of the agent.
+    fn refused(what: impl Into<String>) -> impl FnOnce(Error) -> StartError {
+        let what = what.into();
+        move |error| {
+            if is_incoming_transport_closed(&error) {
+                return StartError::Closed;
+            }
+            let reason = error_text(&error_value(&error));
+            StartError::Refused { what, reason }
+        }
+    }
+}
+
+/// Starts the agent on tasks of its own. All news of it comes through `start.news`.
+pub fn start(start: Start) {
+    tokio::spawn(run(Arc::new(start)));
+}
+
+async fn run(start: Arc<Start>) {
+    let started = process::start(
+        &start.agent.command(),
+        start.environment.clone(),
+        &start.folder,
+        &start.scope,
+    );
+    let mut child = match started {
+        Ok(child) => child,
+        Err(error) => {
+            start.tell_failure(&StartError::Helper(error)).await;
+            return;
+        }
+    };
+    let (Some(input), Some(output), Some(errors)) =
+        (child.stdin.take(), child.stdout.take(), child.stderr.take())
+    else {
+        return;
+    };
+
+    let answers = Arc::new(Answers::default());
+    let (to_client, from_agent) = unbounded();
+    let (from_client, to_agent) = unbounded::<String>();
+    let transport = Lines::new(from_client.sink_map_err(io::Error::other), from_agent);
+    tokio::spawn(write_input(input, to_agent, Arc::clone(&start.lines)));
+    let reading = tokio::spawn(read_output(
+        output,
+        to_client,
+        Arc::clone(&start),
+        Arc::clone(&answers),
+    ));
+    tokio::spawn(read_errors(errors, Arc::clone(&start.lines)));
+    tokio::spawn(connect(transport, Arc::clone(&start), answers, child.id()));
+    let code = exit_code(child, reading).await;
+    let process = start.process;
+    start.tell(Event::AgentExited { process, code }).await;
+}
+
+/// Waits for the end of the agent's process, and then for what it said last.
+async fn exit_code(mut child: Child, mut reading: JoinHandle<()>) -> Option<i32> {
+    let status = tokio::select! {
+        status = child.wait() => {
+            let _ = timeout(LAST_LINES_LIMIT, &mut reading).await;
+            status
+        }
+        // An agent that can't be heard any more counts as gone, whether or not it exits.
+        _ = &mut reading => timeout(EXIT_LIMIT, child.wait()).await.ok()?,
+    };
+    status.ok()?.code()
+}
+
+async fn write_input(
+    mut input: ChildStdin,
+    mut to_agent: UnboundedReceiver<String>,
+    lines: Arc<LineLog>,
+) {
+    while let Some(line) = to_agent.next().await {
+        lines.sent(&line);
+        if process::write_line(&mut input, &line).await.is_err() {
+            return;
+        }
+    }
+}
+
+async fn read_output(
+    output: ChildStdout,
+    to_client: UnboundedSender<io::Result<String>>,
+    start: Arc<Start>,
+    answers: Arc<Answers>,
+) {
+    let mut reader = LineReader::new(output);
+    while let Some(text) = reader.next().await {
+        let agent = start.agent.as_ref();
+        let events = start.lines.heard(&text, agent, start.process);
+        for event in &events {
+            if let Event::RequestReceived { request, .. } = event {
+                answers.expect(&request.request_id);
+            }
+        }
+        for event in events {
+            start.tell(event).await;
+        }
+        // An agent may print something that is no message. The crate would answer it with an error.
+        if serde_json::from_str::<Map<String, Value>>(&text).is_ok() {
+            // Fails once the input is closed. The lines after that still count.
+            let _ = to_client.unbounded_send(Ok(text));
+        }
+    }
+}
+
+async fn read_errors(errors: ChildStderr, lines: Arc<LineLog>) {
+    let mut reader = LineReader::new(errors);
+    while let Some(text) = reader.next().await {
+        lines.note(Direction::Stderr, &text);
+    }
+}
+
+/// Runs the crate's client until the chat drops the `Connection`.
+async fn connect(
+    transport: Lines<
+        impl futures_util::Sink<String, Error = io::Error> + Send + 'static,
+        UnboundedReceiver<io::Result<String>>,
+    >,
+    start: Arc<Start>,
+    answers: Arc<Answers>,
+    process_id: Option<u32>,
+) {
+    let answers_to_send = Arc::clone(&answers);
+    let client = Client
+        .v1()
+        .name("jdesk")
+        .on_receive_request(
+            async move |request: UntypedMessage,
+                        responder: Responder,
+                        connection: ConnectionTo<AgentRole>| {
+                let answers = Arc::clone(&answers_to_send);
+                let request_id = json!(responder.raw_id());
+                let Some(answer) = answers.receiver(&request_id) else {
+                    let error = Error::method_not_found().data(json!(request.method()));
+                    return responder.respond_with_error(error);
+                };
+                connection.spawn(async move {
+                    let answer = answer.await;
+                    answers.forget(&request_id);
+                    match answer {
+                        Ok(answer) => responder.respond(answer),
+                        Err(_) => responder.respond_with_internal_error("the chat has stopped"),
+                    }
+                })
+            },
+            on_receive_request!(),
+        )
+        .on_receive_notification(
+            // The raw line has told the chat already.
+            async |_: UntypedMessage, _: ConnectionTo<AgentRole>| Ok(()),
+            on_receive_notification!(),
+        );
+
+    let session = start.clone();
+    let result = client
+        .connect_with(transport, async move |client: ConnectionTo<AgentRole>| {
+            let session_id = match session.open_session(&client).await {
+                Ok(session_id) => session_id,
+                Err(StartError::Closed) => return Ok(()),
+                Err(error) => {
+                    session.tell_failure(&error).await;
+                    return Ok(());
+                }
+            };
+            let (keep_open, closed) = oneshot::channel();
+            let connection = Connection {
+                client,
+                session_id,
+                answers,
+                process_id,
+                _keep_open: keep_open,
+            };
+            let process = session.process;
+            let opened = FromAgent::Opened {
+                process,
+                connection,
+            };
+            let _ = session.news.send(opened).await;
+            session.tell(Event::AgentReady { process }).await;
+            let _ = closed.await;
+            Ok(())
+        })
+        .await;
+    if let Err(error) = result {
+        // The agent's exit or the start's time limit ends the chat's turn. This says why.
+        let text = format!("the connection failed: {error}");
+        start.lines.note(Direction::Stderr, &text);
+    }
+}
+
+impl Start {
+    /// The chat is gone only when the helper stops.
+    async fn tell(&self, event: Event) {
+        let _ = self.news.send(FromAgent::Event(event)).await;
+    }
+
+    async fn tell_failure(&self, error: &StartError) {
+        self.tell(Event::AgentFailed {
+            process: self.process,
+            reason: error.to_string(),
+        })
+        .await;
+    }
+
+    /// Opens the session with the chat's settings and gives its ID.
+    async fn open_session(&self, client: &ConnectionTo<AgentRole>) -> Result<String, StartError> {
+        let version = self.initialize(client).await?;
+        let status = ask(client, "auth/status", json!({})).await.ok();
+        if self.agent.sign_in(status.as_ref()) == SignIn::Needed {
+            return Err(StartError::NotSignedIn);
+        }
+
+        let mut segment_id = self.segment.id.clone();
+        let resumed = match &self.segment.session_id {
+            Some(session_id) => {
+                let resumed = self.resume(client, session_id).await?;
+                if resumed.is_none() {
+                    segment_id = self.start_segment().await?;
+                }
+                resumed
+            }
+            None => None,
+        };
+        let session = match resumed {
+            Some(session) => session,
+            None => ask(client, "session/new", self.session_params())
+                .await
+                .map_err(StartError::refused("to open a session"))?,
+        };
+        let session_id = match (&session["sessionId"], &self.segment.session_id) {
+            (Value::String(id), _) | (_, Some(id)) => id.clone(),
+            _ => {
+                return Err(StartError::Refused {
+                    what: "to open a session".to_string(),
+                    reason: "it gave no session ID".to_string(),
+                });
+            }
+        };
+        let fields = json!({ "session_id": session_id, "adapter_version": version });
+        self.write_segment(&segment_id, fields).await?;
+        self.apply_options(client, &session_id, &session).await?;
+        Ok(session_id)
+    }
+
+    /// Says hello and gives the version of the agent's adapter.
+    async fn initialize(
+        &self,
+        client: &ConnectionTo<AgentRole>,
+    ) -> Result<Option<String>, StartError> {
+        let params = json!({
+            "protocolVersion": PROTOCOL_VERSION,
+            "clientInfo": { "name": "jdesk", "version": env!("CARGO_PKG_VERSION") },
+            "clientCapabilities": self.agent.client_capabilities(),
+        });
+        let reply = ask(client, "initialize", params)
+            .await
+            .map_err(StartError::refused("to start"))?;
+        if reply["protocolVersion"] != PROTOCOL_VERSION {
+            return Err(StartError::WrongProtocol(reply["protocolVersion"].clone()));
+        }
+        let info = &reply["agentInfo"];
+        let version = info["version"].as_str();
+        if let (Some(name), Some(version)) = (info["name"].as_str(), version) {
+            self.lines.set_adapter(format!("{name}@{version}"));
+        }
+        Ok(version.map(str::to_string))
+    }
+
+    fn session_params(&self) -> Value {
+        json!({ "cwd": self.folder, "mcpServers": [] })
+    }
+
+    /// Opens the session of an earlier process again. `None` when the agent no longer has it.
+    async fn resume(
+        &self,
+        client: &ConnectionTo<AgentRole>,
+        session_id: &str,
+    ) -> Result<Option<Value>, StartError> {
+        let mut params = self.session_params();
+        params["sessionId"] = json!(session_id);
+        match ask(client, "session/resume", params).await {
+            Ok(session) => Ok(Some(session)),
+            Err(error) if self.agent.session_is_gone(&error_value(&error)) => Ok(None),
+            Err(error) => Err(StartError::refused("to open the session again")(error)),
+        }
+    }
+
+    /// Goes on in a new segment, because the session of the last one is gone. Gives the new segment's ID.
+    async fn start_segment(&self) -> Result<String, StartError> {
+        let id = random::uuid()?;
+        let files = TraceFiles::new(&self.data, &self.segment.chat_id, &id);
+        let trace =
+            Trace::open(&files, &self.agent.command().program, 0, 0).map_err(HelperError::Store)?;
+        let now = clock::now_milliseconds();
+        // The row comes before the first line that is about it.
+        let fields = json!({
+            "chat_id": self.segment.chat_id,
+            "position": self.segment.position + 1,
+            "agent": self.segment.agent,
+            "source": "live",
+            "started_at": now,
+            "handover_pending": true,
+        });
+        self.write_segment(&id, fields).await?;
+        let news = FromAgent::NewSegment {
+            process: self.process,
+            id: id.clone(),
+        };
+        let _ = self.news.send(news).await;
+        let next_line = self.lines.move_to(id.clone(), trace);
+        let fields = json!({ "ended_at": now, "next_line": next_line.unwrap_or(0) });
+        self.write_segment(&self.segment.id, fields).await?;
+        Ok(id)
+    }
+
+    /// Sets what the chat asks for. An agent that refuses one of them has failed to start, so that no prompt goes out
+    /// in another mode or to another model.
+    async fn apply_options(
+        &self,
+        client: &ConnectionTo<AgentRole>,
+        session_id: &str,
+        session: &Value,
+    ) -> Result<(), StartError> {
+        let mode = &self.options.mode;
+        let params = json!({ "sessionId": session_id, "modeId": mode });
+        ask(client, "session/set_mode", params)
+            .await
+            .map_err(StartError::refused(format!("the mode {mode}")))?;
+
+        for (name, category, value) in [
+            ("model", "model", &self.options.model),
+            ("effort", "thought_level", &self.options.effort),
+        ] {
+            let Some(value) = value else {
+                continue;
+            };
+            let option = session["configOptions"]
+                .as_array()
+                .and_then(|options| options.iter().find(|option| option["category"] == category))
+                .ok_or(StartError::NoSuchSetting(name))?;
+            let params =
+                json!({ "sessionId": session_id, "configId": option["id"], "value": value });
+            ask(client, "session/set_config_option", params)
+                .await
+                .map_err(StartError::refused(format!("the {name} {value}")))?;
+        }
+        Ok(())
+    }
+
+    async fn write_segment(&self, id: &str, fields: Value) -> Result<(), StartError> {
+        let Value::Object(fields) = fields else {
+            return Ok(());
+        };
+        let patch = Patch {
+            table: Table::Segment,
+            id: id.to_string(),
+            fields,
+        };
+        self.writer.write(vec![patch]).await?;
+        Ok(())
+    }
+}
+
+fn error_value(error: &Error) -> Value {
+    serde_json::to_value(error).unwrap_or_default()
+}

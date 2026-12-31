@@ -72,7 +72,7 @@ fn read_prompt_end(mut message: Fields) -> PromptEnd {
 }
 
 /// A JSON-RPC error's message, with the detail that some agents put in `data`.
-fn error_text(error: &Value) -> String {
+pub fn error_text(error: &Value) -> String {
     let message = error["message"].as_str().unwrap_or("Unknown error");
     let detail = error["data"]
         .as_str()

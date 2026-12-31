@@ -390,7 +390,8 @@ pub struct AgentRequest {
     pub options: Value,
     pub asked_at: i64,
     pub answered_at: Option<i64>,
-    /// The chosen option, the form's values, `"declined"` or `"cancelled"`.
+    /// The ID of the chosen option, or a question's `{ "action": "accept", "content": { ... } }` or
+    /// `{ "action": "decline" }`. `"cancelled"` when the turn ended first.
     pub answer: Option<Value>,
     pub change: i64,
     pub extra: Map<String, Value>,

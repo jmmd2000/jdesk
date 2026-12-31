@@ -1,6 +1,158 @@
 //! The systemd scope that holds one chat's agent and every process the agent starts.
 
+use std::collections::BTreeSet;
 use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+
+use sha2::{Digest, Sha256};
+use tokio::process::Command;
+
+use crate::config::Instance;
+use crate::error::HelperError;
+use crate::random::hexadecimal;
+
+/// The exit code of `systemctl stop` for a unit that does not exist.
+const NO_SUCH_UNIT: i32 = 5;
+
+/// Names the scopes of one helper's chats, so that no helper ends those of another.
+#[derive(Debug, Clone)]
+pub struct Scopes {
+    prefix: String,
+}
+
+impl Scopes {
+    /// The test instance's name comes from its data folder, so a test's helper finds its own scopes after a restart.
+    pub fn new(instance: Instance, data: &Path) -> Scopes {
+        let prefix = match instance {
+            Instance::Daily => "jdesk-daily".to_string(),
+            Instance::Dev => "jdesk-dev".to_string(),
+            Instance::Test => {
+                let hash = Sha256::digest(data.as_os_str().as_encoded_bytes());
+                format!("jdesk-test-{}", hexadecimal(&hash[..6]))
+            }
+        };
+        Scopes { prefix }
+    }
+
+    pub fn name(&self, chat_id: &str, process: u32) -> String {
+        format!("{}-{chat_id}-{process}.scope", self.prefix)
+    }
+
+    /// Ends every scope of this helper and gives how many there were.
+    pub async fn end_all(&self) -> Result<usize, HelperError> {
+        let pattern = format!("{}-*.scope", self.prefix);
+        let list = [
+            "list-units",
+            "--all",
+            "--plain",
+            "--no-legend",
+            "--full",
+            &pattern,
+        ];
+        let text = systemctl(&list).await?;
+        let mut ended = 0;
+        for name in text.lines().filter_map(|line| line.split(' ').next()) {
+            if name.starts_with(&self.prefix) {
+                end(name).await?;
+                ended += 1;
+            }
+        }
+        Ok(ended)
+    }
+}
+
+/// Ends the scope with every process in it. Returns once they are gone.
+pub async fn end(name: &str) -> Result<(), HelperError> {
+    systemctl(&["stop", name]).await.map(|_| ())
+}
+
+/// Runs `systemctl --user` and gives what it printed. A unit that does not exist is no failure.
+async fn systemctl(arguments: &[&str]) -> Result<String, HelperError> {
+    let failed = |reason: String| HelperError::Command {
+        command: format!("systemctl --user {}", arguments.join(" ")),
+        reason,
+    };
+    let output = Command::new("systemctl")
+        .arg("--user")
+        .args(arguments)
+        .stdin(Stdio::null())
+        .output()
+        .await
+        .map_err(|error| failed(error.to_string()))?;
+    let has_no_unit = output.status.code() == Some(NO_SUCH_UNIT);
+    if !output.status.success() && !has_no_unit {
+        let reason = String::from_utf8_lossy(&output.stderr).trim().to_string();
+        return Err(failed(reason));
+    }
+    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+/// Tells whether a chat's scope holds a process that is neither the agent nor one of its MCP servers.
+///
+/// The processes there before the first prompt are the agent's own. One that comes later and is still there when no
+/// turn is open was left running by a turn.
+#[derive(Debug)]
+pub struct ScopeWatch {
+    /// The file that lists the processes of the scope.
+    process_list: PathBuf,
+    own: BTreeSet<i32>,
+    has_prompted: bool,
+    last_look: Option<bool>,
+    /// What was last told. A new turn may leave tool calls behind, so `false` is told again after each.
+    told: Option<bool>,
+}
+
+impl ScopeWatch {
+    /// Watches the scope that `process_id` is in.
+    pub fn of_process(process_id: u32) -> Option<ScopeWatch> {
+        let cgroup = fs::read_to_string(format!("/proc/{process_id}/cgroup")).ok()?;
+        let path = cgroup.lines().find_map(|line| line.strip_prefix("0::/"))?;
+        Some(ScopeWatch {
+            process_list: Path::new("/sys/fs/cgroup").join(path).join("cgroup.procs"),
+            own: BTreeSet::new(),
+            has_prompted: false,
+            last_look: None,
+            told: None,
+        })
+    }
+
+    /// Call it when a prompt goes out and when a turn is found open.
+    pub fn note_turn(&mut self) {
+        if !self.has_prompted {
+            self.own.extend(self.processes());
+            self.has_prompted = true;
+        }
+        self.last_look = None;
+        if self.told == Some(false) {
+            self.told = None;
+        }
+    }
+
+    /// Looks at a scope with no turn open. Gives whether it is busy when that is news.
+    /// A finding counts once two looks agree, because a process may be about to end.
+    pub fn look(&mut self) -> Option<bool> {
+        let processes = self.processes();
+        if !self.has_prompted {
+            self.own.extend(processes);
+            return None;
+        }
+        let is_busy = processes.iter().any(|process| !self.own.contains(process));
+        let is_settled = self.last_look == Some(is_busy);
+        self.last_look = Some(is_busy);
+        if !is_settled || self.told == Some(is_busy) {
+            return None;
+        }
+        self.told = Some(is_busy);
+        Some(is_busy)
+    }
+
+    /// Empty for a scope that is gone.
+    fn processes(&self) -> BTreeSet<i32> {
+        let list = fs::read_to_string(&self.process_list).unwrap_or_default();
+        list.lines().filter_map(|line| line.parse().ok()).collect()
+    }
+}
 
 /// Whether a process runs inside a chat's scope. A process that can't be read counts as inside.
 pub fn holds_process(process_id: i32) -> bool {
@@ -48,6 +200,53 @@ mod tests {
         ] {
             assert!(!names_a_chat_scope(&format!("{USER}{place}\n")), "{place}");
         }
+    }
+
+    #[test]
+    fn a_process_that_a_turn_left_behind_makes_the_scope_busy() {
+        let directory = tempfile::tempdir().unwrap();
+        let process_list = directory.path().join("cgroup.procs");
+        let mut watch = ScopeWatch {
+            process_list: process_list.clone(),
+            own: BTreeSet::new(),
+            has_prompted: false,
+            last_look: None,
+            told: None,
+        };
+        let holds = |list: &str| fs::write(&process_list, list).unwrap();
+
+        holds("10\n");
+        assert_eq!(watch.look(), None);
+        // A server the agent starts for itself before the first prompt.
+        holds("10\n11\n");
+        watch.note_turn();
+        assert_eq!(
+            [watch.look(), watch.look(), watch.look()],
+            [None, Some(false), None]
+        );
+
+        holds("10\n11\n12\n");
+        watch.note_turn();
+        assert_eq!(
+            [watch.look(), watch.look(), watch.look()],
+            [None, Some(true), None]
+        );
+        // Still busy after another turn, which is no news.
+        watch.note_turn();
+        assert_eq!([watch.look(), watch.look()], [None, None]);
+        holds("10\n11\n");
+        assert_eq!([watch.look(), watch.look()], [None, Some(false)]);
+    }
+
+    #[test]
+    fn two_test_helpers_have_scopes_of_their_own() {
+        let name = |data: &str| Scopes::new(Instance::Test, Path::new(data)).name("chat", 2);
+        assert_eq!(name("/tmp/a/jdesk_test"), name("/tmp/a/jdesk_test"));
+        assert_ne!(name("/tmp/a/jdesk_test"), name("/tmp/b/jdesk_test"));
+        assert!(names_a_chat_scope(&format!(
+            "0::/{}\n",
+            name("/tmp/a/jdesk_test")
+        )));
     }
 
     #[test]

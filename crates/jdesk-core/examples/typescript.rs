@@ -17,6 +17,14 @@ fn main() {
     print_method::<ChatsListParams>(&config);
     print_method::<ChatHistoryParams>(&config);
     print_method::<ChangesSinceParams>(&config);
+    print_method::<ChatStartParams>(&config);
+    print_method::<ChatPromptParams>(&config);
+    print_method::<ChatRemovePromptParams>(&config);
+    print_method::<ChatReleaseQueueParams>(&config);
+    print_method::<ChatCancelParams>(&config);
+    print_method::<ChatSeenParams>(&config);
+    print_method::<ApprovalAnswerParams>(&config);
+    print_method::<QuestionAnswerParams>(&config);
     println!("}}\n");
 
     print_type::<HelloParams>(&config);
@@ -28,6 +36,17 @@ fn main() {
     print_type::<ChatHistoryReply>(&config);
     print_type::<ChangesSinceParams>(&config);
     print_type::<ChangesSinceReply>(&config);
+    print_type::<Done>(&config);
+    print_type::<ChatStartParams>(&config);
+    print_type::<ChatStartReply>(&config);
+    print_type::<ChatPromptParams>(&config);
+    print_type::<ChatRemovePromptParams>(&config);
+    print_type::<ChatReleaseQueueParams>(&config);
+    print_type::<ChatCancelParams>(&config);
+    print_type::<ChatSeenParams>(&config);
+    print_type::<ApprovalAnswerParams>(&config);
+    print_type::<QuestionAnswerParams>(&config);
+    print_type::<QuestionAnswer>(&config);
 
     print_type::<Protocol>(&config);
     print_type::<RequestID>(&config);
@@ -81,8 +100,26 @@ where
 
 /// A type that is used and not printed here fails the interface's type check, because nothing defines it.
 fn print_type<Type: TS>(config: &Config) {
-    if let Some(docs) = Type::docs() {
-        print!("{docs}");
+    let docs = Type::docs().unwrap_or_default();
+    let text = format!("{docs}export {}\n", Type::decl(config));
+    println!("{}", with_short_comments(&text));
+}
+
+/// Puts each comment that holds one line of text on one line. `ts-rs` gives every comment three or more.
+fn with_short_comments(text: &str) -> String {
+    let mut lines: Vec<String> = Vec::new();
+    for line in text.lines() {
+        let count = lines.len();
+        let ends_short_comment =
+            line.trim() == "*/" && count >= 2 && lines[count - 2].trim_end().ends_with("/**");
+        if !ends_short_comment {
+            lines.push(line.to_string());
+            continue;
+        }
+        let text = lines.pop().unwrap_or_default();
+        let start = lines.pop().unwrap_or_default();
+        let text = text.trim_start().trim_start_matches('*').trim();
+        lines.push(format!("{} {text} */", start.trim_end()));
     }
-    println!("export {}\n", Type::decl(config));
+    lines.join("\n")
 }

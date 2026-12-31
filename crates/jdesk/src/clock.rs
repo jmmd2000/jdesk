@@ -1,6 +1,20 @@
-//! The wall clock. Only the program reads it: the libraries take the time as a parameter.
+//! The clocks. Only the program reads them: the libraries take the time as a parameter.
 
+use std::sync::OnceLock;
+use std::time::Instant;
+
+use jdesk_core::chat::{Clocks, SteadyTime, WallTime};
 use time::OffsetDateTime;
+
+/// The time now on both clocks. The steady one counts from the first call.
+pub fn now() -> Clocks {
+    static START: OnceLock<Instant> = OnceLock::new();
+    let steady = START.get_or_init(Instant::now).elapsed().as_millis();
+    Clocks {
+        steady: SteadyTime(i64::try_from(steady).unwrap_or(i64::MAX)),
+        wall: WallTime(now_milliseconds()),
+    }
+}
 
 /// The time now, in UTC milliseconds since 1970.
 pub fn now_milliseconds() -> i64 {

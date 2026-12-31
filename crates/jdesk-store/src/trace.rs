@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use crate::folders::create_private_folder;
-use crate::{DataFolder, Database, StoreError, Written};
+use crate::{DataFolder, StoreError};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -200,13 +200,13 @@ impl Trace {
     }
 }
 
-/// Marks on the chat's row that lines of its trace are gone. The mark never goes back.
-pub fn mark_trace_lost(database: &mut Database, chat_id: &str) -> Result<Written, StoreError> {
-    database.write(&[Patch {
+/// The patch that marks on the chat's row that lines of its trace are gone. The mark never goes back.
+pub fn mark_trace_lost(chat_id: &str) -> Patch {
+    Patch {
         table: Table::Chat,
         id: chat_id.to_string(),
         fields: Map::from_iter([("trace_whole".to_string(), Value::from(false))]),
-    }])
+    }
 }
 
 /// Adds the lines of one file to `lines`, and gives the length of its whole lines in bytes.
@@ -263,10 +263,9 @@ mod tests {
     use std::os::unix::fs::PermissionsExt;
 
     use jdesk_core::chat::{SteadyTime, WallTime};
-    use jdesk_core::record::Row;
 
     use super::*;
-    use crate::testing::{chat, folder};
+    use crate::testing::folder;
 
     fn files(parent: &tempfile::TempDir) -> TraceFiles {
         TraceFiles::new(&folder(parent), "chat", "segment")
@@ -420,15 +419,6 @@ mod tests {
         let trace = with_rows_up_to(5);
         assert!(!trace.is_whole());
         assert_eq!(trace.next_line(), 5);
-    }
-
-    #[test]
-    fn a_lost_trace_is_marked_on_its_chat() {
-        let parent = tempfile::tempdir().unwrap();
-        let mut database = Database::open(&folder(&parent)).unwrap();
-        database.write(&[chat("one", 1)]).unwrap();
-        let written = mark_trace_lost(&mut database, "one").unwrap();
-        assert!(matches!(&written.rows[0], Row::Chat(chat) if !chat.trace_whole));
     }
 
     #[test]

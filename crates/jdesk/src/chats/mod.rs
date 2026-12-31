@@ -1,0 +1,316 @@
+//! The supervisor of the chats: starts and wakes them, keeps to the limit on how many are awake, and passes on what
+//! the API asks of them.
+
+mod agents;
+mod error;
+mod places;
+mod task;
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
+
+use jdesk_core::api::ChatStartParams;
+use jdesk_core::change::Answer;
+use jdesk_core::chat::{CancelTarget, Event, Refused};
+use jdesk_core::record::{Patch, Table};
+use jdesk_store::DataFolder;
+use serde_json::{Value, json};
+use tokio::sync::{mpsc, oneshot};
+use tokio::time::MissedTickBehavior;
+
+use self::places::Places;
+use self::task::{ChatTask, Reply, Request};
+use crate::clock;
+use crate::environment::Environment;
+use crate::error::HelperError;
+use crate::log::Log;
+use crate::random;
+use crate::readers::Readers;
+use crate::scope::Scopes;
+use crate::writer::Writer;
+
+pub use self::agents::Agents;
+pub use self::error::ChatError;
+pub use self::places::AwakeChat;
+
+const TICK_EVERY: Duration = Duration::from_secs(1);
+/// How many requests may wait for a chat that is in the middle of something.
+const REQUEST_ROOM: usize = 32;
+
+/// What each chat is started with.
+pub struct Settings {
+    pub readers: Arc<Readers>,
+    pub writer: Writer,
+    pub log: Arc<Log>,
+    pub data: DataFolder,
+    pub environment: Environment,
+    /// The file with the variables of the open WSL session.
+    pub session_file: PathBuf,
+    pub agents: Agents,
+    pub scopes: Scopes,
+    pub live_limit: usize,
+    pub idle: Duration,
+    pub stall: Duration,
+}
+
+/// What the tasks of the chats share.
+pub struct Services {
+    readers: Arc<Readers>,
+    writer: Writer,
+    log: Arc<Log>,
+    data: DataFolder,
+    environment: Environment,
+    session_file: PathBuf,
+    agents: Agents,
+    scopes: Scopes,
+    stall: Duration,
+    places: Places,
+}
+
+type Tasks = Arc<Mutex<HashMap<String, mpsc::Sender<Request>>>>;
+
+pub struct Chats {
+    services: Arc<Services>,
+    idle: Duration,
+    /// One for each chat that has been asked for something since the helper started.
+    tasks: Tasks,
+}
+
+impl Chats {
+    pub fn new(settings: Settings) -> Chats {
+        let tasks = Tasks::default();
+        let to_ask = Arc::clone(&tasks);
+        let ask_to_sleep = move |chat_id: &str| {
+            let task = lock(&to_ask).get(chat_id).cloned();
+            task.is_some_and(|task| task.try_send(Request::Sleep).is_ok())
+        };
+        let services = Services {
+            readers: settings.readers,
+            writer: settings.writer,
+            log: settings.log,
+            data: settings.data,
+            environment: settings.environment,
+            session_file: settings.session_file,
+            agents: settings.agents,
+            scopes: settings.scopes,
+            stall: settings.stall,
+            places: Places::new(
+                settings.live_limit,
+                Box::new(ask_to_sleep),
+                places::free_memory,
+            ),
+        };
+        Chats {
+            services: Arc::new(services),
+            idle: settings.idle,
+            tasks,
+        }
+    }
+
+    /// Sends the tick to every chat that is awake, and puts the ones that have been idle for long to sleep.
+    pub async fn keep_time(self: Arc<Self>) {
+        let mut timer = tokio::time::interval(TICK_EVERY);
+        timer.set_missed_tick_behavior(MissedTickBehavior::Delay);
+        loop {
+            timer.tick().await;
+            self.services.places.sleep_idle(self.idle);
+            let awake = self.awake();
+            let tasks = lock(&self.tasks);
+            for chat in awake {
+                if let Some(task) = tasks.get(&chat.id) {
+                    // A chat with no room for it is busy, and gets the next one.
+                    let _ = task.try_send(Request::Tick);
+                }
+            }
+        }
+    }
+
+    pub fn awake(&self) -> Vec<AwakeChat> {
+        self.services.places.awake()
+    }
+
+    /// Makes a chat and sends its first prompt. Gives the chat's ID once the chat and the prompt are saved.
+    pub async fn start(&self, params: ChatStartParams) -> Result<String, ChatError> {
+        let text = checked_prompt(params.text)?;
+        let folder = self.services.environment.expand_home(&params.folder);
+        if !folder.is_absolute() || !folder.is_dir() {
+            return Err(ChatError::FolderMissing(folder));
+        }
+        if self.services.agents.find(params.agent).is_none() {
+            return Err(ChatError::AgentUnavailable(params.agent));
+        }
+
+        let chat_id = random::uuid()?;
+        let segment_id = random::uuid()?;
+        let now = clock::now_milliseconds();
+        let chat = json!({
+            "folder": folder,
+            "origin": "jdesk",
+            "mode": params.mode,
+            "model": params.model,
+            "effort": params.effort,
+            "created_at": now,
+            "last_activity_at": now,
+        });
+        let segment = json!({
+            "chat_id": chat_id,
+            "position": 1,
+            "agent": params.agent,
+            "source": "live",
+            "started_at": now,
+        });
+        // The place comes first, because a chat that can't start is not saved.
+        self.services.places.take(&chat_id).await?;
+        let rows = vec![
+            patch(Table::Chat, &chat_id, chat),
+            patch(Table::Segment, &segment_id, segment),
+        ];
+        if let Err(error) = self.services.writer.write(rows).await {
+            self.services.places.give_back(&chat_id);
+            return Err(error.into());
+        }
+        self.prompt(&chat_id, text).await?;
+        Ok(chat_id)
+    }
+
+    /// Sends a prompt, or puts it in the queue of a chat that is busy. It wakes a chat that sleeps.
+    pub async fn prompt(&self, chat_id: &str, text: String) -> Result<(), ChatError> {
+        let text = checked_prompt(text)?;
+        self.ask(chat_id, |reply| Request::Prompt { text, reply })
+            .await
+    }
+
+    pub async fn release_queue(&self, chat_id: &str) -> Result<(), ChatError> {
+        self.ask(chat_id, |reply| Request::ReleaseQueue { reply })
+            .await
+    }
+
+    pub async fn remove_prompt(&self, chat_id: &str, prompt_id: String) -> Result<(), ChatError> {
+        self.send_event(chat_id, Event::PromptRemoved { prompt_id })
+            .await
+    }
+
+    /// Cancels the turn, or the work left in the background when `turn_id` is `None`.
+    pub async fn cancel(&self, chat_id: &str, turn_id: Option<String>) -> Result<(), ChatError> {
+        let target = turn_id.map_or(CancelTarget::BackgroundWork, CancelTarget::Turn);
+        self.send_event(chat_id, Event::CancelAsked(target)).await
+    }
+
+    /// Answers an approval or a question, which is a row of `table`. The first answer wins.
+    pub async fn answer(&self, table: Table, id: String, answer: Answer) -> Result<(), ChatError> {
+        let row_id = id.clone();
+        let request = self
+            .services
+            .readers
+            .read(move |reader| reader.agent_request(table, &row_id))
+            .await?
+            .ok_or(ChatError::UnknownRequest)?;
+        if request.answered_at.is_some() {
+            return Err(Refused::RequestNotOpen.into());
+        }
+        if let Answer::Chosen { option_id } = &answer {
+            let options = request.options.as_array();
+            let is_offered = options
+                .is_some_and(|options| options.iter().any(|one| one["optionId"] == *option_id));
+            if !is_offered {
+                return Err(ChatError::UnknownOption(option_id.clone()));
+            }
+        }
+        let event = Event::RequestAnswered { row_id: id, answer };
+        self.send_event(&request.chat_id, event).await
+    }
+
+    /// Takes note that the user has seen the chat up to a change number. The number never goes down.
+    pub async fn mark_seen(&self, chat_id: &str, change: i64) -> Result<(), ChatError> {
+        let id = chat_id.to_string();
+        let (resume, newest) = self
+            .services
+            .readers
+            .read(move |reader| Ok((reader.resume_point(&id)?, reader.change()?)))
+            .await?;
+        let chat = resume.ok_or(ChatError::UnknownChat)?.chat;
+        let seen = change.min(newest);
+        if seen > chat.seen_change {
+            let row = patch(Table::Chat, chat_id, json!({ "seen_change": seen }));
+            self.services.writer.write(vec![row]).await?;
+        }
+        Ok(())
+    }
+
+    /// Ends the scope of every chat. The helper calls it before the first chat starts, for what an earlier run left,
+    /// and when it stops.
+    pub async fn end_scopes(&self) {
+        let log = &self.services.log;
+        match self.services.scopes.end_all().await {
+            Ok(0) => {}
+            Ok(count) => log.info(&format!("ended the agents of {count} chats")),
+            Err(error) => log.error(&format!("could not look for agents left running: {error}")),
+        }
+    }
+
+    async fn send_event(&self, chat_id: &str, event: Event) -> Result<(), ChatError> {
+        let event = Box::new(event);
+        self.ask(chat_id, |reply| Request::Event { event, reply })
+            .await
+    }
+
+    async fn ask(
+        &self,
+        chat_id: &str,
+        request: impl FnOnce(Reply) -> Request,
+    ) -> Result<(), ChatError> {
+        let task = self.task(chat_id).await?;
+        let (reply, answer) = oneshot::channel();
+        let stopped = || HelperError::Refused("the chat's task has stopped".to_string());
+        task.send(request(reply)).await.map_err(|_| stopped())?;
+        answer.await.map_err(|_| stopped())?
+    }
+
+    /// The task of a chat, which is started when the chat is first asked for something.
+    async fn task(&self, chat_id: &str) -> Result<mpsc::Sender<Request>, ChatError> {
+        if let Some(task) = lock(&self.tasks).get(chat_id) {
+            return Ok(task.clone());
+        }
+        let id = chat_id.to_string();
+        let resume = self
+            .services
+            .readers
+            .read(move |reader| reader.resume_point(&id))
+            .await?
+            .ok_or(ChatError::UnknownChat)?;
+        // Another request may have started it since. What was read then is as old as the chat's last write.
+        let mut tasks = lock(&self.tasks);
+        let task = tasks.entry(chat_id.to_string()).or_insert_with(|| {
+            let (task, requests) = mpsc::channel(REQUEST_ROOM);
+            let chat = ChatTask::new(Arc::clone(&self.services), resume);
+            tokio::spawn(chat.run(requests));
+            task
+        });
+        Ok(task.clone())
+    }
+}
+
+fn lock(tasks: &Tasks) -> MutexGuard<'_, HashMap<String, mpsc::Sender<Request>>> {
+    tasks.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn checked_prompt(text: String) -> Result<String, ChatError> {
+    if text.trim().is_empty() {
+        return Err(ChatError::EmptyPrompt);
+    }
+    Ok(text)
+}
+
+fn patch(table: Table, id: &str, fields: Value) -> Patch {
+    let fields = match fields {
+        Value::Object(fields) => fields,
+        _ => serde_json::Map::new(),
+    };
+    Patch {
+        table,
+        id: id.to_string(),
+        fields,
+    }
+}

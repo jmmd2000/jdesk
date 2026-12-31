@@ -7,4 +7,4 @@ pub mod chat;
 pub mod line;
 pub mod record;
 pub mod recorder;
-mod translate;
+pub mod translate;

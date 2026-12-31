@@ -17,6 +17,7 @@ use tokio::sync::broadcast::error::RecvError;
 use tokio::time::{Instant, interval_at};
 
 use super::Api;
+use super::chats;
 use super::sign_in::Session;
 use crate::error::HelperError;
 
@@ -24,13 +25,13 @@ const HEARTBEAT_EVERY: Duration = Duration::from_secs(5);
 const LARGEST_PAGE: u32 = 200;
 const USUAL_PAGE: u32 = 50;
 
-struct ApiError {
+pub(super) struct ApiError {
     code: ErrorCode,
     message: String,
 }
 
 impl ApiError {
-    fn new(code: ErrorCode, message: impl Into<String>) -> ApiError {
+    pub(super) fn new(code: ErrorCode, message: impl Into<String>) -> ApiError {
         ApiError {
             code,
             message: message.into(),
@@ -156,10 +157,7 @@ async fn call(
             let reply = read.await.map_err(|error| failed(api, &error))?;
             result::<ChangesSinceParams>(api, &reply)
         }
-        other => Err(ApiError::new(
-            ErrorCode::UnknownMethod,
-            format!("there is no method {other:?}"),
-        )),
+        _ => chats::call(api, request).await,
     }
 }
 
@@ -210,7 +208,9 @@ async fn chat_history(api: &Api, params: ChatHistoryParams) -> Result<ChatHistor
 }
 
 /// Reads a method's parameters. A request with none is the same as one with an empty object.
-fn params<Params: DeserializeOwned>(request: &RequestMessage) -> Result<Params, ApiError> {
+pub(super) fn params<Params: DeserializeOwned>(
+    request: &RequestMessage,
+) -> Result<Params, ApiError> {
     let params = match &request.params {
         Value::Null => json!({}),
         params => params.clone(),
@@ -231,7 +231,7 @@ fn page_size(asked: Option<u32>, usual: u32) -> Result<u32, ApiError> {
 }
 
 /// Naming the method ties the reply's type to it.
-fn result<Params: Method>(api: &Api, reply: &Params::Reply) -> Result<Value, ApiError>
+pub(super) fn result<Params: Method>(api: &Api, reply: &Params::Reply) -> Result<Value, ApiError>
 where
     Params::Reply: Serialize,
 {
@@ -239,7 +239,7 @@ where
 }
 
 /// Logs a failure of the helper itself. The client learns only that it failed.
-fn failed(api: &Api, error: &HelperError) -> ApiError {
+pub(super) fn failed(api: &Api, error: &HelperError) -> ApiError {
     api.log.error(&format!("a request failed: {error}"));
     ApiError::new(
         ErrorCode::Internal,
@@ -282,6 +282,14 @@ fn number(code: ErrorCode) -> i32 {
         ErrorCode::HelloFirst
         | ErrorCode::WrongVersion
         | ErrorCode::NotSignedIn
-        | ErrorCode::UnknownChat => -32000,
+        | ErrorCode::UnknownChat
+        | ErrorCode::UnknownRequest
+        | ErrorCode::AgentUnavailable
+        | ErrorCode::FolderMissing
+        | ErrorCode::LiveLimit
+        | ErrorCode::LowMemory
+        | ErrorCode::NotRunning
+        | ErrorCode::AlreadyAnswered
+        | ErrorCode::NotQueued => -32000,
     }
 }

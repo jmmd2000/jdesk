@@ -1,7 +1,9 @@
 //! The jdesk helper and its command line.
 
+mod acp;
 mod api;
 mod backup_access;
+mod chats;
 mod clock;
 mod command;
 mod config;

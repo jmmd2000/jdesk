@@ -73,7 +73,7 @@ impl Chat<'_> {
             Event::AgentFailed { reason, .. } => self.agent_failed(reason),
             Event::AgentExited { code, .. } => self.agent_exited(code),
             Event::Update { line, changes, .. } => self.update(line, changes),
-            Event::RequestReceived { line, request, .. } => self.request_received(line, *request),
+            Event::RequestReceived { line, request, .. } => self.request_received(line, request),
             Event::TurnEnded { line, end, .. } => self.prompt_ended(line, end),
             Event::LateTurnEnded { .. } => self.late_turn_ended(),
             Event::PromptSubmitted { prompt_id } => {
@@ -400,7 +400,7 @@ impl Chat<'_> {
 
     // Requests
 
-    fn request_received(&mut self, line: LinePlace, request: NewRequest) {
+    fn request_received(&mut self, line: LinePlace, request: Box<NewRequest>) {
         let row_id = line.row_id(request.kind.table());
         let kind = request.kind;
         let request_id = request.request_id.clone();

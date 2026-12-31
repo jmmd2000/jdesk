@@ -15,6 +15,10 @@ pub fn command(data: &Path) -> Command {
         .env("JDESK_DATA", data)
         .env("SHELL", "/bin/sh")
         .env("PATH", "/usr/bin:/bin");
+    // systemd's own instance for the user is found through it.
+    if let Some(folder) = std::env::var_os("XDG_RUNTIME_DIR") {
+        command.env("XDG_RUNTIME_DIR", folder);
+    }
     command
 }
 

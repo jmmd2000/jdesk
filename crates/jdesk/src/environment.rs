@@ -44,15 +44,24 @@ impl Environment {
             .find(|candidate| is_program(candidate))
     }
 
+    /// The path with a leading `~` replaced by the home folder.
+    pub fn expand_home(&self, path: &str) -> PathBuf {
+        let rest = match path.strip_prefix('~') {
+            Some("") => "",
+            Some(rest) if rest.starts_with('/') => rest.trim_start_matches('/'),
+            _ => return PathBuf::from(path),
+        };
+        match self.variables.get("HOME") {
+            Some(home) => Path::new(home).join(rest),
+            None => PathBuf::from(path),
+        }
+    }
+
     /// The variables to start an agent with: these, with those of the WSL session that is open now.
     ///
     /// `session_file` is the file `jdesk hold` writes. A new session replaces it while the helper runs, and a
     /// Windows program can only be started through a session that is open. So it is read at each call.
     /// The session's folders go at the end of `PATH`, for a helper that started before there was a session.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the helper starts no agent yet")
-    )]
     pub fn for_agent(&self, session_file: &Path) -> HashMap<String, String> {
         let mut variables = self.variables.clone();
         let Ok(text) = fs::read_to_string(session_file) else {
@@ -203,6 +212,22 @@ mod tests {
         };
         assert_eq!(environment.find_program("agent"), Some(tools.join("agent")));
         assert_eq!(environment.find_program("missing"), None);
+    }
+
+    #[test]
+    fn only_a_leading_tilde_stands_for_the_home_folder() {
+        let environment = Environment {
+            variables: HashMap::from([("HOME".to_string(), "/home/someone".to_string())]),
+        };
+        for (path, expected) in [
+            ("~", "/home/someone"),
+            ("~/lists", "/home/someone/lists"),
+            ("~//lists", "/home/someone/lists"),
+            ("~other/lists", "~other/lists"),
+            ("/work/~", "/work/~"),
+        ] {
+            assert_eq!(environment.expand_home(path), PathBuf::from(expected));
+        }
     }
 
     #[test]
