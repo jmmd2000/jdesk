@@ -57,7 +57,7 @@
     display: flex;
     flex-direction: column;
     min-width: 0;
-    border-top: 1px solid var(--border);
+    padding-top: 12px;
 
     &.canShrink {
       flex: 0 1 auto;
@@ -77,10 +77,6 @@
     &.isWide.isFolded {
       flex: none;
       min-height: 0;
-    }
-
-    &.isFixed {
-      border-top: 0;
     }
 
     &.hasLanded {
@@ -118,10 +114,13 @@
   }
 
   h2 {
+    min-width: 0;
     margin-right: 6px;
-    font-size: 12px;
-    font-weight: 500;
-    color: var(--text-secondary);
+    font-size: 14px;
+    font-weight: 600;
+    letter-spacing: -0.012em;
+    overflow: hidden;
+    text-overflow: ellipsis;
     white-space: nowrap;
   }
 
@@ -135,9 +134,12 @@
     white-space: nowrap;
   }
 
-  h2,
-  .note {
-    @media (width < 720px) {
+  @media (width < 720px) {
+    h2 {
+      font-size: 16px;
+    }
+
+    .note {
       font-size: 13px;
     }
   }

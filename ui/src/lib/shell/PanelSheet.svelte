@@ -99,24 +99,19 @@
     display: flex;
     flex-direction: column;
     overflow: hidden auto;
-
-    & > :global(section:first-child) {
-      border-top: 0;
-    }
   }
 
   section {
-    padding: 0 16px 16px;
-    border-top: 1px solid var(--border);
+    padding: 12px 16px 16px;
   }
 
   h3 {
     height: 44px;
     display: flex;
     align-items: center;
-    font-size: 13px;
-    font-weight: 500;
-    color: var(--text-secondary);
+    font-size: 16px;
+    font-weight: 600;
+    letter-spacing: -0.012em;
   }
 
   .hidden {
