@@ -1,5 +1,30 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- A message that you send while an agent works goes into its turn. It can wait for the turn to end instead.
+- An MCP server that you have in one agent can be used in every agent, with one switch.
+- "Use it here" closes an idle Claude that still has a chat from outside open, so that the chat can go on in jdesk.
+- An artefact opens beside the chat at full height, from its card.
+- Settings for the text size, the density, motion, the clouds, long lines of code, thoughts, and the key that sends a message.
+- The chat list can be one list by last activity, with no groups.
+
+### Changed
+
+- The scripts of an HTML artefact run unless you turn them off. It still has no network.
+- The set-up check is on the Settings page, and no longer looks for a push guard.
+- jdesk's MCP servers and those of the agents are in one list.
+- A chat waits for its subagents without asking you first.
+- An artefact has a colour and words of its own in the work strip.
+
+### Fixed
+
+- A chat from outside goes on with the model that it last had in Claude or Codex.
+- The pickers of the message box no longer overlap in a narrow chat.
+- The kinds, the filters and the results of a search line up with the search field.
+
 ## [0.1.0] - 2026-12-31
 
 The first release.
@@ -7,17 +32,15 @@ The first release.
 ### Added
 
 - Chats with Claude Code, Codex and Antigravity in one window. Each agent uses the sign-in and the plan you already have.
-- Approvals, questions and a way to stop a turn. A message that you send while an agent works goes into its turn, or waits for the turn to end.
-- A chat list by project, agent, state or last activity.
+- Approvals, questions, a queue for the next prompts, and a way to stop a turn.
 - The Desk: every chat in one table, with the ones that wait for an answer first.
 - A handover, which goes on with a chat in another agent. You see the exact text before it goes out, with secrets hidden.
 - Subagents: a map of who started whom. A chat can also have another of the agents do a part of its work.
 - Summaries of a chat and of a whole project, written by a small model.
 - Search in the titles, the messages and the artefacts. An archive for chats that are done.
-- Chats that were started in a terminal are in the list, can be read as they grow, and can go on in jdesk. Claude and Codex keep the model that the chat had. When an idle Claude still has such a chat open, one press closes it.
-- Artefacts: each version of a file that an agent makes to be looked at is kept. One opens beside the chat at full height. An HTML one runs its scripts, with no network, and you can turn them off.
-- One list of MCP servers with those of every agent. A switch lets every agent use a server that only one of them has. A panel shows the tools that a chat has called.
-- Settings for the theme, the text size, the density, motion, long lines of code and the key that sends a message.
+- Chats that were started in a terminal are in the list, can be read as they grow, and can go on in jdesk.
+- Artefacts: each version of a file that an agent makes to be looked at is kept. An HTML one is shown with no network.
+- One list of MCP servers for every agent, and a panel with the tools that a chat has called.
 - A check of the instructions, skills and MCP servers that each agent has.
 - How much of each plan's limits is gone, and when they reset.
 - Windows alerts when a chat needs an answer, finishes, fails or stalls. They are off until you turn them on. The PC stays awake while a chat works.
