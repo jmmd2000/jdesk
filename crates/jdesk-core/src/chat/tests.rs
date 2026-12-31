@@ -666,6 +666,21 @@ fn turn_ended_with_any_other_stop_reason() {
     }
 }
 
+/// An agent may stop its turn when the user refuses a tool call. Nothing has failed.
+#[test]
+fn turn_ended_as_cancelled_when_no_cancel_was_asked() {
+    let state = with_queue(running(), false);
+    let step = take(&state, prompt_ended(Some("cancelled"), None), 1);
+    assert_eq!(closed(&step).status, TurnStatus::Ended);
+    assert_eq!(closed(&step).stop_reason.as_deref(), Some("cancelled"));
+    assert_eq!(closed(&step).cancel_step, None);
+    assert_eq!(
+        actions(&step)[0],
+        Effect::Alert(Alert::TurnEnded(TurnStatus::Ended))
+    );
+    assert_eq!(step.state.turn.unwrap().id, "next");
+}
+
 #[test]
 fn late_turn_ended_while_running() {
     let step = take(&running_late(), late_turn_ended(), 1);

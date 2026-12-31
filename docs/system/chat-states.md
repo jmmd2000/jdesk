@@ -63,12 +63,15 @@ A turn is one of two kinds. A `prompt` turn starts when a prompt is sent. A `lat
 | End of a turn                                                        | Status      | Holds the queue |
 | -------------------------------------------------------------------- | ----------- | --------------- |
 | The reply to the prompt says `end_turn`                              | `ended`     | No              |
+| The reply says `cancelled`, and no cancel was asked for              | `ended`     | No              |
 | The reply gives another reason, or an error                          | `failed`    | Yes             |
 | The agent marks the end of a late turn                               | `ended`     | No              |
 | A late turn is silent for 10 s, for an agent that sends no such mark | `ended`     | No              |
 | A late turn has no news for the stall time, even with a tool running | `ended`     | No              |
 | Any end after a cancel                                               | `cancelled` | Yes             |
 | The agent exits                                                      | `cut_short` | Yes             |
+
+An agent may stop with `cancelled` when the user refuses a tool call. The turn's row keeps the reason.
 
 A turn with an open request does not end by silence. A prompt turn ends only with the reply to its prompt, and the agent's mark ends only a late turn. An agent may send its mark at the end of every turn, just before the reply.
 

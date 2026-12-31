@@ -330,7 +330,8 @@ impl Chat<'_> {
         if self.turn_kind() != Some(TurnKind::Prompt) {
             return;
         }
-        let ended_well = end.stop_reason.as_deref() == Some("end_turn");
+        // Some agents stop with `cancelled` when the user refuses a tool call.
+        let ended_well = matches!(end.stop_reason.as_deref(), Some("end_turn" | "cancelled"));
         let status = match self.state.phase {
             Phase::Stopping { .. } => TurnStatus::Cancelled,
             _ if ended_well => TurnStatus::Ended,
