@@ -9,6 +9,7 @@
     "prepare": "svelte-kit sync",
     "typecheck": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
     "draw:hills": "node scripts/drawHills.mjs",
+    "draw:icons": "node scripts/drawIcons.mjs",
     "fake-helper": "node tests/fakeHelper/main.ts",
     "test:unit": "vitest run",
     "test:e2e": "playwright test"
