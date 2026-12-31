@@ -1,0 +1,30 @@
+:root {
+  color-scheme: light dark;
+
+  --background: light-dark(oklch(0.995 0.001 270), oklch(0.178 0.005 270));
+  --background-subtle: light-dark(oklch(0.98 0.002 270), oklch(0.158 0.005 270));
+  --fill: light-dark(oklch(0.955 0.004 270), oklch(0.225 0.006 270));
+  --border: light-dark(oklch(0.92 0.004 270), oklch(0.25 0.007 270));
+  --border-strong: light-dark(oklch(0.87 0.006 270), oklch(0.31 0.008 270));
+  --text: light-dark(oklch(0.21 0.012 270), oklch(0.95 0.004 270));
+  --text-secondary: light-dark(oklch(0.43 0.012 270), oklch(0.74 0.008 270));
+  --text-tertiary: light-dark(oklch(0.55 0.01 270), oklch(0.6 0.008 270));
+  --accent: light-dark(oklch(0.52 0.19 268), oklch(0.72 0.14 272));
+  --warning: light-dark(oklch(0.66 0.15 62), oklch(0.78 0.14 72));
+  --hills: light-dark(oklch(0.8 0.008 270), oklch(0.36 0.01 270));
+
+  --shadow-small: 0 1px 2px light-dark(oklch(0.2 0.01 270 / 0.05), oklch(0 0 0 / 0.3));
+  --shadow-medium: 0 1px 2px light-dark(oklch(0.2 0.01 270 / 0.04), oklch(0 0 0 / 0.3)), 0 6px 16px light-dark(oklch(0.2 0.01 270 / 0.06), oklch(0 0 0 / 0.25));
+
+  --radius-tiny: 5px;
+  --radius-small: 6px;
+  --radius-medium: 8px;
+  --radius-large: 10px;
+
+  --sans: "Inter Variable", system-ui, sans-serif;
+  --mono: "Geist Mono Variable", ui-monospace, monospace;
+
+  --left-dock-width: 280px;
+  --right-dock-width: 328px;
+  --ease: cubic-bezier(0.25, 1, 0.5, 1);
+}
