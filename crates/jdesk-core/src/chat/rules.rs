@@ -565,14 +565,19 @@ impl Chat<'_> {
         let Some(turn) = &self.state.turn else {
             return;
         };
-        let is_waiting = turn.tools_running.is_empty() && self.state.open_requests.is_empty();
-        let ends_by_silence = self.late_turn_has_no_mark(turn.kind);
+        let is_asking = !self.state.open_requests.is_empty();
+        let has_tools = !turn.tools_running.is_empty();
+        let is_silent = !is_asking && self.has_passed(LATE_TURN_SILENCE, turn.last_update);
+        let has_no_news = !is_asking && self.has_passed(self.limits.stall, turn.last_update);
 
-        if is_waiting && ends_by_silence && self.has_passed(LATE_TURN_SILENCE, turn.last_update) {
+        // The mark of a late turn's end may never come, and the queue waits until the turn is closed.
+        let is_late = turn.kind == TurnKind::Late;
+        let ends_by_silence = self.late_turn_has_no_mark(turn.kind) && is_silent && !has_tools;
+        if ends_by_silence || (is_late && has_no_news) {
             self.late_turn_ended();
             return;
         }
-        if is_waiting && !turn.stalled && self.has_passed(self.limits.stall, turn.last_update) {
+        if has_no_news && !has_tools && !turn.stalled {
             if let Some(turn) = &mut self.state.turn {
                 turn.stalled = true;
             }

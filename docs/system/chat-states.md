@@ -66,10 +66,11 @@ A turn is one of two kinds. A `prompt` turn starts when a prompt is sent. A `lat
 | The reply gives another reason, or an error                          | `failed`    | Yes             |
 | The agent marks the end of a late turn                               | `ended`     | No              |
 | A late turn is silent for 10 s, for an agent that sends no such mark | `ended`     | No              |
+| A late turn has no news for the stall time, even with a tool running | `ended`     | No              |
 | Any end after a cancel                                               | `cancelled` | Yes             |
 | The agent exits                                                      | `cut_short` | Yes             |
 
-A prompt turn ends only with the reply to its prompt, and a late turn only with the agent's mark. An agent may send its mark at the end of every turn, just before the reply.
+A turn with an open request does not end by silence. A prompt turn ends only with the reply to its prompt, and the agent's mark ends only a late turn. An agent may send its mark at the end of every turn, just before the reply.
 
 ## Requests
 
@@ -104,8 +105,8 @@ A tick comes once a second with two clocks. The steady clock never jumps, and it
 A tick does the first of these that applies:
 
 1. The wall clock has run over a minute further than the steady clock since the last tick: the PC slept. The turn is marked `slept` and goes on, and every timer starts again.
-2. A start, a cancel step or a silent late turn has reached its limit.
-3. A turn has had no news for the stall time, with no tool call running and no request open: it is marked `stalled`. The next update clears the mark.
+2. A start, a cancel step or a late turn with no news has reached its limit.
+3. A prompt turn has had no news for the stall time, with no tool call running and no request open: it is marked `stalled`. The next update clears the mark.
 4. A tool call has run for the long-running time: it is marked `long_running`.
 
 The stall time and the long-running time are parameters.

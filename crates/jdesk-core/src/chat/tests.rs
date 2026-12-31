@@ -932,6 +932,21 @@ fn tick_when_a_turn_stalls() {
     }
 }
 
+/// A late turn that never ended would keep the queue waiting for good.
+#[test]
+fn tick_when_a_late_turn_has_no_news_for_the_stall_time() {
+    for limits in [&LIMITS, &UNMARKED] {
+        let state = with_queue(with_tool(running_late(), "tool"), false);
+        assert_eq!(tick(&state, 299, 0, limits).effects, []);
+        let step = tick(&state, 300, 0, limits);
+        assert_eq!(closed(&step).status, TurnStatus::Ended);
+        assert!(step.state.tools_left_running.contains("tool"));
+        assert_eq!(step.state.turn.unwrap().id, "next");
+    }
+    let asks = with_request(running_late());
+    assert_eq!(tick(&asks, 300, 0, &LIMITS).effects, []);
+}
+
 #[test]
 fn tick_when_a_tool_call_runs_long() {
     let state = with_tool(running(), "tool");
