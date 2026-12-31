@@ -103,7 +103,7 @@
 
   h2 {
     margin-right: 6px;
-    font-size: 14px;
+    font-size: calc(14px * var(--text-scale));
     font-weight: 600;
     letter-spacing: -0.012em;
     white-space: nowrap;
@@ -111,7 +111,7 @@
 
   .note {
     min-width: 0;
-    font-size: 12px;
+    font-size: calc(12px * var(--text-scale));
     font-variant-numeric: tabular-nums;
     color: var(--text-tertiary);
     overflow: hidden;
@@ -121,11 +121,11 @@
 
   @media (width < 720px) {
     h2 {
-      font-size: 16px;
+      font-size: calc(16px * var(--text-scale));
     }
 
     .note {
-      font-size: 13px;
+      font-size: calc(13px * var(--text-scale));
     }
   }
 

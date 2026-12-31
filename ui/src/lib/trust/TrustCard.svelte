@@ -52,7 +52,7 @@
 
   p {
     margin-bottom: 8px;
-    font-size: 13px;
+    font-size: calc(13px * var(--text-scale));
     color: var(--text-secondary);
   }
 
@@ -71,7 +71,7 @@
   }
 
   small {
-    font: 12.5px/1.5 var(--sans);
+    font: calc(12.5px * var(--text-scale))/1.5 var(--sans);
     color: var(--text-tertiary);
     overflow-wrap: anywhere;
   }

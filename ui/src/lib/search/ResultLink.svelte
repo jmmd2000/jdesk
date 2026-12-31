@@ -65,7 +65,7 @@
   }
 
   .row {
-    min-height: 38px;
+    min-height: calc(38px * var(--text-scale) - var(--row-tightening));
     padding: 0 12px;
     border-radius: var(--radius-small);
     display: flex;
@@ -82,7 +82,7 @@
     }
 
     @media (width < 720px) {
-      min-height: 48px;
+      min-height: calc(48px * var(--text-scale) - var(--row-tightening));
     }
   }
 
@@ -100,7 +100,7 @@
 
   small,
   time {
-    font-size: 13px;
+    font-size: calc(13px * var(--text-scale));
     color: var(--text-tertiary);
   }
 

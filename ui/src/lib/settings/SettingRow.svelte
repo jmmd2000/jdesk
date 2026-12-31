@@ -21,11 +21,21 @@
     align-items: center;
     justify-content: space-between;
     gap: 16px;
-    font-size: 13.5px;
+    font-size: calc(13.5px * var(--text-scale));
 
     @media (width < 720px) {
       min-height: 48px;
-      font-size: 15px;
+      font-size: calc(15px * var(--text-scale));
+    }
+  }
+
+  /* Choices side by side can't shrink, so they go under the name when the text is large. */
+  .row:has(:global([role="group"])) {
+    flex-wrap: wrap;
+    gap: 0 8px;
+
+    & .value {
+      margin-left: auto;
     }
   }
 
@@ -35,7 +45,7 @@
 
   small {
     display: block;
-    font-size: 12px;
+    font-size: calc(12px * var(--text-scale));
     color: var(--text-tertiary);
   }
 

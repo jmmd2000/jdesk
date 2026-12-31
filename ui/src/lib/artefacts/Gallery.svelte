@@ -78,16 +78,16 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    font-size: 13px;
+    font-size: calc(13px * var(--text-scale));
     font-weight: 600;
 
     @media (width < 720px) {
-      font-size: 14px;
+      font-size: calc(14px * var(--text-scale));
     }
   }
 
   .count {
-    font-size: 12px;
+    font-size: calc(12px * var(--text-scale));
     font-weight: 500;
     font-variant-numeric: tabular-nums;
     color: var(--text-tertiary);
@@ -127,12 +127,12 @@
   }
 
   b {
-    font: 500 12.5px/1.5 var(--mono);
+    font: 500 calc(12.5px * var(--text-scale))/1.5 var(--mono);
     letter-spacing: 0;
   }
 
   small {
-    font-size: 12px;
+    font-size: calc(12px * var(--text-scale));
     font-variant-numeric: tabular-nums;
     color: var(--text-tertiary);
   }

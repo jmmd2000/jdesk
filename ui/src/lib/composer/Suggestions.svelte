@@ -128,11 +128,11 @@
     background: var(--background);
     box-shadow: var(--shadow-medium);
     overflow: hidden auto;
-    font-size: 13px;
+    font-size: calc(13px * var(--text-scale));
     animation: land 160ms var(--ease);
 
     @media (width < 720px) {
-      font-size: 15px;
+      font-size: calc(15px * var(--text-scale));
     }
   }
 

@@ -23,11 +23,11 @@
     align-items: center;
     gap: 8px;
     padding: 12px 14px 0;
-    font-size: 13px;
+    font-size: calc(13px * var(--text-scale));
     font-weight: 600;
 
     @media (width < 720px) {
-      font-size: 14px;
+      font-size: calc(14px * var(--text-scale));
     }
   }
 
@@ -40,7 +40,7 @@
 
   .body {
     padding: 4px 14px 12px;
-    font-size: 13px;
+    font-size: calc(13px * var(--text-scale));
     color: var(--text-secondary);
     overflow-wrap: anywhere;
   }

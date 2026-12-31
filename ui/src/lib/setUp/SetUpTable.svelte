@@ -55,7 +55,7 @@
     background: var(--background);
     table-layout: fixed;
     overflow: hidden;
-    font-size: 13px;
+    font-size: calc(13px * var(--text-scale));
     text-align: left;
   }
 
@@ -77,7 +77,7 @@
   thead th {
     padding-block: 7px;
     background: var(--background-subtle);
-    font-size: 12px;
+    font-size: calc(12px * var(--text-scale));
     font-weight: 500;
     color: var(--text-tertiary);
   }
@@ -123,7 +123,7 @@
 
   small {
     display: block;
-    font-size: 12px;
+    font-size: calc(12px * var(--text-scale));
     color: var(--text-tertiary);
   }
 

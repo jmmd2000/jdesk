@@ -53,14 +53,14 @@
     border-spacing: 0;
     background: var(--background);
     overflow: hidden;
-    font-size: 13.5px;
+    font-size: calc(13.5px * var(--text-scale));
     text-align: left;
   }
 
   th {
     height: 32px;
     background: var(--background-subtle);
-    font-size: 12px;
+    font-size: calc(12px * var(--text-scale));
     font-weight: 500;
     color: var(--text-tertiary);
   }
@@ -83,7 +83,7 @@
   }
 
   td {
-    height: 40px;
+    height: calc(40px * var(--text-scale) - var(--row-tightening));
     color: var(--text-secondary);
   }
 
@@ -117,7 +117,7 @@
   }
 
   td.last {
-    font-size: 12.5px;
+    font-size: calc(12.5px * var(--text-scale));
     font-variant-numeric: tabular-nums;
     color: var(--text-tertiary);
   }
@@ -181,14 +181,14 @@
     }
 
     tbody tr {
-      height: 60px;
+      height: calc(60px * var(--text-scale) - var(--row-tightening));
       padding: 0 14px;
       border-bottom: 1px solid var(--border);
       display: grid;
       grid-template: "chat last" auto "now now" auto / minmax(0, 1fr) auto;
       align-content: center;
       column-gap: 12px;
-      font-size: 15px;
+      font-size: calc(15px * var(--text-scale));
 
       &:last-child {
         border-bottom: 0;
@@ -212,7 +212,7 @@
     .now {
       grid-area: now;
       padding-left: 20px;
-      font-size: 13px;
+      font-size: calc(13px * var(--text-scale));
 
       &:empty {
         display: none;
@@ -221,7 +221,7 @@
 
     td.last {
       grid-area: last;
-      font-size: 13px;
+      font-size: calc(13px * var(--text-scale));
     }
   }
 </style>

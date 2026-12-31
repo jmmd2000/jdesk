@@ -38,7 +38,7 @@
     border: 1px solid var(--border-strong);
     border-radius: var(--radius-small);
     background: var(--background);
-    font-size: 13px;
+    font-size: calc(13px * var(--text-scale));
     font-variant-numeric: tabular-nums;
     text-align: right;
     color: var(--text);
@@ -50,7 +50,7 @@
 
     @media (width < 720px) {
       height: 44px;
-      font-size: 16px;
+      font-size: calc(16px * var(--text-scale));
     }
   }
 </style>

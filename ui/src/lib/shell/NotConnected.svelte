@@ -45,7 +45,7 @@
     border: 1px solid var(--border);
     border-radius: var(--radius-small);
     background: var(--background-subtle);
-    font: 500 13px var(--mono);
+    font: 500 calc(13px * var(--text-scale)) var(--mono);
     letter-spacing: 0;
     color: var(--text);
   }

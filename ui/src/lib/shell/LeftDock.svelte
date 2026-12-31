@@ -85,7 +85,7 @@
 
     & b {
       margin-right: auto;
-      font-size: 14px;
+      font-size: calc(14px * var(--text-scale));
       font-weight: 600;
       letter-spacing: -0.012em;
     }
@@ -101,7 +101,7 @@
       background: var(--background);
 
       & b {
-        font-size: 16px;
+        font-size: calc(16px * var(--text-scale));
       }
     }
   }
@@ -116,7 +116,7 @@
 
   kbd {
     margin-left: auto;
-    font: 400 11.5px/1 var(--mono);
+    font: 400 calc(11.5px * var(--text-scale))/1 var(--mono);
     letter-spacing: 0;
     color: var(--text-tertiary);
     white-space: nowrap;
@@ -128,14 +128,14 @@
 
   a {
     flex: none;
-    height: 32px;
+    height: calc(32px * var(--text-scale) - var(--row-tightening));
     margin: 0 12px 8px;
     padding: 0 8px;
     border-radius: var(--radius-small);
     display: flex;
     align-items: center;
     gap: 8px;
-    font-size: 13.5px;
+    font-size: calc(13.5px * var(--text-scale));
     font-weight: 500;
     text-decoration: none;
 
@@ -159,7 +159,7 @@
     @media (width < 720px) {
       height: 44px;
       margin: 0 8px;
-      font-size: 15px;
+      font-size: calc(15px * var(--text-scale));
 
       &[aria-current="page"] {
         background: none;

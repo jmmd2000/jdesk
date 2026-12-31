@@ -1,6 +1,7 @@
 import type { OnNavigate } from "@sveltejs/kit";
 import { tick } from "svelte";
 import { openArtefact } from "./openArtefact.svelte";
+import { stillness } from "$lib/preferences.svelte";
 
 const nameOf = (address: URL | undefined) => address?.searchParams.get("artefact") ?? null;
 
@@ -32,13 +33,12 @@ class ArtefactMotion {
     return this.movingID === artefactID ? "artefact" : null;
   }
 
-  /** Runs for each navigation. One that doesn't open or close an artefact is left alone, and so is every one with reduced motion. */
+  /** Runs for each navigation. One that doesn't open or close an artefact is left alone, and so is every one when nothing may move. */
   follow(navigation: OnNavigate): Promise<void> | undefined {
     const before = nameOf(navigation.from?.url);
     const after = nameOf(navigation.to?.url);
-    const isStill = matchMedia("(prefers-reduced-motion: reduce)").matches;
     const isMove = (before === null) !== (after === null) && isBesidePicture(navigation);
-    if (!isMove || isStill || !("startViewTransition" in document)) return undefined;
+    if (!isMove || stillness.isStill || !("startViewTransition" in document)) return undefined;
     this.movingID = before ?? after;
     return new Promise(goOn => {
       const transition = document.startViewTransition(async () => {

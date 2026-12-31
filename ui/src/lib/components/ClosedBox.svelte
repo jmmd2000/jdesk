@@ -56,7 +56,7 @@
   }
 
   p {
-    font-size: 13px;
+    font-size: calc(13px * var(--text-scale));
     color: var(--text-secondary);
 
     &[role="alert"] {
@@ -65,7 +65,7 @@
     }
 
     @media (width < 720px) {
-      font-size: 14px;
+      font-size: calc(14px * var(--text-scale));
     }
   }
 

@@ -128,7 +128,7 @@
   }
 
   p {
-    font-size: 13px;
+    font-size: calc(13px * var(--text-scale));
     color: var(--text-tertiary);
 
     &[role="alert"] {
@@ -139,6 +139,6 @@
 
   .column {
     text-align: right;
-    font-size: 12px;
+    font-size: calc(12px * var(--text-scale));
   }
 </style>

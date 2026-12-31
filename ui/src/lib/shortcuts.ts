@@ -18,6 +18,7 @@ const shortcuts = {
   lastMessage: { key: "ArrowUp" },
   dropLastMessage: { key: "ArrowDown" },
   send: { key: "Enter" },
+  sendWithControl: { key: "Enter", hasControl: true },
   sendOtherWay: { key: "Enter", hasAlt: true },
   leaveBox: { key: "Escape" },
   list: { key: "?" },
@@ -25,8 +26,8 @@ const shortcuts = {
 
 export type ShortcutName = keyof typeof shortcuts;
 
-/** `isSentNow` says what a message does that is sent while an agent works. Another key sends it the other way. */
-export const shortcutRows = (isSentNow: boolean): { label: string; names: ShortcutName[] }[] => [
+/** `isSentNow` says what a message does that is sent while an agent works, and `sends` which keys send one. */
+export const shortcutRows = (isSentNow: boolean, sends: "send" | "sendWithControl"): { label: string; names: ShortcutName[] }[] => [
   { label: "Search", names: ["search"] },
   { label: "Next chat", names: ["nextChat"] },
   { label: "Previous chat", names: ["previousChat"] },
@@ -34,7 +35,7 @@ export const shortcutRows = (isSentNow: boolean): { label: string; names: Shortc
   { label: "Allow, deny", names: ["allow", "deny"] },
   { label: "Files, commands", names: ["files", "commands"] },
   { label: "Last message, empty box", names: ["lastMessage", "dropLastMessage"] },
-  { label: "Send", names: ["send"] },
+  { label: "Send", names: [sends] },
   { label: isSentNow ? "Send after the turn" : "Send into the turn", names: ["sendOtherWay"] },
   { label: "Leave the message box", names: ["leaveBox"] },
   { label: "Shortcuts", names: ["list"] },

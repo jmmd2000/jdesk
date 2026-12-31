@@ -35,10 +35,10 @@
     border: 1px dashed var(--border-strong);
     border-radius: var(--radius-medium);
     overflow: hidden auto;
-    font-size: 13px;
+    font-size: calc(13px * var(--text-scale));
 
     @media (width < 720px) {
-      font-size: 14px;
+      font-size: calc(14px * var(--text-scale));
     }
   }
 

@@ -76,27 +76,27 @@
   }
 
   b {
-    font: 500 12.5px/1.5 var(--mono);
+    font: 500 calc(12.5px * var(--text-scale))/1.5 var(--mono);
     letter-spacing: 0;
 
     @media (width < 720px) {
-      font-size: 13.5px;
+      font-size: calc(13.5px * var(--text-scale));
     }
   }
 
   small {
-    font-size: 12px;
+    font-size: calc(12px * var(--text-scale));
     font-variant-numeric: tabular-nums;
     color: var(--text-tertiary);
 
     @media (width < 720px) {
-      font-size: 13px;
+      font-size: calc(13px * var(--text-scale));
     }
   }
 
   p {
     padding: 4px 8px;
-    font-size: 13px;
+    font-size: calc(13px * var(--text-scale));
     color: var(--text-tertiary);
   }
 

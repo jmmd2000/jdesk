@@ -43,7 +43,7 @@
   }
 
   b {
-    font-size: 14px;
+    font-size: calc(14px * var(--text-scale));
     font-weight: 500;
   }
 
@@ -53,12 +53,12 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    font-size: 13px;
+    font-size: calc(13px * var(--text-scale));
     color: var(--text-secondary);
   }
 
   .foot span {
-    font-size: 12px;
+    font-size: calc(12px * var(--text-scale));
     color: var(--text-tertiary);
   }
 </style>

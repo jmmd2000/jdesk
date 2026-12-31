@@ -61,7 +61,7 @@
   }
 
   b {
-    font-size: 13px;
+    font-size: calc(13px * var(--text-scale));
     font-weight: 500;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -69,7 +69,7 @@
   }
 
   small {
-    font-size: 12px;
+    font-size: calc(12px * var(--text-scale));
     font-weight: 400;
     color: var(--text-tertiary);
   }

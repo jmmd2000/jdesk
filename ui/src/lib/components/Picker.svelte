@@ -54,7 +54,7 @@
       display: flex;
       align-items: center;
       gap: 4px;
-      font-size: 12px;
+      font-size: calc(12px * var(--text-scale));
       font-weight: 500;
       white-space: nowrap;
       transition: background-color 120ms var(--ease);
@@ -71,7 +71,7 @@
       @media (width < 720px) {
         height: 44px;
         padding: 0 8px;
-        font-size: 13px;
+        font-size: calc(13px * var(--text-scale));
       }
     }
 
@@ -103,7 +103,7 @@
       padding: 0 8px;
       border-radius: var(--radius-small);
       gap: 6px;
-      font-size: 13px;
+      font-size: calc(13px * var(--text-scale));
       color: var(--text-secondary);
 
       @media (width < 720px) {

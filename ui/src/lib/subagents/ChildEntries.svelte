@@ -30,7 +30,7 @@
 <style>
   p {
     margin-top: 10px;
-    font-size: 13px;
+    font-size: calc(13px * var(--text-scale));
     color: var(--text-secondary);
   }
 

@@ -35,7 +35,7 @@
 
 <style>
   div {
-    height: 34px;
+    height: calc(34px * var(--text-scale) - var(--row-tightening));
     display: flex;
     align-items: center;
     gap: 10px;
@@ -78,11 +78,11 @@
     text-overflow: ellipsis;
     white-space: nowrap;
     font-family: var(--mono);
-    font-size: 12.5px;
+    font-size: calc(12.5px * var(--text-scale));
     letter-spacing: 0;
 
     @media (width < 720px) {
-      font-size: 13.5px;
+      font-size: calc(13.5px * var(--text-scale));
     }
   }
 
@@ -113,12 +113,12 @@
   .end {
     flex: none;
     margin-left: auto;
-    font-size: 12px;
+    font-size: calc(12px * var(--text-scale));
     font-variant-numeric: tabular-nums;
     color: var(--text-tertiary);
 
     @media (width < 720px) {
-      font-size: 13px;
+      font-size: calc(13px * var(--text-scale));
     }
   }
 

@@ -17,12 +17,12 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    font-size: 12px;
+    font-size: calc(12px * var(--text-scale));
     font-weight: 500;
     color: var(--text-secondary);
 
     @media (width < 720px) {
-      font-size: 13px;
+      font-size: calc(13px * var(--text-scale));
     }
   }
 

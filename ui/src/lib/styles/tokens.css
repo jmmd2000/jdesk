@@ -49,9 +49,42 @@
   --sans: "Inter Variable", system-ui, sans-serif;
   --mono: "Geist Mono Variable", ui-monospace, monospace;
 
+  /* What the user picks in the settings changes these. */
+  --text-scale: 1;
+  --row-tightening: 0px;
+  --gap-turn: 72px;
+  --gap-prompt: 32px;
+  --gap-step: 24px;
+  --code-space: pre;
+  --code-break: normal;
+
   /* Grows with the main area. */
   --chat-width: clamp(720px, 48cqw, 880px);
   --ease: cubic-bezier(0.25, 1, 0.5, 1);
+}
+
+:root[data-text-size="small"] {
+  --text-scale: 0.9;
+}
+
+:root[data-text-size="large"] {
+  --text-scale: 1.12;
+}
+
+:root[data-text-size="largest"] {
+  --text-scale: 1.25;
+}
+
+:root[data-density="compact"] {
+  --row-tightening: 4px;
+  --gap-turn: 40px;
+  --gap-prompt: 20px;
+  --gap-step: 14px;
+}
+
+:root[data-code-lines="wrap"] {
+  --code-space: pre-wrap;
+  --code-break: anywhere;
 }
 
 :root[data-theme="light"] {

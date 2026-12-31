@@ -84,14 +84,14 @@
 <style>
   a {
     position: relative;
-    height: 32px;
+    height: calc(32px * var(--text-scale) - var(--row-tightening));
     padding: 0 8px;
     border-radius: var(--radius-small);
     display: grid;
     grid-template-columns: 14px minmax(0, 1fr) auto;
     column-gap: 8px;
     align-items: center;
-    font-size: 13.5px;
+    font-size: calc(13.5px * var(--text-scale));
     text-decoration: none;
     transition: background-color 120ms var(--ease);
 
@@ -124,16 +124,16 @@
     }
 
     &.hasTwoLines {
-      height: 48px;
+      height: calc(48px * var(--text-scale) - var(--row-tightening));
       align-content: center;
     }
 
     @media (width < 720px) {
-      height: 48px;
-      font-size: 15px;
+      height: calc(48px * var(--text-scale) - var(--row-tightening));
+      font-size: calc(15px * var(--text-scale));
 
       &.hasTwoLines {
-        height: 56px;
+        height: calc(56px * var(--text-scale) - var(--row-tightening));
       }
     }
   }
@@ -162,7 +162,7 @@
 
   small {
     grid-column: 2 / -1;
-    font-size: 12.5px;
+    font-size: calc(12.5px * var(--text-scale));
     font-weight: 400;
     color: var(--text-tertiary);
   }
@@ -171,7 +171,7 @@
     display: flex;
     align-items: center;
     gap: 6px;
-    font-size: 12px;
+    font-size: calc(12px * var(--text-scale));
     font-weight: 400;
     font-variant-numeric: tabular-nums;
     color: var(--text-tertiary);
@@ -188,7 +188,7 @@
   @media (width < 720px) {
     small,
     .end {
-      font-size: 13px;
+      font-size: calc(13px * var(--text-scale));
     }
   }
 </style>

@@ -14,7 +14,7 @@
 <style>
   code {
     display: inline-block;
-    font: 500 12.5px var(--mono);
+    font: 500 calc(12.5px * var(--text-scale)) var(--mono);
     letter-spacing: 0;
     overflow-wrap: anywhere;
   }

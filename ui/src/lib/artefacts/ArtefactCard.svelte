@@ -68,19 +68,19 @@
   }
 
   b {
-    font-size: 15px;
+    font-size: calc(15px * var(--text-scale));
     font-weight: 600;
   }
 
   small {
-    font-size: 13px;
+    font-size: calc(13px * var(--text-scale));
     color: var(--text-tertiary);
   }
 
   .open {
     flex: none;
     margin-left: auto;
-    font-size: 13px;
+    font-size: calc(13px * var(--text-scale));
     font-weight: 500;
     color: var(--text-secondary);
 

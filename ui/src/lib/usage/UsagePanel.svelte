@@ -135,12 +135,12 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    font-size: 13px;
+    font-size: calc(13px * var(--text-scale));
     font-weight: 600;
 
     @media (width < 720px) {
       height: 44px;
-      font-size: 14px;
+      font-size: calc(14px * var(--text-scale));
     }
   }
 
@@ -191,7 +191,7 @@
   }
 
   p {
-    font-size: 13px;
+    font-size: calc(13px * var(--text-scale));
     color: var(--text-tertiary);
   }
 

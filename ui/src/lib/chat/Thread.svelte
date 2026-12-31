@@ -74,17 +74,17 @@
 <style>
   .segment,
   .prompt {
-    margin-top: 72px;
+    margin-top: var(--gap-turn);
   }
 
   /* A message that went into a turn starts no new one. */
   .prompt.isInTurn {
-    margin-top: 32px;
+    margin-top: var(--gap-prompt);
   }
 
   /* The line of the chat's start belongs to the prompt under it. */
   .segment + .prompt {
-    margin-top: 32px;
+    margin-top: var(--gap-prompt);
   }
 
   .shortened,
@@ -98,11 +98,11 @@
   .question,
   .ending,
   .working {
-    margin-top: 24px;
+    margin-top: var(--gap-step);
   }
 
   .prompt + :not(.prompt) {
-    margin-top: 32px;
+    margin-top: var(--gap-prompt);
   }
 
   /* What the agent did between two texts stays close together. */

@@ -43,7 +43,7 @@
   }
 
   a {
-    height: 28px;
+    height: calc(28px * var(--text-scale) - var(--row-tightening));
     padding: 0 8px;
     border-radius: var(--radius-small);
     display: grid;
@@ -64,7 +64,7 @@
 
   p {
     padding: 4px 8px;
-    font-size: 13px;
+    font-size: calc(13px * var(--text-scale));
     color: var(--text-tertiary);
   }
 

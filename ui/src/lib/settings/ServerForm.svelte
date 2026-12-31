@@ -107,13 +107,13 @@
       border: 1px solid var(--border-strong);
       border-radius: var(--radius-small);
       background: var(--background);
-      font-size: 13px;
+      font-size: calc(13px * var(--text-scale));
       font-weight: 400;
       color: var(--text);
 
       @media (width < 720px) {
         height: 44px;
-        font-size: 16px;
+        font-size: calc(16px * var(--text-scale));
       }
     }
 
@@ -121,7 +121,7 @@
     & .pair > label,
     & :global(legend) {
       padding: 0;
-      font-size: 13px;
+      font-size: calc(13px * var(--text-scale));
       font-weight: 500;
     }
 
@@ -158,7 +158,7 @@
   }
 
   p {
-    font-size: 13px;
+    font-size: calc(13px * var(--text-scale));
     font-weight: 500;
   }
 
@@ -167,7 +167,7 @@
     align-items: center;
     justify-content: flex-end;
     gap: 8px;
-    font-size: 13px;
+    font-size: calc(13px * var(--text-scale));
   }
 
   .first {

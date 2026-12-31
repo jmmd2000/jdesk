@@ -1,8 +1,10 @@
+import { MediaQuery } from "svelte/reactivity";
+
 /**
  * One choice of how the interface looks or behaves. This browser keeps it. With an `attribute`, the stylesheets read it from the page's
  * root, and the start script in `app.html` puts it there before the first paint.
  */
-class Preference<Value extends string> {
+export class Preference<Value extends string> {
   readonly #key: string;
   readonly #values: readonly Value[];
   readonly #attribute: string | null;
@@ -33,3 +35,30 @@ class Preference<Value extends string> {
 
 /** What becomes of a message that is sent while an agent works: it goes into the turn, or waits for its end. */
 export const whileWorking = new Preference("whileWorking", ["now", "wait"]);
+
+/** What sends a message. With `controlEnter`, Enter alone starts a new line. */
+export const sendKey = new Preference("sendKey", ["enter", "controlEnter"]);
+
+/** The size of all text. The stylesheets multiply with it. */
+export const textSize = new Preference("textSize", ["normal", "small", "large", "largest"], "textSize");
+
+/** The height of the rows in lists, and the space between messages. */
+export const density = new Preference("density", ["comfortable", "compact"], "density");
+
+export const motion = new Preference("motion", ["system", "off"], "motion");
+
+export const clouds = new Preference("clouds", ["on", "off"]);
+
+/** Whether the agent's thoughts are open when a chat is drawn. */
+export const thinking = new Preference("thinking", ["folded", "open"]);
+
+export const codeLines = new Preference("codeLines", ["scroll", "wrap"], "codeLines");
+
+const isMotionReduced = new MediaQuery("prefers-reduced-motion: reduce");
+
+/** Whether nothing may move, by the setting here or that of the system. */
+export const stillness = {
+  get isStill(): boolean {
+    return motion.current === "off" || isMotionReduced.current;
+  },
+};

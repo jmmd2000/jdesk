@@ -64,7 +64,7 @@
     display: flex;
     align-items: baseline;
     gap: 8px;
-    font-size: 13px;
+    font-size: calc(13px * var(--text-scale));
   }
 
   h2 {
@@ -89,7 +89,7 @@
   a {
     margin-top: 16px;
     display: inline-block;
-    font-size: 13px;
+    font-size: calc(13px * var(--text-scale));
     color: var(--text-secondary);
     text-underline-offset: 2px;
 

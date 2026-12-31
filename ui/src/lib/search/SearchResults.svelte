@@ -60,7 +60,7 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    font-size: 12.5px;
+    font-size: calc(12.5px * var(--text-scale));
     font-weight: 500;
     color: var(--text-tertiary);
 
@@ -75,7 +75,7 @@
 
     @media (width < 720px) {
       height: 44px;
-      font-size: 13px;
+      font-size: calc(13px * var(--text-scale));
     }
   }
 

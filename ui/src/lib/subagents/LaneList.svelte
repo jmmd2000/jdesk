@@ -90,7 +90,7 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    font-size: 13px;
+    font-size: calc(13px * var(--text-scale));
 
     & b {
       font-weight: 600;
@@ -114,13 +114,13 @@
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    font-size: 13px;
+    font-size: calc(13px * var(--text-scale));
     color: var(--text-secondary);
 
     @media (width < 720px) {
       min-height: 44px;
       padding-left: 12px;
-      font-size: 14px;
+      font-size: calc(14px * var(--text-scale));
     }
   }
 

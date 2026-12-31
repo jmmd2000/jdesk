@@ -121,7 +121,7 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    font-size: 13px;
+    font-size: calc(13px * var(--text-scale));
     font-weight: 600;
   }
 
@@ -146,7 +146,7 @@
   }
 
   a {
-    height: 32px;
+    height: calc(32px * var(--text-scale) - var(--row-tightening));
     padding: 0 8px;
     border-radius: var(--radius-small);
     display: grid;
@@ -171,13 +171,13 @@
   }
 
   .edit {
-    height: 28px;
+    height: calc(28px * var(--text-scale) - var(--row-tightening));
     padding: 0 8px;
     display: grid;
     grid-template-columns: 10px minmax(0, 1fr) auto auto auto;
     gap: 8px;
     align-items: center;
-    font-size: 13px;
+    font-size: calc(13px * var(--text-scale));
     color: var(--text-secondary);
   }
 
@@ -188,7 +188,7 @@
   }
 
   time {
-    font-size: 12px;
+    font-size: calc(12px * var(--text-scale));
     font-variant-numeric: tabular-nums;
     color: var(--text-tertiary);
   }

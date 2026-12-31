@@ -46,10 +46,10 @@
   label {
     display: grid;
     gap: 6px;
-    font-size: 13.5px;
+    font-size: calc(13.5px * var(--text-scale));
 
     @media (width < 720px) {
-      font-size: 15px;
+      font-size: calc(15px * var(--text-scale));
     }
   }
 
@@ -60,13 +60,13 @@
     border: 1px solid var(--border-strong);
     border-radius: var(--radius-small);
     background: var(--background);
-    font: 400 13px var(--mono);
+    font: 400 calc(13px * var(--text-scale)) var(--mono);
     letter-spacing: 0;
     color: var(--text);
 
     @media (width < 720px) {
       height: 44px;
-      font-size: 16px;
+      font-size: calc(16px * var(--text-scale));
     }
   }
 
@@ -77,7 +77,7 @@
   }
 
   p {
-    font-size: 13px;
+    font-size: calc(13px * var(--text-scale));
     font-weight: 500;
   }
 </style>

@@ -143,7 +143,7 @@
     padding: 0 8px;
     display: flex;
     align-items: center;
-    font-size: 12px;
+    font-size: calc(12px * var(--text-scale));
     font-weight: 500;
     color: var(--text-tertiary);
   }
@@ -156,7 +156,7 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    font-size: 13px;
+    font-size: calc(13px * var(--text-scale));
     text-align: left;
     white-space: nowrap;
 
@@ -176,7 +176,7 @@
 
     @media (width < 720px) {
       height: 44px;
-      font-size: 15px;
+      font-size: calc(15px * var(--text-scale));
     }
   }
 
@@ -230,7 +230,7 @@
   small {
     margin-left: auto;
     padding-left: 16px;
-    font-size: 12px;
+    font-size: calc(12px * var(--text-scale));
     color: var(--text-tertiary);
   }
 
@@ -261,7 +261,7 @@
     & button {
       height: 32px;
       padding-left: 30px;
-      font-size: 13.5px;
+      font-size: calc(13.5px * var(--text-scale));
 
       &[aria-checked="true"] {
         background: var(--fill);
@@ -270,7 +270,7 @@
 
       @media (width < 720px) {
         height: 44px;
-        font-size: 15px;
+        font-size: calc(15px * var(--text-scale));
       }
     }
 

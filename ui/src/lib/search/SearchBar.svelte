@@ -99,7 +99,7 @@
     height: 32px;
     padding: 0 12px;
     border-radius: var(--radius-small);
-    font-size: 13px;
+    font-size: calc(13px * var(--text-scale));
     font-weight: 500;
     white-space: nowrap;
     color: var(--text-secondary);

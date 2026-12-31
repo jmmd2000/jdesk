@@ -32,12 +32,12 @@
     display: flex;
     align-items: baseline;
     gap: 8px;
-    font-size: 13px;
-    line-height: 20px;
+    font-size: calc(13px * var(--text-scale));
+    line-height: calc(20px * var(--text-scale));
     white-space: nowrap;
 
     @media (width < 720px) {
-      font-size: 14px;
+      font-size: calc(14px * var(--text-scale));
     }
   }
 
@@ -49,12 +49,12 @@
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
-    font-size: 12px;
+    font-size: calc(12px * var(--text-scale));
     font-variant-numeric: tabular-nums;
     color: var(--text-tertiary);
 
     @media (width < 720px) {
-      font-size: 13px;
+      font-size: calc(13px * var(--text-scale));
     }
   }
 

@@ -157,12 +157,12 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    font-size: 14px;
+    font-size: calc(14px * var(--text-scale));
     font-weight: 600;
 
     @media (width < 720px) {
       flex: 1 1 calc(100% - 112px);
-      font-size: 16px;
+      font-size: calc(16px * var(--text-scale));
     }
   }
 
@@ -233,7 +233,7 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    font-size: 13px;
+    font-size: calc(13px * var(--text-scale));
     color: var(--text-secondary);
   }
 

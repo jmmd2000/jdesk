@@ -15,22 +15,32 @@ async function openSettings(page: Page): Promise<void> {
   await expect(page.getByRole("region", { name: "Backups" })).toBeVisible();
 }
 
-test("a theme that was picked is there from the first paint, also after a reload", async ({ page }) => {
+test("a theme, a text size and a density that were picked are there from the first paint, also after a reload", async ({ page }) => {
   await page.emulateMedia({ colorScheme: "light" });
   await openSettings(page);
   const scheme = () => page.evaluate(() => getComputedStyle(document.documentElement).colorScheme);
   await page.getByRole("button", { name: "Dark" }).click();
   expect(await scheme()).toBe("dark");
+  const heading = page.getByRole("heading", { name: "Appearance" });
+  const fontSize = () => heading.evaluate(element => parseFloat(getComputedStyle(element).fontSize));
+  const normalSize = await fontSize();
+  await page.getByRole("button", { name: "Largest" }).click();
+  expect(await fontSize()).toBeCloseTo(normalSize * 1.25);
+  await page.getByRole("button", { name: "Compact" }).click();
+  await expectNoSidewaysScroll(page);
 
   // Without the interface's own scripts, only the one in the page itself has run.
   await page.route("**/_app/**/*.js", route => route.abort());
   await page.reload({ waitUntil: "commit" });
   await expect.poll(() => page.evaluate(() => document.documentElement.dataset.theme)).toBe("dark");
+  expect(await page.evaluate(() => ({ ...document.documentElement.dataset }))).toMatchObject({ textSize: "largest", density: "compact" });
   await page.unroute("**/_app/**/*.js");
 
   await openSettings(page);
-  await page.getByRole("button", { name: "System" }).click();
+  await page.getByRole("group", { name: "Theme" }).getByRole("button", { name: "System" }).click();
   expect(await scheme()).toBe("light dark");
+  await page.getByRole("button", { name: "Normal" }).click();
+  expect(await fontSize()).toBe(normalSize);
 });
 
 test("the page fits a phone, with a server's form open and an agent that is not signed in", async ({ page }) => {

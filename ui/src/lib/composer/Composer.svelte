@@ -7,6 +7,7 @@
   import type { NewMessage } from "$lib/data/helperActions";
   import { describeSendProblem } from "$lib/data/problems";
   import type { Agent, SlashCommand } from "$lib/messages/rows";
+  import { sendKey } from "$lib/preferences.svelte";
   import { isShortcut } from "$lib/shortcuts";
   import { draftFor } from "./drafts.svelte";
   import SendButtons, { type StopAction } from "./SendButtons.svelte";
@@ -169,7 +170,7 @@
   }
 
   /**
-   * Enter sends, Alt+Enter sends the other way, and Shift+Enter starts a new line. On a touch keyboard, which has no Shift+Enter, Enter starts a new line.
+   * Enter sends, or Ctrl+Enter by the setting. Alt+Enter sends the other way, and Shift+Enter starts a new line. On a touch keyboard, which has no Shift+Enter, Enter starts a new line.
    * Escape leaves the box, so the keys of an approval work.
    */
   function handleKey(event: KeyboardEvent): void {
@@ -179,8 +180,11 @@
     }
     if (isShortcut(event, "leaveBox")) box.blur();
     if (event.key !== "Enter" || event.shiftKey || event.isComposing || isTouch) return;
+    const isOtherWay = isShortcut(event, "sendOtherWay");
+    const isNewLine = sendKey.current === "controlEnter" && !isOtherWay && !isShortcut(event, "sendWithControl");
+    if (isNewLine) return;
     event.preventDefault();
-    void submit(isShortcut(event, "sendOtherWay"));
+    void submit(isOtherWay);
   }
 </script>
 
@@ -283,7 +287,7 @@
     @media (width < 720px) {
       min-height: 44px;
       padding: 10px 0;
-      font-size: 16px;
+      font-size: calc(16px * var(--text-scale));
     }
   }
 
@@ -310,7 +314,7 @@
   p {
     margin-bottom: 8px;
     padding: 0 14px;
-    font-size: 13px;
+    font-size: calc(13px * var(--text-scale));
     color: var(--text-secondary);
   }
 </style>

@@ -44,7 +44,7 @@
     display: flex;
     align-items: center;
     gap: 12px;
-    font-size: 14px;
+    font-size: calc(14px * var(--text-scale));
     font-weight: 500;
     color: var(--text-secondary);
     text-align: left;
@@ -74,7 +74,7 @@
   }
 
   time {
-    font-size: 12px;
+    font-size: calc(12px * var(--text-scale));
     font-weight: 400;
     font-variant-numeric: tabular-nums;
     color: var(--text-tertiary);

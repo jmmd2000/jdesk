@@ -88,7 +88,7 @@
   }
 
   h2 {
-    font-size: 16px;
+    font-size: calc(16px * var(--text-scale));
     font-weight: 600;
     letter-spacing: -0.012em;
   }
@@ -109,7 +109,7 @@
     height: 44px;
     display: flex;
     align-items: center;
-    font-size: 16px;
+    font-size: calc(16px * var(--text-scale));
     font-weight: 600;
     letter-spacing: -0.012em;
   }

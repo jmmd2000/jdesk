@@ -85,7 +85,7 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    font-size: 13px;
+    font-size: calc(13px * var(--text-scale));
 
     @media (width < 720px) {
       min-height: 44px;
@@ -102,7 +102,7 @@
 
   time {
     flex: none;
-    font-size: 12px;
+    font-size: calc(12px * var(--text-scale));
     font-variant-numeric: tabular-nums;
     color: var(--text-tertiary);
   }
@@ -116,7 +116,7 @@
 
   a {
     flex: none;
-    font-size: 12px;
+    font-size: calc(12px * var(--text-scale));
     color: var(--text-secondary);
     text-underline-offset: 2px;
 
@@ -142,13 +142,18 @@
   table {
     min-width: 100%;
     border-spacing: 0;
-    font: 400 12px/20px var(--mono);
+    font: 400 calc(12px * var(--text-scale)) / calc(20px * var(--text-scale)) var(--mono);
     letter-spacing: 0;
   }
 
   td {
     padding: 0;
     white-space: pre;
+  }
+
+  .number,
+  .sign {
+    vertical-align: top;
   }
 
   .number {
@@ -166,6 +171,8 @@
   }
 
   .text {
+    white-space: var(--code-space);
+    overflow-wrap: var(--code-break);
     padding-right: 10px;
     tab-size: 4;
   }
@@ -183,7 +190,7 @@
   p {
     padding: 8px 10px;
     border-top: 1px solid var(--border);
-    font-size: 13px;
+    font-size: calc(13px * var(--text-scale));
     color: var(--text-secondary);
   }
 </style>

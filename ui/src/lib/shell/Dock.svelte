@@ -100,7 +100,7 @@
     margin: auto;
     display: flex;
     align-items: center;
-    font-size: 12px;
+    font-size: calc(12px * var(--text-scale));
     color: var(--text-tertiary);
   }
 

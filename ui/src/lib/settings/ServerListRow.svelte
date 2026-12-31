@@ -54,10 +54,10 @@
     min-width: 0;
     margin-left: 4px;
     display: grid;
-    font-size: 13.5px;
+    font-size: calc(13.5px * var(--text-scale));
 
     @media (width < 720px) {
-      font-size: 15px;
+      font-size: calc(15px * var(--text-scale));
     }
   }
 
@@ -74,7 +74,7 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    font: 400 12px/1.6 var(--mono);
+    font: 400 calc(12px * var(--text-scale))/1.6 var(--mono);
     letter-spacing: 0;
     color: var(--text-secondary);
   }
@@ -83,7 +83,7 @@
     display: flex;
     flex-wrap: wrap;
     gap: 0 12px;
-    font-size: 12px;
+    font-size: calc(12px * var(--text-scale));
     line-height: 1.6;
     color: var(--text-secondary);
   }
@@ -99,7 +99,7 @@
   }
 
   small {
-    font-size: 12px;
+    font-size: calc(12px * var(--text-scale));
     color: var(--text-tertiary);
   }
 

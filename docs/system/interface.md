@@ -237,7 +237,7 @@ The section "Set-up" of the settings shows what each agent works with: its instr
 
 ## Messages
 
-Enter sends and Shift+Enter starts a new line. On a touch screen Enter starts a new line. Escape leaves the box. In an empty box the up arrow brings back the last message that is loaded, to change and send as a new one. The down arrow empties the box again while that text is unchanged. The text and the files of a message box are kept while another screen is open, and lost with the page.
+Enter sends and Shift+Enter starts a new line. With "Send with" set to Ctrl Enter, Enter starts a new line too. On a touch screen Enter starts a new line. Escape leaves the box. In an empty box the up arrow brings back the last message that is loaded, to change and send as a new one. The down arrow empties the box again while that text is unchanged. The text and the files of a message box are kept while another screen is open, and lost with the page.
 
 Each message has an ID, a UUID made in the interface. It goes as `prompt_id` with `chat.prompt` and `chat.start`, and is the same when the message is sent again. A message that was changed, or that is sent after one that arrived, gets a new one. For a new chat only what was typed and picked counts, because the defaults can change between two tries. The helper leaves out a repeat: `chat.prompt` answers as it did before, and `chat.start` answers with the chat that the first try started. When the connection is lost before the answer, the box keeps the message and says that it may not have been sent.
 
@@ -400,14 +400,28 @@ sequenceDiagram
 
 ## Settings
 
-`/settings` has a section for each part, in this order: new chats, MCP servers, appearance, agents, alerts, chats, summaries, backups and shortcuts. The helper keeps all of it for every window, except the theme and the loading state. A change is saved at once, and `settings_changed` has the other windows read it again.
+`/settings` has a section for each part, in this order: new chats, MCP servers, appearance, agents, alerts, chats, summaries, backups and shortcuts. The helper keeps all of it for every window, except how the interface looks and what a key does. Those belong to the browser. A change is saved at once, and `settings_changed` has the other windows read it again.
 
 - **New chats:** a model with its effort level, and a mode by its shared name. An effort level belongs to a model, so it can be set only with one.
 - **MCP servers:** see [MCP servers](mcp-servers.md). A secret that is set shows as "Set", and an empty field keeps it. A command is written as one line, and a part with a space goes in quotes. `commandLine.ts` splits it. A server's form has its image, which is saved at once. The servers in the agents' own configs are in the same list, each with the marks of its agents and an "Image" button. `serverRows.ts` joins them. "Use in every agent" hands one to [the agents that lack it](mcp-servers.md#servers-of-the-agents). `serverImage.ts` makes the picture square.
 - **Agents:** the version, and the name of the plan when it is known. An agent that is not signed in shows the command for it, and "Check" has the helper try again. One switch lets chats start [subagents in other agents](flows/cross-agent-subagents.md).
 - **Chats:** a limit that an environment variable sets can't be changed here, and names the variable. "Keep the PC awake" is a switch.
 - **Alerts:** a switch for each kind. See [Alerts](alerts.md).
-- **Appearance:** `theme.svelte.ts` keeps the theme in `localStorage` and sets `data-theme` on the root. A script in `app.html` does the same before the first paint. `loadingChoice.svelte.ts` keeps the [loading state](#the-loading-state) beside it.
+- **Appearance:** `theme.svelte.ts` keeps the theme in `localStorage` and sets `data-theme` on the root. A script in `app.html` does the same before the first paint. `loadingChoice.svelte.ts` keeps the [loading state](#the-loading-state) beside it. The other choices are each a `Preference` in `preferences.svelte.ts`, under a key of their own in `localStorage`:
+
+  | Key            | Choices                       | What reads it                                                                                |
+  | -------------- | ----------------------------- | -------------------------------------------------------------------------------------------- |
+  | `textSize`     | Small, Normal, Large, Largest | `--text-scale`, which every font size is multiplied with. The rows of the lists grow with it |
+  | `density`      | Comfortable, Compact          | `--row-tightening` for the rows of lists, and `--gap-turn`, `--gap-prompt` and `--gap-step`  |
+  | `codeLines`    | Scroll, Wrap                  | `--code-space` and `--code-break`, in code blocks and changes                                |
+  | `motion`       | System, Off                   | `base.css`, and `stillness` for what is drawn on a canvas. Off is the same as reduced motion |
+  | `clouds`       | On, off                       | `EmptyMain`                                                                                  |
+  | `thinking`     | Folded, Open                  | A thought, when it is drawn                                                                  |
+  | `sendKey`      | Enter, Ctrl Enter             | The message box                                                                              |
+  | `whileWorking` | Send now, Wait for the turn   | The message box                                                                              |
+
+  The first four are on the root as `data-text-size` and so on. The script in `app.html` puts them there too, before the first paint. The last three are in the section Chats. On a phone "Send with" is left out, because Enter starts a new line there.
+
 - **Summaries:** off hides the Summary panel and the card over a new chat. The helper then writes none and leaves them out of a handover. What was written stays. "Summary model" has every model of every agent, and the text of a chat goes to its vendor. "Automatic" has a chat summed up when it goes to sleep.
 - **Backups:** the daily backup can be turned off, and "Back up now" makes one all the same. The last one shows why it failed. "Change" opens a field for the folder. The helper checks it, and its reason shows when it refuses. The folder says when `JDESK_BACKUP` sets it, when it is on the same disk as the chats, and which other Windows accounts can open it. After a change the page says once where the old backups are.
 
@@ -639,13 +653,14 @@ Scripts run until they are turned off for that artefact. The choice covers all i
 ## Look
 
 - Colours are custom properties in `tokens.css`, each with a light and a dark value in `light-dark()`. The theme follows the system until another is picked in the [settings](#settings).
+- A font size, and a line height in pixels, is `calc(13px * var(--text-scale))`, so that the text size of the settings reaches it.
 - A colour stands for an agent. Each has one, such as `--agent-claude`. What belongs to one agent sets `--agent-colour` once, and its parts read that: the thread, the message box, the card and the badge of the agent that asks, and the bars of a plan. What belongs to no agent, such as the focus ring, has `--accent`, which has no hue.
 - The other colours say what something is: the blocks of a turn's work, added and removed lines, the marks of MCP servers, a warning, and `--nearly-full` for a bar.
 - Scrollbars are thin and in the colours of the theme, from `base.css`. The page inside an HTML artefact keeps its own.
 - Inter and Geist Mono come from Fontsource packages and are built into the app. Both have the SIL Open Font License, which allows bundling.
 - Icons are drawn in `Icon.svelte`. An agent is shown by the logo of its models: Claude, GPT or Gemini. The files are in `lib/assets/agents`, and the last two come from LobeHub Icons, under the MIT licence. The logos are trademarks of their owners.
 - The app's icons are drawn from `static/icon.svg` with `pnpm --filter jdesk-ui draw:icons`. It also draws the numbers for the window's taskbar icon, in `desktop/icons`.
-- `lib/dither` draws the clouds behind an empty main area, as dots of 3 pixels on a canvas at 24 frames a second. They drift. With reduced motion set on the PC they stand still. Their colour is the theme's `--dots`.
+- `lib/dither` draws the clouds behind an empty main area, as dots of 3 pixels on a canvas at 24 frames a second. They drift. With reduced motion set on the PC, or Motion off, they stand still. "Background clouds" turns them off. Their colour is the theme's `--dots`.
 - `lib/loading` draws a chat that loads, in the same dots. See [The loading state](#the-loading-state).
 
 ## Content policy
@@ -719,7 +734,7 @@ It takes the token `fake` any number of times. [Operations](operations.md#develo
 - An effect is a function of the time, in `agentEffect.ts`, `tideEffect.ts` and `sandEffect.ts`. It draws one frame and gives how much of the messages shows.
 - `messageShapes` makes the made-up messages from the chat's ID, so a chat has the same ones every time.
 - `loadingRun.ts` keeps the wait while a session from outside becomes a chat, because the screen changes then. The animation goes on where it was.
-- With reduced motion set on the PC, one still frame shows and the messages appear at once.
+- With reduced motion set on the PC, or Motion off, one still frame shows and the messages appear at once.
 
 ## The work of an agent
 

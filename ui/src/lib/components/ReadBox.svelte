@@ -73,7 +73,7 @@
     border-radius: var(--radius-small);
     background: var(--background-subtle);
     overflow: hidden auto;
-    font: 500 13px/1.5 var(--mono);
+    font: 500 calc(13px * var(--text-scale))/1.5 var(--mono);
     letter-spacing: 0;
 
     &.isShort {
@@ -81,7 +81,7 @@
     }
 
     @media (width < 720px) {
-      font-size: 14px;
+      font-size: calc(14px * var(--text-scale));
     }
   }
 

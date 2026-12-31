@@ -193,11 +193,11 @@
   p {
     margin-bottom: 8px;
     padding: 0 14px;
-    font-size: 13px;
+    font-size: calc(13px * var(--text-scale));
     color: var(--text-secondary);
 
     @media (width < 720px) {
-      font-size: 14px;
+      font-size: calc(14px * var(--text-scale));
     }
   }
 </style>

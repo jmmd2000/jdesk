@@ -112,12 +112,12 @@
   }
 
   h1 {
-    font-size: 15px;
+    font-size: calc(15px * var(--text-scale));
     font-weight: 600;
     letter-spacing: -0.012em;
 
     @media (width < 720px) {
-      font-size: 16px;
+      font-size: calc(16px * var(--text-scale));
     }
   }
 
@@ -125,7 +125,7 @@
   span {
     flex: 0 10000 auto;
     min-width: 64px;
-    font-size: 13px;
+    font-size: calc(13px * var(--text-scale));
     color: var(--text-tertiary);
 
     @media (width < 720px) {

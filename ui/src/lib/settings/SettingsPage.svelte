@@ -1,21 +1,20 @@
 <script lang="ts">
   import Notice from "$lib/components/Notice.svelte";
-  import Segments from "$lib/components/Segments.svelte";
   import ShortcutList from "$lib/components/ShortcutList.svelte";
   import Switch from "$lib/components/Switch.svelte";
   import { agentList } from "$lib/composer/agentList.svelte";
   import { helper } from "$lib/helper.svelte";
-  import { loadingChoice, type LoadingChoice } from "$lib/loading/loadingChoice.svelte";
-  import { whileWorking } from "$lib/preferences.svelte";
+  import { sendKey, thinking, whileWorking } from "$lib/preferences.svelte";
   import { screen } from "$lib/screen.svelte";
   import SetUpSection from "$lib/setUp/SetUpSection.svelte";
   import TopBar from "$lib/shell/TopBar.svelte";
-  import { themeChoice, type Theme } from "$lib/theme.svelte";
   import AgentsSection from "./AgentsSection.svelte";
+  import AppearanceSection from "./AppearanceSection.svelte";
   import AlertsSection from "./AlertsSection.svelte";
   import BackupsSection from "./BackupsSection.svelte";
   import LimitField from "./LimitField.svelte";
   import NewChatSection from "./NewChatSection.svelte";
+  import PreferenceRow from "./PreferenceRow.svelte";
   import { helperSettings } from "./savedSettings.svelte";
   import ServersSection from "./ServersSection.svelte";
   import SettingRow from "./SettingRow.svelte";
@@ -23,24 +22,6 @@
   import SummariesSection from "./SummariesSection.svelte";
 
   const minutesInWeek = 7 * 24 * 60;
-  const themes: { value: Theme; name: string }[] = [
-    { value: "system", name: "System" },
-    { value: "light", name: "Light" },
-    { value: "dark", name: "Dark" },
-  ];
-
-  const waysWhileWorking: { value: "now" | "wait"; name: string }[] = [
-    { value: "now", name: "Send now" },
-    { value: "wait", name: "Wait for the turn" },
-  ];
-
-  const loadingChoices: { value: LoadingChoice; name: string }[] = [
-    { value: "agent", name: "Agent" },
-    { value: "tide", name: "Tide" },
-    { value: "sand", name: "Sand" },
-    { value: "mix", name: "Mix" },
-  ];
-
   const saved = $derived(helperSettings.saved);
   const readsOlder = $derived(saved?.settings.read_older_chats ?? true);
   let agentProblem = $state<string | null>(null);
@@ -62,14 +43,36 @@
     {#if saved}
       <NewChatSection chosen={saved.settings.new_chat} />
       {#if helperSettings.servers}<ServersSection servers={helperSettings.servers} />{/if}
-      <SettingsSection title="Appearance">
-        <SettingRow label="Theme"><Segments label="Theme" options={themes} value={themeChoice.current} onpick={theme => themeChoice.pick(theme)} /></SettingRow>
-        <SettingRow label="Loading a chat"><Segments label="Loading a chat" options={loadingChoices} value={loadingChoice.current} onpick={choice => loadingChoice.pick(choice)} /></SettingRow>
-      </SettingsSection>
+      <AppearanceSection />
       <AgentsSection hasSubagents={saved.settings.subagents_in_other_agents ?? true} />
       <AlertsSection chosen={saved.settings.alerts} />
       <SettingsSection title="Chats">
-        <SettingRow label="While an agent works"><Segments label="While an agent works" options={waysWhileWorking} value={whileWorking.current} onpick={way => whileWorking.pick(way)} /></SettingRow>
+        <PreferenceRow
+          label="While an agent works"
+          preference={whileWorking}
+          options={[
+            { value: "now", name: "Send now" },
+            { value: "wait", name: "Wait for the turn" },
+          ]}
+        />
+        {#if !screen.isPhone}
+          <PreferenceRow
+            label="Send with"
+            preference={sendKey}
+            options={[
+              { value: "enter", name: "Enter" },
+              { value: "controlEnter", name: "Ctrl Enter" },
+            ]}
+          />
+        {/if}
+        <PreferenceRow
+          label="Thinking"
+          preference={thinking}
+          options={[
+            { value: "folded", name: "Folded" },
+            { value: "open", name: "Open" },
+          ]}
+        />
         <LimitField label="Sleep after" unit="minutes" limit={saved.idle_minutes} most={minutesInWeek} change={idle_minutes => void helperSettings.change({ idle_minutes })} />
         <LimitField label="Awake at once" unit="chats" limit={saved.live_limit} most={20} change={live_limit => void helperSettings.change({ live_limit })} />
         <SettingRow label="Read older chats">

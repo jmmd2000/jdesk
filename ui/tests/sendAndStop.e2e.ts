@@ -53,6 +53,21 @@ test("a message goes into the turn that runs, and Alt Enter lets it wait", async
   await expect(page.getByRole("button", { name: "Stopping" })).toHaveCount(0);
 });
 
+test("with Ctrl Enter to send, Enter starts a new line", async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem("sendKey", "controlEnter"));
+  await page.goto(`/chat/${chatIDs.guide}`);
+  const box = page.getByLabel("Message", { exact: true });
+  await box.fill("Trim the lamp.");
+  await page.keyboard.press("Enter");
+  await page.keyboard.type("Then sleep.");
+  await expect(box).toHaveValue("Trim the lamp.\nThen sleep.");
+  await page.keyboard.press("Control+Enter");
+  await expect(page.locator("main .prompt").last()).toContainText("Then sleep.");
+  await expect(box).toHaveValue("");
+  await expect(page.getByText("Done. The lamp is trimmed").last()).toBeVisible();
+  await expect(page.getByRole("button", { name: "Stop", exact: true })).toHaveCount(0);
+});
+
 test("a press that starts on Stop doesn't send when it ends on Send", async ({ page }) => {
   await startTurn(page);
   const box = await page.getByRole("button", { name: "Stop", exact: true }).boundingBox();
