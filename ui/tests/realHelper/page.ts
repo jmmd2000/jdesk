@@ -1,6 +1,6 @@
 import { expect, test as base, type Page } from "@playwright/test";
 import { watchProblems } from "../page";
-import { buildHelper, RealHelper } from "./helper";
+import { buildHelper, RealHelper, startLimit } from "./helper";
 
 interface TestFixtures {
   helper: RealHelper;
@@ -18,19 +18,23 @@ export const test = base.extend<TestFixtures, { programs: void }>({
     },
     { scope: "worker", auto: true, timeout: 600_000 },
   ],
-  // eslint-disable-next-line no-empty-pattern -- as above
-  helper: async ({}, use, testInfo) => {
-    const helper = await RealHelper.start();
-    try {
-      await use(helper);
-      if (testInfo.errors.length > 0) console.warn(helper.readLog());
-    } finally {
-      await helper.stop();
-      const left = [...helper.listScopes(), ...helper.listProcesses()];
-      helper.remove();
-      expect(left).toEqual([]);
-    }
-  },
+  helper: [
+    // eslint-disable-next-line no-empty-pattern -- as above
+    async ({}, use, testInfo) => {
+      const helper = await RealHelper.start();
+      try {
+        await use(helper);
+        if (testInfo.errors.length > 0) console.warn(helper.readLog());
+      } finally {
+        await helper.stop();
+        const left = [...helper.listScopes(), ...helper.listProcesses()];
+        helper.remove();
+        expect(left).toEqual([]);
+      }
+    },
+    // The start and the end take none of the test's own time.
+    { timeout: 2 * startLimit },
+  ],
   baseURL: async ({ helper }, use) => use(helper.origin),
   page: async ({ page, helper }, use) => {
     await page.goto(helper.makeStartAddress());
