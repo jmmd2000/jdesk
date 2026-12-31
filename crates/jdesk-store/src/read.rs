@@ -5,8 +5,10 @@ use std::time::Duration;
 
 use jdesk_core::api::{ChangesSinceReply, ChatHistoryReply, ChatRowsReply, ChatsListReply};
 use jdesk_core::handover::{Past, Said};
-use jdesk_core::record::{Agent, Chat, Layout, Note, QueuedPrompt, Role, Row, Segment, Table};
+use jdesk_core::mcp_use::StoredCall;
+use jdesk_core::record::{Agent, Chat, Layout, QueuedPrompt, Role, Row, Segment, Table};
 use jdesk_core::recorder::NextPositions;
+use jdesk_core::summary::Entry;
 use rusqlite::{Connection, OpenFlags, OptionalExtension};
 use serde_json::Value;
 
@@ -37,6 +39,16 @@ pub struct ResumePoint {
     pub standing_questions: Vec<String>,
     /// One more than the highest line number that a row of the segment was made from.
     pub line_after_rows: i64,
+}
+
+/// What a summary of a chat is made from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SummaryInput {
+    pub project_id: Option<String>,
+    /// The newest turn that has ended.
+    pub last_turn_id: Option<String>,
+    /// What was said and done, oldest first.
+    pub entries: Vec<Entry>,
 }
 
 /// Where a page of a list ended: what its last row is ordered by.
@@ -300,12 +312,67 @@ impl Reader {
         }))
     }
 
-    pub fn note(&mut self, id: &str) -> Result<Option<Note>, StoreError> {
-        let row = read_rows(&self.connection, Table::Note, "WHERE id = ?1", [id])?.pop();
-        Ok(match row {
-            Some(Row::Note(note)) => Some(note),
-            _ => None,
-        })
+    /// What a summary of the chat is made from. `None` when there is no such chat.
+    /// What a subagent said and did is left out, and so are the turns that wrote a summary.
+    pub fn summary_input(&mut self, chat_id: &str) -> Result<Option<SummaryInput>, StoreError> {
+        let snapshot = self.connection.transaction()?;
+        let project_id = snapshot
+            .query_row(
+                "SELECT project_id FROM chat WHERE id = ?1",
+                [chat_id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let Some(project_id) = project_id else {
+            return Ok(None);
+        };
+        let mut statement = snapshot.prepare_cached(
+            "WITH read_turn AS (
+               SELECT turn.id FROM turn JOIN segment ON segment.id = turn.segment_id
+               WHERE segment.chat_id = ?1 AND turn.kind != 'summary' AND NOT segment.hidden
+             )
+             SELECT position, role AS kind, text FROM message
+             WHERE turn_id IN read_turn AND role IN ('user', 'agent') AND subagent_id IS NULL
+             UNION ALL
+             SELECT position, status, title FROM tool_call
+             WHERE turn_id IN read_turn AND subagent_id IS NULL
+             ORDER BY position",
+        )?;
+        let mut rows = statement.query([chat_id])?;
+        let mut entries = Vec::new();
+        while let Some(row) = rows.next()? {
+            let kind: String = row.get(1)?;
+            let text: String = row.get(2)?;
+            entries.push(match kind.as_str() {
+                "user" => Entry::User(text),
+                "agent" => Entry::Agent(text),
+                status => Entry::ToolCall {
+                    title: text,
+                    has_failed: status == "failed",
+                },
+            });
+        }
+        Ok(Some(SummaryInput {
+            project_id,
+            last_turn_id: last_ended_turn(&snapshot, chat_id)?,
+            entries,
+        }))
+    }
+
+    /// The chat's newest turn that has ended, when the chat has not been summed up since. `None` too when jdesk has had
+    /// the chat summed up by itself for that turn before.
+    pub fn turn_to_sum_up(&mut self, chat_id: &str) -> Result<Option<String>, StoreError> {
+        let snapshot = self.connection.transaction()?;
+        let Some(turn_id) = last_ended_turn(&snapshot, chat_id)? else {
+            return Ok(None);
+        };
+        let is_known: bool = snapshot.query_row(
+            "SELECT EXISTS (SELECT 1 FROM summary WHERE chat_id = ?1 AND last_turn_id = ?2)
+               OR EXISTS (SELECT 1 FROM chat WHERE id = ?1 AND auto_summary_turn_id = ?2)",
+            [chat_id, turn_id.as_str()],
+            |row| row.get(0),
+        )?;
+        Ok((!is_known).then_some(turn_id))
     }
 
     /// The saved layout of the panels. `None` until there is one.
@@ -408,16 +475,41 @@ impl Reader {
         }))
     }
 
-    /// The chat's newest note, and what the user and the agent said last. The messages stop once they have `bytes` bytes.
-    /// What a subagent said is left out, and so is the turn that wrote a note.
+    /// The calls of the chat that may be to a tool of an MCP server, each with its agent. One that was refused is left out.
+    pub fn server_calls(&self, chat_id: &str) -> Result<Vec<(Agent, StoredCall)>, StoreError> {
+        let mut query = self.connection.prepare_cached(
+            "SELECT segment.agent, tool_call.title, tool_call.extra FROM tool_call
+             JOIN turn ON turn.id = tool_call.turn_id JOIN segment ON segment.id = turn.segment_id
+             WHERE tool_call.chat_id = ?1 AND tool_call.status != 'cancelled' AND NOT segment.hidden
+               AND tool_call.extra LIKE '%mcp%'",
+        )?;
+        let mut rows = query.query([chat_id])?;
+        let mut calls = Vec::new();
+        while let Some(row) = rows.next()? {
+            let (agent, extra): (String, String) = (row.get(0)?, row.get(2)?);
+            let call = StoredCall {
+                title: row.get(1)?,
+                extra: serde_json::from_str(&extra).map_err(StoreError::BadRow)?,
+            };
+            let agent = serde_json::from_value(Value::from(agent)).map_err(StoreError::BadRow)?;
+            calls.push((agent, call));
+        }
+        Ok(calls)
+    }
+
+    /// The chat's newest summary, unless summaries are off, and what the user and the agent said last. The messages stop once they have `bytes` bytes.
+    /// What a subagent said is left out, and so is the turn that wrote a summary.
     pub fn past(&mut self, chat_id: &str, bytes: usize) -> Result<Past, StoreError> {
+        let has_summaries = self.settings()?.summaries.is_on;
         let snapshot = self.connection.transaction()?;
-        let note = newest_note(&snapshot, chat_id)?.pop();
+        let summary = newest_summary(&snapshot, chat_id)?
+            .pop()
+            .filter(|_| has_summaries);
         let mut statement = snapshot.prepare_cached(
             "SELECT message.role = 'user', message.text FROM message
              JOIN turn ON turn.id = message.turn_id JOIN segment ON segment.id = turn.segment_id
              WHERE message.chat_id = ?1 AND message.role IN ('user', 'agent') AND message.subagent_id IS NULL
-               AND turn.kind != 'note' AND NOT segment.hidden
+               AND turn.kind != 'summary' AND NOT segment.hidden
              ORDER BY message.position DESC",
         )?;
         let mut found = statement.query([chat_id])?;
@@ -437,8 +529,8 @@ impl Reader {
         }
         messages.reverse();
         Ok(Past {
-            note: match note {
-                Some(Row::Note(note)) => Some(note.raw),
+            summary: match summary {
+                Some(Row::Summary(summary)) => Some(summary.raw),
                 _ => None,
             },
             messages,
@@ -591,7 +683,7 @@ fn union_of(tables: &[Table], query: impl Fn(&str) -> String) -> String {
 }
 
 /// The rows a chat's state is read from: its newest segment, its newest turn with that turn's segment,
-/// its newest note, and its open approvals and questions.
+/// its newest summary, and its open approvals and questions.
 fn state_of_chat(connection: &Connection, chat_id: &str) -> Result<Vec<Row>, StoreError> {
     let turn = read_rows(
         connection,
@@ -612,7 +704,7 @@ fn state_of_chat(connection: &Connection, chat_id: &str) -> Result<Vec<Row>, Sto
         (chat_id, segment_of_turn),
     )?;
     rows.extend(turn);
-    rows.extend(newest_note(connection, chat_id)?);
+    rows.extend(newest_summary(connection, chat_id)?);
     for table in [Table::Approval, Table::Question] {
         rows.extend(read_rows(
             connection,
@@ -624,10 +716,30 @@ fn state_of_chat(connection: &Connection, chat_id: &str) -> Result<Vec<Row>, Sto
     Ok(rows)
 }
 
-/// The chat's newest note. Empty when it has none.
-fn newest_note(connection: &Connection, chat_id: &str) -> Result<Vec<Row>, StoreError> {
+/// The chat's newest turn that has ended, without the turns that wrote a summary.
+pub(crate) fn last_ended_turn(
+    connection: &Connection,
+    chat_id: &str,
+) -> Result<Option<String>, StoreError> {
+    let turn_id = connection
+        .prepare_cached(
+            "SELECT turn.id FROM turn JOIN segment ON segment.id = turn.segment_id
+             WHERE segment.chat_id = ?1 AND turn.kind != 'summary' AND turn.ended_at IS NOT NULL
+               AND NOT segment.hidden
+             ORDER BY segment.position DESC, turn.position DESC LIMIT 1",
+        )?
+        .query_row([chat_id], |row| row.get(0))
+        .optional()?;
+    Ok(turn_id)
+}
+
+/// The chat's newest summary. Empty when it has none.
+pub(crate) fn newest_summary(
+    connection: &Connection,
+    chat_id: &str,
+) -> Result<Vec<Row>, StoreError> {
     let newest = "WHERE chat_id = ?1 ORDER BY change DESC LIMIT 1";
-    read_rows(connection, Table::Note, newest, [chat_id])
+    read_rows(connection, Table::Summary, newest, [chat_id])
 }
 
 /// The turns that `rows` belong to, with their segments, subagents and usage.
@@ -685,8 +797,38 @@ mod tests {
     use super::*;
     use crate::Database;
     use crate::testing::{
-        approval, chat, folder, message, note, patch, queued_prompt, segment, tool_call, turn,
+        approval, chat, folder, message, patch, queued_prompt, segment, summary, tool_call, turn,
     };
+
+    #[test]
+    fn a_chat_is_summed_up_once_for_its_newest_turn() {
+        let (_parent, mut database, mut reader) = store_with(&[
+            chat("one", 1),
+            segment("s-1", "one", 1),
+            segment("s-2", "one", 2),
+            turn("old", "s-1", 2),
+            turn("new", "s-2", 1),
+        ]);
+        let ended = |id: &str| patch(Table::Turn, id, json!({ "status": "ended", "ended_at": 2 }));
+        let read_to = |id: &str| patch(Table::Summary, id, json!({ "last_turn_id": id }));
+        let mut turn_after = |patches: &[Patch]| {
+            database.write(patches).unwrap();
+            reader.turn_to_sum_up("one").unwrap()
+        };
+        assert_eq!(turn_after(&[segment("s-3", "one", 3)]), None);
+        assert_eq!(turn_after(&[ended("old")]).as_deref(), Some("old"));
+        assert_eq!(turn_after(&[summary("old", "one"), read_to("old")]), None);
+        assert_eq!(turn_after(&[ended("new")]).as_deref(), Some("new"));
+        let tried = json!({ "auto_summary_turn_id": "new" });
+        assert_eq!(turn_after(&[patch(Table::Chat, "one", tried)]), None);
+
+        // What the agent did when it was asked for a summary is no new turn.
+        let asked = patch(Table::Turn, "asked", json!({ "kind": "summary" }));
+        assert_eq!(
+            turn_after(&[turn("asked", "s-2", 2), asked, ended("asked")]),
+            None
+        );
+    }
 
     fn id(row: &Row) -> &str {
         match row {
@@ -699,7 +841,7 @@ mod tests {
             Row::Subagent(row) => &row.id,
             Row::Approval(row) => &row.id,
             Row::Question(row) => &row.id,
-            Row::Note(row) => &row.id,
+            Row::Summary(row) => &row.id,
             Row::Usage(row) => &row.id,
             Row::Layout(row) => &row.id,
             Row::Artefact(row) => &row.id,
@@ -790,8 +932,8 @@ mod tests {
             ),
             approval("one-open", "one", "one-second", 3),
             queued_prompt("one-waiting", "one", 1),
-            note("one-note-old", "one"),
-            note("one-note", "one"),
+            summary("one-summary-old", "one"),
+            summary("one-summary", "one"),
         ]);
 
         let page = reader.chats(None, 10, None).unwrap();
@@ -804,7 +946,7 @@ mod tests {
                 "one-old",
                 "one-new",
                 "one-second",
-                "one-note",
+                "one-summary",
                 "one-open"
             ]
         );

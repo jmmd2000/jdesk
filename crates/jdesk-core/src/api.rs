@@ -8,14 +8,16 @@ use ts_rs::TS;
 
 use crate::attachment::Attachment;
 use crate::mcp_server::McpServer;
+use crate::mcp_use::ChatServer;
 use crate::options::{OptionKind, SessionOptions, SlashCommand};
+use crate::project_summary::ProjectSummary;
 use crate::quota::QuotaMeter;
 use crate::record::{Agent, Layout, PanelLayout, Role, Row};
 use crate::settings::Settings;
 use crate::trust::FolderRun;
 
 /// Goes up when a message or a row changes in a way that breaks an older interface.
-pub const API_VERSION: u32 = 4;
+pub const API_VERSION: u32 = 5;
 
 /// The parameters of one method, which name the method and the reply it gets.
 pub trait Method {
@@ -24,7 +26,7 @@ pub trait Method {
 }
 
 /// Every method that the helper answers. One that is not in the list is an unknown one.
-pub const METHODS: [&str; 45] = [
+pub const METHODS: [&str; 53] = [
     HelloParams::NAME,
     ChatsListParams::NAME,
     ChatHistoryParams::NAME,
@@ -56,7 +58,12 @@ pub const METHODS: [&str; 45] = [
     ChatDeleteParams::NAME,
     ApprovalAnswerParams::NAME,
     QuestionAnswerParams::NAME,
-    NoteWriteParams::NAME,
+    SummaryWriteParams::NAME,
+    SummaryWorkParams::NAME,
+    ProjectSummaryParams::NAME,
+    ProjectUpdateCostParams::NAME,
+    ProjectUpdateSummaryParams::NAME,
+    ChatServersParams::NAME,
     SearchFindParams::NAME,
     OutsideRefreshParams::NAME,
     OutsideReadParams::NAME,
@@ -68,6 +75,9 @@ pub const METHODS: [&str; 45] = [
     ServersRemoveParams::NAME,
     SettingsGetParams::NAME,
     SettingsSetParams::NAME,
+    BackupSetFolderParams::NAME,
+    BackupRunParams::NAME,
+    BackupAccessParams::NAME,
     AgentsCheckParams::NAME,
     SetupGetParams::NAME,
 ];
@@ -173,6 +183,12 @@ pub enum ErrorCode {
     TurnRunning,
     /// The agent no longer has the session from outside jdesk.
     SessionGone,
+    /// Summaries are off in the settings.
+    SummariesOff,
+    /// The folder can't take the backups. The message says why.
+    BackupFolderRefused,
+    /// Nothing was said in the chat, so there is nothing to sum up.
+    NothingSaid,
     /// The chat is archived or another program runs it, so it takes no prompt.
     ReadOnly,
     /// The helper failed. Its log has the reason.
@@ -211,6 +227,8 @@ pub enum HelperEvent {
     QuotaChanged,
     /// `servers.list` or `settings.get` has something new to give.
     SettingsChanged,
+    /// `summary.work` or `project.summary` has something new to give.
+    SummaryWorkChanged,
     /// Sent every five seconds.
     Heartbeat,
 }
@@ -289,7 +307,7 @@ pub struct ChatsListReply {
     /// The change number of the snapshot the page was read from.
     pub change: i64,
     /// The chats in order. After them come every project, on the first page only, and each chat's newest segment, its newest turn with that turn's segment,
-    /// its newest note, and its approvals and questions that wait for an answer.
+    /// its newest summary, and its approvals and questions that wait for an answer.
     pub rows: Vec<Row>,
     /// Where the next page starts. Null on the last page.
     pub next: Option<String>,
@@ -629,12 +647,68 @@ pub struct BackupState {
     pub folder: String,
     /// False when it is inside the data folder, where one disk failure takes both.
     pub is_elsewhere: bool,
-    /// Null when there is no such folder now.
+    /// The environment variable that sets the folder, if one does.
+    pub variable: Option<&'static str>,
+    /// False when the folder is missing or its drive is gone. No backup is made then.
+    pub is_there: bool,
+    /// How much the backups take.
+    pub bytes: u64,
+    /// Null when the folder isn't there.
     pub free_bytes: Option<u64>,
     /// Null until the first backup.
     pub last_at: Option<i64>,
     /// Set when the last one failed.
     pub failed_at: Option<i64>,
+    /// Why it failed. Null too when it was before the helper's last start.
+    pub problem: Option<String>,
+    /// One is made now, or as soon as the helper gets to it.
+    pub is_running: bool,
+}
+
+/// Has the backups go to another folder, once it has passed the checks. It is made when it isn't there. The old one stays
+/// as it is.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct BackupSetFolderParams {
+    /// A Linux path or a Windows one, such as `D:\\jdesk`. Null for the folder inside the data folder.
+    pub folder: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+pub struct BackupSetFolderReply {
+    /// The folder that is no longer used. Null when it is the same one.
+    pub old_folder: Option<String>,
+}
+
+impl Method for BackupSetFolderParams {
+    const NAME: &'static str = "backup.setFolder";
+    type Reply = BackupSetFolderReply;
+}
+
+/// Makes a backup now, also with the daily one off. The reply comes at once.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct BackupRunParams {}
+
+impl Method for BackupRunParams {
+    const NAME: &'static str = "backup.run";
+    type Reply = Done;
+}
+
+/// Asks who else can open the backup folder, when it is on a Windows drive. Windows takes a moment to tell.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct BackupAccessParams {}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+pub struct BackupAccessReply {
+    /// The other Windows accounts. Null when that can't be told.
+    pub others: Option<Vec<String>>,
+}
+
+impl Method for BackupAccessParams {
+    const NAME: &'static str = "backup.access";
+    type Reply = BackupAccessReply;
 }
 
 impl Method for SettingsGetParams {
@@ -652,6 +726,23 @@ pub struct SettingsSetParams {
 impl Method for SettingsSetParams {
     const NAME: &'static str = "settings.set";
     type Reply = Done;
+}
+
+/// Asks for the MCP servers of a chat: the ones that its agent last started with, and the ones it has called.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct ChatServersParams {
+    pub chat_id: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+pub struct ChatServersReply {
+    pub servers: Vec<ChatServer>,
+}
+
+impl Method for ChatServersParams {
+    const NAME: &'static str = "chat.servers";
+    type Reply = ChatServersReply;
 }
 
 /// Asks for the user's list of MCP servers.
@@ -826,9 +917,9 @@ pub struct ChatStartParams {
     pub text: String,
     #[ts(optional = nullable)]
     pub attachments: Option<Vec<Attachment>>,
-    /// The note that goes to the agent in front of the prompt.
+    /// The summary of a project that goes to the agent in front of the prompt.
     #[ts(optional = nullable)]
-    pub note_id: Option<String>,
+    pub summary_id: Option<String>,
     /// Makes a repeat safe: a second start with the same ID makes no chat, and gives the first one. See `chat.prompt`.
     #[ts(optional = nullable)]
     pub prompt_id: Option<String>,
@@ -953,7 +1044,7 @@ pub struct ChatPreviewHandoverParams {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 pub struct HandoverPreview {
-    /// The chat's newest note and the messages said last, with `[secret hidden]` in the place of each secret.
+    /// The chat's newest summary and the messages said last, with `[secret hidden]` in the place of each secret.
     pub text: String,
     /// How many secrets are hidden in it.
     pub hidden_count: usize,
@@ -1009,16 +1100,103 @@ impl Method for ChatDeleteParams {
     type Reply = Done;
 }
 
-/// Asks the chat's agent for a note on the chat. The reply comes at once, and the note is a row once the agent has written
-/// it.
+/// Has the summary model sum up a chat, from the chat's record. The reply comes at once, and the summary is a row once it is
+/// written.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(deny_unknown_fields)]
-pub struct NoteWriteParams {
+pub struct SummaryWriteParams {
     pub chat_id: String,
 }
 
-impl Method for NoteWriteParams {
-    const NAME: &'static str = "note.write";
+impl Method for SummaryWriteParams {
+    const NAME: &'static str = "summary.write";
+    type Reply = Done;
+}
+
+/// Asks which summaries are being written.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct SummaryWorkParams {}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, TS)]
+pub struct SummaryWorkReply {
+    /// The one that is written now and the ones that wait for it, in order.
+    pub chats: Vec<ChatToSumUp>,
+    /// The chats whose last summary was not written, since the helper started.
+    pub failed: Vec<FailedSummary>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+pub struct ChatToSumUp {
+    pub chat_id: String,
+    pub asked_at: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+pub struct FailedSummary {
+    pub chat_id: String,
+    pub reason: String,
+}
+
+impl Method for SummaryWorkParams {
+    const NAME: &'static str = "summary.work";
+    type Reply = SummaryWorkReply;
+}
+
+/// Asks for the summary of a project. With the automatic summaries on, one that is old is made again in the background.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct ProjectSummaryParams {
+    pub project_id: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+pub struct ProjectSummaryReply {
+    /// Null until there is one.
+    pub summary: Option<ProjectSummary>,
+    /// How many chats of the project have turns that the summary doesn't cover.
+    pub uncovered_chats: u32,
+    /// When a new one was asked for, while it is not written yet.
+    pub asked_at: Option<i64>,
+    /// What went wrong the last time, since the helper started.
+    pub problem: Option<String>,
+}
+
+impl Method for ProjectSummaryParams {
+    const NAME: &'static str = "project.summary";
+    type Reply = ProjectSummaryReply;
+}
+
+/// Asks what `project.updateSummary` would take. Nothing is sent to a model.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct ProjectUpdateCostParams {
+    pub project_id: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+pub struct ProjectUpdateCostReply {
+    /// The chats that are summed up first.
+    pub chats: u32,
+    /// The turns of the summary model, for those chats and for the project.
+    pub turns: u32,
+}
+
+impl Method for ProjectUpdateCostParams {
+    const NAME: &'static str = "project.updateCost";
+    type Reply = ProjectUpdateCostReply;
+}
+
+/// Sums up each chat of the project with a turn since its last summary, and then makes the project's summary again. The
+/// reply comes at once.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct ProjectUpdateSummaryParams {
+    pub project_id: String,
+}
+
+impl Method for ProjectUpdateSummaryParams {
+    const NAME: &'static str = "project.updateSummary";
     type Reply = Done;
 }
 

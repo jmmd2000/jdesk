@@ -7,7 +7,7 @@ import { agent, layoutRow, messageRole, sessionOptions, slashCommand, uncheckedR
 /** `run_id` is new each time the helper starts. `methods` names every method it answers. */
 export const helloReply = z.object({ run_id: z.string(), change: z.number().int(), methods: z.array(z.string()) });
 
-/** A page of `chat` and `project` rows, archived chats included, with the newest note of each chat, the approvals and questions that wait for an answer, and the sessions from outside jdesk. `next` is the cursor of the next page, and null on the last one. */
+/** A page of `chat` and `project` rows, archived chats included, with the newest summary of each chat, the approvals and questions that wait for an answer, and the sessions from outside jdesk. `next` is the cursor of the next page, and null on the last one. */
 export const chatsListReply = z.object({
   change: z.number().int(),
   rows: z.array(uncheckedRow),
@@ -80,7 +80,7 @@ export type Usage = z.infer<typeof usageGetReply>;
 export const doneReply = z.object({});
 
 /**
- * What a handover would send to the other agent: the chat's note and its recent turns. `text` is exact, with each secret already replaced
+ * What a handover would send to the other agent: the chat's summary and its recent turns. `text` is exact, with each secret already replaced
  * by `[secret hidden]`. `hidden_count` says how many were. `preview_id` stands for this text, so a yes can't cover another one.
  */
 export const chatPreviewHandoverReply = z.object({ text: z.string(), hidden_count: z.number().int().nonnegative(), preview_id: z.string() });
@@ -171,6 +171,22 @@ const mcpServer = z.object({
 });
 export type McpServer = z.infer<typeof mcpServer>;
 
+/**
+ * An MCP server that a chat's agent started with, or that the chat has called.
+ * - `origin`: null for one that is known only by its calls.
+ * - `state`: null when the agent has told nothing of it.
+ * - `tools`: only the ones that the chat has called, the most used first.
+ */
+const chatServer = z.object({
+  name: z.string(),
+  origin: z.enum(["agent", "jdesk"]).nullable(),
+  state: z.enum(["failed", "needs_sign_in"]).nullable(),
+  tools: z.array(z.object({ name: z.string(), calls: z.number().int().positive() })),
+});
+export type ChatServer = z.infer<typeof chatServer>;
+
+export const chatServersReply = z.object({ servers: z.array(chatServer) });
+
 export const serversListReply = z.object({ servers: z.array(mcpServer) });
 
 /** How a new chat starts. A null model is the one of the last chat, and a null effort level the one that its agent used last. */
@@ -181,20 +197,90 @@ const newChatSettings = z.object({
 });
 export type NewChatSettings = z.infer<typeof newChatSettings>;
 
+/**
+ * - `is_on`: false when no summary is written, shown or sent.
+ * - `model`: writes them, so the text of a chat goes to it.
+ * - `is_automatic`: a chat is summed up when it goes to sleep.
+ */
+const summarySettings = z.object({ is_on: z.boolean(), model: z.object({ agent, model: z.string().nullable() }), is_automatic: z.boolean() });
+export type SummarySettings = z.infer<typeof summarySettings>;
+
 /** `read_older_chats` is null until the user has turned it on or off, and it counts as on then. */
-const settings = z.object({ new_chat: newChatSettings, idle_minutes: z.number().nullable(), live_limit: z.number().nullable(), read_older_chats: z.boolean().nullable() });
+const settings = z.object({
+  new_chat: newChatSettings,
+  summaries: summarySettings,
+  backup: z.object({ is_on: z.boolean() }),
+  idle_minutes: z.number().nullable(),
+  live_limit: z.number().nullable(),
+  read_older_chats: z.boolean().nullable(),
+});
 export type Settings = z.infer<typeof settings>;
+
+/** The summaries that are asked for, with the one that is written now first, and the ones that were not written. */
+export const summaryWorkReply = z.object({
+  chats: z.array(z.object({ chat_id: z.string(), asked_at: z.number() })),
+  failed: z.array(z.object({ chat_id: z.string(), reason: z.string() })),
+});
+export type SummaryWork = z.infer<typeof summaryWorkReply>;
+
+/**
+ * The summary of a project, made from the newest summary of each of its chats. `decided` and `left` are the chats' own words, and are empty
+ * for a chat with none.
+ */
+const projectSummary = z.object({
+  id: z.string(),
+  project_id: z.string(),
+  done: z.string(),
+  chats: z.array(z.object({ chat_id: z.string(), summary_id: z.string(), decided: z.string(), left: z.string() })),
+  agent,
+  model: z.string().nullable(),
+  written_at: z.number(),
+});
+
+/** `uncovered_chats` counts the chats with turns that the summary doesn't cover. `asked_at` is set while a new one is made. */
+export const projectSummaryReply = z.object({
+  summary: projectSummary.nullable(),
+  uncovered_chats: z.number().int(),
+  asked_at: z.number().nullable(),
+  problem: z.string().nullable(),
+});
+export type ProjectSummaryState = z.infer<typeof projectSummaryReply>;
+
+/** What an update takes: the chats that are summed up first, and the turns of the summary model. */
+export const projectUpdateCostReply = z.object({ chats: z.number().int(), turns: z.number().int() });
+export type UpdateCost = z.infer<typeof projectUpdateCostReply>;
 
 /** A limit that counts now. `variable` names the environment variable that sets it, whatever the settings say. */
 const limit = z.object({ value: z.number(), variable: z.string().nullable() });
 export type Limit = z.infer<typeof limit>;
 
-/** `free_bytes` is null when the folder isn't there, and `failed_at` is set when the last backup failed. */
-const backupState = z.object({ folder: z.string(), is_elsewhere: z.boolean(), free_bytes: z.number().nullable(), last_at: z.number().nullable(), failed_at: z.number().nullable() });
+/**
+ * - `variable`: the environment variable that sets the folder, if one does.
+ * - `is_there`: false when the folder is missing or its drive is gone. `free_bytes` is null then.
+ * - `failed_at`: set when the last backup failed. `problem` says why, unless that was before the helper's last start.
+ */
+const backupState = z.object({
+  folder: z.string(),
+  is_elsewhere: z.boolean(),
+  variable: z.string().nullable(),
+  is_there: z.boolean(),
+  bytes: z.number(),
+  free_bytes: z.number().nullable(),
+  last_at: z.number().nullable(),
+  failed_at: z.number().nullable(),
+  problem: z.string().nullable(),
+  is_running: z.boolean(),
+});
 export type BackupState = z.infer<typeof backupState>;
 
 /** How many of the chats from outside are read. It is null until the agents have been asked for them. */
 const olderChats = z.object({ done: z.number().int(), total: z.number().int() }).nullable();
+
+/** The folder that is no longer used, or null when it is the same one. */
+export const backupSetFolderReply = z.object({ old_folder: z.string().nullable() });
+
+/** The other Windows accounts that can open the backup folder, or null when that can't be told. */
+export const backupAccessReply = z.object({ others: z.array(z.string()).nullable() });
 
 export const settingsGetReply = z.object({ settings, idle_minutes: limit, live_limit: limit, older_chats: olderChats, backup: backupState });
 export type SavedSettings = z.infer<typeof settingsGetReply>;

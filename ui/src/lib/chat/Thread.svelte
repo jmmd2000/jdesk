@@ -20,11 +20,11 @@
     wantedSubagentID?: string;
     /** The key of the thing to scroll to for a message. */
     wantedMessageKey?: string;
-    /** The first message has a project's note in front of it, and not a handover. */
-    hasNote: boolean;
+    /** The first message has a project's summary in front of it, and not a handover. */
+    hasSummary: boolean;
   }
 
-  let { chat, items, wantedCall, wantedSubagentID, wantedMessageKey, hasNote }: Props = $props();
+  let { chat, items, wantedCall, wantedSubagentID, wantedMessageKey, hasSummary }: Props = $props();
 
   /** The lane finds the place to scroll to in itself. */
   const wantedLaneID = $derived(wantedCall?.subagent_id ?? wantedSubagentID);
@@ -36,7 +36,7 @@
   /** With several approvals open, the keys answer the oldest. */
   const approvalWithKeys = $derived(items.find(item => item.type === "approval" && item.approval.answered_at === null)?.key);
 
-  const statusLabels = { working: "Working", stalled: "Stalled", stopping: "Stopping", note: "Writing a note" };
+  const statusLabels = { working: "Working", stalled: "Stalled", stopping: "Stopping" };
 </script>
 
 {#each items as item (item.key)}
@@ -46,7 +46,7 @@
     {:else if item.type === "shortened"}
       <TurnStatus label="The history starts part-way" />
     {:else if item.type === "prompt" || item.type === "handover" || item.type === "reply" || item.type === "thoughts"}
-      <MessageView {item} isWanted={item.key === wantedMessageKey} handoverLabel={hasNote && item.key === firstHandover ? "Note" : "Handover"} />
+      <MessageView {item} isWanted={item.key === wantedMessageKey} handoverLabel={hasSummary && item.key === firstHandover ? "Summary" : "Handover"} />
     {:else if item.type === "tools"}
       <ToolGroup toolCalls={item.toolCalls} wantedCallID={item.key === wantedKey ? wantedCall?.id : undefined} />
     {:else if item.type === "lanes"}

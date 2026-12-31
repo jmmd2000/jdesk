@@ -58,8 +58,6 @@ pub enum Change {
     TurnOpened(TurnKind),
     /// A turn that ran in a session from outside jdesk. Its prompt, if it has one, comes as a message.
     PastTurnOpened(TurnKind),
-    /// The turn's reply is a note on the chat. The turn has ended by now.
-    NoteWritten,
     TurnClosed(TurnClose),
     TurnStalled(bool),
     TurnSlept,
@@ -310,10 +308,6 @@ pub enum RecordWrite {
     },
     FinishMessage {
         message_id: String,
-    },
-    /// Keeps the last reply of a turn as a note on its chat.
-    SaveNote {
-        turn_id: String,
     },
     ToolInput {
         id: String,

@@ -12,7 +12,7 @@ const SESSION_GONE: &str = "This chat had an earlier session, which can't be ope
 This is what was said last in it, with the oldest first. Go on from here with the next message.";
 const OTHER_AGENT: &str = "This chat was started with another agent. \
 This is what was said last in it, with the oldest first. Go on from here with the next message.";
-const NOTE: &str = "A note on the work so far:";
+const SUMMARY: &str = "A summary of the work so far:";
 const LEFT_OUT: &str = "(Earlier messages are left out.)";
 const CUT: &str = "(The rest of this message is left out.)";
 const END: &str = "(End of the earlier session.)";
@@ -27,8 +27,8 @@ pub struct Said {
 /// What a chat has had so far.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Past {
-    /// The chat's newest note.
-    pub note: Option<String>,
+    /// The chat's newest summary.
+    pub summary: Option<String>,
     /// Oldest first.
     pub messages: Vec<Said>,
 }
@@ -40,7 +40,7 @@ pub enum Reason {
     OtherAgent,
 }
 
-/// Builds the text from the chat's note and the newest messages that fit, with secrets hidden. `None` when nothing was
+/// Builds the text from the chat's summary and the newest messages that fit, with secrets hidden. `None` when nothing was
 /// said.
 pub fn handover_text(reason: Reason, past: &Past) -> Option<String> {
     let mut parts = Vec::new();
@@ -65,8 +65,8 @@ pub fn handover_text(reason: Reason, past: &Past) -> Option<String> {
     if has_left_out {
         parts.push(LEFT_OUT.to_string());
     }
-    if let Some(note) = &past.note {
-        parts.push(format!("{NOTE}\n{}", shortened(&hide_secrets(note))));
+    if let Some(summary) = &past.summary {
+        parts.push(format!("{SUMMARY}\n{}", shortened(&hide_secrets(summary))));
     }
     let start = match reason {
         Reason::SessionGone => SESSION_GONE,
@@ -107,7 +107,7 @@ mod tests {
     #[test]
     fn has_the_messages_in_order_with_who_said_them() {
         let mut past = Past {
-            note: None,
+            summary: None,
             messages: vec![
                 said(Role::User, "How many plants?"),
                 said(Role::Agent, "Twelve. NOTES_TOKEN=abc is set.\n"),
@@ -118,10 +118,13 @@ mod tests {
         let talk = "User:\nHow many plants?\n\nAgent:\nTwelve. NOTES_TOKEN=[secret hidden] is set.";
         assert_eq!(text, format!("{SESSION_GONE}\n\n{talk}\n\n{END}"));
 
-        past.note = Some("## Done\nTwelve plants.".to_string());
+        past.summary = Some("## Done\nTwelve plants.".to_string());
         let text = handover_text(Reason::OtherAgent, &past).unwrap();
-        let note = format!("{NOTE}\n## Done\nTwelve plants.");
-        assert_eq!(text, format!("{OTHER_AGENT}\n\n{note}\n\n{talk}\n\n{END}"));
+        let summary = format!("{SUMMARY}\n## Done\nTwelve plants.");
+        assert_eq!(
+            text,
+            format!("{OTHER_AGENT}\n\n{summary}\n\n{talk}\n\n{END}")
+        );
 
         past.messages.drain(..2);
         assert_eq!(handover_text(Reason::OtherAgent, &past), None);
@@ -134,7 +137,7 @@ mod tests {
         messages.extend((0..6).map(|_| said(Role::Agent, &long)));
         messages.push(said(Role::User, "The last of all"));
         let past = Past {
-            note: None,
+            summary: None,
             messages,
         };
         let text = handover_text(Reason::OtherAgent, &past).unwrap();

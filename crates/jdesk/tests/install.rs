@@ -62,6 +62,7 @@ esac
 const POWERSHELL: &str = r#"
 case "$*" in
   *UserProfile*) printf '%s\n' 'C:\Users\Some One' ;;
+  *create-backup-folder.ps1*) for last in "$@"; do :; done; /usr/bin/mkdir -p "$(wslpath -u "$last")" ;;
   *remove-task-files.ps1*) if [ -f "$XDG_RUNTIME_DIR/jdesk/windows.env" ]; then echo 'The log is in use.' >&2; exit 1; fi ;;
   *compare-disks.ps1*) if [ -f "$ROOT/disks" ]; then /usr/bin/cat "$ROOT/disks"; else exit 1; fi ;;
   *register-start-task.ps1*)
@@ -183,6 +184,17 @@ impl Computer {
             .unwrap()
     }
 
+    fn status(&self) -> String {
+        let mut command = Command::new(program());
+        command.arg("status").env_clear();
+        command.env("HOME", self.path("home"));
+        command
+            .env("JDESK_INSTANCE", "daily")
+            .env("PATH", self.path("commands"));
+        let output = command.output().unwrap();
+        String::from_utf8_lossy(&output.stdout).into_owned()
+    }
+
     fn install(&self) {
         let output = self.try_install(&["--backup", r"D:\jdesk backup"]);
         assert!(output.status.success(), "{}", error_text(&output));
@@ -270,11 +282,13 @@ fn a_first_install_sets_up_both_sides_and_uninstall_reverses_it() {
     assert!(!log.contains("no built interface"), "the log: {log}");
     let found = "found @agentclientprotocol/claude-agent-acp 1.0.0";
     assert!(log.contains(found), "the log: {log}");
-    let settings = computer.text("home/.config/jdesk/service.env");
+    // The settings page can change the folder later, so no variable sets it.
+    assert!(!computer.path("home/.config/jdesk/service.env").exists());
     let backup_folder = computer.path("drive_d/jdesk backup");
-    assert_eq!(
-        settings,
-        format!("JDESK_BACKUP=\"{}\"\n", backup_folder.display())
+    assert!(
+        computer
+            .status()
+            .contains(&format!("Backup folder  {}\n", backup_folder.display()))
     );
     let session = computer.text("runtime/jdesk/windows.env");
     assert!(session.contains("WSL_INTEROP=\"/run/WSL/1_interop\"\n"));
@@ -366,6 +380,26 @@ fn a_second_install_keeps_the_previous_copy_and_what_the_first_one_recorded() {
     assert!(computer.jdesk(&["uninstall"]).status.success());
     assert!(!computer.path("linger").exists());
     assert!(!computer.path(WSL_CONFIG).exists());
+}
+
+#[test]
+fn the_folder_of_an_older_install_moves_from_the_variable_to_the_settings() {
+    let computer = Computer::new();
+    let settings = "home/.config/jdesk/service.env";
+    fs::create_dir_all(computer.path("home/.config/jdesk")).unwrap();
+    let older = "MINE=1\nJDESK_BACKUP=\"/an/older/folder\"\n";
+    fs::write(computer.path(settings), older).unwrap();
+    computer.install();
+    assert_eq!(computer.text(settings), "MINE=1\n");
+
+    // The previous program needs the line when the new one doesn't start.
+    fs::write(computer.path(settings), older).unwrap();
+    let database = computer.path(DATA).join("jdesk.sqlite");
+    fs::rename(&database, computer.path("kept.sqlite")).unwrap();
+    fs::create_dir(&database).unwrap();
+    let output = computer.try_install(&["--backup", r"D:\jdesk backup", "--wait", "1"]);
+    assert!(!output.status.success());
+    assert_eq!(computer.text(settings), older);
 }
 
 #[test]

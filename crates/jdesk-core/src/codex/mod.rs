@@ -2,6 +2,7 @@
 
 mod calls;
 mod plan_mode;
+mod servers;
 #[cfg(test)]
 mod tests;
 
@@ -10,14 +11,15 @@ use std::path::Path;
 use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 use crate::adapter::{Adapter, with_cursors};
 use crate::agent::{
     Account, Agent, AgentCommand, ModeSetting, OpenCheck, SignIn, SignInCall, StandardAgent,
-    Translated,
+    TextSession, Translated,
 };
 use crate::line::{RawLine, SentRequests};
+use crate::mcp_use::{ServerCall, StoredCall};
 use crate::options::OptionChoice;
 use crate::own_server::{OwnServer, ServerFiles, own_servers_in_toml};
 use crate::quota::MeterNews;
@@ -44,6 +46,9 @@ pub const ADAPTER: Adapter = Adapter {
     engine: "@openai/codex",
 };
 
+/// The variable with settings that hold for one process only, as JSON.
+const CONFIG: &str = "CODEX_CONFIG";
+
 /// The command that starts the adapter. `adapters` is the folder whose `node_modules` holds it.
 pub fn command(adapters: &Path) -> AgentCommand {
     // Codex reads `AGENTS.md` by itself, and by default asks questions only in its plan mode.
@@ -52,7 +57,7 @@ pub fn command(adapters: &Path) -> AgentCommand {
         "project_doc_fallback_filenames": ["CLAUDE.md"],
         "features": { "default_mode_request_user_input": true },
     });
-    let environment = BTreeMap::from([("CODEX_CONFIG".to_string(), config.to_string())]);
+    let environment = BTreeMap::from([(CONFIG.to_string(), config.to_string())]);
     ADAPTER.command(adapters, environment)
 }
 
@@ -124,6 +129,32 @@ impl Agent for CodexAgent {
         None
     }
 
+    /// Codex keeps its tool for edits, which asks first in the read-only mode, and it reads the user's own `AGENTS.md`.
+    fn text_session(&self, own_servers: &[String]) -> TextSession {
+        let servers: Map<String, Value> = own_servers
+            .iter()
+            .map(|name| (name.clone(), json!({ "enabled": false })))
+            .collect();
+        let config = json!({
+            "features": {
+                "shell_tool": false, "unified_exec": false, "view_image": false, "multi_agent": false,
+                "apps": false, "plugins": false, "hooks": false, "goals": false,
+            },
+            "web_search": "disabled",
+            "project_doc_max_bytes": 0,
+            "skills": { "include_instructions": false },
+            "mcp_servers": servers,
+        });
+        let mut command = self.command();
+        command
+            .environment
+            .insert(CONFIG.to_string(), config.to_string());
+        TextSession {
+            command,
+            meta: Some(json!({ "codex": { "ephemeral": true } })),
+        }
+    }
+
     fn quota_from_text(&self, text: &str) -> Option<Vec<MeterNews>> {
         self.standard.quota_from_text(text)
     }
@@ -150,6 +181,7 @@ impl Agent for CodexAgent {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .translate(line, sent);
+        let translated = servers::add_states(translated);
         self.plan_mode
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -216,5 +248,9 @@ impl Agent for CodexAgent {
 
     fn own_servers(&self, text: &str, _folders: &[String]) -> Option<Vec<OwnServer>> {
         own_servers_in_toml(text)
+    }
+
+    fn server_call(&self, call: &StoredCall) -> Option<ServerCall> {
+        servers::call(call)
     }
 }

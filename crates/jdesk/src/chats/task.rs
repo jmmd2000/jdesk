@@ -13,7 +13,7 @@ use jdesk_core::chat::{
 };
 use jdesk_core::handover::{LONGEST_HANDOVER, Reason, handover_text};
 use jdesk_core::line::LinePlace;
-use jdesk_core::note::NOTE_PROMPT;
+use jdesk_core::mcp_use::StartedServer;
 use jdesk_core::options::OptionKind;
 use jdesk_core::record::{Chat, OutsideSession, Patch, Segment, SegmentSource, Table};
 use jdesk_core::recorder::Recorder;
@@ -29,6 +29,7 @@ use super::plan_check;
 use super::prompt::Prompt;
 use super::quota_reply::QuotaReply;
 use super::rebuild;
+use super::summaries;
 use super::{Services, patch};
 use crate::acp::{self, Connection, FromAgent, LineLog, RunningAgent};
 use crate::clock;
@@ -61,10 +62,6 @@ pub enum Request {
         reply: Reply,
     },
     ReleaseQueue {
-        reply: Reply,
-    },
-    /// Write a note on the chat. Refused while the chat has work to do.
-    WriteNote {
         reply: Reply,
     },
     SetOption {
@@ -161,6 +158,8 @@ struct Awake {
     artefacts: PathBuf,
     /// The MCP servers that the agent lacks. They stay the same until the chat sleeps.
     servers: Vec<Value>,
+    /// Every MCP server that it starts with.
+    started: Vec<StartedServer>,
     /// Set once the session is open. Dropping it closes the agent's input.
     connection: Option<Connection>,
     /// Set once the start is carried out.
@@ -323,9 +322,6 @@ impl ChatTask {
             Request::ReleaseQueue { reply } => {
                 let _ = reply.send(self.release_queue().await);
             }
-            Request::WriteNote { reply } => {
-                let _ = reply.send(self.write_note().await);
-            }
             Request::SetOption {
                 option,
                 value,
@@ -445,20 +441,6 @@ impl ChatTask {
             .await?;
         self.prompts.insert(prompt.id.clone(), prompt);
         Ok(())
-    }
-
-    async fn write_note(&mut self) -> Result<(), ChatError> {
-        self.check_has_no_work()?;
-        self.check_can_run().await?;
-        self.ready().await?;
-        let prompt = Prompt {
-            id: random::uuid()?,
-            text: NOTE_PROMPT.to_string(),
-            attachments: Vec::new(),
-        };
-        let turn_id = prompt.id.clone();
-        self.prompts.insert(turn_id.clone(), prompt);
-        self.step(Event::NoteAsked { turn_id }).await
     }
 
     /// Puts the old agent to sleep and makes a segment for the new one, which starts with the next prompt.
@@ -659,7 +641,7 @@ impl ChatTask {
     async fn look_for_prompt(&mut self) {
         self.wants_look = false;
         let process = self.state.process;
-        let (note, was_held) = (self.state.note.clone(), self.state.queue_held.is_some());
+        let was_held = self.state.queue_held.is_some();
         let is_clear = match std::mem::take(&mut self.has_looked) {
             true => Ok(()),
             false => self.ready_session().await,
@@ -680,9 +662,6 @@ impl ChatTask {
             let log = &self.services.log;
             log.warn(&format!("chat {} holds its prompts: {error}", self.id));
             return;
-        }
-        if let Some(turn_id) = note {
-            self.step_or_log(Event::NoteAsked { turn_id }).await;
         }
         if !was_held {
             self.step_or_log(Event::QueueReleased).await;
@@ -915,8 +894,14 @@ impl ChatTask {
             .open_chat_artefacts(&self.id)
             .map_err(HelperError::Store)?;
         let folder = Path::new(&resume.chat.folder);
-        let HandedServers { servers, secrets } =
-            self.services.servers.hand_to(&agent, folder).await?;
+        let HandedServers {
+            servers,
+            started,
+            secrets,
+        } = self.services.servers.hand_to(&agent, folder).await?;
+        let fields = json!({ "servers": &started });
+        self.write_row(Table::Segment, &resume.segment.id, fields)
+            .await?;
         let mut options = start_options(&resume.chat, agent.as_ref());
         options.is_shared = self.shared().await?.is_some();
         self.recorder = recorder(&resume);
@@ -928,6 +913,7 @@ impl ChatTask {
             start: resume,
             artefacts,
             servers,
+            started,
             connection: None,
             running: None,
             scope: None,
@@ -957,6 +943,7 @@ impl ChatTask {
             folder: awake.start.chat.folder.clone().into(),
             artefacts: awake.artefacts.clone(),
             servers: awake.servers.clone(),
+            started: awake.started.clone(),
             home: services.environment.home(),
             scope: services.scopes.name(&self.id, process),
             options,
@@ -1241,7 +1228,11 @@ impl ChatTask {
         });
         let written = self.write_row(Table::Chat, &self.id, fields).await;
         // The place is counted right even when the row is not.
+        let is_asleep = report.is_asleep;
         self.services.places.report(&self.id, report);
+        if is_asleep {
+            summaries::after_sleep(&self.services, &self.id);
+        }
         written
     }
 

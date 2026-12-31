@@ -11,7 +11,7 @@ The helper reads its settings from the environment once, when it starts. A missi
 | --------------------- | --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `JDESK_INSTANCE`      | Always                | Which copy this is: `daily`, `dev` or `test`                                                                                                                                                                                                                                                    |
 | `JDESK_DATA`          | For the test instance | The data folder, as an absolute path of 95 characters or fewer                                                                                                                                                                                                                                  |
-| `JDESK_BACKUP`        | No                    | Where the daily backup goes. With none set, it stays inside the data folder                                                                                                                                                                                                                     |
+| `JDESK_BACKUP`        | No                    | Where the daily backup goes. It wins over the folder of the Settings page. With neither, it stays inside the data folder. The folder has to be there                                                                                                                                            |
 | `JDESK_PORT`          | No                    | The port on `127.0.0.1`. See the table of instances for the defaults                                                                                                                                                                                                                            |
 | `JDESK_ARTEFACT_PORT` | No                    | The port on `127.0.0.1` that shows the pages agents make. See the table of instances for the defaults                                                                                                                                                                                           |
 | `JDESK_INTERFACE`     | No                    | The folder of the built interface, as an absolute path. The daily instance uses `~/.local/lib/jdesk/interface`. The others serve no interface when it is not set                                                                                                                                |
@@ -32,10 +32,10 @@ An agent is started without any of these variables. It gets one of its own, `JDE
 
 The service sets `JDESK_INSTANCE=daily` and reads two files. Neither has to exist.
 
-| File                                 | Written by                                         | Holds                                       |
-| ------------------------------------ | -------------------------------------------------- | ------------------------------------------- |
-| `~/.config/jdesk/service.env`        | `make install`, which changes only the backup line | `JDESK_BACKUP`                              |
-| `$XDG_RUNTIME_DIR/jdesk/windows.env` | `jdesk hold`, at each start of the Windows task    | `WSL_INTEROP`, `WSL_DISTRO_NAME` and `PATH` |
+| File                                 | Written by                                        | Holds                                       |
+| ------------------------------------ | ------------------------------------------------- | ------------------------------------------- |
+| `~/.config/jdesk/service.env`        | You. `make install` only takes `JDESK_BACKUP` out | Any of the settings above                   |
+| `$XDG_RUNTIME_DIR/jdesk/windows.env` | `jdesk hold`, at each start of the Windows task   | `WSL_INTEROP`, `WSL_DISTRO_NAME` and `PATH` |
 
 After a change to `service.env`, run `systemctl --user restart jdesk.service`.
 
@@ -59,21 +59,22 @@ The helper refuses a folder whose name does not fit its instance. That stops a t
 
 Only its owner can read the folder.
 
-| Path                     | What it is                                                                                          |
-| ------------------------ | --------------------------------------------------------------------------------------------------- |
-| `jdesk.sqlite`           | The database                                                                                        |
-| `search.sqlite`          | The index of the search. It is made again at the next start when it is gone                         |
-| `content/`               | Large content, in files named by their hash                                                         |
-| `artefacts/`             | The files that agents make to be looked at, in a folder for each chat                               |
-| `spool/`                 | Long messages still being written, and content files half written                                   |
-| `empty/`                 | The working folders of the sessions that belong to no chat. Each is made again for its next session |
-| `trace/`                 | The raw lines of each chat                                                                          |
-| `backups/before-change/` | A copy of the database from before each migration and each rebuild. The last three stay             |
-| `backups/daily/`         | The daily copies, when `JDESK_BACKUP` is not set                                                    |
-| `logs/helper.log`        | The helper's log, and `helper.log.1` before it. 5 MB each at most                                   |
-| `crashes/`               | One small JSON file for each crash                                                                  |
-| `environment.json`       | The login shell's last good environment. It can hold secrets                                        |
-| `servers.json`           | The user's MCP servers, with their tokens. No backup has it. See [MCP servers](mcp-servers.md)      |
-| `sessions.json`          | Hashes of each signed-in browser's cookie and page secret                                           |
-| `helper.lock`            | The lock that stops a second helper on the same folder                                              |
-| `helper.sock`            | The socket `jdesk status` and `jdesk open` talk to                                                  |
+| Path                     | What it is                                                                                           |
+| ------------------------ | ---------------------------------------------------------------------------------------------------- |
+| `jdesk.sqlite`           | The database                                                                                         |
+| `search.sqlite`          | The index of the search. It is made again at the next start when it is gone                          |
+| `content/`               | Large content, in files named by their hash                                                          |
+| `artefacts/`             | The files that agents make to be looked at, in a folder for each chat                                |
+| `spool/`                 | Long messages still being written, and content files half written                                    |
+| `empty/`                 | The working folders of the sessions that belong to no chat. Each is made again for its next session  |
+| `trace/`                 | The raw lines of each chat                                                                           |
+| `backups/before-change/` | A copy of the database from before each migration and each rebuild. The last three stay              |
+| `backups/daily/`         | The daily copies, when no other folder is set                                                        |
+| `logs/helper.log`        | The helper's log, and `helper.log.1` before it. 5 MB each at most                                    |
+| `crashes/`               | One small JSON file for each crash                                                                   |
+| `environment.json`       | The login shell's last good environment. It can hold secrets                                         |
+| `servers.json`           | The user's MCP servers, with their tokens. No backup has it. See [MCP servers](mcp-servers.md)       |
+| `windows/`               | The scripts that make a backup folder on a Windows drive. Written again at each change of the folder |
+| `sessions.json`          | Hashes of each signed-in browser's cookie and page secret                                            |
+| `helper.lock`            | The lock that stops a second helper on the same folder                                               |
+| `helper.sock`            | The socket `jdesk status` and `jdesk open` talk to                                                   |

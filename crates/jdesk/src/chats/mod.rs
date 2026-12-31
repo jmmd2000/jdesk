@@ -12,7 +12,9 @@ mod plan_check;
 mod prompt;
 mod quota_reply;
 mod rebuild;
+mod summaries;
 mod task;
+mod text_writer;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -21,14 +23,16 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use futures_util::future::join_all;
-use jdesk_core::agent::Agent as AgentRules;
+use jdesk_core::agent::{Agent as AgentRules, AgentCommand};
 use jdesk_core::api::{
     AgentChoice, AgentSetup, ChatStartParams, FolderInspectReply, HandoverPreview, OlderChats,
+    ProjectSummaryReply, ProjectUpdateCostReply, SummaryWorkReply,
 };
 use jdesk_core::change::{Answer, RecordWrite};
 use jdesk_core::chat::{CancelTarget, Event, Refused};
-use jdesk_core::note::note_text;
+use jdesk_core::mcp_use::{ChatServer, chat_servers};
 use jdesk_core::options::{ChosenOptions, Offer, OptionKind, SessionOptions, stored_commands};
+use jdesk_core::project_summary::project_text;
 use jdesk_core::record::{Agent, ChatStatus, HoldReason, Patch, Table};
 use jdesk_core::standing_question::{answer_prompt_id, answer_text};
 use jdesk_store::{ContentStore, DataFolder, ResumePoint};
@@ -42,6 +46,7 @@ use self::outside::{Opened, Outside};
 use self::places::Places;
 use self::plan_check::PlanChecks;
 use self::prompt::Prompt;
+use self::summaries::Summaries;
 use self::task::{ChatTask, Reply, Request};
 use crate::acp::SideStart;
 use crate::clock;
@@ -117,6 +122,7 @@ pub struct Services {
     trust: Trust,
     asked: Asked,
     plan_checks: PlanChecks,
+    summaries: Summaries,
     outside: Outside,
     /// How many agents have been started beside the chats. Each scope needs a name of its own.
     side_agents: AtomicU32,
@@ -196,10 +202,17 @@ impl Services {
     }
 
     /// What starts an agent that works for no chat. `name` is that of its place.
-    fn side_start(&self, agent: Arc<dyn AgentRules>, name: &str, folder: PathBuf) -> SideStart {
+    fn side_start(
+        &self,
+        agent: Arc<dyn AgentRules>,
+        command: AgentCommand,
+        name: &str,
+        folder: PathBuf,
+    ) -> SideStart {
         let number = self.side_agents.fetch_add(1, Ordering::Relaxed) + 1;
         SideStart {
             agent,
+            command,
             environment: self.environment.for_agent(&self.session_file),
             folder,
             scope: self.scopes.name(name, number),
@@ -252,6 +265,7 @@ impl Chats {
             )),
             asked: Asked::default(),
             plan_checks: PlanChecks::default(),
+            summaries: Summaries::default(),
             outside: Outside::new(settings.outside),
             side_agents: AtomicU32::new(0),
         };
@@ -354,8 +368,8 @@ impl Chats {
             return Err(ChatError::FolderNotTrusted);
         }
 
-        let handover = match params.note_id.clone() {
-            Some(id) => Some(self.note_text(id).await?),
+        let handover = match params.summary_id.clone() {
+            Some(id) => Some(self.summary_text(id).await?),
             None => None,
         };
 
@@ -374,10 +388,21 @@ impl Chats {
         Ok(chat_id)
     }
 
-    async fn note_text(&self, note_id: String) -> Result<String, ChatError> {
+    async fn summary_text(&self, summary_id: String) -> Result<String, ChatError> {
         let readers = &self.services.readers;
-        let note = readers.read(move |reader| reader.note(&note_id)).await?;
-        Ok(note_text(&note.ok_or(ChatError::UnknownNote)?.raw))
+        let read = readers.read(move |reader| {
+            let summary = reader.project_summary(&summary_id)?;
+            let chats = match &summary {
+                Some(summary) => reader.project_chats(&summary.project_id)?,
+                None => Vec::new(),
+            };
+            Ok((summary, chats))
+        });
+        let (summary, chats) = read.await?;
+        let summary = summary.ok_or(ChatError::UnknownSummary)?;
+        Ok(project_text(&summary, |chat_id| {
+            summaries::title_of(&chats, chat_id)
+        }))
     }
 
     /// Writes the rows of a chat and starts its task. `handover` goes to the agent in front of the first prompt.
@@ -434,10 +459,58 @@ impl Chats {
             .await
     }
 
-    /// Has the chat's agent write a note. It wakes a chat that sleeps.
-    pub async fn write_note(&self, chat_id: &str) -> Result<(), ChatError> {
-        self.ask(chat_id, |reply| Request::WriteNote { reply })
-            .await
+    /// What a Windows program is started with, by way of the WSL session that is open now.
+    pub fn windows_environment(&self) -> HashMap<String, String> {
+        let services = &self.services;
+        services.environment.for_agent(&services.session_file)
+    }
+
+    /// The MCP servers of a chat. `None` when there is no such chat.
+    pub async fn servers(&self, chat_id: &str) -> Result<Option<Vec<ChatServer>>, HelperError> {
+        let id = chat_id.to_string();
+        let read = self
+            .services
+            .readers
+            .read(move |reader| Ok((reader.resume_point(&id)?, reader.server_calls(&id)?)));
+        let (resume, calls) = read.await?;
+        let Some(ResumePoint { segment, .. }) = resume else {
+            return Ok(None);
+        };
+        let calls = calls
+            .into_iter()
+            .filter_map(|(agent, call)| agents::reader(agent).server_call(&call));
+        let started = segment.servers.unwrap_or_default();
+        Ok(Some(chat_servers(&started, &segment.extra, calls)))
+    }
+
+    /// Has the summary model sum up a chat in the background. The chat may sleep, be archived or be from outside.
+    pub async fn write_summary(&self, chat_id: &str) -> Result<(), ChatError> {
+        summaries::ask(&self.services, chat_id).await
+    }
+
+    pub async fn project_summary(
+        &self,
+        project_id: &str,
+    ) -> Result<ProjectSummaryReply, HelperError> {
+        summaries::of_project(&self.services, project_id).await
+    }
+
+    /// What an update of the project's summary would take.
+    pub async fn project_update_cost(
+        &self,
+        project_id: &str,
+    ) -> Result<ProjectUpdateCostReply, HelperError> {
+        summaries::cost_of_update(&self.services, project_id).await
+    }
+
+    /// Sums up the chats of a project that have a new turn, and then the project, in the background.
+    pub async fn update_project_summary(&self, project_id: &str) -> Result<(), ChatError> {
+        summaries::update_project(&self.services, project_id).await
+    }
+
+    /// The summaries that are being written, and the ones that were not.
+    pub fn summary_work(&self) -> SummaryWorkReply {
+        self.services.summaries.work()
     }
 
     /// What a handover to another agent would send. It changes nothing.

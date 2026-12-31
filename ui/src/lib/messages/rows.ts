@@ -131,11 +131,11 @@ export type OutsideSessionRow = z.infer<typeof outsideSessionRow>;
 
 /**
  * `kind` is `prompt` for a message, `late` for a turn the agent started by itself, `answer` for one that a question's answer started, and
- * `note` for one that writes the chat's note.
+ * `summary` for one in which the agent wrote a summary, as an older version asked it to.
  */
 const turnRow = rowColumns.extend({
   segment_id: z.string(),
-  kind: z.enum(["prompt", "late", "answer", "note"]),
+  kind: z.enum(["prompt", "late", "answer", "summary"]),
   status: turnStatus,
   stalled: z.boolean(),
   error: z.string().nullable(),
@@ -205,9 +205,21 @@ const subagentRow = rowColumns.extend({
 });
 export type SubagentRow = z.infer<typeof subagentRow>;
 
-/** What an agent wrote when it was asked for a note. `raw` is the whole reply, with each secret replaced by the helper. `readNote` finds its sections. */
-const noteRow = rowColumns.extend({ chat_id: z.string(), project_id: z.string().nullable(), agent, raw: z.string(), written_at: z.number() });
-export type NoteRow = z.infer<typeof noteRow>;
+/**
+ * A summary of a chat. `raw` is the whole of what the model wrote, with each secret replaced by the helper. `readSummary` finds its sections.
+ * - `model`: null for one that the chat's own agent wrote in a turn, and for an agent's own default.
+ * - `parts`: more than 1 for a chat that was too long to be read at once.
+ */
+const summaryRow = rowColumns.extend({
+  chat_id: z.string(),
+  project_id: z.string().nullable(),
+  agent,
+  model: z.string().nullable(),
+  parts: z.number().int().positive(),
+  raw: z.string(),
+  written_at: z.number(),
+});
+export type SummaryRow = z.infer<typeof summaryRow>;
 
 /** What an approval and a question share. `subagent_title` is the name of the subagent that asks. */
 const requestColumns = rowColumns.extend({
@@ -297,7 +309,7 @@ export const tableRow = z.discriminatedUnion("table", [
   z.object({ table: z.literal("message"), row: messageRow }),
   z.object({ table: z.literal("tool_call"), row: toolCallRow }),
   z.object({ table: z.literal("subagent"), row: subagentRow }),
-  z.object({ table: z.literal("note"), row: noteRow }),
+  z.object({ table: z.literal("summary"), row: summaryRow }),
   z.object({ table: z.literal("approval"), row: approvalRow }),
   z.object({ table: z.literal("question"), row: questionRow }),
   z.object({ table: z.literal("layout"), row: layoutRow }),
@@ -307,7 +319,7 @@ export const tableRow = z.discriminatedUnion("table", [
 export type TableRow = z.infer<typeof tableRow>;
 
 export const drawnTables: ReadonlySet<string> = new Set<TableRow["table"]>([
-  ...(["chat", "project", "outside_session", "segment", "turn", "message", "tool_call", "subagent", "note"] as const),
+  ...(["chat", "project", "outside_session", "segment", "turn", "message", "tool_call", "subagent", "summary"] as const),
   ...(["approval", "question", "layout", "artefact", "artefact_version"] as const),
 ]);
 

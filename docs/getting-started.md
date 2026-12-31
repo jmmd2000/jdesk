@@ -117,6 +117,8 @@ Name a backup folder on another physical disk from the one that holds WSL:
 make install BACKUP='X:\jdesk backup'
 ```
 
+You can also name it later, under "Backups" on the Settings page.
+
 The daily copy has its own chats. Those of the copy you tried stay in `~/.local/share/jdesk_dev`.
 
 ## Problems

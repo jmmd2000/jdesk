@@ -5,6 +5,7 @@ use super::*;
 use crate::change::{
     MessagePiece, SubagentChange, ToolCallChange, ToolKey, TurnClose, UsageChange,
 };
+use crate::mcp_use::no_states;
 use crate::options::{ChosenOptions, SessionOptions};
 use crate::record::{ChatStatus, HoldReason, Role, Table};
 use crate::standing_question::{StandingQuestion, answer_prompt_id};
@@ -309,7 +310,7 @@ fn start_asked_while_asleep() {
             options: options()
         }]
     );
-    assert_eq!(changes(&step), [Change::LastError(None)]);
+    assert_eq!(changes(&step), [Change::LastError(None), no_states()]);
 }
 
 #[test]
@@ -490,12 +491,12 @@ fn prompt_submitted() {
 }
 
 #[test]
-fn note_asked() {
-    let ask = || Event::NoteAsked {
-        turn_id: "note".to_string(),
+fn summary_asked() {
+    let ask = || Event::SummaryAsked {
+        turn_id: "summary".to_string(),
     };
     let sent = Effect::SendPrompt {
-        turn_id: "note".to_string(),
+        turn_id: "summary".to_string(),
         handover: None,
     };
     for held in [false, true] {
@@ -507,7 +508,6 @@ fn note_asked() {
 
         // The prompts that wait go out after it, unless they are held.
         let ended = take(&step.state, prompt_ended(Some("end_turn"), None), 3);
-        assert!(changes(&ended).contains(&Change::NoteWritten));
         assert_eq!(ended.state.turn.is_none(), held);
         assert_eq!(ended.state.queue_held.is_some(), held);
     }
@@ -556,26 +556,6 @@ fn an_answer_is_held_too_while_another_program_has_the_session() {
     assert_eq!(held.phase, Phase::Asleep);
     assert_eq!(held.queue, [answer]);
     assert_eq!(held.queue_held, Some(HoldReason::OpenElsewhere));
-}
-
-#[test]
-fn a_note_is_written_only_by_a_turn_that_ended_well() {
-    let ask = Event::NoteAsked {
-        turn_id: "note".to_string(),
-    };
-    let writing = take(&idle(), ask.clone(), 1).state;
-    let failed = take(&writing, prompt_ended(Some("refusal"), None), 2);
-    assert!(!changes(&failed).contains(&Change::NoteWritten));
-    let cancelled = take(&writing, cancel_turn("note"), 2).state;
-    let ended = take(&cancelled, prompt_ended(Some("end_turn"), None), 3);
-    assert!(!changes(&ended).contains(&Change::NoteWritten));
-
-    // One that was asked for as the agent failed to start is not written later.
-    let waiting = take(&starting(), ask, 1).state;
-    let process = PROCESS;
-    let reason = "It is not there.".to_string();
-    let failed = take(&waiting, Event::AgentFailed { process, reason }, 2);
-    assert_eq!(failed.state.note, None);
 }
 
 #[test]

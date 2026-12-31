@@ -1,10 +1,9 @@
-import type { ChatRows } from "$lib/data/rowStore";
-import type { ChatRow, TurnRow } from "$lib/messages/rows";
+import type { ChatRow } from "$lib/messages/rows";
 
-/** What a note's reply is asked to hold, in this order. */
+/** What a summary's reply is asked to hold, in this order. */
 const sectionTitles = ["Done", "Decided", "Left"] as const;
 
-export interface NoteSection {
+export interface SummarySection {
   title: (typeof sectionTitles)[number];
   text: string;
 }
@@ -13,18 +12,18 @@ const codeFence = /^\s{0,3}(```|~~~)/;
 /** A heading such as `## Done`, `**Done**` or `Done:`, alone on its line. */
 const headingLine = /^\s{0,3}(?:#{1,6}\s+)?(\*\*|__)?([a-z]+):?\1:?\s*#*\s*$/i;
 
-function findTitle(line: string): NoteSection["title"] | undefined {
+function findTitle(line: string): SummarySection["title"] | undefined {
   const isMarked = /^\s{0,3}#|\*\*|__|:/.test(line);
   const word = headingLine.exec(line)?.[2].toLowerCase();
   return isMarked ? sectionTitles.find(title => title.toLowerCase() === word) : undefined;
 }
 
 /**
- * Reads a note into its sections. Returns null when the note has to be shown whole: a heading is missing or comes twice, or there is text
+ * Reads a summary into its sections. Returns null when the summary has to be shown whole: a heading is missing or comes twice, or there is text
  * before the first one, which no section would show.
  */
-export function readNote(raw: string): NoteSection[] | null {
-  const sections: { title: NoteSection["title"]; lines: string[] }[] = [];
+export function readSummary(raw: string): SummarySection[] | null {
+  const sections: { title: SummarySection["title"]; lines: string[] }[] = [];
   let isInCode = false;
   for (const line of raw.split(/\r?\n/)) {
     if (codeFence.test(line)) isInCode = !isInCode;
@@ -38,13 +37,7 @@ export function readNote(raw: string): NoteSection[] | null {
   return sections.map(({ title, lines }) => ({ title, text: lines.join("\n").trim() }));
 }
 
-/** Whether the chat has an agent that can write one. */
-export function canWriteNote({ agent, archived_at }: ChatRow): boolean {
-  return agent !== null && archived_at === null;
-}
-
-/** The turn in which the chat's agent is writing a note, if there is one. */
-export function findNoteTurn({ segments, turns }: Pick<ChatRows, "segments" | "turns">): TurnRow | undefined {
-  const segmentIDs = new Set(segments.map(segment => segment.id));
-  return [...turns.values()].find(turn => turn.kind === "note" && turn.status === "running" && segmentIDs.has(turn.segment_id));
+/** Whether a summary can be asked for. A chat that sleeps, is archived or is from outside can have one too. */
+export function canWriteSummary({ agent }: ChatRow): boolean {
+  return agent !== null;
 }

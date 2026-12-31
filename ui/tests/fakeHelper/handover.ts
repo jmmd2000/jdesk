@@ -5,7 +5,7 @@ import { firstChoices, sessionOptions } from "./agents.ts";
 import { ApiError } from "./apiError.ts";
 import type { FakeRecord } from "./record.ts";
 
-// The text of a handover, made from a chat's newest note and its last messages, with made-up secrets taken out.
+// The text of a handover, made from a chat's newest summary and its last messages, with made-up secrets taken out.
 
 const recentMessages = 8;
 const secret = /sk-example-\d+/g;
@@ -15,20 +15,20 @@ const speakers: Partial<Record<string, string>> = { user: "User", agent: "Agent"
 const waitingTexts = new Map<string, string>();
 
 function buildText(record: FakeRecord, chatID: string): string {
-  const note = record.list("note").findLast(row => row.chat_id === chatID);
-  const noteTurnIDs = new Set(
+  const summary = record.list("summary").findLast(row => row.chat_id === chatID);
+  const summaryTurnIDs = new Set(
     record
       .list("turn")
-      .filter(turn => turn.kind === "note")
+      .filter(turn => turn.kind === "summary")
       .map(turn => turn.id)
   );
   const messages = record
     .list("message")
-    .filter(row => row.chat_id === chatID && row.subagent_id === null && speakers[row.role] !== undefined && !noteTurnIDs.has(row.turn_id))
+    .filter(row => row.chat_id === chatID && row.subagent_id === null && speakers[row.role] !== undefined && !summaryTurnIDs.has(row.turn_id))
     .sort((first, second) => first.position - second.position)
     .slice(-recentMessages);
   const turns = messages.map(message => `${speakers[message.role]}: ${message.text}`).join("\n\n");
-  return ["This chat was started with another agent. Carry on from here.", ...(note ? [`# Note\n\n${note.raw}`] : []), `# Recent messages\n\n${turns}`].join("\n\n");
+  return ["This chat was started with another agent. Carry on from here.", ...(summary ? [`# Summary\n\n${summary.raw}`] : []), `# Recent messages\n\n${turns}`].join("\n\n");
 }
 
 export function previewHandover(record: FakeRecord, chatID: string): HandoverPreview {

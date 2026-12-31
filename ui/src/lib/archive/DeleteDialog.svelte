@@ -19,7 +19,7 @@
     <AskFrame label={title} isPlain>
       {#snippet header()}<h3>{title}</h3>{/snippet}
       <p>
-        Its messages, artefacts and notes are deleted for good.
+        Its messages, artefacts and summaries are deleted for good.
         {#if chat.origin === "outside"}The original outside jdesk stays, and jdesk won't list it again.{/if}
       </p>
       {#if chatFiling.deleteProblem}<p role="alert">{chatFiling.deleteProblem}</p>{/if}

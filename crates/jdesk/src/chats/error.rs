@@ -44,8 +44,16 @@ pub enum ChatError {
     Agent(#[from] AgentError),
     #[error("the text of the handover is another one by now")]
     PreviewChanged,
-    #[error("there is no such note")]
-    UnknownNote,
+    #[error("there is no such summary")]
+    UnknownSummary,
+    #[error("summaries are off in the settings")]
+    SummariesOff,
+    #[error("nothing was said in the chat yet")]
+    NothingSaid,
+    #[error("the chat \"{title}\" was not summed up: {reason}")]
+    ChatNotSummedUp { title: String, reason: String },
+    #[error("the model wrote nothing")]
+    NoSummary,
     #[error("the prompt has no text and no attachment")]
     EmptyPrompt,
     #[error("the ID of a prompt must be a UUID in lower case")]

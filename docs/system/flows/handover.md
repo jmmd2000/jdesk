@@ -41,14 +41,14 @@ A chat that works or waits for an answer refuses both requests with `turn_runnin
 
 `handover_text` in `crates/jdesk-core/src/handover.rs` builds it:
 
-| Part                             | Limit                   |
-| -------------------------------- | ----------------------- |
-| A line that says why it is there |                         |
-| The chat's newest note, if any   | 8 KB                    |
-| What the user and the agent said | 8 KB each, 32 KB in all |
-| A line that marks the end        |                         |
+| Part                              | Limit                   |
+| --------------------------------- | ----------------------- |
+| A line that says why it is there  |                         |
+| The chat's newest summary, if any | 8 KB                    |
+| What the user and the agent said  | 8 KB each, 32 KB in all |
+| A line that marks the end         |                         |
 
-The newest messages that fit are in it, with the oldest first. A note's own turn, what a subagent said, thoughts and tool calls are left out. Each secret is replaced by `[secret hidden]`, which `hidden_count` counts.
+The newest messages that fit are in it, with the oldest first. A summary's own turn, what a subagent said, thoughts and tool calls are left out. Each secret is replaced by `[secret hidden]`, which `hidden_count` counts.
 
 `segment.handover_text` keeps the text until the first prompt of the new segment, also through a restart of the helper. It then becomes a message with the role `handover`.
 

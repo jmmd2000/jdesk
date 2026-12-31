@@ -157,6 +157,9 @@ An agent that works beside the chats, such as one that is asked for its models o
 | `private_file`    | Writes a file only its owner can read                                                                                                                                                  |
 | `random`          | Makes the random tokens and IDs                                                                                                                                                        |
 | `status`          | What `jdesk status` reports, and its warnings                                                                                                                                          |
+| `backups`         | The folder of the daily backup, and whether a backup runs now                                                                                                                          |
+| `backup_folder`   | Checks a folder that the user names for the backups, and makes it                                                                                                                      |
+| `windows`         | Runs the scripts that change the Windows side                                                                                                                                          |
 | `backup_access`   | Reads who can open a backup folder on a Windows drive                                                                                                                                  |
 | `hold`            | Passes a WSL session's variables to the service, starts it and keeps the session open                                                                                                  |
 | `install`         | `jdesk install` and `jdesk uninstall`, with the record of what was changed                                                                                                             |
@@ -180,10 +183,12 @@ An agent that works beside the chats, such as one that is asked for its models o
 | `project`              | The one form of a repo's remote address                                                       |
 | `mcp_server`           | One of the user's MCP servers: its check, and what a client, an agent and the trace get of it |
 | `own_server`           | Reads the MCP servers in an agent's own config                                                |
+| `mcp_use`              | The MCP servers of a chat, with what its agent tells of them and its calls                    |
 | `trust`                | Reads the hooks and servers in a settings file                                                |
-| `note`                 | What an agent is asked for a note                                                             |
+| `summary`              | The text of a chat as a summary model gets it, and what the model is asked                    |
+| `project_summary`      | The parts of a summary, and how those of the chats make the one of their project              |
 | `handover`             | The text that tells a new session what was said before it                                     |
-| `secrets`              | Hides secrets in a handover, a note, the search and the lines of an agent                     |
+| `secrets`              | Hides secrets in a handover, a summary, the search and the lines of an agent                  |
 | `replay`               | Runs a trace through the rules again, for a rebuild                                           |
 | `translate`            | Reads the standard ACP messages                                                               |
 | `line`                 | A line from an agent, its row IDs, and the requests that wait for a reply                     |
@@ -245,6 +250,10 @@ systemd restarts the helper after a crash. The wait grows from 2 seconds to 5 mi
 ## Backups
 
 A copy is made with SQLite's online backup inside the data folder, checked, and then copied to the backup folder. The backup folder may be on a Windows drive, where SQLite's own file locking can't be trusted, so SQLite never opens a file there.
+
+`Backups` in `jdesk` knows the folder: the one of `JDESK_BACKUP`, else the one the user chose, else the one inside the data folder. Only the last is made when it is missing. Another one that is missing can mean a drive that is gone, and WSL can leave an empty folder in its place on its own disk. `missing_drive` tells that from a drive that is there, because a drive has a device number of its own.
+
+A folder that the user chooses is checked and made by `backup_folder`, with the script that the installer uses for a Windows drive.
 
 The content files that the copy's rows name go first, to `content/` in the backup folder. A file is copied once. The `backup_file` table knows which files are there, so a backup never lists the folder. A file is deleted when no kept copy of the database can name it, so every kept copy restores in full. A content file that is gone from the data folder is logged, and the backup is made without it.
 

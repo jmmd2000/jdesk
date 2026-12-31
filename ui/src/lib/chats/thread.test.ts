@@ -192,11 +192,9 @@ describe("a turn", () => {
     expect(outline(rows({ ...parts, turns: [turn("one", "only"), turn("two", "only")] }), true)).toEqual(["reply a", "lanes one-lanes", "approval asked", "reply b"]);
   });
 
-  test("a turn that writes a note shows only what it asks and that it runs", () => {
-    const parts = { segments, messages: [message("n", "one", 1, { role: "user" }), message("written", "one", 2)], approvals: [approval("ask", 3)] };
-    const running = buildThread(rows({ ...parts, turns: [turn("one", "only", { kind: "note", status: "running" })] }), true);
-    expect(running).toMatchObject([{ type: "approval" }, { type: "working", status: "note" }]);
-    expect(outline(rows({ ...parts, approvals: [], turns: [turn("one", "only", { kind: "note" })] }), true)).toEqual([]);
+  test("a turn in which the agent wrote a summary shows what it wrote and not what it was asked", () => {
+    const messages = [message("asked", "one", 1, { role: "user" }), message("written", "one", 2)];
+    expect(outline(rows({ segments, messages, turns: [turn("one", "only", { kind: "summary" })] }), true)).toEqual(["reply written"]);
   });
 
   test("an approval that waits stands in for its call, at the end of the turn", () => {

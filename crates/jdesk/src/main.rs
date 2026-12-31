@@ -5,6 +5,8 @@ mod api;
 mod artefact_server;
 mod artefacts;
 mod backup_access;
+mod backup_folder;
+mod backups;
 mod chats;
 mod clock;
 mod command;
@@ -34,6 +36,7 @@ mod skills;
 mod status;
 mod trust;
 mod upkeep;
+mod windows;
 mod writer;
 
 use std::path::{Path, PathBuf};
@@ -151,8 +154,11 @@ fn rebuild(chat: String) -> Result<(), HelperError> {
 fn status() -> Result<(), HelperError> {
     let config = Config::read(|name| std::env::var(name).ok())?;
     let status: Status = control::ask(&config.data, &control::Request::Status)?;
-    let access_warning = if status.backup_is_elsewhere {
-        runtime()?.block_on(backup_access::warning(Path::new(&status.backup_folder)))
+    let access_warning = if status.backup_is_elsewhere && status.backup_is_there {
+        let folder = Path::new(&status.backup_folder);
+        let own = std::env::vars().collect();
+        let access = runtime()?.block_on(backup_access::read(folder, &own));
+        access.warning(folder)
     } else {
         None
     };

@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 use crate::change::{Change, NewRequest, PromptEnd};
 use crate::chat::Event;
 use crate::line::{RawLine, SentRequests};
+use crate::mcp_use::{ServerCall, StoredCall};
 use crate::options::OptionChoice;
 use crate::own_server::{OwnServer, ServerFiles, own_servers_in_json};
 use crate::quota::MeterNews;
@@ -55,6 +56,10 @@ pub trait Agent: Send + Sync {
 
     /// The `_meta` of a session that is only opened to ask about the plan, so it starts without the user's own set-up.
     fn bare_session(&self) -> Option<Value>;
+
+    /// How to start the agent for a session that only writes a text, with no tools and none of the user's own set-up, as
+    /// far as the agent can leave them out. `own_servers` names the MCP servers in its own config.
+    fn text_session(&self, own_servers: &[String]) -> TextSession;
 
     /// The meters of the plan in what the quota command printed. `None` when the text tells of none.
     fn quota_from_text(&self, text: &str) -> Option<Vec<MeterNews>>;
@@ -116,6 +121,9 @@ pub trait Agent: Send + Sync {
     /// The servers that one of `server_files` names for a chat in the first of `folders`. The others are the folders
     /// above it that count. `None` when the text can't be understood.
     fn own_servers(&self, text: &str, folders: &[String]) -> Option<Vec<OwnServer>>;
+
+    /// The tool of an MCP server that a call was to. `None` for a call to another tool.
+    fn server_call(&self, call: &StoredCall) -> Option<ServerCall>;
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -163,6 +171,14 @@ impl ForeignProcess {
             || self.arguments.iter().any(names_session)
             || self.arguments.iter().any(is_shared)
     }
+}
+
+/// How an agent is started when it only has to write a text.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TextSession {
+    pub command: AgentCommand,
+    /// The `_meta` of its `session/new`.
+    pub meta: Option<Value>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -359,6 +375,13 @@ impl Agent for StandardAgent {
         None
     }
 
+    fn text_session(&self, _own_servers: &[String]) -> TextSession {
+        TextSession {
+            command: self.command(),
+            meta: self.bare_session(),
+        }
+    }
+
     fn quota_from_text(&self, _text: &str) -> Option<Vec<MeterNews>> {
         None
     }
@@ -432,6 +455,10 @@ impl Agent for StandardAgent {
 
     fn own_servers(&self, text: &str, folders: &[String]) -> Option<Vec<OwnServer>> {
         own_servers_in_json(text, folders)
+    }
+
+    fn server_call(&self, _call: &StoredCall) -> Option<ServerCall> {
+        None
     }
 }
 

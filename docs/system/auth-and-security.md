@@ -9,19 +9,20 @@ jdesk has one user. A browser signs in with a start address from the command lin
 
 ## Threats
 
-| Threat                                                     | Guard                                                                                 |
-| ---------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| A page on the internet or on another local port            | `Host`, `Origin` and fetch-site checks, and a cookie that other sites can't send      |
-| A web server on another local port that is sent the cookie | The page secret, which that server never gets                                         |
-| Another machine                                            | The port is open on `127.0.0.1` only                                                  |
-| A name that points at `127.0.0.1`                          | `Host` must be `127.0.0.1` with the port. `localhost` is refused too                  |
-| Text from an agent that holds a script                     | The content policy                                                                    |
-| A page that an agent made                                  | A port of its own, a sandbox and no network. See [Artefacts](artefacts.md#html-pages) |
-| A folder that makes an agent run something                 | The user is asked first. See [Trusted folders](#trusted-folders)                      |
-| An agent that asks for a start address by mistake          | The helper refuses a caller inside a chat's scope                                     |
-| A page in the window that calls Windows                    | No page gets a command. See [The window](#the-window)                                 |
-| A copy of the data folder                                  | The folder is private to its owner, and holds only hashes of the tokens of a sign-in  |
-| A token of an MCP server that ends up in a chat's record   | It is hidden in every line first. See [MCP servers](mcp-servers.md#secrets)           |
+| Threat                                                     | Guard                                                                                                        |
+| ---------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| A page on the internet or on another local port            | `Host`, `Origin` and fetch-site checks, and a cookie that other sites can't send                             |
+| A web server on another local port that is sent the cookie | The page secret, which that server never gets                                                                |
+| Another machine                                            | The port is open on `127.0.0.1` only                                                                         |
+| A name that points at `127.0.0.1`                          | `Host` must be `127.0.0.1` with the port. `localhost` is refused too                                         |
+| Text from an agent that holds a script                     | The content policy                                                                                           |
+| A page that an agent made                                  | A port of its own, a sandbox and no network. See [Artefacts](artefacts.md#html-pages)                        |
+| A folder that makes an agent run something                 | The user is asked first. See [Trusted folders](#trusted-folders)                                             |
+| An agent that asks for a start address by mistake          | The helper refuses a caller inside a chat's scope                                                            |
+| A page in the window that calls Windows                    | No page gets a command. See [The window](#the-window)                                                        |
+| A copy of the data folder                                  | The folder is private to its owner, and holds only hashes of the tokens of a sign-in                         |
+| A token of an MCP server that ends up in a chat's record   | It is hidden in every line first. See [MCP servers](mcp-servers.md#secrets)                                  |
+| A secret in a chat that is summed up                       | It is hidden in the text before the text goes to the summary model, when its shape or its name gives it away |
 
 These guards don't stop a program that runs as the same user and means to get in. It can read the data folder and the browser's own files. They also don't stop a program that takes the helper's port while the helper is stopped. A browser gives that program's page the same storage and cookie.
 

@@ -1,6 +1,8 @@
 import type { z } from "zod";
 import type { Methods } from "$lib/generated/api";
 import {
+  backupAccessReply,
+  backupSetFolderReply,
   agentsListReply,
   artefactOpenReply,
   artefactsListReply,
@@ -8,6 +10,7 @@ import {
   chatHistoryReply,
   chatPartReply,
   chatPreviewHandoverReply,
+  chatServersReply,
   chatStartReply,
   chatsListReply,
   doneReply,
@@ -21,6 +24,9 @@ import {
   serversListReply,
   settingsGetReply,
   setupGetReply,
+  projectSummaryReply,
+  projectUpdateCostReply,
+  summaryWorkReply,
   usageGetReply,
 } from "./replies";
 
@@ -61,12 +67,20 @@ export const replySchemas = {
   "chat.delete": doneReply,
   "approval.answer": doneReply,
   "question.answer": doneReply,
-  "note.write": doneReply,
+  "summary.write": doneReply,
+  "summary.work": summaryWorkReply,
+  "project.summary": projectSummaryReply,
+  "project.updateCost": projectUpdateCostReply,
+  "project.updateSummary": doneReply,
+  "chat.servers": chatServersReply,
   "servers.list": serversListReply,
   "servers.save": doneReply,
   "servers.remove": doneReply,
   "settings.get": settingsGetReply,
   "settings.set": doneReply,
+  "backup.setFolder": backupSetFolderReply,
+  "backup.run": doneReply,
+  "backup.access": backupAccessReply,
   "agents.check": doneReply,
   "outside.refresh": outsideRefreshReply,
   "outside.read": outsideReadReply,

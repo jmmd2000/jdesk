@@ -13,6 +13,7 @@ use tokio::task::JoinError;
 use crate::api::{self, Api, SettingsPlace, SignIn};
 use crate::artefact_server::{self, ArtefactPages};
 use crate::artefacts::ArtefactWatch;
+use crate::backups::Backups;
 use crate::chats::{Agents, Chats, OutsideFolders, Settings};
 use crate::clock;
 use crate::config::Config;
@@ -38,6 +39,8 @@ const SHELL_LIMIT: Duration = Duration::from_secs(20);
 /// The programs the agents need. A missing one is reported, and the helper still starts.
 const PROGRAMS: [&str; 2] = ["node", "agy"];
 const UPKEEP_EVERY: Duration = Duration::from_secs(60 * 60);
+/// The user can ask for a backup while the jobs run, so it is looked for until they are done.
+const LOOK_FOR_ASKED_BACKUP_EVERY: Duration = Duration::from_secs(1);
 
 /// Runs the helper until it is told to stop with SIGTERM or SIGINT, or until a part of it fails.
 /// Either way it ends every agent first.
@@ -93,10 +96,6 @@ pub async fn serve(config: Config) -> Result<(), HelperError> {
         }
     }
 
-    let backup_folder = config
-        .backup
-        .clone()
-        .unwrap_or_else(|| folder.backups().join("daily"));
     let sign_in = SignIn::open(&folder.root().join("sessions.json"), &log);
     let socket = folder.root().join(control::SOCKET_NAME);
     // A socket file left by a run that was killed. The lock above proves no other helper is using it.
@@ -126,16 +125,22 @@ pub async fn serve(config: Config) -> Result<(), HelperError> {
     if let Err(error) = database.delete_files_left(&folder) {
         log.warn(&format!("files of a deleted chat are left: {error}"));
     }
+    let (writer, mut writer_thread) =
+        Writer::start(database, record, contents.clone(), log.clone());
+    let readers = Arc::new(Readers::new(folder.clone()));
+    let backups = Arc::new(Backups::new(
+        folder.clone(),
+        config.backup,
+        readers.clone(),
+        writer.clone(),
+    ));
     let mut upkeep = Upkeep::new(Jobs {
         folder: folder.clone(),
-        backup_folder: backup_folder.clone(),
+        backups: backups.clone(),
         contents: contents.clone(),
         log: log.clone(),
         stop: StopSign::default(),
     });
-    let (writer, mut writer_thread) =
-        Writer::start(database, record, contents.clone(), log.clone());
-    let readers = Arc::new(Readers::new(folder.clone()));
     let runtime_folder = std::env::var("XDG_RUNTIME_DIR").unwrap_or_default();
     let servers = Arc::new(Servers::new(
         &folder,
@@ -184,8 +189,7 @@ pub async fn serve(config: Config) -> Result<(), HelperError> {
         servers,
         settings: SettingsPlace {
             limits,
-            folder: folder.clone(),
-            backup_folder: backup_folder.clone(),
+            backups: backups.clone(),
             changing: Mutex::default(),
         },
         sign_in,
@@ -197,7 +201,7 @@ pub async fn serve(config: Config) -> Result<(), HelperError> {
         api: api.clone(),
         instance: config.instance,
         folder: folder.clone(),
-        backup_folder,
+        backups: backups.clone(),
         programs,
         adapters,
     });
@@ -219,12 +223,16 @@ pub async fn serve(config: Config) -> Result<(), HelperError> {
     ));
 
     let mut upkeep_timer = tokio::time::interval(UPKEEP_EVERY);
+    let mut asked_timer = tokio::time::interval(LOOK_FOR_ASKED_BACKUP_EVERY);
     let mut is_writer_there = true;
     let ended = loop {
         tokio::select! {
             _ = terminate.recv() => break Ok(()),
             _ = interrupt.recv() => break Ok(()),
             _ = upkeep_timer.tick() => upkeep.start_due_jobs(),
+            _ = asked_timer.tick() => if backups.is_asked() {
+                upkeep.start_due_jobs();
+            },
             // None of these ends by itself. Without one of them the helper is no use, so it stops and systemd starts it again.
             _ = &mut writer_thread => {
                 is_writer_there = false;

@@ -41,7 +41,7 @@ export function completeRow(entry: TableRow): Row {
     case "artefact_version":
       return { table: "artefact_version", row: { ...noExtra, ...entry.row } };
     case "layout":
-    case "note":
+    case "summary":
       return entry;
     case "outside_session":
       return { table: "outside_session", row: { session_id: entry.row.id, ...entry.row } };

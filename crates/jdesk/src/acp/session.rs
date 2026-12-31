@@ -16,6 +16,7 @@ use futures_util::{SinkExt, StreamExt};
 use jdesk_core::agent::Agent;
 use jdesk_core::chat::{Clocks, Event, StartOptions};
 use jdesk_core::introduction::introduction;
+use jdesk_core::mcp_use::StartedServer;
 use jdesk_core::options::{ChosenOptions, OptionKind, chosen_options, option_id, session_options};
 use jdesk_core::record::{Patch, Segment, Table};
 use jdesk_store::{DataFolder, Trace, TraceFiles};
@@ -52,6 +53,8 @@ pub struct Start {
     pub artefacts: PathBuf,
     /// The MCP servers that the agent lacks, as ACP names them.
     pub servers: Vec<Value>,
+    /// Every MCP server that the agent starts with.
+    pub started: Vec<StartedServer>,
     /// The user's home folder.
     pub home: Option<PathBuf>,
     pub scope: String,
@@ -480,6 +483,7 @@ impl Start {
             "started_at": now,
             "handover_pending": true,
             "handover_text": self.segment.handover_text,
+            "servers": self.started,
         });
         self.write_segment(&id, fields).await?;
         let news = FromAgent::NewSegment {

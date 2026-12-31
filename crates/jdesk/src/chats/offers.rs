@@ -10,7 +10,7 @@ use jdesk_core::options::{Offer, chosen_options, session_options, slash_commands
 use jdesk_core::record::Agent;
 
 use super::Services;
-use super::beside::SideSession;
+use super::beside::{Opening, SideSession};
 use super::error::ChatError;
 use super::places::SidePlace;
 use crate::acp::AgentError;
@@ -109,7 +109,8 @@ async fn read_offer(
     agent: Arc<dyn AgentRules>,
     place: &SidePlace,
 ) -> Result<Offer, AgentError> {
-    let session = SideSession::open(services, Arc::clone(&agent), place, None, None).await?;
+    let session =
+        SideSession::open(services, Arc::clone(&agent), place, Opening::default()).await?;
     let commands = session
         .agent
         .wait_for_update("available_commands_update", COMMANDS_LIMIT)

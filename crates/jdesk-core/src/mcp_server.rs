@@ -138,6 +138,10 @@ impl StoredServer {
         Ok(StoredServer(server))
     }
 
+    pub fn name(&self) -> &str {
+        &self.0.name
+    }
+
     pub fn id(&self) -> &str {
         &self.0.id
     }
@@ -531,6 +535,7 @@ mod tests {
         let own = |name: &str, address: Option<&str>| OwnServer {
             name: name.to_string(),
             address: address.map(comparable_address),
+            is_on: true,
         };
         let mut off = http("off", "off", "https://off.example", Vec::new());
         off.is_on = false;

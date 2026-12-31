@@ -1,5 +1,6 @@
 //! Claude Code, through the adapter `claude-agent-acp`.
 
+mod servers;
 mod subagents;
 #[cfg(test)]
 mod tests;
@@ -13,9 +14,10 @@ use serde_json::{Value, json};
 use crate::adapter::{Adapter, with_cursors};
 use crate::agent::{
     Account, Agent, AgentCommand, ModeSetting, OpenCheck, SignIn, SignInCall, StandardAgent,
-    Translated,
+    TextSession, Translated,
 };
 use crate::line::{RawLine, SentRequests};
+use crate::mcp_use::{ServerCall, StoredCall};
 use crate::options::OptionChoice;
 use crate::own_server::{OwnServer, ServerFiles};
 use crate::quota::MeterNews;
@@ -114,6 +116,20 @@ impl Agent for ClaudeAgent {
         Some(json!({ "claudeCode": { "options": options } }))
     }
 
+    /// Claude then has no tool at all, and keeps no file of the session.
+    fn text_session(&self, _own_servers: &[String]) -> TextSession {
+        let options = json!({
+            "settingSources": [],
+            "strictMcpConfig": true,
+            "tools": [],
+            "persistSession": false,
+        });
+        TextSession {
+            command: self.command(),
+            meta: Some(json!({ "claudeCode": { "options": options } })),
+        }
+    }
+
     fn quota_from_text(&self, text: &str) -> Option<Vec<MeterNews>> {
         self.standard.quota_from_text(text)
     }
@@ -135,10 +151,12 @@ impl Agent for ClaudeAgent {
     }
 
     fn translate(&self, line: &RawLine, sent: &SentRequests) -> Translated {
-        self.subagents
+        let translated = self
+            .subagents
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .translate(line, sent)
+            .translate(line, sent);
+        servers::add_states(line, translated)
     }
 
     /// The adapter gives the session's running total once Claude has finished a piece of work.
@@ -213,5 +231,9 @@ impl Agent for ClaudeAgent {
 
     fn own_servers(&self, text: &str, folders: &[String]) -> Option<Vec<OwnServer>> {
         self.standard.own_servers(text, folders)
+    }
+
+    fn server_call(&self, call: &StoredCall) -> Option<ServerCall> {
+        servers::call(call)
     }
 }

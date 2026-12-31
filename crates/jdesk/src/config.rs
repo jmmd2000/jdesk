@@ -14,9 +14,10 @@ pub const INSTALLED_ADAPTERS: &str = ".local/lib/jdesk/adapters";
 /// Where the tests against a real agent run their chats, from the home folder.
 const SCRATCH_FOLDER: &str = ".local/share/jdesk-scratch";
 
-/// These two win over the user's settings.
+/// These win over the user's settings.
 pub const IDLE_VARIABLE: &str = "JDESK_IDLE_MINUTES";
 pub const LIVE_LIMIT_VARIABLE: &str = "JDESK_LIVE_LIMIT";
+pub const BACKUP_VARIABLE: &str = "JDESK_BACKUP";
 
 const USUAL_STALL: Duration = Duration::from_secs(5 * 60);
 
@@ -33,7 +34,7 @@ pub struct Config {
     pub instance: Instance,
     /// The folder that holds the database, logs and crash records.
     pub data: PathBuf,
-    /// Where the daily backup goes. With none set, it stays inside the data folder.
+    /// Where the daily backup goes. With none set, it goes where the user chose, or else inside the data folder.
     pub backup: Option<PathBuf>,
     /// The port on 127.0.0.1. Zero takes any free one, for the test instance only.
     pub port: u16,
@@ -101,8 +102,8 @@ impl Config {
         check_tier(instance, &data)?;
         check_socket_fits(&data)?;
 
-        let backup = match variable("JDESK_BACKUP") {
-            Some(path) => Some(absolute_path("JDESK_BACKUP", path)?),
+        let backup = match variable(BACKUP_VARIABLE) {
+            Some(path) => Some(absolute_path(BACKUP_VARIABLE, path)?),
             None => None,
         };
 

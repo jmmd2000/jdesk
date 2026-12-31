@@ -6,12 +6,14 @@ use std::time::Duration;
 use axum::extract::ws::{CloseFrame, Message, WebSocket, close_code};
 use jdesk_core::api::{
     API_VERSION, ArtefactOpenParams, ArtefactSetScriptsParams, ArtefactsListParams,
-    ChangesSinceParams, ChatArtefactsParams, ChatChangesParams, ChatHistoryParams,
-    ChatHistoryReply, ChatSubagentsParams, ChatsListParams, Done, ErrorBody, ErrorCode, ErrorData,
+    BackupAccessParams, BackupRunParams, BackupSetFolderParams, ChangesSinceParams,
+    ChatArtefactsParams, ChatChangesParams, ChatHistoryParams, ChatHistoryReply, ChatServersParams,
+    ChatServersReply, ChatSubagentsParams, ChatsListParams, Done, ErrorBody, ErrorCode, ErrorData,
     ErrorMessage, HelloParams, HelloReply, HelperEvent, HelperMessage, LayoutGetParams,
-    LayoutGetReply, LayoutSetParams, METHODS, Method, OutsideFollowParams, Protocol, ReplyMessage,
-    RequestID, RequestMessage, SearchFindParams, ServersListParams, ServersRemoveParams,
-    ServersSaveParams, SettingsGetParams, SettingsSetParams, UsageGetParams, UsageGetReply,
+    LayoutGetReply, LayoutSetParams, METHODS, Method, OutsideFollowParams, ProjectSummaryParams,
+    ProjectUpdateCostParams, Protocol, ReplyMessage, RequestID, RequestMessage, SearchFindParams,
+    ServersListParams, ServersRemoveParams, ServersSaveParams, SettingsGetParams,
+    SettingsSetParams, SummaryWorkParams, UsageGetParams, UsageGetReply,
 };
 use jdesk_core::record::{Layout, Patch, Table};
 use jdesk_store::{ListPlace, SearchScope};
@@ -282,6 +284,29 @@ async fn call(
             let reply = read.await.map_err(|error| failed(api, &error))?;
             result::<ChangesSinceParams>(api, &reply)
         }
+        ChatServersParams::NAME => {
+            let ChatServersParams { chat_id } = params(request)?;
+            let servers = api.chats.servers(&chat_id).await;
+            let servers = servers.map_err(|error| failed(api, &error))?;
+            let servers = servers.ok_or_else(unknown_chat)?;
+            result::<ChatServersParams>(api, &ChatServersReply { servers })
+        }
+        SummaryWorkParams::NAME => {
+            let SummaryWorkParams {} = params(request)?;
+            result::<SummaryWorkParams>(api, &api.chats.summary_work())
+        }
+        ProjectSummaryParams::NAME => {
+            let ProjectSummaryParams { project_id } = params(request)?;
+            let reply = api.chats.project_summary(&project_id).await;
+            let reply = reply.map_err(|error| failed(api, &error))?;
+            result::<ProjectSummaryParams>(api, &reply)
+        }
+        ProjectUpdateCostParams::NAME => {
+            let ProjectUpdateCostParams { project_id } = params(request)?;
+            let reply = api.chats.project_update_cost(&project_id).await;
+            let reply = reply.map_err(|error| failed(api, &error))?;
+            result::<ProjectUpdateCostParams>(api, &reply)
+        }
         SearchFindParams::NAME => {
             let SearchFindParams {
                 text,
@@ -308,7 +333,11 @@ async fn call(
         ServersListParams::NAME | ServersSaveParams::NAME | ServersRemoveParams::NAME => {
             servers::call(api, request).await
         }
-        SettingsGetParams::NAME | SettingsSetParams::NAME => settings::call(api, request).await,
+        SettingsGetParams::NAME
+        | SettingsSetParams::NAME
+        | BackupSetFolderParams::NAME
+        | BackupRunParams::NAME
+        | BackupAccessParams::NAME => settings::call(api, request).await,
         LayoutGetParams::NAME => {
             let LayoutGetParams {} = params(request)?;
             let read = api.readers.read(|reader| reader.layout()).await;
@@ -515,6 +544,9 @@ fn number(code: ErrorCode) -> i32 {
         | ErrorCode::TurnRunning
         | ErrorCode::SessionGone
         | ErrorCode::OpenElsewhere
+        | ErrorCode::SummariesOff
+        | ErrorCode::NothingSaid
+        | ErrorCode::BackupFolderRefused
         | ErrorCode::ReadOnly => -32000,
     }
 }

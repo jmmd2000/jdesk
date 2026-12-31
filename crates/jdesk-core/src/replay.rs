@@ -237,6 +237,7 @@ mod tests {
     use crate::chat::{CancelTarget, StartOptions, SteadyTime, WallTime};
     use crate::claude::{self, ClaudeAgent};
     use crate::record::Table;
+    use crate::summary::OLD_PROMPT;
 
     const LIMITS: Limits = Limits {
         stall: Duration::from_secs(300),
@@ -252,7 +253,7 @@ mod tests {
     }
 
     impl Traced {
-        fn prompted() -> Traced {
+        fn idle() -> Traced {
             let new_agent = |_| -> Arc<dyn Agent> {
                 Arc::new(ClaudeAgent::new(claude::command(Path::new(""))))
             };
@@ -270,6 +271,11 @@ mod tests {
             };
             traced.own(Event::StartAsked(options), None);
             traced.own(Event::AgentReady { process: 1 }, None);
+            traced
+        }
+
+        fn prompted() -> Traced {
+            let mut traced = Traced::idle();
             let prompt_id = "p".to_string();
             traced.own(Event::PromptSubmitted { prompt_id }, None);
             traced.line(TracedLine::ToAgent(r#"{"id":1,"method":"session/prompt"}"#));
@@ -332,6 +338,28 @@ mod tests {
         let number = traced.line(reply);
         traced.own(cancel(), Some(number));
         assert_eq!(turn_status(&traced.writes()), Some("ended"));
+    }
+
+    #[test]
+    fn an_event_under_its_earlier_name_is_read() {
+        let event = serde_json::from_str::<Event>(r#"{"NoteAsked":{"turn_id":"t"}}"#).unwrap();
+        let turn_id = "t".to_string();
+        assert_eq!(event, Event::SummaryAsked { turn_id });
+    }
+
+    #[test]
+    fn a_turn_in_which_the_agent_wrote_a_summary_is_made_again() {
+        let mut traced = Traced::idle();
+        let turn_id = "s".to_string();
+        traced.own(Event::SummaryAsked { turn_id }, None);
+        let writes = traced.writes();
+        let has = |table: Table, name: &str, value: &str| {
+            writes.iter().any(|write| {
+                matches!(write, RecordWrite::Row(patch) if patch.table == table && patch.fields.get(name) == Some(&json!(value)))
+            })
+        };
+        assert!(has(Table::Turn, "kind", "summary"));
+        assert!(has(Table::Message, "text", OLD_PROMPT));
     }
 
     #[test]

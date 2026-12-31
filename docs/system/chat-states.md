@@ -54,7 +54,7 @@ A subagent can outlive its turn too, and it is no process of its own. The chat w
 - Sleep is taken only while the chat is idle and not working.
 - A chat that is archived or deleted goes to sleep first, and does nothing until that is done. One that works refuses both.
 
-**A session that is gone.** An agent may no longer have the session of a chat that wakes. The chat then goes on in a new segment with a new session. The first prompt there goes out after a text with what was said last: the chat's newest note, and the user's and the agent's messages up to 32 KB in all and 8 KB each, with secrets hidden. A [handover](flows/handover.md) to another agent sends the same, once the user has seen it. The text has a message of its own in the thread, with the role `handover`. `segment.handover_pending` is true until it has gone out. An agent that crashes as it wakes keeps its session, because it has to answer once more after the error.
+**A session that is gone.** An agent may no longer have the session of a chat that wakes. The chat then goes on in a new segment with a new session. The first prompt there goes out after a text with what was said last: the chat's newest summary, and the user's and the agent's messages up to 32 KB in all and 8 KB each, with secrets hidden. A [handover](flows/handover.md) to another agent sends the same, once the user has seen it. The text has a message of its own in the thread, with the role `handover`. `segment.handover_pending` is true until it has gone out. An agent that crashes as it wakes keeps its session, because it has to answer once more after the error.
 
 **Clean-up** follows every way to `Asleep`. Each row of the chat still marked as running is marked as cut short, and each open request as cancelled. The scope is ended, by the number of the process it belongs to. Waiting prompts are held.
 
@@ -64,7 +64,7 @@ When the task itself panics, the supervisor does the clean-up. It ends the chat'
 
 ## Prompts and turns
 
-A turn is one of four kinds. A `prompt` turn starts when a prompt is sent. An `answer` turn starts when the answer to a [question that stands](#requests) is sent. A `late` turn starts when the agent works by itself, as when a background command it waited for has finished. A `note` turn starts when the user asks for a [note](#notes).
+A turn is one of four kinds. A `prompt` turn starts when a prompt is sent. An `answer` turn starts when the answer to a [question that stands](#requests) is sent. A `late` turn starts when the agent works by itself, as when a background command it waited for has finished. A `summary` turn is from an older version, which had the chat's agent write a [summary](#summaries).
 
 - A prompt goes to the end of the queue. The first one is sent when the chat is idle and the queue is not held. Its message is saved before it goes to the agent.
 - A turn that does not end well holds the queue, and so does an agent that stops. The prompts then wait until the user releases them. Prompts left in the queue by an earlier run of the helper wait too.
@@ -90,15 +90,48 @@ An agent may stop with `cancelled` when the user refuses a tool call. The turn's
 
 A turn with an open request does not end by silence. A prompt turn ends only with the reply to its prompt, and the agent's mark ends only a late turn. An agent may send its mark at the end of every turn, just before the reply.
 
-## Notes
+## Summaries
 
-A note is what the chat's agent answers to a fixed prompt, `NOTE_PROMPT` in `crates/jdesk-core/src/note.rs`. The prompt asks for the headings Done, Decided and Left.
+A summary is written beside the chat, from the chat's record. The chat gets no turn, and its agent is not woken. So a chat that sleeps, that is archived or that came from outside can have one too.
 
-- A chat that works or waits for an answer writes no note. One that sleeps is woken for it.
-- The turn goes before the prompts that wait. They stay held when they were held.
-- When the turn has `ended`, its last reply becomes the note. Any other end leaves none, and so does an agent that does not start.
+```mermaid
+flowchart TD
+  write["summary.write"] --> queue[The list of chats to sum up]
+  sleep[A chat goes to sleep] --> automatic{"Automatic, and a new turn?"}
+  automatic -- yes --> queue
+  queue --> text["The chat's text, with its secrets hidden"]
+  text --> long{Too long for one prompt?}
+  long -- no --> model["The summary model, in a session of its own"]
+  long -- yes --> parts[Each part, then the summaries of the parts]
+  parts --> model
+  model --> row[A summary row]
+```
 
-A new chat can start with a note, from any chat of the project. It goes to the agent in front of the first prompt, and has a message with the role `handover`. `segment.handover_text` keeps it until then.
+- **The text** has what the user and the agent said, and one line for each tool call, with no output. What a subagent said and did is left out. `chat_parts` in `crates/jdesk-core/src/summary.rs` writes it.
+- **The whole chat is read each time,** and never an earlier summary. A chat of over 300 KB is read in parts. `summary.parts` says in how many.
+- **The model** is the one in the settings, and is Claude's Haiku at first. It gets the effort level `low` when it has one. [Agents](agents.md#writing-a-text) has what its session leaves out.
+- **One at a time.** The others wait. The session takes a place among the chats that are awake, and an idle chat goes to sleep for it. With every place taken by a chat that works, it waits for up to 10 minutes.
+- **A failure** leaves no summary. `summary.work` gives the reason until the next try. So does a model that stops before the end of its text.
+
+With "Automatic" on in the settings, a chat is summed up when it goes to sleep, when a turn has ended since its last summary. `chat.auto_summary_turn_id` keeps the turn that it was last tried for, so no turn is tried twice. The only other prompt that the helper sends by itself is the one that [asks for a plan's figures](agents.md#asking-for-the-figures).
+
+An older version had the chat's agent write the summary, in a turn of the kind `summary`. Such turns stay in the thread, and a rebuild makes them again.
+
+### The summary of a project
+
+A project has one summary, made from the newest summary of each of its chats. It is always made from those, and never from its own earlier text.
+
+- **Decided and Left** stay in the words of each chat's summary, with the chat they are from.
+- **Done** is shortened by the summary model. With one chat there is nothing to shorten, and no prompt is sent.
+- A chat's summary without the three headings goes under Done as a whole.
+- A chat that a turn of another chat started is left out, because its work is in the other one.
+- A chat from outside that was only read in the background is left out until it is opened, or summed up by itself. A project can have hundreds of them.
+
+`project.updateSummary` first sums up each chat with a turn since its last summary. With "Automatic" on, `project.summary` has the project's summary made again when a chat has another summary by now. It tries that once for the same summaries.
+
+`project_summary` holds one row for each project, and a new summary replaces it. Deleting a chat deletes the summary that has its words. The next one is made without that chat.
+
+A new chat can start with the summary of its project. It goes to the agent in front of the first prompt, and has a message with the role `handover`. `segment.handover_text` keeps it until then.
 
 ## Requests
 

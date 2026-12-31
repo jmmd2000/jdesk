@@ -15,6 +15,7 @@
   import ServersSection from "./ServersSection.svelte";
   import SettingRow from "./SettingRow.svelte";
   import SettingsSection from "./SettingsSection.svelte";
+  import SummariesSection from "./SummariesSection.svelte";
 
   const minutesInWeek = 7 * 24 * 60;
   const themes: { value: Theme; name: string }[] = [
@@ -36,9 +37,7 @@
   const problem = $derived(helperSettings.problem ?? agentProblem);
 
   $effect(() => {
-    if (helper.settingsVersion === 0) return;
-    void helperSettings.load();
-    void helperSettings.loadServers();
+    if (helper.settingsVersion > 0) void helperSettings.loadServers();
   });
 
   $effect(() => {
@@ -66,7 +65,8 @@
           <Switch label="Read older chats" isOn={readsOlder} toggle={() => void helperSettings.change({ read_older_chats: !readsOlder })} />
         </SettingRow>
       </SettingsSection>
-      <BackupsSection backup={saved.backup} />
+      <SummariesSection chosen={saved.settings.summaries} />
+      <BackupsSection chosen={saved.settings.backup} backup={saved.backup} />
     {/if}
   </div>
 </div>

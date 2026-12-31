@@ -65,7 +65,7 @@ A chat has the session's own time in the list, whenever it is read.
 
 ## The history
 
-When the user opens a chat, its whole history is read. The new part takes the place of the one with messages only, in one write. The chat's title, note and archive state stay. The messages keep their IDs, so a result of `search.find` still leads to its place. A prompt, a handover or a copy in a chat that has messages only waits for the same read.
+When the user opens a chat, its whole history is read. The new part takes the place of the one with messages only, in one write. The chat's title, summaries and archive state stay. The messages keep their IDs, so a result of `search.find` still leads to its place. A prompt, a handover or a copy in a chat that has messages only waits for the same read.
 
 | Agent                   | Request         | Opens the session | Followed |
 | ----------------------- | --------------- | ----------------- | -------- |
@@ -110,7 +110,7 @@ flowchart TD
 - A prompt that the user sends is looked at before it is saved. When the session is open elsewhere, `chat.prompt` fails with `open_elsewhere` and the client keeps the text.
 - When the agent has to start for it, there is a second look once the agent is ready.
 - A prompt that waits in the queue is looked at when its turn comes. The queue is then held as `open_elsewhere`.
-- A note, and the answer to a question that stands, go the same way.
+- The answer to a question that stands goes the same way. A summary asks for no look, because it is written from the record.
 
 **What is left.** A program that opens the session between the look and the prompt is not seen. For Claude that is the time of one short read. An `agy` that was started in another folder, and has the session open without naming it in its arguments, is not seen either. A change that adds no message, such as when another program shortens the history, does not start the agent again.
 

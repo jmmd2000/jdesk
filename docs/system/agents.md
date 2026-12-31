@@ -85,6 +85,16 @@ A chat keeps its mode by the agent's own ID. The interface gives the modes of ev
 - `complete_modes` adds a mode that a session does not list as one. The helper also runs it over the stored lists when it starts, so a chat that sleeps offers every mode.
 - Codex plans with an option of its own, `collaboration_mode`. The mode `plan` is that option together with `read-only`, and `mode_setting` gives both requests. Any other mode turns planning off again.
 
+## Writing a text
+
+A [summary](chat-states.md#summaries) is written in a session that belongs to no chat and runs in an empty folder. It gets no MCP server of jdesk's. `text_session` leaves out the agent's tools and the user's own set-up, as far as the agent can. The session is in the mode where the agent asks before it acts, and every request of it is refused.
+
+| Agent       | Left out                                                                                                    | Stays                                                                                       |
+| ----------- | ----------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| Claude Code | Every tool, the user's settings, `CLAUDE.md`, hooks and MCP servers. No file of the session is kept         | Nothing known                                                                               |
+| Codex       | The shell, web search, apps, plugins, hooks, skills and its own MCP servers. No file of the session is kept | A tool for edits, which has to ask first, and the user's own `AGENTS.md`                    |
+| Antigravity | Nothing                                                                                                     | Its tools, the user's own set-up and the session. It can write in its folder without asking |
+
 ## Asking for the figures
 
 An agent tells how much of its plan is used as a turn runs in jdesk. What is used outside jdesk is only known by asking, so the helper asks too, in a session of its own that belongs to no chat and runs in an empty folder:
@@ -257,7 +267,7 @@ Some of what the helper reads belongs to the adapters and not to ACP, so a new v
 
 ## The introduction
 
-An agent knows nothing of jdesk by itself, and Claude Code takes the session for one with nobody there. So each request that opens a chat's session adds a short text to the agent's own instructions. `introduction` in `crates/jdesk-core/src/introduction.rs` has it. It says that the user is there, what the interface can draw, and where to put a file for the user to look at. It goes out again when a chat wakes.
+An agent knows nothing of jdesk by itself, and Claude Code takes the session for one with nobody there. So each request that opens a chat's session adds a short text to the agent's own instructions. `introduction` in `crates/jdesk-core/src/introduction.rs` has it. It says that the user is there, what the interface can draw, and where to put a file for the user to look at. It goes out again when a chat wakes. A session that only [writes a text](#writing-a-text) gets none.
 
 | Agent            | Where the text goes                                                    |
 | ---------------- | ---------------------------------------------------------------------- |

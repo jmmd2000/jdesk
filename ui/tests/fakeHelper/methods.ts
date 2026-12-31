@@ -11,10 +11,11 @@ import { handOver, holdText, previewHandover } from "./handover.ts";
 import { FakeOutside } from "./outside.ts";
 import type { FakeRecord } from "./record.ts";
 import { findText } from "./search.ts";
-import { listServers, removeServer, saveServer } from "./servers.ts";
-import { readSettings, saveSettings } from "./settings.ts";
+import { listServers, readChatServers, removeServer, saveServer } from "./servers.ts";
+import { backUp, backupAccess, readSettings, saveSettings, setBackupFolder } from "./settings.ts";
 import { agentSetups } from "./setup.ts";
 import type { FakeTurns } from "./turns.ts";
+import { FakeSummaries } from "./summaries.ts";
 import { readUsage } from "./usage.ts";
 
 type ResultOf<Name extends MethodName> = Methods[Name]["result"];
@@ -32,16 +33,24 @@ type PartMethod =
   | "chat.rename"
   | "chat.archive"
   | "chat.delete"
-  | "note.write"
+  | "summary.write"
+  | "summary.work"
+  | "project.summary"
+  | "project.updateCost"
+  | "project.updateSummary"
   | "search.find"
   | "chat.subagents"
   | "chat.previewHandover"
   | "chat.handover"
+  | "chat.servers"
   | "servers.list"
   | "servers.save"
   | "servers.remove"
   | "settings.get"
   | "settings.set"
+  | "backup.setFolder"
+  | "backup.run"
+  | "backup.access"
   | "agents.check";
 
 const done = {};
@@ -134,8 +143,7 @@ function startChat(record: FakeRecord, turns: FakeTurns, params: ParamsOf<"chat.
       ...{ model: params.model ?? first.model, effort: params.effort ?? first.effort, mode: params.mode ?? first.mode },
     },
   });
-  const note = record.list("note").find(row => row.id === params.note_id);
-  if (note) holdText(id, note.raw);
+  if (params.summary_id) holdText(id, "## Done\nThe lists are sorted by date.");
   turns.submit(id, { promptID, text, attachments });
   return id;
 }
@@ -223,11 +231,13 @@ function builtMethods(record: FakeRecord, turns: FakeTurns, artefactServer: Arte
 export interface News {
   chatGone: (chatID: string) => void;
   settingsChanged: () => void;
+  summaryWorkChanged: () => void;
 }
 
 /** What the methods of the other parts do. */
 function partMethods(record: FakeRecord, turns: FakeTurns, news: News): Handlers<PartMethod> {
   const outside = new FakeOutside(record, checkTrust);
+  const summaries = new FakeSummaries(record, news.summaryWorkChanged);
   return {
     "chat.subagents": ({ chat_id: chatID }) => ({ change: record.change, rows: record.listSubagents(record.findChat(chatID).id) }),
     "chat.previewHandover": ({ chat_id: chatID }) => previewHandover(record, chatID),
@@ -253,8 +263,15 @@ function partMethods(record: FakeRecord, turns: FakeTurns, news: News): Handlers
       }
       return done;
     },
-    "note.write": ({ chat_id: chatID }) => {
-      turns.writeNote(chatID);
+    "summary.write": ({ chat_id: chatID }) => {
+      summaries.write(chatID);
+      return done;
+    },
+    "summary.work": () => summaries.work,
+    "project.summary": ({ project_id: projectID }) => summaries.ofProject(projectID),
+    "project.updateCost": ({ project_id: projectID }) => summaries.costOf(projectID),
+    "project.updateSummary": ({ project_id: projectID }) => {
+      summaries.updateProject(projectID);
       return done;
     },
     "chat.prompt": ({ chat_id: chatID, prompt_id: promptID, text, attachments }) => {
@@ -277,6 +294,7 @@ function partMethods(record: FakeRecord, turns: FakeTurns, news: News): Handlers
       return done;
     },
     "search.find": ({ text, limit, project_id, agent }) => findText(record, text, checkLimit(limit), { projectID: project_id ?? null, agent: agent ?? null }),
+    "chat.servers": ({ chat_id: chatID }) => ({ servers: readChatServers(chatID) }),
     "servers.list": () => ({ servers: listServers() }),
     "servers.save": ({ server }) => {
       saveServer(server);
@@ -288,7 +306,17 @@ function partMethods(record: FakeRecord, turns: FakeTurns, news: News): Handlers
       news.settingsChanged();
       return done;
     },
-    "settings.get": () => readSettings(Date.now()),
+    "settings.get": () => readSettings(),
+    "backup.setFolder": ({ folder }) => {
+      const oldFolder = setBackupFolder(folder);
+      news.settingsChanged();
+      return { old_folder: oldFolder };
+    },
+    "backup.run": () => {
+      backUp(news.settingsChanged);
+      return done;
+    },
+    "backup.access": () => ({ others: backupAccess() }),
     "settings.set": ({ settings }) => {
       saveSettings(settings);
       news.settingsChanged();

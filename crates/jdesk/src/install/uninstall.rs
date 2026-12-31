@@ -4,12 +4,11 @@ use std::fs;
 
 use super::places::Places;
 use super::record::{Record, WslConfigEdit};
-use super::windows::Scripts;
-use super::{BACKUP_SETTING, files, user_name, wsl_config};
+use super::{files, remove_backup_setting, user_name, wsl_config};
 use crate::command;
-use crate::environment_file;
 use crate::error::HelperError;
 use crate::hold::SERVICE;
+use crate::windows::Scripts;
 
 /// Removes the service, the programs and the Windows changes. The data and the backups stay.
 /// The record goes last, so an uninstall that stops half way can be run again.
@@ -86,13 +85,4 @@ fn restore_wsl_config(edit: &WslConfigEdit) -> Result<(), HelperError> {
         copy.display()
     );
     Ok(())
-}
-
-fn remove_backup_setting(places: &Places) -> Result<(), HelperError> {
-    let settings = files::read_if_present(&places.settings)?.unwrap_or_default();
-    let settings = environment_file::with_setting(&settings, BACKUP_SETTING, None);
-    if settings.is_empty() {
-        return files::remove_if_present(&places.settings);
-    }
-    files::write(&places.settings, &settings)
 }

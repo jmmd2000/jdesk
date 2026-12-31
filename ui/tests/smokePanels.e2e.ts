@@ -42,7 +42,7 @@ test.describe("on a wide screen", () => {
 
     await page.reload();
     await expect(panelsIn(page, "Bottom dock")).toHaveText(["Usage"]);
-    await expect(panelsIn(page, "Right dock")).toHaveText(["Subagents", "Changes", "Artefacts", "Note"]);
+    await expect(panelsIn(page, "Right dock")).toHaveText(["Subagents", "Changes", "Artefacts", "Summary", "MCP"]);
     await expectNoSidewaysScroll(page);
     expect(problems).toEqual([]);
   });
@@ -58,7 +58,7 @@ test.describe("on a wide screen", () => {
     await page.mouse.move(1200, 200, { steps: 3 });
     await page.mouse.move(1200, subagents?.y ?? 0, { steps: 3 });
     await page.mouse.up();
-    await expect(panelsIn(page, "Right dock")).toHaveText(["Usage", "Subagents", "Changes", "Artefacts", "Note"]);
+    await expect(panelsIn(page, "Right dock")).toHaveText(["Usage", "Subagents", "Changes", "Artefacts", "Summary", "MCP"]);
 
     // A drag that ends on the handle it started on is not a click on it.
     await page.getByRole("button", { name: "Move Usage" }).hover();
@@ -79,14 +79,14 @@ test.describe("on a wide screen", () => {
     await page.goto(`/chat/${chatIDs.tideAlerts}`);
     await page.getByRole("button", { name: "Move Usage" }).click();
     await page.getByRole("menuitem", { name: "Hide" }).click();
-    await expect(panelsIn(page, "Right dock")).toHaveText(["Subagents", "Changes", "Artefacts", "Note"]);
+    await expect(panelsIn(page, "Right dock")).toHaveText(["Subagents", "Changes", "Artefacts", "Summary", "MCP"]);
     await page.getByRole("button", { name: "Panels" }).click();
     await page.getByRole("menuitemcheckbox", { name: "Usage" }).click();
-    await expect(panelsIn(page, "Right dock")).toHaveText(["Usage", "Subagents", "Changes", "Artefacts", "Note"]);
+    await expect(panelsIn(page, "Right dock")).toHaveText(["Usage", "Subagents", "Changes", "Artefacts", "Summary", "MCP"]);
   });
 });
 
-test("a chat's panels show only with something in them, and the note on request until another chat is opened", async ({ page }) => {
+test("a chat's panels show only with something in them, and the summary on request until another chat is opened", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await resetLayout(page);
   await expect(panelsIn(page, "Right dock")).toHaveText(["Usage"]);
@@ -94,12 +94,12 @@ test("a chat's panels show only with something in them, and the note on request 
   await chats.getByRole("link", { name: "Winter checks" }).click();
   await expect(page.getByRole("heading", { name: "Winter checks", level: 1 })).toBeVisible();
   await page.getByRole("button", { name: "Panels" }).click();
-  await expect(page.getByRole("menuitemcheckbox")).toHaveText(["Chats", "Usage", "Note"]);
-  await page.getByRole("menuitemcheckbox", { name: "Note" }).click();
+  await expect(page.getByRole("menuitemcheckbox")).toHaveText(["Chats", "Usage", "Summary"]);
+  await page.getByRole("menuitemcheckbox", { name: "Summary" }).click();
   await page.keyboard.press("Escape");
-  await expect(panelsIn(page, "Right dock")).toHaveText(["Usage", "Note"]);
+  await expect(panelsIn(page, "Right dock")).toHaveText(["Usage", "Summary"]);
   await chats.getByRole("link", { name: "Tide alerts" }).click();
-  await expect(panelsIn(page, "Right dock")).toHaveText(["Usage", "Subagents", "Changes", "Artefacts", "Note"]);
+  await expect(panelsIn(page, "Right dock")).toHaveText(["Usage", "Subagents", "Changes", "Artefacts", "Summary", "MCP"]);
   await page.getByRole("link", { name: /^Desk/ }).click();
   await expect(panelsIn(page, "Right dock")).toHaveText(["Usage"]);
   expect(problems).toEqual([]);
@@ -110,7 +110,7 @@ test("a panel is moved on a phone, and is there after a reload", async ({ page }
   await page.goto(`/chat/${chatIDs.tideAlerts}`);
   await page.getByRole("button", { name: "Panels" }).click();
   const titles = page.getByRole("dialog").locator("[data-panel] h2");
-  await expect(titles).toHaveText(["Usage", "Subagents", "Changes", "Artefacts", "Note"]);
+  await expect(titles).toHaveText(["Usage", "Subagents", "Changes", "Artefacts", "Summary", "MCP"]);
   await expect(page.getByRole("region", { name: "Codex" }).getByText("Used up")).toBeVisible();
   expect(await page.getByRole("dialog").evaluate(element => element.scrollWidth - element.clientWidth)).toBe(0);
   // A scroll closes the menu, so the panel is brought into view first.
@@ -119,9 +119,9 @@ test("a panel is moved on a phone, and is there after a reload", async ({ page }
   await page.waitForTimeout(100);
   await page.getByRole("button", { name: "Move Changes" }).click();
   await page.getByRole("menuitem", { name: "Move up" }).click();
-  await expect(titles).toHaveText(["Usage", "Changes", "Subagents", "Artefacts", "Note"]);
+  await expect(titles).toHaveText(["Usage", "Changes", "Subagents", "Artefacts", "Summary", "MCP"]);
   await page.reload();
   await page.getByRole("button", { name: "Panels" }).click();
-  await expect(titles).toHaveText(["Usage", "Changes", "Subagents", "Artefacts", "Note"]);
+  await expect(titles).toHaveText(["Usage", "Changes", "Subagents", "Artefacts", "Summary", "MCP"]);
   expect(problems).toEqual([]);
 });

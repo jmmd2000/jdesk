@@ -39,8 +39,8 @@
   const history = $derived(helper.rows.findHistory(chat.id));
   const hasOlder = $derived(history?.before !== null);
   const rows = $derived(helper.rows.chatRows(chat.id));
-  /** The text in front of a chat's first message is a note, because nothing was handed over yet. */
-  const hasNote = $derived(rows.messages.some(message => message.role === "handover" && rows.turns.get(message.turn_id)?.segment_id === rows.segments[0]?.id));
+  /** The text in front of a chat's first message is a summary, because nothing was handed over yet. */
+  const hasSummary = $derived(rows.messages.some(message => message.role === "handover" && rows.turns.get(message.turn_id)?.segment_id === rows.segments[0]?.id));
   const items = $derived(history?.status === "ready" ? buildThread(rows, hasOlder, { isStopping: chat.state === "stopping", keptIDs: lateAnswers }) : []);
 
   const starting = $derived(history?.status === "ready" ? startingPrompt(chat, rows) : null);
@@ -178,7 +178,7 @@
           {#snippet footer()}<Button onclick={() => helper.openChat(chat.id)}>Retry</Button>{/snippet}
         </Notice>
       {/if}
-      <Thread {chat} {items} {wantedCall} wantedSubagentID={wantedSubagent?.id ?? landing?.laneID} wantedMessageKey={landing?.itemKey} {hasNote} />
+      <Thread {chat} {items} {wantedCall} wantedSubagentID={wantedSubagent?.id ?? landing?.laneID} wantedMessageKey={landing?.itemKey} {hasSummary} />
       {#if starting}
         <div class="starting">
           <Prompt text={starting.text} attachments={starting.attachments} />

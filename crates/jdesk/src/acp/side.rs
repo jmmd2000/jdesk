@@ -14,7 +14,7 @@ use agent_client_protocol::{
 };
 use futures_channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use futures_util::{SinkExt, StreamExt};
-use jdesk_core::agent::Agent;
+use jdesk_core::agent::{Agent, AgentCommand};
 use serde_json::{Map, Value, json};
 use tokio::process::{ChildStderr, ChildStdin, ChildStdout};
 use tokio::sync::{Notify, oneshot};
@@ -34,6 +34,7 @@ const CLOSE_LIMIT: Duration = Duration::from_secs(2);
 /// What the agent's process is started with.
 pub struct SideStart {
     pub agent: Arc<dyn Agent>,
+    pub command: AgentCommand,
     pub environment: HashMap<String, String>,
     pub folder: PathBuf,
     pub scope: String,
@@ -68,11 +69,12 @@ impl SideAgent {
     pub async fn start(start: SideStart) -> Result<SideAgent, AgentError> {
         let SideStart {
             agent,
+            command,
             environment,
             folder,
             scope,
         } = start;
-        let mut child = process::start(&agent.command(), environment, &folder, &scope)?;
+        let mut child = process::start(&command, environment, &folder, &scope)?;
         let pipes = (child.stdin.take(), child.stdout.take(), child.stderr.take());
         let mut process = AgentProcess::hold(child);
         let (Some(input), Some(output), Some(errors)) = pipes else {
@@ -124,6 +126,20 @@ impl SideAgent {
     pub async fn ask(&self, method: &str, params: Value, what: &str) -> Result<Value, AgentError> {
         self.ask_raw(method, params)
             .await?
+            .map_err(refused(self.agent.as_ref(), what))
+    }
+
+    /// The same for a request that may take longer than a usual one.
+    pub async fn ask_within(
+        &self,
+        limit: Duration,
+        method: &str,
+        params: Value,
+        what: &str,
+    ) -> Result<Value, AgentError> {
+        timeout(limit, ask(&self.client, method, params))
+            .await
+            .map_err(|_| AgentError::TooSlow(limit))?
             .map_err(refused(self.agent.as_ref(), what))
     }
 

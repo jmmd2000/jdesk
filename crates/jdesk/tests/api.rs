@@ -100,11 +100,11 @@ fn the_cookie_alone_does_not_open_the_api() {
     for page_secret in [Value::Null, json!(""), json!(other_browser.page_secret)] {
         let reply = hello(
             &helper,
-            json!({ "api_version": 4, "page_secret": page_secret }),
+            json!({ "api_version": 5, "page_secret": page_secret }),
         );
         assert_eq!(reply["error"]["data"]["code"], "not_signed_in");
     }
-    let reply = hello(&helper, json!({ "api_version": 4 }));
+    let reply = hello(&helper, json!({ "api_version": 5 }));
     assert_eq!(reply["error"]["data"]["code"], "not_signed_in");
 
     helper.restart();
@@ -226,7 +226,7 @@ fn hello_comes_first_and_in_the_right_version() {
     assert_eq!(reply["error"]["data"]["code"], "wrong_version");
     let text = reply["error"]["message"].as_str().unwrap();
     assert!(
-        text.contains("version 7") && text.contains("version 4"),
+        text.contains("version 7") && text.contains("version 5"),
         "{text}"
     );
     assert_eq!(wrong_version.next(), None);

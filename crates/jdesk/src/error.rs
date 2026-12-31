@@ -41,6 +41,9 @@ pub enum HelperError {
     #[error("`{command}` failed: {reason}")]
     Command { command: String, reason: String },
 
+    #[error("the backup folder {0} isn't there. Is its drive gone?")]
+    NoBackupFolder(PathBuf),
+
     #[error("{path:?} can't be the backup folder: {reason}")]
     BackupFolder { path: String, reason: String },
 
