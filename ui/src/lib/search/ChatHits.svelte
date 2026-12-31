@@ -58,7 +58,7 @@
     padding: 0 8px;
     display: flex;
     align-items: center;
-    gap: 10px;
+    gap: 6px;
     font-size: 13.5px;
     font-weight: 500;
 

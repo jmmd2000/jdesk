@@ -12,6 +12,9 @@ test("a chat gets a note, which the next chat in the project starts with", async
   await startChat(page, folder, "Count the jars.");
   await expectIdle(page);
 
+  await page.getByRole("button", { name: "Panels" }).click();
+  await page.getByRole("menuitemcheckbox", { name: "Note" }).click();
+  await page.keyboard.press("Escape");
   const panel = page.getByRole("region", { name: "Note" });
   await expect(panel.getByText("No note yet")).toBeVisible();
   await panel.getByRole("button", { name: "Write" }).click();

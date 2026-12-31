@@ -1,6 +1,6 @@
 <script lang="ts">
   import { tick } from "svelte";
-  import { goto } from "$app/navigation";
+  import { afterNavigate, goto } from "$app/navigation";
   import { resolve } from "$app/paths";
   import { page } from "$app/state";
   import { waitingChats } from "$lib/chats/waiting";
@@ -11,6 +11,7 @@
   import { helper } from "$lib/helper.svelte";
   import { screen } from "$lib/screen.svelte";
   import SearchResults from "$lib/search/SearchResults.svelte";
+  import { searchQuery } from "$lib/search/filters";
   import { search } from "$lib/search/search.svelte";
   import ConnectionBanner from "./ConnectionBanner.svelte";
   import DockPanels from "./DockPanels.svelte";
@@ -40,6 +41,24 @@
     findField.select();
   }
 
+  /** Goes on in the search page with the text that was typed. */
+  function openSearchPage(): void {
+    // eslint-disable-next-line svelte/no-navigation-without-resolve -- only the query is added to the resolved path
+    void goto(`${resolve("/search")}${searchQuery(search.text)}`);
+  }
+
+  // The search page has the text now.
+  afterNavigate(({ to }) => {
+    if (to?.route.id === "/search") search.text = "";
+  });
+
+  function handleFindKey(event: KeyboardEvent): void {
+    // Enter also ends a word that is put together from several keys, as in Japanese.
+    if (event.key !== "Enter" || event.isComposing || !helper.offers("search")) return;
+    event.preventDefault();
+    openSearchPage();
+  }
+
   function clearSearch(): void {
     search.text = "";
     findField.focus();
@@ -47,7 +66,7 @@
 
   /** Moves between the field and the results. */
   function moveFocus(event: KeyboardEvent, step: 1 | -1): void {
-    const stops = [findField, ...document.querySelectorAll<HTMLElement>("[data-results] a")];
+    const stops = [findField, ...document.querySelectorAll<HTMLElement>("nav [data-results] a")];
     const current = stops.findIndex(stop => stop === document.activeElement);
     if (current === -1) return;
     event.preventDefault();
@@ -65,11 +84,17 @@
   <div class="banner"><ConnectionBanner /></div>
   <label>
     <Icon name="search" />
-    <input type="search" placeholder="Find" aria-label="Find" bind:this={findField} bind:value={search.text} />
+    <input type="search" placeholder="Find" aria-label="Find" bind:this={findField} bind:value={search.text} onkeydown={handleFindKey} />
     {#if search.text === ""}<kbd>Ctrl K</kbd>{:else}<button type="button" aria-label="Clear" onclick={clearSearch}><Icon name="close" /></button>{/if}
   </label>
   {#if isSearching}
-    <SearchResults />
+    <div class="results">
+      {#if helper.offers("search")}
+        <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- only the query is added to the resolved path -->
+        <a href="{resolve('/search')}{searchQuery(search.text)}"><Icon name="search" />Open in search</a>
+      {/if}
+      <SearchResults {search} />
+    </div>
   {:else}
     <a href={resolve("/desk")} aria-current={page.route.id === "/desk" || page.route.id === "/" ? "page" : undefined}>
       <Icon name="desk" />Desk
@@ -216,6 +241,23 @@
       width: 44px;
       height: 44px;
       margin-right: -12px;
+    }
+  }
+
+  .results {
+    flex: 0 1 auto;
+    min-height: 160px;
+    padding: 0 12px 12px;
+    overflow: hidden auto;
+
+    & > a {
+      margin-inline: 0;
+      margin-bottom: 0;
+    }
+
+    @media (width < 720px) {
+      padding: 0 8px 12px;
+      overflow: visible;
     }
   }
 

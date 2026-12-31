@@ -6,7 +6,8 @@ export interface ListEntry {
   /** The chat's ID, or the session's when `chat` is null. */
   id: string;
   title: string;
-  agent: Agent | null;
+  /** Those that the chat used, the current one first. */
+  agents: Agent[];
   projectID: string | null;
   folder: string;
   lastActivityAt: number;
@@ -18,14 +19,14 @@ export interface ListEntry {
 
 function chatEntry(chat: ChatRow): ListEntry {
   return {
-    ...{ id: chat.id, title: chatTitle(chat), agent: chat.agent, projectID: chat.project_id, folder: chat.folder },
+    ...{ id: chat.id, title: chatTitle(chat), agents: chat.agents, projectID: chat.project_id, folder: chat.folder },
     ...{ lastActivityAt: chat.last_activity_at, state: chat.state, mark: chat.source === "live" ? null : "outside", chat },
   };
 }
 
 function sessionEntry(session: OutsideSessionRow): ListEntry {
   return {
-    ...{ id: session.id, title: chatTitle({ title: session.title, title_by_user: null }), agent: session.agent, projectID: session.project_id, folder: session.folder },
+    ...{ id: session.id, title: chatTitle({ title: session.title, title_by_user: null }), agents: [session.agent], projectID: session.project_id, folder: session.folder },
     ...{ lastActivityAt: session.updated_at, state: "idle", mark: "unopened", chat: null },
   };
 }

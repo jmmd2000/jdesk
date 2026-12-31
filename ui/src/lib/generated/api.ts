@@ -191,6 +191,10 @@ export type SearchFindParams = {
   text: string;
   /** How many chats to give, from 1 to 200. 50 when left out. */
   limit?: number | null;
+  /** Only the chats of this project. */
+  project_id?: string | null;
+  /** Only what was said in this agent's part of a chat. */
+  agent?: Agent | null;
 };
 
 export type SearchFindReply = {
@@ -826,6 +830,8 @@ export type Chat = {
   activity: string | null;
   /** The agent of the newest segment. Null for a chat with no segment. */
   agent: Agent | null;
+  /** Every agent that the chat used, each once, the newest first. */
+  agents: Array<Agent>;
   /** The source of the newest segment, or `live` for a chat with none. */
   source: SegmentSource;
   /** Whether the chat is in the session that another program started it in, so that both can add to it. */
@@ -1247,7 +1253,13 @@ export type ArtefactVersion = {
 export type Layout = { id: string; layout: PanelLayout; change: number };
 
 /** The names are the interface's own, and the helper does not check them. */
-export type PanelLayout = { docks: Docks; folded: Array<string>; hidden: Array<string> };
+export type PanelLayout = {
+  docks: Docks;
+  folded: Array<string>;
+  hidden: Array<string>;
+  /** The projects that the user gave a place in the chat list, in order. */
+  projects: Array<string>;
+};
 
 export type Docks = { left: Dock; right: Dock; bottom: Dock };
 

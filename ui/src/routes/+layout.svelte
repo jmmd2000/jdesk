@@ -12,6 +12,7 @@
   import { screen } from "$lib/screen.svelte";
   import { waitingChats } from "$lib/chats/waiting";
   import { showAppBadge } from "$lib/shell/appBadge";
+  import { loadChatContent } from "$lib/shell/chatContent.svelte";
   import Dock from "$lib/shell/Dock.svelte";
   import DockEdge from "$lib/shell/DockEdge.svelte";
   import EmptyMain from "$lib/shell/EmptyMain.svelte";
@@ -33,6 +34,11 @@
   const waitingCount = $derived(waitingChats(helper.rows.listChats()).length);
 
   $effect(() => showAppBadge(waitingCount));
+
+  // A phone asks for it when its panels are opened.
+  $effect(() => {
+    if (!screen.isPhone) loadChatContent();
+  });
 
   /** While a panel is being moved, every dock is open to take it. */
   function isShown(side: DockSide): boolean {

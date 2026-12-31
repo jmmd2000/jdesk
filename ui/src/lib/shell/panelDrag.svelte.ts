@@ -4,7 +4,7 @@ import { dockSides, movePanel, type DockSide, type PanelID } from "./layout";
 import { panelLayout } from "./panelLayout.svelte";
 
 /** A press that moves less than this is a click. */
-const dragDistance = 4;
+export const dragDistance = 4;
 
 /** A panel on its way to another place, with a picture of it that follows the pointer. */
 interface LiftedPanel {
@@ -44,8 +44,8 @@ function pictureOf(section: HTMLElement): HTMLElement {
   return picture;
 }
 
-/** The browser sends a click when a drag ends on the button it started on. That click would open the handle's menu. */
-function ignoreNextClick(): void {
+/** The browser sends a click when a drag ends on the button it started on. That click would open a menu or fold a section. */
+export function ignoreNextClick(): void {
   const listening = new AbortController();
   addEventListener("click", event => event.stopPropagation(), { capture: true, signal: listening.signal });
   setTimeout(() => listening.abort());

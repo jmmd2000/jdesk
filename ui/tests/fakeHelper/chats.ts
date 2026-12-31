@@ -583,6 +583,7 @@ export function saveChat(record: FakeRecord, chat: FakeChat, now: number): void 
       ...{ origin: chat.origin ?? "jdesk", archived_at: chat.archivedAge === undefined ? null : now - chat.archivedAge, last_error: null, last_activity_at: now - chat.age, seen_change: 0 },
       ...{ state: chat.state ?? "idle", agent, ...firstChoices(agent ?? "claude"), ...(chat.model && { model: chat.model }) },
       ...{ queue, queue_held: isIdle && queue.length > 0, activity: chat.activity ?? null, turn_started_at: isIdle ? null : now - 42_000 },
+      agents: [...new Set(chat.segments.map(segment => segment.agent).reverse())],
       ...{ source, is_shared: source !== "live", queue_held_reason: null },
       child: childOrigin(chat, now),
       generation: 0,

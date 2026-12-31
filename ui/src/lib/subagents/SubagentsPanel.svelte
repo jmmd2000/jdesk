@@ -20,16 +20,10 @@
     const address = (lane: Lane) => (lane.type === "child" ? resolve("/chat/[id]", { id: lane.id }) : laneAddress(chatID, lane.id));
     return busyFirst(chatLanes(helper.rows.chatRows(chatID))).map(lane => ({ id: lane.id, agent: lane.agent, address: address(lane), status: laneStatus(lane), ...describeLane(lane) }));
   });
-
-  $effect(() => {
-    if (chatID !== undefined) helper.openSubagents(chatID);
-  });
 </script>
 
 <Panel panel="subagents" note={cards.length > 0 ? cards.length : undefined}>
-  {#if !chat}
-    <p>No open chat</p>
-  {:else if status === "failed"}
+  {#if chat && status === "failed"}
     <p>The subagents didn't load</p>
     <div class="retry"><Button onclick={() => helper.openSubagents(chat.id)}>Retry</Button></div>
   {:else if status === "ready"}
@@ -48,8 +42,6 @@
           {/if}
           {#if card.line}<p class="line">{showUnseen(card.line)}</p>{/if}
         </a>
-      {:else}
-        <p>No subagents</p>
       {/each}
     </div>
   {/if}
@@ -113,10 +105,6 @@
     padding: 4px 8px;
     font-size: 13px;
     color: var(--text-tertiary);
-  }
-
-  .cards > p {
-    padding-inline: 0;
   }
 
   .line {

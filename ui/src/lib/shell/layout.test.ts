@@ -80,7 +80,12 @@ describe("a saved layout", () => {
   const closed = { is_open: false, panels: [], width: null };
 
   test("a panel that no longer exists is dropped, and one that is not named goes to its first dock", () => {
-    const layout = readLayout({ docks: { left: closed, right: closed, bottom: { is_open: true, panels: ["weather", "usage"], width: null } }, folded: ["weather"], hidden: ["weather", "changes"] });
+    const layout = readLayout({
+      docks: { left: closed, right: closed, bottom: { is_open: true, panels: ["weather", "usage"], width: null } },
+      folded: ["weather"],
+      hidden: ["weather", "changes"],
+      projects: ["garden"],
+    });
     expect(layout.docks.bottom.panels).toEqual(["usage"]);
     expect(layout.docks.left.panels).toEqual(["chats"]);
     expect(layout.docks.right.panels).toEqual(["subagents", "changes", "artefacts", "note"]);
@@ -93,6 +98,7 @@ describe("a saved layout", () => {
       docks: { left: { is_open: true, panels: ["changes", "chats"], width: null }, right: { is_open: true, panels: ["usage", "changes"], width: null }, bottom: closed },
       folded: [],
       hidden: [],
+      projects: [],
     });
     expect(layout.docks.left.panels).toEqual(["changes", "chats"]);
     expect(layout.docks.right.panels).toEqual(["usage", "subagents", "artefacts", "note"]);
@@ -154,7 +160,7 @@ test("a panel that the helper has nothing for is left out, and keeps the place i
   expect(shownPanels(absent, "right")).toEqual(["usage", "changes", "artefacts", "note"]);
   expect(isDockShown(movePanel(absent, "subagents", "bottom", null), "bottom")).toBe(false);
   const saved = savedPart(movePanel(absent, "usage", "right", null));
-  expect(Object.keys(saved)).toEqual(["docks", "folded", "hidden"]);
+  expect(Object.keys(saved)).toEqual(["docks", "folded", "hidden", "projects"]);
   expect(shownPanels(readLayout(saved), "right")).toEqual(["subagents", "changes", "artefacts", "note", "usage"]);
 });
 

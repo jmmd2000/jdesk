@@ -1,3 +1,4 @@
+import type { SearchFilters } from "$lib/search/filters";
 import type { AgentChoice, AgentSetup, FolderFiles, FolderInspection, FoundText, HandoverPreview, McpServer, SavedSettings, Settings, Usage } from "$lib/messages/replies";
 import type { Agent, Attachment, QuestionAnswer, SavedLayout } from "$lib/messages/rows";
 import type { PickedModel } from "$lib/chats/models";
@@ -105,8 +106,8 @@ export class HelperActions {
   }
 
   /** Looks for text in the messages of every chat, archived ones included. */
-  async findText(text: string): Promise<FoundText> {
-    return this.client.request("search.find", { text, limit: chatsPerSearch });
+  async findText(text: string, { projectID, agent }: SearchFilters): Promise<FoundText> {
+    return this.client.request("search.find", { text, limit: chatsPerSearch, project_id: projectID, agent });
   }
 
   /** Gives a chat a title of the user's own. An empty one goes back to the agent's. */

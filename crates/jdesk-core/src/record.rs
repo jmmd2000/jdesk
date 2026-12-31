@@ -194,6 +194,8 @@ pub struct Chat {
     pub activity: Option<String>,
     /// The agent of the newest segment. Null for a chat with no segment.
     pub agent: Option<Agent>,
+    /// Every agent that the chat used, each once, the newest first.
+    pub agents: Vec<Agent>,
     /// The source of the newest segment, or `live` for a chat with none.
     pub source: SegmentSource,
     /// Whether the chat is in the session that another program started it in, so that both can add to it.
@@ -669,6 +671,9 @@ pub struct PanelLayout {
     pub docks: Docks,
     pub folded: Vec<String>,
     pub hidden: Vec<String>,
+    /// The projects that the user gave a place in the chat list, in order.
+    #[serde(default)]
+    pub projects: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]

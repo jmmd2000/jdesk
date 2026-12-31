@@ -34,7 +34,7 @@ It works with the helper, and shows only what that helper has. See [Parts the he
 | `lib/desk`         | The Desk                                                                                                                                                                                                                                                                                     |                            |
 | `lib/outside`      | What a chat from outside jdesk shows beside its thread, and the screen that opens one                                                                                                                                                                                                        |                            |
 | `lib/archive`      | The archive, a chat's menu and the question before a chat is deleted                                                                                                                                                                                                                         |                            |
-| `lib/search`       | What Find shows                                                                                                                                                                                                                                                                              |                            |
+| `lib/search`       | What Find and the search page show                                                                                                                                                                                                                                                           |                            |
 | `lib/setUp`        | The set-up check                                                                                                                                                                                                                                                                             |                            |
 | `lib/styles`       | Colours, sizes and base styles                                                                                                                                                                                                                                                               |                            |
 | `lib/settings`     | The Settings page, and the draft of an MCP server                                                                                                                                                                                                                                            |
@@ -72,7 +72,7 @@ The reply to `hello` names every method that the helper answers. `lib/data/featu
 | Handover  | `chat.previewHandover` | The model picker of a chat lists only its own agent              |
 | Notes     | `note.write`           | No Note panel                                                    |
 | Outside   | `outside.refresh`      | No refresh button                                                |
-| Search    | `search.find`          | Find looks in the titles only                                    |
+| Search    | `search.find`          | Find looks in the titles only, and `/search` is not available    |
 | Set-up    | `setup.get`            | No link                                                          |
 | Subagents | `chat.subagents`       | No Subagents panel. The lanes in the thread come with the thread |
 
@@ -150,6 +150,8 @@ While an agent starts for a message, the message is drawn as sent, with "Startin
 
 A chat opens at its end and stays there while it grows. Scrolling near the top loads the page before, and what is on screen stays where it is.
 
+The chat list and the Desk show the marks of every agent in `chat.agents`, stacked, three at most. The current one is in front and in line with the other rows.
+
 ## Chats from outside
 
 A chat that was started outside jdesk, such as in a terminal, is in the chat list beside jdesk's own. Each agent lists its sessions, and the helper sends one `outside_session` row for each. A session with no `chat_id` is not a chat yet.
@@ -197,6 +199,9 @@ Find is in the left dock, and Ctrl K leads to it. While it holds text, the resul
 - A result leads to `/chat/[id]?message=<id>&position=<number>`. The chat loads older pages until that position is in, then scrolls to the message and marks it.
 - `findLanding` finds the message in the thread. A subagent's message opens its lane. A message that is not drawn, such as one in a turn that writes a note, leads to the nearest one before it.
 - The arrow keys move between the field and the results.
+- Enter in Find, or "Open in search" over the results, opens `/search` with the same text.
+
+`/search` has a large field, the same results, and filters for the project and the agent. The text and the filters are in the address, so a link or the way back brings them. The helper filters the messages. The interface filters the titles, and an agent there is any that the chat used.
 
 ## Set-up check
 
@@ -424,8 +429,17 @@ A panel is one component that draws itself inside `Panel`. There are six: Chats,
 - A click on a panel's header folds and unfolds it, as its arrow does.
 - While a panel is dragged, every dock is open to take it.
 - The inner edge of a side dock changes its width: drag it, use the left and right keys on it, or double-click it to put the first width back. The helper keeps the width with the layout. An open artefact sets the width of its dock by itself.
-- The right and bottom docks close when they have no panel to show. The left dock stays, because it holds the way to the Desk.
+- The right and bottom docks close when they have no panel to show, and have no button in the top bar then. The left dock stays, because it holds the way to the Desk.
+- Subagents, Changes, Artefacts and Note belong to the open chat. One with nothing to show is left out and keeps its place, and a page without a chat has none of them. `filledPanels` says which have something. A part that didn't load counts, because its panel has "Retry".
+- "Panels" lists what can be shown on the page. The note is also in it while one can be written, and stays open until another chat is opened.
 - Under 1100 pixels the right dock lies under the main area.
+
+### Order of the projects
+
+With "Group by: Project", a section of the chat list is dragged into another place by its header. The header's menu has "Move up" and "Move down", for the keyboard and by touch. The order is `projects` in the layout.
+
+- A project without a place comes first, by its newest chat. The chats with no project come last until they are given a place.
+- A move gives every section that is shown a place. `moveGroup` keeps the places of the projects that have no chat to show now.
 
 ### Layout
 
@@ -445,7 +459,7 @@ sequenceDiagram
 
 - The helper keeps one layout for every window. The last change wins.
 - A change made with no connection stays in its window and is sent again every 5 seconds.
-- A panel that the helper has nothing for is in `absent`, which is not saved.
+- A panel that the helper has nothing for, or that is empty on this page, is in `absent`, which is not saved.
 - `readLayout` checks a saved layout. It drops a panel that no longer exists, and puts one that is not named in the dock it starts in.
 
 ### Phone
@@ -552,6 +566,7 @@ Scripts are off until they are allowed for that artefact. The choice covers all 
 ## Look
 
 - Colours are custom properties in `tokens.css`, each with a light and a dark value in `light-dark()`. The theme follows the system until another is picked in the [settings](#settings).
+- Scrollbars are thin and in the colours of the theme, from `base.css`. The page inside an HTML artefact keeps its own.
 - Inter and Geist Mono come from Fontsource packages and are built into the app. Both have the SIL Open Font License, which allows bundling.
 - Icons are drawn in `Icon.svelte`. An agent is shown by the logo of its models: Claude, GPT or Gemini. The files are in `lib/assets/agents`, and the last two come from LobeHub Icons, under the MIT licence. The logos are trademarks of their owners.
 - The app's icons are drawn from `static/icon.svg` with `pnpm --filter jdesk-ui draw:icons`.

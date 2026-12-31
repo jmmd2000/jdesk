@@ -367,7 +367,7 @@ fn the_layout_is_one_row_that_every_client_gets_before_the_reply() {
     let dock = |panels: Value| json!({ "is_open": true, "panels": panels, "width": 320 });
     let layout = |hidden: Value| {
         let docks = json!({ "left": dock(json!(["chats"])), "right": dock(json!(["usage", "a new one"])), "bottom": dock(json!([])) });
-        json!({ "docks": docks, "folded": [], "hidden": hidden })
+        json!({ "docks": docks, "folded": [], "hidden": hidden, "projects": ["garden"] })
     };
     for hidden in [json!([]), json!(["usage"])] {
         let params = json!({ "layout": layout(hidden.clone()) });
@@ -412,6 +412,12 @@ fn a_search_names_the_chat_and_the_message_and_shows_the_words_around_the_match(
     });
     let result = json!({ "chat_id": "chat", "count": 1, "hits": [hit] });
     assert_eq!(found, json!({ "results": [result], "more": false }));
+    for filter in [json!({ "agent": "codex" }), json!({ "project_id": "gone" })] {
+        let mut params = filter;
+        params["text"] = json!("compost");
+        let none = client.result("search.find", params);
+        assert_eq!(none, json!({ "results": [], "more": false }));
+    }
     let refused = client.ask("search.find", json!({ "text": "compost", "limit": 0 }));
     assert_eq!(refused["error"]["data"]["code"], "bad_params");
 }

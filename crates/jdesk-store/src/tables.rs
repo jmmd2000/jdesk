@@ -267,6 +267,13 @@ fn read_columns(table: Table) -> &'static [ReadColumn] {
                 "(SELECT agent FROM segment WHERE chat_id = chat.id ORDER BY position DESC LIMIT 1)",
             ),
             (
+                "agents",
+                Json,
+                "(SELECT json_group_array(agent ORDER BY newest DESC) FROM (
+                   SELECT agent, MAX(position) AS newest FROM segment WHERE chat_id = chat.id AND NOT hidden GROUP BY agent
+                 ))",
+            ),
+            (
                 "source",
                 Text,
                 "COALESCE((SELECT source FROM segment WHERE chat_id = chat.id ORDER BY position DESC LIMIT 1), 'live')",

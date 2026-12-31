@@ -37,6 +37,7 @@ const segmentSource = z.enum(["live", "read", "load"]);
  * - `state`: what the chat is doing. A chat whose child waits for an answer waits too.
  * - `agent` and `source`: those of its newest segment.
  * - `is_shared`: the chat is in the session that another program started it in, and both can add to it.
+ * - `agents`: every agent that it used, each once, the newest first.
  * - `queue`: the messages that wait, in order. `queue_held` means they stay until they are sent by hand.
  * - `activity`: one line on what the chat is doing or did last.
  * - `turn_started_at`: when the running turn started.
@@ -62,6 +63,7 @@ const chatRow = rowColumns.extend({
   mode: z.string().nullable(),
   state: z.enum(["approval", "question", "working", "stopping", "idle"]),
   agent: agent.nullable(),
+  agents: z.array(agent),
   source: segmentSource,
   is_shared: z.boolean(),
   queue: z.array(queuedPrompt),
@@ -248,7 +250,13 @@ export type QuestionRow = z.infer<typeof questionRow>;
 const savedDock = z.object({ is_open: z.boolean(), panels: z.array(z.string()), width: z.number().nullable().default(null) });
 
 /** Where the panels are. The names are not checked here, because another version of the interface can have other panels. `readLayout` does that. */
-const savedLayout = z.object({ docks: z.object({ left: savedDock, right: savedDock, bottom: savedDock }), folded: z.array(z.string()), hidden: z.array(z.string()) });
+const savedLayout = z.object({
+  docks: z.object({ left: savedDock, right: savedDock, bottom: savedDock }),
+  folded: z.array(z.string()),
+  hidden: z.array(z.string()),
+  /** The projects that were given a place in the chat list, in order. */
+  projects: z.array(z.string()),
+});
 export type SavedLayout = z.infer<typeof savedLayout>;
 
 /** The helper keeps one layout, so there is one row. */
