@@ -7,7 +7,7 @@ tags: [ai_made, jdesk, docs]
 
 ## Local set-up
 
-You need Rust 1.97, Node 26 and pnpm 11.
+You need Rust 1.97, Node 26 and pnpm 11. `rust-toolchain.toml` names the exact Rust, and `desktop/rust-toolchain.toml` the one for the window. rustup fetches them by itself.
 
 ```bash
 pnpm install

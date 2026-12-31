@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { MessageItem } from "$lib/chats/messageItems";
+  import { thinking } from "$lib/preferences.svelte";
   import Fold from "./Fold.svelte";
   import Markdown from "./Markdown.svelte";
   import Prompt from "./Prompt.svelte";
@@ -15,5 +16,5 @@
 {:else if item.type === "reply"}
   <Markdown text={item.text} />
 {:else}
-  <Fold label="Thinking" texts={item.thoughts} />
+  <Fold label="Thinking" texts={item.thoughts} startsOpen={thinking.current === "open"} />
 {/if}

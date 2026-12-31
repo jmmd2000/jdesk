@@ -110,11 +110,35 @@ flowchart TD
 - A prompt that the user sends is looked at before it is saved. When the session is open elsewhere, `chat.prompt` fails with `open_elsewhere` and the client keeps the text.
 - When the agent has to start for it, there is a second look once the agent is ready.
 - A prompt that waits in the queue is looked at when its turn comes. The queue is then held as `open_elsewhere`.
+- A message for the turn that runs is looked at before it is handed over. It waits in the queue when the session is open elsewhere.
 - The answer to a question that stands goes the same way. A summary asks for no look, because it is written from the record.
+
+**Closing the other program.** Claude Desktop keeps the process of a chat for hours after the user has left the chat, and Claude lists it as `idle`. `outside.holder` names such a process, and `outside.close` ends it with SIGTERM, waits up to 10 seconds until it is gone, and looks at the session again. The session keeps all of its turns. `outside/holder.rs` has the checks:
+
+- The session is open in one process only, and `claude agents --json` says at that moment that it is idle.
+- It is a process of the same user, and its program is Claude's.
+- It has no controlling terminal. Closing one that has would close the window that the user works in.
+- It has no shell for a child. Claude runs each command in one, and says `idle` while a command runs in the background. While a subagent works, it says `busy`.
+- It is the process that was named. The name has its number, the time that Claude lists and the kernel's own count of when it started, so another process with the same number is never closed.
+
+A process that stays gets no other signal, and `outside.close` fails with `not_closed`. Codex and Antigravity don't tell which process has a session or whether it is idle, so nothing is named for them.
 
 **What is left.** A program that opens the session between the look and the prompt is not seen. For Claude that is the time of one short read. An `agy` that was started in another folder, and has the session open without naming it in its arguments, is not seen either. A change that adds no message, such as when another program shortens the history, does not start the agent again.
 
-The first prompt adds a `live` segment with the ID of the session. The session keeps its model unless the user picks another. The chat's mode is the one that asks first until the user picks another.
+The first prompt adds a `live` segment with the ID of the session. The session keeps its model unless the user picks another. See [The model](#the-model). The chat's mode is the one that asks first until the user picks another.
+
+## The model
+
+A chat goes on with what the last reply of its session ran on. The helper asks for it with `session/options`, which opens no session and runs no hook and no MCP server. It does so when the user opens the chat, and before the first prompt after another program's turn.
+
+| Agent       | Model | Effort level                                    |
+| ----------- | ----- | ----------------------------------------------- |
+| Claude      | Yes   | No. It gives the level of the user's settings   |
+| Codex       | Yes   | Yes                                             |
+| Antigravity | No    | No. After a load it gives its own default model |
+
+- `outside_session.model` and `outside_session.effort` keep what was told last. The chat takes a new value over only while its own is the same as that. So what the user picked stays.
+- A model that the agent no longer offers is left out. The chat shows the agent's default and goes on with it.
 
 ## Turns of both programs
 

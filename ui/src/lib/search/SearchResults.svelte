@@ -56,10 +56,11 @@
   h2 {
     height: 36px;
     margin-top: 12px;
+    padding: 0 12px;
     display: flex;
     align-items: center;
     justify-content: space-between;
-    font-size: 12.5px;
+    font-size: calc(12.5px * var(--text-scale));
     font-weight: 500;
     color: var(--text-tertiary);
 
@@ -74,16 +75,16 @@
 
     @media (width < 720px) {
       height: 44px;
-      font-size: 13px;
+      font-size: calc(13px * var(--text-scale));
     }
   }
 
   .more {
-    margin: 12px -10px 0;
+    margin-top: 12px;
   }
 
   p {
-    padding: 32px 0;
+    padding: 32px 12px;
     color: var(--text-secondary);
   }
 </style>

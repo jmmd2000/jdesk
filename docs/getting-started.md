@@ -104,10 +104,10 @@ An `@file` line in `CLAUDE.md` pulls in another file. That is Claude Code's own 
 
 ### MCP servers
 
-Add each server once, under "MCP servers" on the Settings page. jdesk hands each agent the ones that its own config lacks, from the next start of a chat. The agents' own files stay as they are.
+"MCP servers" on the Settings page has every server that you have set up in an agent. Switch one on under "Use in every agent", or add a new one with "Add server". jdesk hands each agent the ones that its own config lacks, from the next start of a chat. The agents' own files stay as they are.
 
 - A server is an address with headers, or a command with variables. Mark a token as secret, and the page never shows it again.
-- A server that signs in through a browser can't be on the list. When it takes an API token, put that in a header, such as `Authorization` with `Bearer <token>`. Otherwise add it with each agent's own command, and sign in once in each CLI.
+- A server that signs in through a browser can't be handed over, and shows "Needs its own sign-in". When it takes an API token, put that in a header, such as `Authorization` with `Bearer <token>`. Otherwise add it with each agent's own command, and sign in once in each CLI.
 - A chat in a terminal has only the servers in that CLI's own config. To have a server there too, add it with the command in the table above.
 - Antigravity keeps a token that it is handed as plain text in its own database.
 

@@ -10,7 +10,7 @@
   import { screen } from "$lib/screen.svelte";
   import ConnectionBanner from "./ConnectionBanner.svelte";
   import PanelSheet from "./PanelSheet.svelte";
-  import { hidePanel, isDockShown, panelTitles, setDockOpen, showPanel, shownPanels, type DockSide, type PanelID } from "./layout";
+  import { hidePanel, panelTitles, shownPanels, type DockSide, type PanelID } from "./layout";
   import { panelLayout } from "./panelLayout.svelte";
 
   interface Props {
@@ -45,8 +45,8 @@
   );
 
   function togglePanel(panel: PanelID, isOn: boolean): void {
-    if (isOn) panelLayout.ask(panel);
-    panelLayout.change(current => (isOn ? showPanel(current, panel) : hidePanel(current, panel)));
+    if (isOn) panelLayout.show(panel);
+    else panelLayout.change(current => hidePanel(current, panel));
   }
 </script>
 
@@ -67,8 +67,7 @@
     <div data-panels><Picker label="Panels" menuLabel="Panels" items={panelItems} size="medium" isAtEnd>Panels</Picker></div>
     <div class="toggles">
       {#each usedToggles as { side, label, icon } (side)}
-        {@const isShown = isDockShown(layout, side)}
-        <Button variant="quiet" isSquare aria-label={label} aria-pressed={isShown} onclick={() => panelLayout.change(current => setDockOpen(current, side, !isShown))}><Icon name={icon} /></Button>
+        <Button variant="quiet" isSquare aria-label={label} aria-pressed={panelLayout.isDockInView(side)} onclick={() => panelLayout.toggleDock(side)}><Icon name={icon} /></Button>
       {/each}
     </div>
   {/if}
@@ -113,12 +112,12 @@
   }
 
   h1 {
-    font-size: 15px;
+    font-size: calc(15px * var(--text-scale));
     font-weight: 600;
     letter-spacing: -0.012em;
 
     @media (width < 720px) {
-      font-size: 16px;
+      font-size: calc(16px * var(--text-scale));
     }
   }
 
@@ -126,7 +125,7 @@
   span {
     flex: 0 10000 auto;
     min-width: 64px;
-    font-size: 13px;
+    font-size: calc(13px * var(--text-scale));
     color: var(--text-tertiary);
 
     @media (width < 720px) {

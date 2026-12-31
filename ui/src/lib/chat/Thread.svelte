@@ -1,5 +1,5 @@
 <script lang="ts">
-  import ArtefactLine from "$lib/artefacts/ArtefactLine.svelte";
+  import ArtefactCard from "$lib/artefacts/ArtefactCard.svelte";
   import type { ThreadItem } from "$lib/chats/thread";
   import CopyButton from "$lib/components/CopyButton.svelte";
   import Notice from "$lib/components/Notice.svelte";
@@ -41,7 +41,7 @@
 </script>
 
 {#each items as item (item.key)}
-  <div class={item.type} data-wanted={item.key === (wantedKey ?? wantedMessageKey) ? "" : undefined}>
+  <div class={[item.type, { isInTurn: item.type === "prompt" && item.isInTurn }]} data-wanted={item.key === (wantedKey ?? wantedMessageKey) ? "" : undefined}>
     {#if item.type === "segment"}
       <SegmentLine agent={item.agent} before={item.before} start={item.start} startedAt={item.startedAt} />
     {:else if item.type === "shortened"}
@@ -50,13 +50,13 @@
       <MessageView {item} isWanted={item.key === wantedMessageKey} handoverLabel={hasSummary && item.key === firstHandover ? "Summary" : "Handover"} />
       {#if item.type === "reply" && item.isFinished}<div class="copy"><CopyButton text={item.text} /></div>{/if}
     {:else if item.type === "tools"}
-      <ToolGroup toolCalls={item.toolCalls} wantedCallID={item.key === wantedKey ? wantedCall?.id : undefined} />
+      <ToolGroup toolCalls={item.toolCalls} writes={item.writes} wantedCallID={item.key === wantedKey ? wantedCall?.id : undefined} />
     {:else if item.type === "lanes"}
       <LaneList {chat} turn={item.turn} reply={item.reply} lanes={item.lanes} comparisons={item.comparisons} {wantedLaneID} wantedCallID={wantedCall?.id} />
     {:else if item.type === "artefact"}
-      <ArtefactLine artefact={item.artefact.row} version={item.version} />
+      <ArtefactCard artefact={item.artefact.row} version={item.version} />
     {:else if item.type === "runningTool"}
-      <div class="box"><ToolRow toolCall={item.toolCall} /></div>
+      <div class="box"><ToolRow toolCall={item.toolCall} writes={item.writes} /></div>
     {:else if item.type === "approval"}
       <RequestView request={{ type: "approval", row: item.approval }} {chat} hasKeys={item.key === approvalWithKeys} />
     {:else if item.type === "question"}
@@ -74,12 +74,17 @@
 <style>
   .segment,
   .prompt {
-    margin-top: 72px;
+    margin-top: var(--gap-turn);
+  }
+
+  /* A message that went into a turn starts no new one. */
+  .prompt.isInTurn {
+    margin-top: var(--gap-prompt);
   }
 
   /* The line of the chat's start belongs to the prompt under it. */
   .segment + .prompt {
-    margin-top: 32px;
+    margin-top: var(--gap-prompt);
   }
 
   .shortened,
@@ -93,11 +98,11 @@
   .question,
   .ending,
   .working {
-    margin-top: 24px;
+    margin-top: var(--gap-step);
   }
 
   .prompt + :not(.prompt) {
-    margin-top: 32px;
+    margin-top: var(--gap-prompt);
   }
 
   /* What the agent did between two texts stays close together. */

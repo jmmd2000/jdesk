@@ -13,13 +13,11 @@
     note?: string | number;
     /** The panel gives up height when its dock is full, and scrolls by itself. */
     canShrink?: boolean;
-    /** The panel takes the height that is left in its dock. */
-    isWide?: boolean;
     controls?: Snippet;
     children: Snippet;
   }
 
-  let { panel, note, canShrink = false, isWide = false, controls, children }: Props = $props();
+  let { panel, note, canShrink = false, controls, children }: Props = $props();
 
   const title = $derived(panelTitles[panel]);
   /** The chat list is a phone's first screen, so it stays open there. */
@@ -35,7 +33,7 @@
   const isLifted = $derived(panelDrag.lifted?.panel === panel);
 </script>
 
-<section aria-label={title} data-panel={panel} class={{ canShrink, isWide, isFixed, isFolded, isLifted, hasLanded: panelLayout.landed === panel }}>
+<section aria-label={title} data-panel={panel} class={{ canShrink, isFixed, isFolded, isLifted, hasLanded: panelLayout.landed === panel }}>
   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
   <header onclick={handleHeaderClick} {@attach panelDrag.handle(panel)}>
     <h2>{title}</h2>
@@ -65,16 +63,6 @@
     }
 
     &.canShrink.isFolded {
-      flex: none;
-      min-height: 0;
-    }
-
-    &.isWide {
-      flex: 1 0 0;
-      min-height: min(480px, 100%);
-    }
-
-    &.isWide.isFolded {
       flex: none;
       min-height: 0;
     }
@@ -115,7 +103,7 @@
 
   h2 {
     margin-right: 6px;
-    font-size: 14px;
+    font-size: calc(14px * var(--text-scale));
     font-weight: 600;
     letter-spacing: -0.012em;
     white-space: nowrap;
@@ -123,7 +111,7 @@
 
   .note {
     min-width: 0;
-    font-size: 12px;
+    font-size: calc(12px * var(--text-scale));
     font-variant-numeric: tabular-nums;
     color: var(--text-tertiary);
     overflow: hidden;
@@ -133,11 +121,11 @@
 
   @media (width < 720px) {
     h2 {
-      font-size: 16px;
+      font-size: calc(16px * var(--text-scale));
     }
 
     .note {
-      font-size: 13px;
+      font-size: calc(13px * var(--text-scale));
     }
   }
 

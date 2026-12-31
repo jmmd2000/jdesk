@@ -377,7 +377,7 @@ fn the_layout_is_one_row_that_every_client_gets_before_the_reply() {
     let dock = |panels: Value| json!({ "is_open": true, "panels": panels, "width": 320 });
     let layout = |hidden: Value| {
         let docks = json!({ "left": dock(json!(["chats"])), "right": dock(json!(["usage", "a new one"])), "bottom": dock(json!([])) });
-        json!({ "docks": docks, "folded": [], "hidden": hidden, "projects": ["garden"] })
+        json!({ "docks": docks, "folded": [], "hidden": hidden, "projects": ["garden"], "artefact_width": 900 })
     };
     for hidden in [json!([]), json!(["usage"])] {
         let params = json!({ "layout": layout(hidden.clone()) });

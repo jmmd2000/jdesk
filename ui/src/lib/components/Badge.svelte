@@ -20,7 +20,7 @@
     display: inline-flex;
     align-items: center;
     gap: 5px;
-    font-size: 12px;
+    font-size: calc(12px * var(--text-scale));
     font-weight: 500;
     font-variant-numeric: tabular-nums;
     color: var(--text-secondary);
@@ -32,7 +32,7 @@
 
     @media (width < 720px) {
       height: 24px;
-      font-size: 13px;
+      font-size: calc(13px * var(--text-scale));
     }
   }
 

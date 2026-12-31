@@ -1,13 +1,14 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
   import Clouds from "$lib/dither/Clouds.svelte";
+  import { clouds } from "$lib/preferences.svelte";
 
-  /** The main area when no chat fills it: its content, with the clouds behind. */
+  /** The main area when no chat fills it: its content, with the clouds behind unless they are off. */
   let { children }: { children?: Snippet } = $props();
 </script>
 
 <div class="empty">
-  <div class="clouds"><Clouds /></div>
+  {#if clouds.current === "on"}<div class="clouds"><Clouds /></div>{/if}
   <div class="content">{@render children?.()}</div>
 </div>
 

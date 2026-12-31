@@ -50,7 +50,7 @@
     border-radius: var(--radius-large);
     background: var(--background-subtle);
     object-fit: cover;
-    font-size: 12px;
+    font-size: calc(12px * var(--text-scale));
     transition: border-color 120ms var(--ease);
 
     button:hover & {

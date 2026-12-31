@@ -1,6 +1,7 @@
 import type { Artefact, ChatRows } from "$lib/data/rowStore";
 import type { Agent, ApprovalRow, ArtefactVersionRow, ChildChat, MessageRow, QuestionRow, SegmentRow, ToolCallRow, TurnRow } from "$lib/messages/rows";
 import { approvalOutcome } from "./approvals";
+import { findArtefactWrites, type ArtefactWrites } from "./artefactWrites";
 import { groupByPrompt, laneStatus, turnLanes, type Lane } from "./lanes";
 import { messageItems, type MessageItem } from "./messageItems";
 
@@ -20,12 +21,12 @@ export type ThreadItem =
   /** The history of the segment above starts part-way. */
   | { type: "shortened"; key: string }
   | MessageItem
-  | { type: "tools"; key: string; toolCalls: ToolCallRow[] }
+  | { type: "tools"; key: string; toolCalls: ToolCallRow[]; writes: ArtefactWrites }
   /** The subagents and child chats of the turn. `comparisons` are the children that share a prompt, and `reply` is what the agent itself wrote last. */
   | { type: "lanes"; key: string; turn: TurnRow | undefined; reply: string; lanes: Lane[]; comparisons: ChildChat[][] }
   /** An artefact that the turn made or changed, at the last version it left. */
   | { type: "artefact"; key: string; artefact: Artefact; version: ArtefactVersionRow }
-  | { type: "runningTool"; key: string; toolCall: ToolCallRow }
+  | { type: "runningTool"; key: string; toolCall: ToolCallRow; writes: ArtefactWrites }
   | { type: "approval"; key: string; approval: ApprovalRow }
   | { type: "question"; key: string; question: QuestionRow }
   | { type: "working"; key: string; startedAt: number; status: "working" | "stalled" | "stopping" }
@@ -72,12 +73,13 @@ function isRunning(toolCall: ToolCallRow): boolean {
 
 /**
  * Approvals and questions in order. Once the turn is over, an approval that was allowed is left out, because its call is with
- * the others. So is a request that the end of the turn cancelled. A subagent can outlive the turn, so one that still waits stays.
+ * the others. So is a request that the end of the turn cancelled. One that the helper allowed by itself is never there. A subagent can outlive the turn, so one that still waits stays.
  */
 function requestItems({ turn, approvals, questions }: LoadedTurn, keptIDs: ReadonlySet<string>): ThreadItem[] {
   const isLive = turn?.status === "running";
   const shownQuestions = questions.filter(question => isLive || question.answer !== "cancelled");
-  const shownApprovals = approvals.filter(approval => isLive || approval.answered_at === null || keptIDs.has(approval.id) || approvalOutcome(approval).isDenied);
+  const askedApprovals = approvals.filter(approval => approval.answered_at === null || approval.extra.allowed_by === undefined);
+  const shownApprovals = askedApprovals.filter(approval => isLive || approval.answered_at === null || keptIDs.has(approval.id) || approvalOutcome(approval).isDenied);
   const items = [
     ...shownApprovals.map(approval => ({ row: approval, item: { type: "approval", key: approval.id, approval } as const })),
     ...shownQuestions.map(question => ({ row: question, item: { type: "question", key: question.id, question } as const })),
@@ -118,7 +120,7 @@ function requestPosition(item: ThreadItem, turnID: string): number {
  * What the turn did, in the order it did it. The calls between two texts are one group, with the thoughts between them in front.
  * `placed` are things that are already drawn as one item, each with its position.
  */
-function workInOrder(messages: MessageRow[], toolCalls: ToolCallRow[], placed: { position: number; item: ThreadItem }[]): ThreadItem[] {
+function workInOrder(messages: MessageRow[], toolCalls: ToolCallRow[], writes: ArtefactWrites, placed: { position: number; item: ThreadItem }[]): ThreadItem[] {
   const rows = [...messages.map(message => ({ position: message.position, message })), ...toolCalls.map(toolCall => ({ position: toolCall.position, toolCall })), ...placed].sort(
     (first, second) => first.position - second.position
   );
@@ -127,7 +129,7 @@ function workInOrder(messages: MessageRow[], toolCalls: ToolCallRow[], placed: {
   let calls: ToolCallRow[] = [];
   const endRun = () => {
     items.push(...messageItems(thoughts));
-    if (calls.length > 0) items.push({ type: "tools", key: `${calls[0].id}-tools`, toolCalls: calls });
+    if (calls.length > 0) items.push({ type: "tools", key: `${calls[0].id}-tools`, toolCalls: calls, writes });
     thoughts = [];
     calls = [];
   };
@@ -143,6 +145,12 @@ function workInOrder(messages: MessageRow[], toolCalls: ToolCallRow[], placed: {
   return items;
 }
 
+/** Marks each prompt after the first one of a turn, which went into it while it ran. */
+function markPromptsInTurn(items: ThreadItem[]): ThreadItem[] {
+  const first = items.find(item => item.type === "prompt");
+  return items.map(item => (item.type === "prompt" && item !== first ? { ...item, isInTurn: true } : item));
+}
+
 function turnItems(loaded: LoadedTurn, rows: ChatRows, { isStopping, keptIDs }: ThreadOptions): ThreadItem[] {
   const { id, turn, messages, toolCalls, approvals, questions } = loaded;
   // A subagent can outlive its turn. What it does then is in a later one.
@@ -155,6 +163,8 @@ function turnItems(loaded: LoadedTurn, rows: ChatRows, { isStopping, keptIDs }: 
   const askingIDs = new Set(questions.filter(question => question.answer !== "cancelled").map(question => question.tool_call_id));
   const isDrawnElsewhere = (toolCall: ToolCallRow) => deniedIDs.has(toolCall.id) || askingIDs.has(toolCall.id) || startingIDs.has(toolCall.agent_tool_id);
   const ownCalls = toolCalls.filter(toolCall => toolCall.subagent_id === null && !isDrawnElsewhere(toolCall));
+
+  const writes = findArtefactWrites(id, ownCalls, rows.artefacts);
 
   const isLive = turn?.status === "running";
   const unfinished = isLive ? ownCalls.filter(isRunning) : [];
@@ -173,13 +183,16 @@ function turnItems(loaded: LoadedTurn, rows: ChatRows, { isStopping, keptIDs }: 
   }
   // What an answer was sent as is on the line of its question already. What a turn of the kind `summary` was asked is not the user's.
   const isUnneeded = (message: MessageRow) => (turn?.kind === "answer" || turn?.kind === "summary") && message.role === "user";
-  const items = workInOrder(
-    messages.filter(message => message.subagent_id === null && !isUnneeded(message)),
-    finished,
-    placed
+  const items = markPromptsInTurn(
+    workInOrder(
+      messages.filter(message => message.subagent_id === null && !isUnneeded(message)),
+      finished,
+      writes,
+      placed
+    )
   );
   items.push(...artefactItems(id, rows.artefacts));
-  for (const toolCall of running) items.push({ type: "runningTool", key: toolCall.id, toolCall });
+  for (const toolCall of running) items.push({ type: "runningTool", key: toolCall.id, toolCall, writes });
   items.push(...openRequests);
 
   if (!turn || turn.status === "ended") return items;

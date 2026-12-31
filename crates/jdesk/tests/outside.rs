@@ -11,6 +11,7 @@ mod common;
 
 use std::fs;
 use std::path::Path;
+use std::process::{Child, Command};
 use std::thread;
 use std::time::Duration;
 
@@ -61,6 +62,7 @@ impl Home {
     fn write(&self, sessions: &[Value]) {
         let script = json!({
             "reads_sessions": ["claude", "codex"],
+            "messages": "taken",
             "sessions": sessions,
             "prompts": {
                 "And the other end?": [says("One metre."), ends()],
@@ -642,6 +644,203 @@ fn a_look_that_fails_holds_a_waiting_prompt_until_it_is_sent_again() {
     desk.client.result("chat.releaseQueue", release);
     wait_for_answer(&mut desk, &id, "Steep ones.");
     assert_eq!(home.texts("Pond").len(), 6);
+    desk.close();
+}
+
+#[test]
+fn a_message_goes_into_a_shared_turn_only_while_no_other_program_has_the_session() {
+    let home = Home::new();
+    home.write(&[session("claude", "Pond", &home.folder(), 3)]);
+    let mut desk = home.open();
+    refresh(&mut desk);
+    let id = open_chat_of(&mut desk, "Pond");
+    let into_turn = |desk: &mut Desk, text: &str| {
+        let prompt = json!({ "chat_id": id, "text": text, "into_turn": true });
+        desk.client.result("chat.prompt", prompt);
+    };
+    send(&mut desk, &id, "Slowly now.");
+    desk.wait_until(|desk| desk.messages(&id).len() == 4);
+    into_turn(&mut desk, "Is it cold?");
+    desk.wait_until(|desk| desk.trace_has(&id, "from_agent", "injected"));
+    home.set_open(&["Pond"]);
+    into_turn(&mut desk, "And the banks?");
+    let held = desk.wait_for_chat(&id, |chat| chat["queue_held"] == true);
+    assert_eq!(held["queue_held_reason"], "open_elsewhere");
+    assert_eq!(held["queue"].as_array().unwrap().len(), 1);
+    assert_eq!(held["queue"][0]["text"], "And the banks?");
+    assert_eq!(desk.messages(&id).last().unwrap(), "user: Is it cold?");
+
+    home.set_open(&[]);
+    let release = json!({ "chat_id": id });
+    desk.client.result("chat.releaseQueue", release);
+    wait_for_answer(&mut desk, &id, "Steep ones.");
+    assert_eq!(desk.messages(&id).len(), 7);
+    desk.close();
+}
+
+/// A process of another program that has the session open. It ends with the test.
+struct Holder {
+    process: Child,
+}
+
+impl Holder {
+    /// `script` is what it does. Its program is a shell under another name, with no terminal.
+    fn start(home: &Home, script: &str) -> Holder {
+        let folder = home.parent.path().join("claude-programs");
+        fs::create_dir_all(&folder).unwrap();
+        let program = folder.join("agent");
+        if !program.exists() {
+            let copied = Command::new("install")
+                .args(["-m", "755", "/bin/bash"])
+                .arg(&program)
+                .status();
+            assert!(copied.unwrap().success());
+        }
+        let process = Command::new("setsid")
+            .arg(program)
+            .args(["-c", script])
+            .spawn()
+            .unwrap();
+        let holder = Holder { process };
+        holder.say(home, "idle");
+        holder
+    }
+
+    /// Lists it as the one that has the session open.
+    fn say(&self, home: &Home, status: &str) {
+        let listed = json!([{
+            "pid": self.process.id(), "sessionId": "Pond", "startedAt": 1_798_624_000_000_i64, "status": status,
+        }]);
+        fs::write(home.parent.path().join("open.json"), listed.to_string()).unwrap();
+    }
+
+    fn has_ended(&mut self) -> bool {
+        self.process.try_wait().unwrap().is_some()
+    }
+}
+
+impl Drop for Holder {
+    fn drop(&mut self) {
+        let _ = self.process.kill();
+        let _ = self.process.wait();
+    }
+}
+
+fn closable(desk: &mut Desk, id: &str) -> Value {
+    let params = json!({ "chat_id": id });
+    desk.client.result("outside.holder", params)["closable"].clone()
+}
+
+fn close_holder(desk: &mut Desk, id: &str, holder: &Value) -> Value {
+    let params = json!({ "chat_id": id, "holder": holder });
+    desk.client.ask("outside.close", params)
+}
+
+const WAITS: &str = "read -t 60 <> <(:)";
+
+#[test]
+fn an_idle_program_is_closed_for_a_prompt_and_only_the_one_that_was_named() {
+    let home = Home::new();
+    home.write(&[session("claude", "Pond", &home.folder(), 3)]);
+    let mut desk = home.open();
+    refresh(&mut desk);
+    let id = open_chat_of(&mut desk, "Pond");
+
+    let mut first = Holder::start(&home, WAITS);
+    desk.wait_until(|desk| closable(desk, &id).is_string());
+    let name = closable(&mut desk, &id);
+    let mut second = Holder::start(&home, WAITS);
+    desk.wait_until(|desk| closable(desk, &id).is_string());
+    let refused = close_holder(&mut desk, &id, &name);
+    assert_eq!(code(&refused), "open_elsewhere");
+    assert!(!first.has_ended() && !second.has_ended());
+
+    assert_eq!(
+        code(&send(&mut desk, &id, "And the middle?")),
+        "open_elsewhere"
+    );
+    let name = closable(&mut desk, &id);
+    assert_eq!(close_holder(&mut desk, &id, &name)["result"], json!({}));
+    assert!(second.has_ended() && !first.has_ended());
+    send(&mut desk, &id, "And the middle?");
+    wait_for_answer(&mut desk, &id, "Three metres.");
+    desk.close();
+}
+
+#[test]
+fn a_program_that_works_or_runs_a_command_is_left_alone_and_one_that_stays_is_told() {
+    let home = Home::new();
+    home.write(&[session("claude", "Pond", &home.folder(), 3)]);
+    let mut desk = home.open();
+    refresh(&mut desk);
+    let id = open_chat_of(&mut desk, "Pond");
+
+    let mut stubborn = Holder::start(&home, &format!("trap '' TERM; {WAITS}"));
+    desk.wait_until(|desk| closable(desk, &id).is_string());
+    let name = closable(&mut desk, &id);
+    stubborn.say(&home, "busy");
+    assert_eq!(closable(&mut desk, &id), Value::Null);
+    let refused = close_holder(&mut desk, &id, &name);
+    assert_eq!(code(&refused), "open_elsewhere");
+    stubborn.say(&home, "idle");
+    let refused = close_holder(&mut desk, &id, &name);
+    assert_eq!(code(&refused), "not_closed");
+    assert!(!stubborn.has_ended());
+
+    let _runs_command = Holder::start(&home, "/bin/sh -c 'sleep 60; true'; true");
+    thread::sleep(Duration::from_millis(300));
+    assert_eq!(closable(&mut desk, &id), Value::Null);
+    desk.close();
+}
+
+fn chosen(desk: &mut Desk, id: &str) -> Value {
+    let chat = desk.chat(id);
+    json!([chat["model"], chat["effort"]])
+}
+
+#[test]
+fn a_chat_goes_on_with_what_its_session_last_ran_on_until_the_user_picks() {
+    let home = Home::new();
+    let mut weir = session("codex", "Weir", &home.folder(), 3);
+    weir["model"] = json!("large");
+    weir["effort"] = json!("high");
+    home.write(std::slice::from_ref(&weir));
+    let mut desk = home.open();
+    refresh(&mut desk);
+    let id = open_chat_of(&mut desk, "Weir");
+    desk.wait_until(|desk| chosen(desk, &id) == json!(["large", "high"]));
+
+    // The other program goes on with another model, and the chat is not opened again before the prompt.
+    weir["model"] = json!("small");
+    home.write(std::slice::from_ref(&weir));
+    send(&mut desk, &id, "And the middle?");
+    wait_for_answer(&mut desk, &id, "Three metres.");
+    let asked = fs::read_to_string(home.parent.path().join("asked.txt")).unwrap();
+    let asked: Value = serde_json::from_str(asked.lines().last().unwrap()).unwrap();
+    assert_eq!(asked["chosen"]["model"], "small");
+    assert_eq!(asked["chosen"]["reasoning_effort"], "high");
+    desk.close();
+}
+
+#[test]
+fn a_model_that_the_user_picked_stays_and_one_that_is_no_longer_offered_is_left_out() {
+    let home = Home::new();
+    let mut weir = session("codex", "Weir", &home.folder(), 3);
+    weir["model"] = json!("retired");
+    weir["effort"] = json!("high");
+    home.write(std::slice::from_ref(&weir));
+    let mut desk = home.open();
+    refresh(&mut desk);
+    let id = open_chat_of(&mut desk, "Weir");
+    desk.wait_until(|desk| chosen(desk, &id) == json!([null, "high"]));
+
+    let pick = json!({ "chat_id": id, "option": "model", "value": "large" });
+    desk.client.result("chat.setOption", pick);
+    weir["model"] = json!("small");
+    weir["effort"] = json!("low");
+    home.write(&[weir]);
+    open_chat_of(&mut desk, "Weir");
+    desk.wait_until(|desk| chosen(desk, &id) == json!(["large", "low"]));
     desk.close();
 }
 

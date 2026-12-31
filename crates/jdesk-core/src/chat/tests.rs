@@ -3,17 +3,25 @@ use serde_json::json;
 
 use super::*;
 use crate::change::{
-    MessagePiece, SubagentChange, ToolCallChange, ToolKey, TurnClose, UsageChange,
+    ALLOWED_BY, MessagePiece, SubagentChange, ToolCallChange, ToolKey, TurnClose, UsageChange,
 };
-use crate::mcp_use::no_states;
+use crate::mcp_use::{ServerCall, no_states};
 use crate::options::{ChosenOptions, SessionOptions};
 use crate::record::{ChatStatus, HoldReason, Role, Table};
 use crate::standing_question::{StandingQuestion, answer_prompt_id};
+use crate::subagent_tools::{SERVER_NAME, START_TOOL, WAIT_TOOL};
 
 const LIMITS: Limits = Limits {
     stall: Duration::from_secs(300),
     long_running: Duration::from_secs(900),
     agent_marks_late_turn_end: true,
+    allows_own_wait: false,
+    takes_messages: false,
+    keeps_messages_for_requests: false,
+};
+const TAKING: Limits = Limits {
+    takes_messages: true,
+    ..LIMITS
 };
 const UNMARKED: Limits = Limits {
     agent_marks_late_turn_end: false,
@@ -68,6 +76,7 @@ fn running() -> ChatState {
             last_update: SteadyTime(0),
             tools_running: BTreeMap::new(),
             stalled: false,
+            agent_message_id: None,
         }),
         ..idle()
     }
@@ -176,6 +185,7 @@ fn request() -> NewRequest {
         request_id: json!(9),
         agent_tool_id: None,
         tool_call: None,
+        server_call: None,
         message: None,
         options: json!([]),
         extra: serde_json::Map::new(),
@@ -469,6 +479,7 @@ fn an_event_from_an_old_process_or_for_a_sleeping_chat() {
 fn prompt_submitted() {
     let submitted = Event::PromptSubmitted {
         prompt_id: "new".to_string(),
+        into_turn: false,
     };
     let step = take(&idle(), submitted.clone(), 1);
     assert_eq!(step.state.turn.as_ref().unwrap().id, "new");
@@ -877,6 +888,7 @@ fn a_prompt_that_comes_during_a_cancel_waits_with_a_reason() {
     let cancelled = take(&running(), cancel_turn("turn"), 1).state;
     let submitted = Event::PromptSubmitted {
         prompt_id: "new".to_string(),
+        into_turn: false,
     };
     let waiting = take(&cancelled, submitted, 2).state;
     assert_eq!(waiting.report().status, ChatStatus::Stopping);
@@ -904,6 +916,76 @@ fn request_received_while_running() {
         actions(&step),
         [Effect::Alert(Alert::AnswerNeeded(RequestKind::Approval))]
     );
+}
+
+#[test]
+fn only_the_wait_for_subagents_is_allowed_without_the_user() {
+    let own_wait = ServerCall {
+        server: SERVER_NAME.to_string(),
+        tool: WAIT_TOOL.to_string(),
+    };
+    let options = json!([
+        { "optionId": "always", "kind": "allow_always" },
+        { "optionId": "once", "kind": "allow_once" },
+    ]);
+    let receive = |server_call: &ServerCall, options: &Value, limits: &Limits| {
+        let event = Event::RequestReceived {
+            process: PROCESS,
+            line: line(),
+            request: Box::new(NewRequest {
+                server_call: Some(server_call.clone()),
+                options: options.clone(),
+                ..request()
+            }),
+        };
+        step(&running(), event, clocks(1), limits).unwrap()
+    };
+    let allows = Limits {
+        allows_own_wait: true,
+        ..LIMITS
+    };
+
+    let allowed = receive(&own_wait, &options, &allows);
+    assert!(allowed.state.open_requests.is_empty());
+    let once = Answer::Chosen {
+        option_id: "once".to_string(),
+    };
+    let answer = Effect::SendAnswer {
+        kind: RequestKind::Approval,
+        request_id: json!(9),
+        answer: once.clone(),
+    };
+    assert_eq!(actions(&allowed), [answer]);
+    let row_id = line().row_id(Table::Approval);
+    let changes = changes(&allowed);
+    assert_eq!(changes[1], answered_change(&row_id, once));
+    let Change::RequestOpened(opened) = &changes[0] else {
+        panic!("not a request: {changes:?}");
+    };
+    assert_eq!(opened.extra[ALLOWED_BY], SERVER_NAME);
+
+    let named = |server: &str, tool: &str| ServerCall {
+        server: server.to_string(),
+        tool: tool.to_string(),
+    };
+    let never_once = json!([{ "optionId": "always", "kind": "allow_always" }]);
+    for asks in [
+        receive(&named(SERVER_NAME, START_TOOL), &options, &allows),
+        receive(
+            &named(SERVER_NAME, "wait_for_subagents_too"),
+            &options,
+            &allows,
+        ),
+        receive(&named("jdesk2", WAIT_TOOL), &options, &allows),
+        receive(&own_wait, &never_once, &allows),
+        receive(&own_wait, &options, &LIMITS),
+    ] {
+        assert_eq!(asks.state.open_requests.len(), 1);
+        assert_eq!(
+            actions(&asks),
+            [Effect::Alert(Alert::AnswerNeeded(RequestKind::Approval))]
+        );
+    }
 }
 
 #[test]
@@ -1372,6 +1454,7 @@ fn an_answer_given_while_the_turn_runs_waits_for_its_end() {
 fn a_prompt_a_decline_or_a_cancel_closes_a_question_and_sends_nothing_for_it() {
     let submitted = Event::PromptSubmitted {
         prompt_id: "typed".to_string(),
+        into_turn: false,
     };
     let step = take(&with_question(idle()), submitted, 1);
     assert_eq!(sent_turns(&step), ["typed"]);
@@ -1412,6 +1495,206 @@ fn a_cancel_of_the_turn_that_asked_takes_the_answer_back() {
     assert!(changes(&step).contains(&Change::PromptRemoved { prompt_id }));
 }
 
+// A message for the turn that runs
+
+fn sends(state: &ChatState, prompt_id: &str, limits: &Limits) -> Step {
+    let event = Event::PromptSubmitted {
+        prompt_id: prompt_id.to_string(),
+        into_turn: true,
+    };
+    step(state, event, clocks(1), limits).unwrap()
+}
+
+fn answers(prompt_id: &str, is_accepted: bool) -> Event {
+    Event::MessageAnswered {
+        process: PROCESS,
+        line: line(),
+        prompt_id: prompt_id.to_string(),
+        is_accepted,
+    }
+}
+
+/// A turn whose agent writes the message `a-1` and has accepted the message `b`.
+fn accepted(limits: &Limits) -> ChatState {
+    let state = take(&running(), update(says_as("a-1")), 1).state;
+    let state = sends(&state, "b", limits).state;
+    take(&state, answers("b", true), 1).state
+}
+
+fn says_as(agent_message_id: &str) -> Change {
+    let Change::Message(piece) = message() else {
+        unreachable!();
+    };
+    Change::Message(MessagePiece {
+        agent_message_id: Some(agent_message_id.to_string()),
+        ..piece
+    })
+}
+
+fn went_in(prompt_id: &str) -> Change {
+    Change::PromptWentIn {
+        prompt_id: prompt_id.to_string(),
+    }
+}
+
+fn waits_again(prompt_id: &str) -> Change {
+    Change::PromptGoesIn {
+        prompt_id: prompt_id.to_string(),
+        goes_in: false,
+    }
+}
+
+#[test]
+fn a_message_goes_to_the_turn_only_when_one_runs_and_the_agent_takes_it() {
+    let handed_over = Effect::SendIntoTurn {
+        prompt_id: "b".to_string(),
+    };
+    let step = sends(&running(), "b", &TAKING);
+    assert!(step.effects.contains(&handed_over));
+    assert_eq!(step.state.queue, ["b"]);
+
+    for (state, limits) in [
+        (running(), &LIMITS),
+        (stopping(CancelStep::CancelSent), &TAKING),
+        (idle(), &TAKING),
+    ] {
+        let step = sends(&state, "b", limits);
+        assert!(!step.effects.contains(&handed_over));
+        assert!(step.state.going_in.is_empty());
+    }
+}
+
+#[test]
+fn an_accepted_message_stands_before_the_next_step_of_the_agent() {
+    let state = accepted(&TAKING);
+    // The agent goes on with what it was at.
+    let step = take(&state, update(says_as("a-1")), 2);
+    assert!(!changes(&step).contains(&went_in("b")));
+    let step = take(&step.state, update(tool("t", true, Some("in_progress"))), 2);
+    assert!(!changes(&step).contains(&went_in("b")));
+    let step = take(&step.state, update(tool("t", false, Some("completed"))), 2);
+    assert!(!changes(&step).contains(&went_in("b")));
+    let step = take(&step.state, update(tool("u", true, None)), 2);
+    assert_eq!(changes(&step)[0], went_in("b"));
+    assert!(step.state.queue.is_empty());
+
+    let step = take(&state, update(says_as("a-2")), 2);
+    assert_eq!(changes(&step)[0], went_in("b"));
+}
+
+#[test]
+fn a_subagents_news_is_no_step_of_the_agent() {
+    let mut state = accepted(&TAKING);
+    state.subagents.insert("session".to_string());
+    let step = take(&state, update(says_as("a-2")), 2);
+    assert!(!changes(&step).contains(&went_in("b")));
+}
+
+#[test]
+fn a_turn_that_ends_well_has_taken_the_message_and_any_other_leaves_it_in_the_queue() {
+    let step = take(&accepted(&TAKING), prompt_ended(Some("end_turn"), None), 2);
+    assert_eq!(changes(&step)[0], went_in("b"));
+    assert_eq!(sent_turns(&step), Vec::<String>::new());
+
+    let step = take(
+        &accepted(&TAKING),
+        prompt_ended(None, Some("Overloaded")),
+        2,
+    );
+    assert_eq!(changes(&step)[0], waits_again("b"));
+    assert_eq!(step.state.queue, ["b"]);
+    assert_eq!(step.state.queue_held, Some(HoldReason::TurnFailed));
+
+    // The agent ends its turn so when the user refuses an approval, and drops what it has not taken.
+    let step = take(&accepted(&TAKING), prompt_ended(Some("cancelled"), None), 2);
+    assert_eq!(changes(&step)[0], waits_again("b"));
+    assert_eq!(sent_turns(&step), ["b"]);
+
+    let state = take(&accepted(&TAKING), cancel_turn("turn"), 2).state;
+    let step = take(&state, prompt_ended(Some("cancelled"), None), 3);
+    assert_eq!(step.state.queue, ["b"]);
+    assert_eq!(step.state.queue_held, Some(HoldReason::Cancelled));
+
+    let exited = Event::AgentExited {
+        process: PROCESS,
+        code: Some(1),
+    };
+    let step = take(&accepted(&TAKING), exited, 2);
+    assert!(changes(&step).contains(&waits_again("b")));
+    assert_eq!(step.state.queue_held, Some(HoldReason::AgentStopped));
+}
+
+#[test]
+fn a_turn_that_ends_before_the_answer_sends_nothing_until_the_answer_is_there() {
+    let state = sends(&running(), "b", &TAKING).state;
+    let step = take(&state, prompt_ended(Some("end_turn"), None), 2);
+    assert_eq!(sent_turns(&step), Vec::<String>::new());
+    let ended = step.state;
+
+    let step = take(&ended, answers("b", false), 3);
+    assert_eq!(sent_turns(&step), ["b"]);
+
+    let step = take(&ended, answers("b", true), 3);
+    assert_eq!(sent_turns(&step), Vec::<String>::new());
+    let Effect::Write(write) = &step.effects[0] else {
+        panic!("no write: {:?}", step.effects);
+    };
+    assert_eq!(write.turn_id.as_deref(), Some("turn"));
+    assert_eq!(write.changes, [went_in("b")]);
+
+    let step = take(&ended, Event::Tick, 11);
+    assert_eq!(step.state.queue_held, None);
+    let step = take(&step.state, Event::Tick, 12);
+    assert_eq!(step.state.queue_held, Some(HoldReason::TurnFailed));
+    let late = take(&step.state, answers("b", true), 13);
+    assert_eq!(late.state.queue, ["b"]);
+}
+
+#[test]
+fn a_refused_message_waits_for_the_end_of_the_turn() {
+    let state = sends(&running(), "b", &TAKING).state;
+    for event in [
+        answers("b", false),
+        Event::MessageNotSent {
+            prompt_id: "b".to_string(),
+        },
+    ] {
+        let step = take(&state, event, 1);
+        assert_eq!(changes(&step), [waits_again("b")]);
+        let step = take(&step.state, prompt_ended(Some("end_turn"), None), 2);
+        assert_eq!(sent_turns(&step), ["b"]);
+    }
+}
+
+#[test]
+fn a_message_sent_while_a_request_is_open_waits_for_the_end_of_the_work_when_the_agent_keeps_it() {
+    let keeping = Limits {
+        keeps_messages_for_requests: true,
+        ..TAKING
+    };
+    let next_step = |limits: &Limits| {
+        let state = sends(&with_request(running()), "b", limits).state;
+        let state = take(&state, answers("b", true), 1).state;
+        let state = take(&state, update(says_as("a-1")), 2).state;
+        take(&state, update(says_as("a-2")), 2)
+    };
+    assert_eq!(changes(&next_step(&TAKING))[0], went_in("b"));
+
+    let step = next_step(&keeping);
+    assert!(!changes(&step).contains(&went_in("b")));
+    let state = take(&step.state, late_turn_ended(), 3).state;
+    let step = take(&state, update(says_as("a-3")), 3);
+    assert_eq!(changes(&step)[0], went_in("b"));
+}
+
+#[test]
+fn a_message_on_its_way_can_not_be_taken_out_of_the_queue() {
+    let state = sends(&running(), "b", &TAKING).state;
+    let prompt_id = "b".to_string();
+    let event = Event::PromptRemoved { prompt_id };
+    assert_eq!(refused(&state, event), Refused::PromptNotQueued);
+}
+
 fn any_event() -> impl Strategy<Value = Event> {
     let process = 0u32;
     prop_oneof![
@@ -1434,7 +1717,14 @@ fn any_event() -> impl Strategy<Value = Event> {
             end: PromptEnd { stop_reason: Some(reason.to_string()), ..PromptEnd::default() },
         }),
         2 => Just(Event::LateTurnEnded { process, line: line() }),
-        3 => "[a-z]{3}".prop_map(|prompt_id| Event::PromptSubmitted { prompt_id }),
+        3 => any::<bool>().prop_map(|into_turn| Event::PromptSubmitted { prompt_id: String::new(), into_turn }),
+        3 => any::<bool>().prop_map(move |is_accepted| Event::MessageAnswered {
+            process,
+            line: line(),
+            prompt_id: String::new(),
+            is_accepted,
+        }),
+        1 => Just(Event::MessageNotSent { prompt_id: String::new() }),
         1 => Just(Event::QueueReleased),
         1 => Just(Event::QueueHeld(HoldReason::Cancelled)),
         1 => Just(Event::PromptRemoved { prompt_id: String::new() }),
@@ -1467,6 +1757,19 @@ fn aimed_at(state: &ChatState, event: Event, number: u32) -> Event {
         Event::PromptRemoved { prompt_id } => {
             *prompt_id = state.queue.last().cloned().unwrap_or_default();
         }
+        Event::MessageAnswered {
+            process, prompt_id, ..
+        } => {
+            *process = number;
+            *prompt_id = state.going_in.keys().next().cloned().unwrap_or_default();
+        }
+        Event::MessageNotSent { prompt_id } => {
+            let asked = state
+                .going_in
+                .iter()
+                .find(|(_, message)| message.stage == Stage::Asked);
+            *prompt_id = asked.map(|(id, _)| id.clone()).unwrap_or_default();
+        }
         Event::ScopeBusyChanged { process, .. }
         | Event::AgentReady { process }
         | Event::AgentFailed { process, .. }
@@ -1491,16 +1794,32 @@ proptest! {
         ),
         marks_late_end in any::<bool>(),
     ) {
-        let limits = Limits { agent_marks_late_turn_end: marks_late_end, ..LIMITS };
+        let limits = Limits { agent_marks_late_turn_end: marks_late_end, ..TAKING };
+        let mut submitted = 0;
+        let mut reached: Vec<String> = Vec::new();
+        let mut removed: Vec<String> = Vec::new();
         let mut state = ChatState::asleep(Vec::new(), HoldReason::AgentStopped);
         let mut now = clocks(0);
         for (event, is_newest_process, passed, jump) in events {
             now.steady.0 += passed;
             now.wall.0 += passed + jump;
             let process = if is_newest_process { state.process } else { state.process.wrapping_sub(1) };
-            let Ok(step) = step(&state, aimed_at(&state, event, process), now, &limits) else {
+            let mut event = aimed_at(&state, event, process);
+            if let Event::PromptSubmitted { prompt_id, .. } = &mut event {
+                submitted += 1;
+                *prompt_id = format!("prompt-{submitted}");
+            }
+            let Ok(step) = step(&state, event, now, &limits) else {
                 continue;
             };
+            reached.extend(sent_turns(&step).into_iter().filter(|id| id.starts_with("prompt-")));
+            for change in changes(&step) {
+                match change {
+                    Change::PromptWentIn { prompt_id } => reached.push(prompt_id),
+                    Change::PromptRemoved { prompt_id } if prompt_id.starts_with("prompt-") => removed.push(prompt_id),
+                    _ => {}
+                }
+            }
 
             let after = &step.state;
             let has_turn_phase = matches!(after.phase, Phase::Running | Phase::Stopping { .. });
@@ -1515,7 +1834,17 @@ proptest! {
             let has_typed = after.queue.iter().any(|id| !is_answer_prompt(id));
             prop_assert!(after.queue_held.is_none() || has_typed);
             prop_assert!(after.queue.is_sorted_by_key(|id| !is_answer_prompt(id)));
-            if after.phase == Phase::Idle {
+            // Each prompt is in one place: with the agent, in the queue or taken out by the user.
+            let waits = after.queue.iter().filter(|id| id.starts_with("prompt-"));
+            let mut everywhere: Vec<&String> = reached.iter().chain(&removed).chain(waits).collect();
+            everywhere.sort();
+            everywhere.dedup();
+            let waiting = after.queue.iter().filter(|id| id.starts_with("prompt-")).count();
+            prop_assert_eq!(everywhere.len(), submitted);
+            prop_assert_eq!(reached.len() + removed.len() + waiting, submitted);
+            prop_assert!(after.going_in.keys().all(|id| after.queue.contains(id)));
+            prop_assert!(after.phase != Phase::Asleep || after.going_in.is_empty());
+            if after.phase == Phase::Idle && after.going_in.is_empty() {
                 prop_assert!(after.queue.is_empty() || after.queue_held.is_some());
                 prop_assert!(!after.queue.first().is_some_and(|id| is_answer_prompt(id)));
             }

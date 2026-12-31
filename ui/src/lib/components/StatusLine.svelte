@@ -20,7 +20,7 @@
     display: flex;
     align-items: center;
     gap: 12px;
-    font-size: 13px;
+    font-size: calc(13px * var(--text-scale));
 
     @media (width < 720px) {
       padding: 5px 16px;

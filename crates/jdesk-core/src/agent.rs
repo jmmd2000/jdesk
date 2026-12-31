@@ -1,23 +1,24 @@
 //! What differs between one agent and another.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::time::Duration;
 
 use serde::Serialize;
 use serde_json::{Value, json};
 
-use crate::change::{Change, NewRequest, PromptEnd};
+use crate::change::{ALLOWED_BY, Change, NewRequest, PromptEnd};
 use crate::chat::Event;
 use crate::child_mode::AgentMode;
 use crate::line::{RawLine, SentRequests};
 use crate::mcp_use::{ServerCall, StoredCall};
-use crate::options::OptionChoice;
+use crate::options::{OptionChoice, OptionKind};
 use crate::own_server::{OwnServer, ServerFiles, own_servers_in_json};
 use crate::quota::MeterNews;
 use crate::record::Agent as AgentKind;
 use crate::setup::SetupFiles;
 use crate::translate::translate_standard;
 use crate::trust::{RunKind, runs_in_json};
+use crate::user_server::{UserServer, user_servers_in_json};
 
 /// One agent's own ways. It reads no file and starts no process.
 pub trait Agent: Send + Sync {
@@ -84,6 +85,17 @@ pub trait Agent: Send + Sync {
     /// It must see each line once, in order, because a line may lean on an earlier one.
     fn translate(&self, line: &RawLine, sent: &SentRequests) -> Translated;
 
+    /// Whether the agent takes a message into a turn that runs, by its reply to `initialize`.
+    fn takes_messages(&self, initialized: &Value) -> bool;
+
+    /// The request that hands a message to the turn that runs, as its method and its params. `translate` reads the answer.
+    /// `None` for an agent that takes none.
+    fn turn_message(&self, session_id: &str, content: Vec<Value>) -> Option<(&'static str, Value)>;
+
+    /// Whether the agent keeps a message that comes while the user has a request to answer until it has finished what it
+    /// is doing. Otherwise it takes that one too at its next step.
+    fn keeps_messages_for_requests(&self) -> bool;
+
     /// Whether the line ends a turn that the agent started by itself.
     fn ends_late_turn(&self, line: &RawLine) -> bool;
 
@@ -96,9 +108,16 @@ pub trait Agent: Send + Sync {
     /// How to find out whether another program has one of the agent's sessions open.
     fn open_check(&self) -> OpenCheck;
 
-    /// The IDs of the processes that have the session open, in what the program of `OpenCheck::List` printed. `None` when
-    /// the text can't be understood.
-    fn holders(&self, text: &str, session_id: &str) -> Option<Vec<i32>>;
+    /// The processes that have the session open, in what the program of `OpenCheck::List` printed. `None` when the text
+    /// can't be understood.
+    fn holders(&self, text: &str, session_id: &str) -> Option<Vec<Holder>>;
+
+    /// Whether the program at this path is the agent's own.
+    fn is_own_program(&self, path: &str) -> bool;
+
+    /// The options that `session/options` gives as they were at the last reply of a stored session. Empty for an agent that
+    /// does not know the request, or gives its default there.
+    fn told_options(&self) -> &'static [OptionKind];
 
     /// Whether the error in a reply to `session/resume` means that another program has the session open.
     fn session_is_open_elsewhere(&self, error: &Value) -> bool;
@@ -129,6 +148,14 @@ pub trait Agent: Send + Sync {
     /// above it that count. `None` when the text can't be understood.
     fn own_servers(&self, text: &str, folders: &[String]) -> Option<Vec<OwnServer>>;
 
+    /// The user's servers in the file `in_home` of `server_files`, in full. `environment` has the variables that the file
+    /// can name. `None` when the text can't be understood.
+    fn user_servers(
+        &self,
+        text: &str,
+        environment: &HashMap<String, String>,
+    ) -> Option<Vec<UserServer>>;
+
     /// The tool of an MCP server that a call was to. `None` for a call to another tool.
     fn server_call(&self, call: &StoredCall) -> Option<ServerCall>;
 }
@@ -158,6 +185,16 @@ pub enum OpenCheck {
     },
     /// Nothing tells, so every session counts as open.
     None,
+}
+
+/// A process that has a session open, as the agent lists it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Holder {
+    pub process: i32,
+    /// When it opened the session, in UTC milliseconds.
+    pub opened_at: Option<i64>,
+    /// Whether the agent says that no turn runs in it. False when it does not say.
+    pub is_idle: bool,
 }
 
 /// A process of the agent's own program that jdesk did not start.
@@ -231,6 +268,12 @@ pub enum Translated {
         changes: Vec<Change>,
         end: PromptEnd,
     },
+    /// The answer to a request that `Agent::turn_message` made.
+    MessageAnswered {
+        prompt_id: String,
+        /// Whether the turn gets the message.
+        is_accepted: bool,
+    },
 }
 
 /// Turns one line from the agent into events for the chat, and forgets the request it replies to.
@@ -263,11 +306,21 @@ pub fn read_line(
                 changes,
             });
         }
-        Translated::Request(request) => events.push(Event::RequestReceived {
-            process,
-            line: place,
-            request,
-        }),
+        Translated::Request(mut request) => {
+            request.server_call = request.tool_call.as_ref().and_then(|call| {
+                agent.server_call(&StoredCall {
+                    title: call.title.clone().unwrap_or_default(),
+                    extra: call.extra.clone(),
+                })
+            });
+            // Only jdesk itself says it.
+            request.extra.remove(ALLOWED_BY);
+            events.push(Event::RequestReceived {
+                process,
+                line: place,
+                request,
+            });
+        }
         Translated::PromptEnded { changes, mut end } => {
             if end.extra.get("error").is_some_and(asks_for_sign_in) {
                 end.error = Some(sign_in_text(agent));
@@ -285,6 +338,15 @@ pub fn read_line(
                 end,
             });
         }
+        Translated::MessageAnswered {
+            prompt_id,
+            is_accepted,
+        } => events.push(Event::MessageAnswered {
+            process,
+            line: place,
+            prompt_id,
+            is_accepted,
+        }),
     }
     if agent.ends_late_turn(line) {
         events.push(Event::LateTurnEnded {
@@ -415,6 +477,22 @@ impl Agent for StandardAgent {
         translate_standard(line, sent)
     }
 
+    fn takes_messages(&self, _initialized: &Value) -> bool {
+        false
+    }
+
+    fn turn_message(
+        &self,
+        _session_id: &str,
+        _content: Vec<Value>,
+    ) -> Option<(&'static str, Value)> {
+        None
+    }
+
+    fn keeps_messages_for_requests(&self) -> bool {
+        false
+    }
+
     fn ends_late_turn(&self, _line: &RawLine) -> bool {
         false
     }
@@ -432,8 +510,16 @@ impl Agent for StandardAgent {
         OpenCheck::None
     }
 
-    fn holders(&self, _text: &str, _session_id: &str) -> Option<Vec<i32>> {
+    fn holders(&self, _text: &str, _session_id: &str) -> Option<Vec<Holder>> {
         None
+    }
+
+    fn is_own_program(&self, _path: &str) -> bool {
+        false
+    }
+
+    fn told_options(&self) -> &'static [OptionKind] {
+        &[]
     }
 
     fn session_is_open_elsewhere(&self, _error: &Value) -> bool {
@@ -470,6 +556,14 @@ impl Agent for StandardAgent {
 
     fn own_servers(&self, text: &str, folders: &[String]) -> Option<Vec<OwnServer>> {
         own_servers_in_json(text, folders)
+    }
+
+    fn user_servers(
+        &self,
+        text: &str,
+        environment: &HashMap<String, String>,
+    ) -> Option<Vec<UserServer>> {
+        user_servers_in_json(text, environment)
     }
 
     fn server_call(&self, _call: &StoredCall) -> Option<ServerCall> {

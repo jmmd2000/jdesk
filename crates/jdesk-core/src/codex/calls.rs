@@ -49,7 +49,7 @@ impl Calls {
                 changes.extend(self.end_refused_calls(&end));
                 Translated::PromptEnded { changes, end }
             }
-            Translated::Nothing => Translated::Nothing,
+            other @ (Translated::Nothing | Translated::MessageAnswered { .. }) => other,
         }
     }
 

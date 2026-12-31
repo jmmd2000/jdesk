@@ -27,6 +27,8 @@ export interface Layout {
   hidden: PanelID[];
   /** The keys of the chat list's sections that were given a place, in order. */
   projects: string[];
+  /** How wide an open artefact is, in CSS pixels. Null for the width it starts with. */
+  artefact_width: number | null;
   /** The panels that have nothing to show on this page. They keep their place, and are not part of what is saved. */
   absent: PanelID[];
 }
@@ -40,6 +42,7 @@ export const firstLayout: Layout = {
   folded: [],
   hidden: [],
   projects: [],
+  artefact_width: null,
   absent: [],
 };
 
@@ -66,13 +69,14 @@ export function readLayout(saved: SavedLayout | null, absent: PanelID[] = []): L
     folded: panelIDs.filter(panel => saved.folded.includes(panel)),
     hidden: panelIDs.filter(panel => saved.hidden.includes(panel)),
     projects: saved.projects,
+    artefact_width: saved.artefact_width,
     absent,
   };
 }
 
 /** What the helper keeps of a layout. */
-export function savedPart({ docks, folded, hidden, projects }: Layout): SavedLayout {
-  return { docks, folded, hidden, projects };
+export function savedPart({ docks, folded, hidden, projects, artefact_width }: Layout): SavedLayout {
+  return { docks, folded, hidden, projects, artefact_width };
 }
 
 export function findDock(layout: Layout, panel: PanelID): DockSide {
@@ -119,19 +123,60 @@ export function stepPanel(layout: Layout, panel: PanelID, list: PanelID[], step:
   return movePanel(layout, panel, side, others[others.indexOf(neighbour) + 1] ?? null);
 }
 
-/** The docks that can be made wider, with the least and the most they take and the width they start with. */
-export const dockWidths = { left: { least: 220, most: 480, first: 280 }, right: { least: 280, most: 640, first: 328 } } as const;
-export type WidthSide = keyof typeof dockWidths;
+/** What stands beside the chat and can be made wider. An open artefact takes the place of the right dock. */
+export type Column = "left" | "right" | "artefact";
 
-export function dockWidth(layout: Layout, side: WidthSide): number {
-  return layout.docks[side].width ?? dockWidths[side].first;
+/** The chat keeps this much, whatever stands beside it. */
+export const leastChatWidth = 380;
+const leastWidths: Record<Column, number> = { left: 220, right: 280, artefact: 320 };
+const firstWidths = { left: 280, right: 328 };
+/** The part of the room beside the left dock that an artefact starts with. */
+const firstArtefactPart = 0.54;
+
+export interface ColumnWidths {
+  left: number;
+  /** Of the right dock or the artefact. */
+  side: number;
+  /** There is no room for the chat and the artefact, so the artefact lies over the chat. */
+  coversChat: boolean;
 }
 
-/** Null puts back the width the dock starts with. */
-export function setDockWidth(layout: Layout, side: WidthSide, width: number | null): Layout {
-  const { least, most } = dockWidths[side];
-  const kept = width === null ? null : Math.round(Math.min(most, Math.max(least, width)));
-  return { ...layout, docks: mapDocks(layout.docks, (dock, dockSide) => (dockSide === side ? { ...dock, width: kept } : dock)) };
+/** The columns that are there. `side` is null when nothing stands to the right of the chat. */
+export interface ShownColumns {
+  hasLeft: boolean;
+  side: "right" | "artefact" | null;
+}
+
+/** The width that a column was given, before it is cut to the window. */
+function wantedWidth(layout: Layout, column: Column, room: number): number {
+  if (column === "artefact") return layout.artefact_width ?? Math.round(room * firstArtefactPart);
+  return layout.docks[column].width ?? firstWidths[column];
+}
+
+/** Cuts the columns to a window. The one on the right gives way first, down to its least width, and then the left dock. The layout keeps the widths it has. */
+export function fitColumns(layout: Layout, windowWidth: number, { hasLeft, side }: ShownColumns): ColumnWidths {
+  const room = windowWidth - leastChatWidth;
+  const leastLeft = hasLeft ? leastWidths.left : 0;
+  const leastSide = side ? leastWidths[side] : 0;
+  const wantedLeft = hasLeft ? wantedWidth(layout, "left", windowWidth) : 0;
+  const coversChat = side === "artefact" && leastLeft + leastSide > room;
+  const left = Math.max(leastLeft, Math.min(wantedLeft, coversChat ? room : room - leastSide));
+  if (!side) return { left, side: 0, coversChat };
+  if (coversChat) return { left, side: windowWidth - left, coversChat };
+  return { left, side: Math.max(leastSide, Math.min(wantedWidth(layout, side, windowWidth - left), room - left)), coversChat };
+}
+
+/** How wide a column can be made, with the others as they are. */
+export function widthLimits(column: Column, windowWidth: number, { left, side }: ColumnWidths): { least: number; most: number } {
+  const least = leastWidths[column];
+  const others = column === "left" ? side : left;
+  return { least, most: Math.max(least, windowWidth - leastChatWidth - others) };
+}
+
+/** Null puts back the width the column starts with. */
+export function setColumnWidth(layout: Layout, column: Column, width: number | null): Layout {
+  if (column === "artefact") return { ...layout, artefact_width: width };
+  return { ...layout, docks: { ...layout.docks, [column]: { ...layout.docks[column], width } } };
 }
 
 export function setFolded(layout: Layout, panel: PanelID, isFolded: boolean): Layout {
@@ -147,12 +192,6 @@ export function hidePanel(layout: Layout, panel: PanelID): Layout {
 export function showPanel(layout: Layout, panel: PanelID): Layout {
   const side = findDock(layout, panel);
   return { ...setDockOpen(layout, side, true), hidden: layout.hidden.filter(other => other !== panel) };
-}
-
-/** Shows a panel with its content in view. A layout that shows it already is returned as it is. */
-export function revealPanel(layout: Layout, panel: PanelID): Layout {
-  const isRevealed = !layout.hidden.includes(panel) && !layout.folded.includes(panel) && isDockShown(layout, findDock(layout, panel));
-  return isRevealed ? layout : setFolded(showPanel(layout, panel), panel, false);
 }
 
 export function setDockOpen(layout: Layout, side: DockSide, isOpen: boolean): Layout {

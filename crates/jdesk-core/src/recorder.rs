@@ -255,6 +255,17 @@ impl Recorder {
                     prompt_id: prompt_id.clone(),
                 });
             }
+            Change::PromptGoesIn { prompt_id, goes_in } => {
+                let fields = json!({ "goes_in": goes_in });
+                writes.push(row(Table::QueuedPrompt, prompt_id, fields));
+            }
+            Change::PromptWentIn { prompt_id } => {
+                if let Some(turn_id) = context.turn_id {
+                    let message = self.prompt_message(turn_id, prompt_id);
+                    let prompt_id = prompt_id.clone();
+                    writes.push(RecordWrite::TakePrompt { prompt_id, message });
+                }
+            }
             Change::LastError(reason) => {
                 writes.push(self.chat_row(json!({ "last_error": reason })));
             }
@@ -310,14 +321,7 @@ impl Recorder {
         if let Some(text) = self.handover.take() {
             self.handover_message(turn_id, &text, writes);
         }
-        let fields = json!({
-            "turn_id": turn_id,
-            "chat_id": self.chat_id,
-            "position": self.take_position(),
-            "role": Role::User,
-            "final": true,
-        });
-        let mut message = patch(Table::Message, &format!("{turn_id}-message"), fields);
+        let mut message = self.prompt_message(turn_id, turn_id);
         if kind == TurnKind::Summary {
             let text = json!(OLD_PROMPT);
             message.fields.insert("text".to_string(), text);
@@ -326,6 +330,17 @@ impl Recorder {
             let prompt_id = turn_id.to_string();
             writes.push(RecordWrite::TakePrompt { prompt_id, message });
         }
+    }
+
+    fn prompt_message(&mut self, turn_id: &str, prompt_id: &str) -> Patch {
+        let fields = json!({
+            "turn_id": turn_id,
+            "chat_id": self.chat_id,
+            "position": self.take_position(),
+            "role": Role::User,
+            "final": true,
+        });
+        patch(Table::Message, &format!("{prompt_id}-message"), fields)
     }
 
     fn handover_message(&mut self, turn_id: &str, text: &str, writes: &mut Vec<RecordWrite>) {
@@ -1067,6 +1082,7 @@ mod tests {
                 request_id: json!(1),
                 agent_tool_id: Some(agent_tool_id.to_string()),
                 tool_call,
+                server_call: None,
                 message: Some("Which list?".to_string()),
                 options: json!({}),
                 extra: Map::new(),
@@ -1098,6 +1114,7 @@ mod tests {
             request_id: json!(1),
             agent_tool_id: Some("t-1".to_string()),
             tool_call: None,
+            server_call: None,
             message: None,
             options: json!([]),
             extra: Map::new(),

@@ -22,11 +22,11 @@
   .path {
     display: flex;
     font-family: var(--mono);
-    font-size: 12.5px;
+    font-size: calc(12.5px * var(--text-scale));
     letter-spacing: 0;
 
     @media (width < 720px) {
-      font-size: 13.5px;
+      font-size: calc(13.5px * var(--text-scale));
     }
   }
 

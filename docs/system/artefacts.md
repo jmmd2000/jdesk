@@ -86,6 +86,6 @@ An address works once, within 60 seconds. It keeps the scripts setting of the mo
 | `Permissions-Policy`                                         | Takes away the camera, the microphone, the place, the screen and the clipboard                                |
 | `Referrer-Policy`, `Cache-Control`, `X-DNS-Prefetch-Control` | Leave no trace of the address, and look up no names                                                           |
 
-**Scripts** are off. `artefact.setScripts` lets them run in every version of one page. The policy then has `sandbox allow-scripts` and `script-src 'unsafe-inline'`. It never has `allow-same-origin`.
+**Scripts** are on. `artefact.setScripts` turns them off for every version of one page. With them on, the policy has `sandbox allow-scripts` and `script-src 'unsafe-inline'`. It never has `allow-same-origin`.
 
 **`Connection-Allowlist`** covers what a content policy does not: WebRTC, name lookups and links. An empty list allows no connection, and WebRTC is blocked unless the header allows it. Chrome has it from version 152. A browser without it passes over it, and the content policy alone then holds. See [Chrome's announcement](https://developer.chrome.com/blog/connection-allowlist-announcement) and [Chrome's guide](https://developer.chrome.com/docs/modern-web-guidance/guides/security/restrict-outbound-connections).

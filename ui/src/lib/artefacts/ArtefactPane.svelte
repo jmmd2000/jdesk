@@ -1,51 +1,102 @@
 <script lang="ts">
   import { goto } from "$app/navigation";
-  import { page } from "$app/state";
   import { showUnseen } from "$lib/chats/approvals";
   import { formatSize } from "$lib/chats/attachments";
   import { formatWhen } from "$lib/chats/times";
   import { clock } from "$lib/clock.svelte";
   import Button from "$lib/components/Button.svelte";
   import Icon from "$lib/components/Icon.svelte";
-  import { contentAddress } from "$lib/data/content";
+  import type { MenuItem } from "$lib/components/Menu.svelte";
+  import Picker from "$lib/components/Picker.svelte";
+  import Segments from "$lib/components/Segments.svelte";
+  import { contentAddress, readContentText } from "$lib/data/content";
+  import { describeProblem } from "$lib/data/problems";
   import type { Artefact } from "$lib/data/rowStore";
-  import { screen } from "$lib/screen.svelte";
-  import ArtefactLink from "./ArtefactLink.svelte";
+  import { helper } from "$lib/helper.svelte";
+  import type { ArtefactVersionRow } from "$lib/messages/rows";
+  import { artefactAddress } from "./artefactAddress";
   import { artefactMotion } from "./artefactMotion.svelte";
-  import PageBar from "./PageBar.svelte";
+  import { chooseDisplay, hasCode, newestVersion, pickVersion } from "./display";
+  import { openArtefact } from "./openArtefact.svelte";
   import PageFrame from "./PageFrame.svelte";
   import TextArtefact from "./TextArtefact.svelte";
-  import VersionPicker from "./VersionPicker.svelte";
-  import { chooseDisplay, newestVersion, pickVersion } from "./display";
 
   /** One artefact at one version. `position` is as in the page's address. */
   let { artefact, position }: { artefact: Artefact; position: string | null } = $props();
+
+  type View = "preview" | "code";
+  const views: { value: View; name: string }[] = [
+    { value: "preview", name: "Preview" },
+    { value: "code", name: "Code" },
+  ];
+  let view = $state<View>("preview");
+  let problem = $state<string | null>(null);
 
   const row = $derived(artefact.row);
   const name = $derived(showUnseen(row.path));
   const version = $derived(pickVersion(artefact, position));
   const newest = $derived(newestVersion(artefact));
-  const display = $derived(chooseDisplay(row.kind, version.size));
+  const canShowCode = $derived(hasCode(row.kind, version.size));
+  const display = $derived(view === "code" && canShowCode ? "text" : chooseDisplay(row.kind, version.size));
+
+  const versionItems: MenuItem[] = $derived(
+    artefact.versions.toReversed().map(({ id, position: number, seen_at: seenAt }) => ({
+      ...{ type: "choice", label: `Version ${number}`, note: formatWhen(seenAt, clock.minute), isChosen: id === version.id },
+      choose: () => showVersion(number),
+    }))
+  );
+
+  const menuItems: MenuItem[] = $derived([
+    ...(row.kind === "html" ? pageItems(version) : []),
+    ...(canShowCode ? [{ type: "action", label: "Copy code", isDisabled: false, run: () => void attempt(copyCode) } as const] : []),
+  ]);
+
+  function pageItems(shown: ArtefactVersionRow): MenuItem[] {
+    return [
+      { type: "switch", label: "Scripts", isOn: row.scripts_allowed, toggle: () => void attempt(() => helper.actions.setScripts(row.id, !row.scripts_allowed)) },
+      { type: "action", label: "Open in tab", isDisabled: false, run: () => void attempt(() => openTab(shown)) },
+    ];
+  }
+
+  /** The newest version has no number in the address, so the pane follows a newer one. */
+  function showVersion(number: number): void {
+    // eslint-disable-next-line svelte/no-navigation-without-resolve -- artefactAddress resolves it
+    void goto(artefactAddress(row, number === newest.position ? undefined : number), { replaceState: true, keepFocus: true, noScroll: true });
+  }
+
+  async function attempt(action: () => Promise<void>): Promise<void> {
+    problem = null;
+    try {
+      await action();
+    } catch (error) {
+      problem = `${describeProblem(error)}.`;
+    }
+  }
+
+  async function openTab(shown: ArtefactVersionRow): Promise<void> {
+    window.open(await helper.actions.openArtefact(row.id, shown.position), "_blank", "noopener,noreferrer");
+  }
+
+  async function copyCode(): Promise<void> {
+    await navigator.clipboard.writeText(await readContentText(version.content_hash));
+  }
 </script>
 
 <article aria-label={name}>
-  <!-- On a phone the top bar has the name and the way back. -->
-  {#if !screen.isPhone}
-    <header>
-      <b title={name}>{name}</b>
-      <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- it is this page's own address -->
-      <Button variant="quiet" isSquare isSmall aria-label="Close" onclick={() => goto(page.url.pathname, { keepFocus: true, noScroll: true })}><Icon name="close" /></Button>
-    </header>
-  {/if}
-  {#if version.id !== newest.id}
-    <div class="older" role="status">
-      <i></i>Older version: {version.position} of {newest.position}, {formatWhen(version.seen_at, clock.minute)}
-      <span><ArtefactLink artefact={row} replacesState>Show newest</ArtefactLink></span>
-    </div>
-  {/if}
-  {#if display === "page"}<PageBar artefact={row} {version} />{/if}
-  <div class={["sheet", display]} style:view-transition-name={artefactMotion.transitionName(row.id)}>
-    {#key `${version.content_hash} ${row.scripts_allowed}`}
+  <header>
+    <b title={name}>{name}</b>
+    {#if artefact.versions.length > 1}
+      <span class="version"><Picker label="Version {version.position}" menuLabel="Versions" items={versionItems} size="medium">Version {version.position}</Picker></span>
+    {/if}
+    {#if canShowCode}<span class="views"><Segments label="View" options={views} value={view} onpick={picked => (view = picked)} /></span>{/if}
+    <span class="controls">
+      {#if menuItems.length > 0}<Picker label="More" menuLabel="Artefact" items={menuItems} size="icon" isAtEnd><Icon name="more" /></Picker>{/if}
+      <Button variant="quiet" isSquare aria-label="Close" onclick={() => openArtefact.close()}><Icon name="close" /></Button>
+    </span>
+  </header>
+  {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
+  <div class={["view", display]} style:view-transition-name={artefactMotion.openName(row.id)}>
+    {#key `${version.content_hash} ${row.scripts_allowed} ${display}`}
       {#if display === "page"}
         <PageFrame artefact={row} {version} />
       {:else if display === "markdown" || display === "text"}
@@ -63,7 +114,6 @@
       {/if}
     {/key}
   </div>
-  {#if artefact.versions.length > 1}<VersionPicker {artefact} shown={version} />{/if}
 </article>
 
 <style>
@@ -71,95 +121,105 @@
     flex: 1;
     min-width: 0;
     min-height: 0;
+    border-left: 1px solid var(--border);
+    background: var(--background);
     display: flex;
     flex-direction: column;
-    gap: 12px;
+
+    @media (width < 720px) {
+      border-left: 0;
+    }
   }
 
+  /* As high as the top bar, so their lines meet. */
   header {
     flex: none;
-    height: 32px;
-    /* The sheet is close under the name. */
-    margin-bottom: -8px;
+    height: 52px;
+    padding: 0 12px 0 16px;
+    border-bottom: 1px solid var(--border);
     display: flex;
     align-items: center;
-    justify-content: space-between;
     gap: 8px;
+
+    /* The name has a line of its own with the controls. */
+    @media (width < 720px) {
+      position: relative;
+      height: auto;
+      padding: 4px 8px 8px 16px;
+      flex-wrap: wrap;
+      gap: 0 8px;
+    }
   }
 
   b {
+    flex: 0 1 auto;
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    font: 600 12.5px var(--mono);
-    letter-spacing: 0;
+    font-size: calc(14px * var(--text-scale));
+    font-weight: 600;
+
+    @media (width < 720px) {
+      flex: 1 1 calc(100% - 112px);
+      font-size: calc(16px * var(--text-scale));
+    }
   }
 
-  .older {
+  .version,
+  .views,
+  .controls {
     flex: none;
-    min-height: 32px;
-    padding: 4px 10px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-medium);
-    background: var(--background);
     display: flex;
     align-items: center;
-    gap: 8px;
-    font-size: 12.5px;
+  }
 
-    & i {
-      flex: none;
-      width: 6px;
-      height: 6px;
-      border-radius: 50%;
-      background: var(--warning);
-    }
-
-    & span {
-      flex: none;
-      margin-left: auto;
-      font-weight: 500;
-      text-decoration: underline;
-      text-underline-offset: 2px;
-    }
-
+  .version {
     @media (width < 720px) {
-      min-height: 44px;
-      font-size: 13.5px;
-
-      & span {
-        padding: 10px 0;
-      }
+      order: 1;
+      margin-left: -10px;
     }
   }
 
-  .sheet {
-    flex: 0 1 auto;
-    min-height: 0;
-    padding: 24px 28px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-large);
-    background: var(--background);
-    box-shadow: var(--shadow-small);
-    overflow: hidden auto;
-
-    &.page {
-      flex: 1;
-      padding: 0;
-      overflow: hidden;
-    }
-
-    &.image {
-      padding: 0;
-    }
-
-    &.text {
-      padding: 14px 16px;
-    }
+  .views {
+    margin-left: auto;
 
     @media (width < 720px) {
-      padding: 16px;
+      order: 2;
+      margin-right: 8px;
+    }
+  }
+
+  .controls {
+    gap: 4px;
+
+    header:not(:has(.views)) > & {
+      margin-left: auto;
+    }
+  }
+
+  .problem {
+    flex: none;
+    padding: 8px 16px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .view {
+    flex: 1;
+    min-height: 0;
+    overflow: hidden auto;
+
+    &:not(.page, .image) {
+      padding: 20px 16px;
+    }
+
+    /* A line of prose stays short enough to read in a wide pane. */
+    &.markdown {
+      padding-right: max(16px, 100% - 776px);
+    }
+
+    &.page {
+      overflow: hidden;
     }
   }
 
@@ -173,7 +233,7 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    font-size: 13px;
+    font-size: calc(13px * var(--text-scale));
     color: var(--text-secondary);
   }
 

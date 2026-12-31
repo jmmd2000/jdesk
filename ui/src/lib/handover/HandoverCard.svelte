@@ -52,7 +52,7 @@
   }
 
   p {
-    font-size: 13px;
+    font-size: calc(13px * var(--text-scale));
     color: var(--text-secondary);
 
     & b {
@@ -76,7 +76,7 @@
     border-radius: var(--radius-small);
     background: var(--background-subtle);
     overflow: hidden auto;
-    font: 400 12.5px/1.6 var(--mono);
+    font: 400 calc(12.5px * var(--text-scale))/1.6 var(--mono);
     letter-spacing: 0;
     white-space: pre-wrap;
     overflow-wrap: anywhere;

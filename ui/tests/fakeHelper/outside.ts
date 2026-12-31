@@ -26,6 +26,9 @@ export class FakeOutside {
   private hasRefreshed = false;
   /** How often "Mooring rope" is still open in another program when a message is sent. */
   private refusals = 2;
+  /** "Mooring rope" is open in a program that does nothing. A message about the frost finds it so. */
+  private hasIdleHolder = false;
+  private isHolderClosed = false;
 
   constructor(record: FakeRecord, checkTrust: (folder: string, agent: Agent) => void) {
     this.record = record;
@@ -96,9 +99,13 @@ export class FakeOutside {
   }
 
   /** A chat from outside goes on in its own session, once no other program has that open. */
-  goOn(chatID: string): void {
+  goOn(chatID: string, text: string): void {
     const chat = this.record.findChat(chatID);
     if (!chat.is_shared) return;
+    if (chatID === outsideChatIDs.mooringRope && text.includes("frost") && !this.isHolderClosed) {
+      this.hasIdleHolder = true;
+      throw new ApiError("open_elsewhere");
+    }
     if (chatID === outsideChatIDs.mooringRope && this.refusals > 0) {
       this.refusals -= 1;
       throw new ApiError("open_elsewhere");
@@ -108,6 +115,17 @@ export class FakeOutside {
     const position = previous.position + 1;
     this.record.save({ table: "segment", row: { ...previous, id: `${chatID}-segment-${position}`, position, source: "live", read_short: false, started_at: Date.now() } });
     this.record.updateChat(chatID, { source: "live" });
+  }
+
+  findHolder(chatID: string): string | null {
+    return chatID === outsideChatIDs.mooringRope && this.hasIdleHolder ? "holder" : null;
+  }
+
+  async closeHolder(chatID: string): Promise<void> {
+    if (this.findHolder(chatID) === null) throw new ApiError("open_elsewhere");
+    await wait(readDelay);
+    this.hasIdleHolder = false;
+    this.isHolderClosed = true;
   }
 
   /** Continues a chat in a new session of the same agent. */

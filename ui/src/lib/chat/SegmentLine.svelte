@@ -29,7 +29,7 @@
     grid-template-columns: 1fr auto 1fr;
     gap: 12px;
     align-items: center;
-    font-size: 12px;
+    font-size: calc(12px * var(--text-scale));
     font-weight: 500;
     color: var(--text-tertiary);
 
@@ -49,7 +49,7 @@
     }
 
     @media (width < 720px) {
-      font-size: 13px;
+      font-size: calc(13px * var(--text-scale));
     }
   }
 

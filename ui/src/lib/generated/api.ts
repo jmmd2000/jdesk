@@ -1,7 +1,7 @@
 // Generated from the Rust types by `pnpm types`. Do not edit.
 /* eslint-disable max-lines -- it has every type of the API */
 
-export const API_VERSION = 7;
+export const API_VERSION = 8;
 
 /** Each method's parameters and the `result` of its reply. */
 export interface Methods {
@@ -46,11 +46,15 @@ export interface Methods {
   "outside.read": { params: OutsideReadParams; result: OutsideReadReply };
   "outside.follow": { params: OutsideFollowParams; result: Done };
   "outside.fork": { params: OutsideForkParams; result: Done };
+  "outside.holder": { params: OutsideHolderParams; result: OutsideHolderReply };
+  "outside.close": { params: OutsideCloseParams; result: Done };
   "outside.archive": { params: OutsideArchiveParams; result: Done };
   "chat.servers": { params: ChatServersParams; result: ChatServersReply };
   "servers.list": { params: ServersListParams; result: ServersListReply };
   "servers.save": { params: ServersSaveParams; result: Done };
   "servers.remove": { params: ServersRemoveParams; result: Done };
+  "servers.found": { params: ServersFoundParams; result: ServersFoundReply };
+  "servers.share": { params: ServersShareParams; result: Done };
   "servers.images": { params: ServersImagesParams; result: ServersImagesReply };
   "servers.setImage": { params: ServersSetImageParams; result: Done };
   "settings.get": { params: SettingsGetParams; result: SettingsGetReply };
@@ -176,7 +180,7 @@ export type ArtefactOpenReply = {
   address: string;
 };
 
-/** Lets the scripts of an HTML artefact run in every version of it, or stops that again. */
+/** Stops the scripts of an HTML artefact in every version of it, or lets them run again. */
 export type ArtefactSetScriptsParams = { artefact_id: string; allowed: boolean };
 
 /** Asks for a page of the rows written after a change number, the oldest change first. */
@@ -413,7 +417,7 @@ export type ChatStartParams = {
 /** The chat's rows have gone out in a `changed` before this. */
 export type ChatStartReply = { chat_id: string };
 
-/** Sends a prompt. It waits in the queue while a turn runs, and it wakes a chat that sleeps. */
+/** Sends a prompt. It waits in the queue while a turn runs, unless it is for that turn, and it wakes a chat that sleeps. */
 export type ChatPromptParams = {
   chat_id: string;
   /** It may be empty for a prompt with an attachment. */
@@ -422,6 +426,8 @@ export type ChatPromptParams = {
   attachments?: Array<Attachment> | null;
   /** A UUID that the client makes, which becomes the prompt's ID. The same prompt sent again with it changes nothing. */
   prompt_id?: string | null;
+  /** Hands the prompt to the turn that runs. It waits in the queue when the agent can't take it. The default is false. */
+  into_turn?: boolean | null;
 };
 
 /** The reply to `POST /content`. */
@@ -610,6 +616,24 @@ export type OutsideFollowParams = {
 /** Goes on with a chat from outside in a copy of its session, which jdesk runs. */
 export type OutsideForkParams = { chat_id: string };
 
+/** Asks whether the program that has the chat's session open can be closed from here. */
+export type OutsideHolderParams = { chat_id: string };
+
+export type OutsideHolderReply = {
+  /**
+   * Names the program for `outside.close`. Null for one that can't be closed: it works, a terminal shows it, or nothing
+   * tells.
+   */
+  closable: string | null;
+};
+
+/** Closes the program that has the chat's session open, when it still can be closed. The session is free after it. */
+export type OutsideCloseParams = {
+  chat_id: string;
+  /** What `outside.holder` named. Another program is never closed. */
+  holder: string;
+};
+
 /**
  * Archives a session from outside that is not a chat yet. It becomes a chat with nothing in it, and is read when that is
  * opened.
@@ -668,6 +692,40 @@ export type ServersSaveParams = { server: McpServer };
 
 /** Takes a server off the list. One that is not there changes nothing. */
 export type ServersRemoveParams = { server_id: string };
+
+/**
+ * Asks for the MCP servers that the user has set up in the agents that are installed. It reads the agents' own files. No
+ * address, command, header or variable is in the reply.
+ */
+export type ServersFoundParams = Record<symbol, never>;
+
+export type ServersFoundReply = {
+  /** In the order of their names. */
+  servers: Array<FoundServer>;
+};
+
+/** A server that at least one agent has in the user's own config. Nothing but its name comes from there. */
+export type FoundServer = {
+  name: string;
+  /** The agents that have it. Two servers of one name are two rows when their addresses or commands differ. */
+  agents: Array<Agent>;
+  /** The ID of the same server on jdesk's own list. Its switch is there. */
+  listed_id: string | null;
+  sharing: Sharing;
+  /** Whether it has a secret that an agent would get. */
+  has_token: boolean;
+};
+
+/** Whether the other agents get a server, or why they can't. */
+export type Sharing = "on" | "off" | "not_needed" | "name_taken" | "needs_sign_in" | "missing_variable" | "unsupported";
+
+/** Hands a server that an agent has to the agents that lack it, or stops that. It counts from a chat's next start on. */
+export type ServersShareParams = {
+  server: string;
+  /** An agent that has it. Two agents can have different servers of one name. */
+  agent: Agent;
+  is_on: boolean;
+};
 
 /** Asks for the images that the user has given to MCP servers. */
 export type ServersImagesParams = Record<symbol, never>;
@@ -886,8 +944,6 @@ export type AgentSetup = {
   /** The names of the user's own skills, in order. */
   skills: Array<string>;
   servers: Array<SetupServer>;
-  /** Whether a rule or a hook of the agent asks before a push or refuses it. */
-  has_push_guard: boolean;
 };
 
 /** The file with the user's own instructions. */
@@ -960,6 +1016,7 @@ export type ErrorCode =
   | "not_queued"
   | "preview_changed"
   | "open_elsewhere"
+  | "not_closed"
   | "turn_running"
   | "session_gone"
   | "summaries_off"
@@ -1127,8 +1184,14 @@ export type Project = {
   extra: { [key in string]: JsonValue };
 };
 
-/** A prompt in a chat's queue. Its ID becomes the ID of the turn it starts. */
-export type WaitingPrompt = { id: string; text: string; attachments: Array<Attachment> };
+/** A prompt in a chat's queue. Its ID becomes the ID of the turn that it starts, if it starts one. */
+export type WaitingPrompt = {
+  id: string;
+  text: string;
+  attachments: Array<Attachment>;
+  /** The agent has it, and takes it into the turn that runs at its next step. */
+  goes_in: boolean;
+};
 
 /** What the chat does now. `approval` and `question` are a turn that waits for the user. */
 export type ChatStatus = "idle" | "working" | "stopping" | "approval" | "question";
@@ -1472,7 +1535,7 @@ export type Artefact = {
   /** The path from the chat's artefacts folder. */
   path: string;
   kind: ArtefactKind;
-  /** Whether the user lets the scripts of an HTML artefact run, in every version of it. */
+  /** Whether the scripts of an HTML artefact run, in every version of it. They do until the user turns them off. */
   scripts_allowed: boolean;
   created_at: number;
   change: number;
@@ -1506,6 +1569,8 @@ export type PanelLayout = {
   hidden: Array<string>;
   /** The projects that the user gave a place in the chat list, in order. */
   projects: Array<string>;
+  /** How wide an open artefact is, in CSS pixels. Null for the width it starts with. */
+  artefact_width: number | null;
 };
 
 export type Docks = { left: Dock; right: Dock; bottom: Dock };

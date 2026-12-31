@@ -10,7 +10,6 @@ import {
   movePanel,
   panelIDs,
   readLayout,
-  revealPanel,
   setDockOpen,
   setFolded,
   showPanel,
@@ -18,7 +17,10 @@ import {
   stepPanel,
   savedPart,
   type Layout,
-  setDockWidth,
+  setColumnWidth,
+  fitColumns,
+  leastChatWidth,
+  widthLimits,
 } from "./layout";
 
 /** Panels of the right dock moved to the bottom, in the order given. */
@@ -70,12 +72,6 @@ test("a hidden panel comes back where it was, in an open dock", () => {
   expect(isDockShown(shown, "right")).toBe(true);
 });
 
-test("a panel is revealed when it is hidden, folded or in a closed dock, and one in view changes nothing", () => {
-  const outOfView = [hidePanel(firstLayout, "artefacts"), setFolded(firstLayout, "artefacts", true), setDockOpen(firstLayout, "right", false)];
-  for (const layout of outOfView) expect(revealPanel(layout, "artefacts")).toEqual(firstLayout);
-  expect(revealPanel(firstLayout, "artefacts")).toBe(firstLayout);
-});
-
 describe("a saved layout", () => {
   const closed = { is_open: false, panels: [], width: null };
 
@@ -85,6 +81,7 @@ describe("a saved layout", () => {
       folded: ["weather"],
       hidden: ["weather", "changes"],
       projects: ["garden"],
+      artefact_width: null,
     });
     expect(layout.docks.bottom.panels).toEqual(["usage"]);
     expect(layout.docks.left.panels).toEqual(["chats"]);
@@ -99,6 +96,7 @@ describe("a saved layout", () => {
       folded: [],
       hidden: [],
       projects: [],
+      artefact_width: null,
     });
     expect(layout.docks.left.panels).toEqual(["changes", "chats"]);
     expect(layout.docks.right.panels).toEqual(["usage", "subagents", "artefacts", "summary", "mcp"]);
@@ -160,12 +158,46 @@ test("a panel that the helper has nothing for is left out, and keeps the place i
   expect(shownPanels(absent, "right")).toEqual(["usage", "changes", "artefacts", "summary", "mcp"]);
   expect(isDockShown(movePanel(absent, "subagents", "bottom", null), "bottom")).toBe(false);
   const saved = savedPart(movePanel(absent, "usage", "right", null));
-  expect(Object.keys(saved)).toEqual(["docks", "folded", "hidden", "projects"]);
+  expect(Object.keys(saved)).toEqual(["docks", "folded", "hidden", "projects", "artefact_width"]);
   expect(shownPanels(readLayout(saved), "right")).toEqual(["subagents", "changes", "artefacts", "summary", "mcp", "usage"]);
 });
 
-test("a dock keeps its width within its limits, also when a panel is moved to it", () => {
-  const widen = (width: number | null) => setDockWidth(firstLayout, "right", width).docks.right.width;
-  expect([400.4, 20, 5000, null].map(widen)).toEqual([400, 280, 640, null]);
-  expect(movePanel(setDockWidth(firstLayout, "right", 400), "chats", "right", null).docks.right.width).toBe(400);
+describe("the widths beside the chat", () => {
+  const withArtefact = { hasLeft: true, side: "artefact" } as const;
+  const width = fc.option(fc.integer({ min: 1, max: 5000 }));
+  const columns = fc.record({ hasLeft: fc.boolean(), side: fc.constantFrom("right", "artefact", null) });
+
+  test("the chat keeps its least width, and no column goes under its own", () => {
+    fc.assert(
+      fc.property(width, width, columns, fc.integer({ min: 720, max: 4000 }), (left, sideWidth, { hasLeft, side }, windowWidth) => {
+        const layout = setColumnWidth(setColumnWidth(firstLayout, "left", left), side ?? "right", sideWidth);
+        const widths = fitColumns(layout, windowWidth, { hasLeft, side });
+        expect(widths.left).toBeGreaterThanOrEqual(hasLeft ? 220 : 0);
+        expect(widths.side).toBeGreaterThanOrEqual(side === "artefact" ? 320 : side === "right" ? 280 : 0);
+        // Two docks fit beside the chat from 880 pixels on. The right one is not beside it in a window that is narrower.
+        if (side === "right" && windowWidth < 880) return;
+        const chatWidth = windowWidth - widths.left - widths.side;
+        expect(chatWidth).toBeGreaterThanOrEqual(widths.coversChat ? 0 : leastChatWidth);
+      })
+    );
+  });
+
+  test("an artefact is dragged as far as the chat can give, and the width is cut only for a smaller window", () => {
+    const first = fitColumns(firstLayout, 1440, withArtefact);
+    expect(first).toEqual({ left: 280, side: 626, coversChat: false });
+    const { most } = widthLimits("artefact", 1440, first);
+    expect(most).toBe(780);
+    const widest = setColumnWidth(firstLayout, "artefact", most);
+    expect(fitColumns(widest, 1100, withArtefact).side).toBe(440);
+    expect(fitColumns(widest, 1440, withArtefact).side).toBe(780);
+  });
+
+  test("the left dock gives way after the artefact, and the artefact lies over the chat when both can't fit", () => {
+    expect(fitColumns(firstLayout, 940, withArtefact)).toEqual({ left: 240, side: 320, coversChat: false });
+    expect(fitColumns(firstLayout, 800, withArtefact)).toEqual({ left: 280, side: 520, coversChat: true });
+  });
+
+  test("a panel that is moved to a dock leaves its width", () => {
+    expect(movePanel(setColumnWidth(firstLayout, "right", 400), "chats", "right", null).docks.right.width).toBe(400);
+  });
 });

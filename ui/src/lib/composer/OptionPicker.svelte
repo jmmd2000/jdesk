@@ -33,6 +33,10 @@
   span {
     margin-left: -2px;
 
+    @container (width < 460px) {
+      display: none;
+    }
+
     @media (width < 720px) {
       display: none;
     }

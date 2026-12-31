@@ -114,7 +114,7 @@
       display: flex;
       align-items: center;
       gap: 8px;
-      font-size: 13px;
+      font-size: calc(13px * var(--text-scale));
       text-align: left;
 
       & :global(svg) {
@@ -129,7 +129,7 @@
 
       @media (width < 720px) {
         height: 44px;
-        font-size: 15px;
+        font-size: calc(15px * var(--text-scale));
       }
     }
   }
@@ -142,7 +142,7 @@
     border-radius: var(--radius-tiny);
     outline: none;
     background: var(--background);
-    font-size: 13px;
+    font-size: calc(13px * var(--text-scale));
 
     &:focus {
       border-color: var(--text-tertiary);
@@ -154,7 +154,7 @@
 
     @media (width < 720px) {
       height: 44px;
-      font-size: 16px;
+      font-size: calc(16px * var(--text-scale));
     }
   }
 
@@ -163,12 +163,12 @@
     padding: 0 8px;
     display: flex;
     align-items: center;
-    font-size: 12px;
+    font-size: calc(12px * var(--text-scale));
     font-weight: 500;
     color: var(--text-tertiary);
 
     @media (width < 720px) {
-      font-size: 13px;
+      font-size: calc(13px * var(--text-scale));
     }
   }
 

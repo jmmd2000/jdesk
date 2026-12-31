@@ -33,7 +33,8 @@
   }
 </script>
 
-<svelte:window onpointerdown={closeFromOutside} />
+<!-- A press in a frame is not told to this page. It only takes the focus. -->
+<svelte:window onpointerdown={closeFromOutside} onblur={() => (isOpen = false)} />
 
 <div class={["picker", size]}>
   <button type="button" aria-haspopup="menu" aria-expanded={isOpen} aria-label={label} bind:this={button} onclick={() => (isOpen = !isOpen)}>
@@ -53,7 +54,7 @@
       display: flex;
       align-items: center;
       gap: 4px;
-      font-size: 12px;
+      font-size: calc(12px * var(--text-scale));
       font-weight: 500;
       white-space: nowrap;
       transition: background-color 120ms var(--ease);
@@ -70,7 +71,7 @@
       @media (width < 720px) {
         height: 44px;
         padding: 0 8px;
-        font-size: 13px;
+        font-size: calc(13px * var(--text-scale));
       }
     }
 
@@ -102,7 +103,7 @@
       padding: 0 8px;
       border-radius: var(--radius-small);
       gap: 6px;
-      font-size: 13px;
+      font-size: calc(13px * var(--text-scale));
       color: var(--text-secondary);
 
       @media (width < 720px) {

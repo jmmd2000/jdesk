@@ -12,9 +12,7 @@ use jdesk_core::agent::Agent;
 use jdesk_core::api::{AgentSetup, Instructions, InstructionsState, ServerSource, SetupServer};
 use jdesk_core::mcp_server::{StoredServer, lacking};
 use jdesk_core::own_server::OwnServer;
-use jdesk_core::setup::{
-    GuardFiles, PushGuard, SetupFiles, imported_file, is_same_text, looks_for_push,
-};
+use jdesk_core::setup::{SetupFiles, imported_file, is_same_text};
 
 use crate::log::Log;
 
@@ -24,10 +22,10 @@ const LARGEST_FILE: u64 = 64 * 1024 * 1024;
 const DEEPEST_IMPORT: usize = 5;
 const SKILL_FILE: &str = "SKILL.md";
 
-/// `listed` is the user's list of MCP servers. It waits for the disk, so call it on a blocking thread.
+/// `handed` has the MCP servers that jdesk hands to an agent that lacks them. It waits for the disk, so call it on a blocking thread.
 pub fn read(
     agents: Vec<Arc<dyn Agent>>,
-    listed: &[StoredServer],
+    handed: &[StoredServer],
     home: &Path,
     log: &Log,
 ) -> Vec<AgentSetup> {
@@ -42,8 +40,7 @@ pub fn read(
             agent: agent.kind(),
             instructions: instructions(&files, home, &mut first),
             skills: skills(&files, home),
-            servers: servers(agent.as_ref(), listed, home, log),
-            has_push_guard: has_push_guard(&files.guard, home),
+            servers: servers(agent.as_ref(), handed, home, log),
         });
     }
     setups
@@ -138,10 +135,10 @@ fn skills(files: &SetupFiles, home: &Path) -> Vec<String> {
 
 // Servers
 
-/// The servers that the agent has by itself, then those of the user's list that it gets from jdesk.
-fn servers(agent: &dyn Agent, listed: &[StoredServer], home: &Path, log: &Log) -> Vec<SetupServer> {
+/// The servers that the agent has by itself, then those that it gets from jdesk.
+fn servers(agent: &dyn Agent, handed: &[StoredServer], home: &Path, log: &Log) -> Vec<SetupServer> {
     let own = own_servers(agent, home, log);
-    let handed_over = lacking(listed, &own).into_iter().map(|server| SetupServer {
+    let handed_over = lacking(handed, &own).into_iter().map(|server| SetupServer {
         name: server.for_client().name,
         from: ServerSource::Jdesk,
         has_token: !server.secrets().is_empty(),
@@ -164,44 +161,6 @@ fn own_servers(agent: &dyn Agent, home: &Path, log: &Log) -> Vec<OwnServer> {
         log.warn(&format!("could not read the MCP servers in ~/{path}"));
         Vec::new()
     })
-}
-
-// The push guard
-
-fn has_push_guard(files: &GuardFiles, home: &Path) -> bool {
-    let path = home.join(files.path);
-    let candidates = match fs::read_dir(&path) {
-        Ok(entries) => entries
-            .flatten()
-            .map(|entry| entry.path())
-            .filter(|file| file.to_string_lossy().ends_with(files.ending))
-            .collect(),
-        // It is a file, or there is nothing.
-        Err(_) => vec![path],
-    };
-    let texts = candidates.iter().filter_map(|file| read_text(file));
-    texts.into_iter().any(|text| match (files.read)(&text) {
-        PushGuard::There => true,
-        PushGuard::Missing => false,
-        PushGuard::InScript(commands) => commands
-            .iter()
-            .any(|command| looks_for_push(&command_text(command, home))),
-    })
-}
-
-/// What a command does: its own words, with the text of each script in the place of its path. A script that is not there
-/// does nothing.
-fn command_text(command: &str, home: &Path) -> String {
-    let words = command.split_whitespace().map(|word| {
-        let word = word.trim_matches(['"', '\'']);
-        let is_full = word.starts_with('/');
-        let script = in_home(word, home).or_else(|| is_full.then(|| PathBuf::from(word)));
-        match script {
-            Some(script) => read_text(&script).unwrap_or_default(),
-            None => word.to_string(),
-        }
-    });
-    words.collect::<Vec<String>>().join("\n")
 }
 
 /// `None` for a file that is not there or can't be read as text.

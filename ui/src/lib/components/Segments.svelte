@@ -31,7 +31,7 @@
     height: 24px;
     padding: 0 10px;
     border-radius: var(--radius-tiny);
-    font-size: 13px;
+    font-size: calc(13px * var(--text-scale));
     font-weight: 500;
     color: var(--text-secondary);
     transition: color 120ms var(--ease);
@@ -47,6 +47,7 @@
 
     @media (width < 720px) {
       height: 40px;
+      padding: 0 8px;
     }
   }
 </style>

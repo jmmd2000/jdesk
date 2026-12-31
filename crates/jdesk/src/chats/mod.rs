@@ -40,7 +40,8 @@ use jdesk_core::chat::{Alert, CancelTarget, Event, Refused};
 use jdesk_core::mcp_use::chat_servers;
 use jdesk_core::options::{ChosenOptions, Offer, OptionKind, SessionOptions, stored_commands};
 use jdesk_core::project_summary::project_text;
-use jdesk_core::record::{Agent, ChatStatus, HoldReason, Patch, Table};
+use jdesk_core::record::{Agent, ChatStatus, HoldReason, OutsideSession, Patch, Table};
+use jdesk_core::shared_server::FoundServer;
 use jdesk_core::standing_question::{answer_prompt_id, answer_text};
 use jdesk_store::{ContentStore, DataFolder, ResumePoint};
 use serde_json::{Map, Value, json};
@@ -174,6 +175,15 @@ impl Services {
         let environment = self.environment();
         let found = self.agents.look_for(kind, &environment, &self.session_file);
         found.await
+    }
+
+    /// The agents on this PC that jdesk can use.
+    async fn installed_agents(&self) -> Vec<Arc<dyn AgentRules>> {
+        let mut agents = Vec::new();
+        for kind in Agent::ALL {
+            agents.extend(self.agent(kind).await.ok());
+        }
+        agents
     }
 
     /// What the agent offered in its last session, or when it was asked with no chat. `None` before either.
@@ -429,8 +439,13 @@ impl Chats {
             self.services.places.give_back(&chat_id);
             return Err(error);
         }
-        self.ask(&chat_id, |reply| Request::Prompt { prompt, reply })
-            .await?;
+        let into_turn = false;
+        self.ask(&chat_id, |reply| Request::Prompt {
+            prompt,
+            into_turn,
+            reply,
+        })
+        .await?;
         Ok(chat_id)
     }
 
@@ -493,11 +508,21 @@ impl Chats {
         Ok(())
     }
 
-    /// Sends a prompt, or puts it in the queue of a chat that is busy. It wakes a chat that sleeps.
-    pub async fn prompt(&self, chat_id: &str, prompt: NewPrompt) -> Result<(), ChatError> {
+    /// Sends a prompt, or puts it in the queue of a chat that is busy. It wakes a chat that sleeps. With `into_turn`, it goes
+    /// into the turn that runs, if the agent takes it.
+    pub async fn prompt(
+        &self,
+        chat_id: &str,
+        prompt: NewPrompt,
+        into_turn: bool,
+    ) -> Result<(), ChatError> {
         let prompt = prompt.check(&self.services.contents).await?;
-        self.ask(chat_id, |reply| Request::Prompt { prompt, reply })
-            .await
+        self.ask(chat_id, |reply| Request::Prompt {
+            prompt,
+            into_turn,
+            reply,
+        })
+        .await
     }
 
     pub async fn release_queue(&self, chat_id: &str) -> Result<(), ChatError> {
@@ -707,6 +732,31 @@ impl Chats {
         }
     }
 
+    /// Gives the chat the model and the effort level that its session last ran on, unless the user chose others.
+    pub async fn note_told_options(&self, chat_id: &str) -> Result<(), ChatError> {
+        self.ask(chat_id, |reply| Request::NoteToldOptions { reply })
+            .await
+    }
+
+    /// Names the program that has the chat's session open, when it can be closed from here.
+    pub async fn closable_holder(&self, chat_id: &str) -> Result<Option<String>, ChatError> {
+        let session = self.outside_session(chat_id).await?;
+        Ok(outside::closable(&self.services, &session).await)
+    }
+
+    /// Closes the program that has the chat's session open, and makes sure that the session is free then.
+    pub async fn close_holder(&self, chat_id: &str, holder: &str) -> Result<(), ChatError> {
+        let session = self.outside_session(chat_id).await?;
+        outside::close(&self.services, &session, holder).await
+    }
+
+    async fn outside_session(&self, chat_id: &str) -> Result<OutsideSession, ChatError> {
+        let id = chat_id.to_string();
+        let readers = &self.services.readers;
+        let session = readers.read(move |reader| reader.session_of_chat(&id));
+        session.await?.ok_or(ChatError::Own)
+    }
+
     /// Brings in what other programs have added to the chat's session. A chat that works is left as it is.
     async fn bring_in(&self, chat_id: &str, is_forced: bool) -> Result<(), ChatError> {
         self.ask(chat_id, |reply| Request::BringIn { is_forced, reply })
@@ -846,20 +896,30 @@ impl Chats {
         let Some(home) = self.services.environment().home() else {
             return Ok(Vec::new());
         };
-        let mut agents = Vec::new();
-        for kind in Agent::ALL {
-            agents.extend(self.services.agent(kind).await.ok());
-        }
+        let agents = self.services.installed_agents().await;
         let log = Arc::clone(&self.services.log);
-        let listed = self.services.servers.list().await.unwrap_or_else(|error| {
-            log.warn(&format!(
-                "the set-up check has no MCP servers of jdesk's list: {error}"
-            ));
-            Vec::new()
-        });
-        tokio::task::spawn_blocking(move || setup::read(agents, &listed, &home, &log))
+        let handed = self.services.servers.handed(agents.clone()).await?;
+        tokio::task::spawn_blocking(move || setup::read(agents, &handed.servers, &home, &log))
             .await
             .map_err(HelperError::Task)
+    }
+
+    /// The MCP servers that the user has set up in the agents that are installed.
+    pub async fn found_servers(&self) -> Result<Vec<FoundServer>, HelperError> {
+        let agents = self.services.installed_agents().await;
+        self.services.servers.found(agents).await
+    }
+
+    /// Switches a server that `agent` has on or off for every agent. False when it can't be switched on.
+    pub async fn share_server(
+        &self,
+        server: String,
+        agent: Agent,
+        is_on: bool,
+    ) -> Result<bool, HelperError> {
+        let agents = self.services.installed_agents().await;
+        let servers = &self.services.servers;
+        servers.share(agents, server, agent, is_on).await
     }
 
     pub async fn remove_prompt(&self, chat_id: &str, prompt_id: String) -> Result<(), ChatError> {
@@ -1206,8 +1266,14 @@ mod tests {
         let no_shell = Path::new("/usr/bin/false");
         let (login_shell, _) = LoginShell::open(no_shell.into(), parent.join("none")).await;
         let environment = login_shell.environment();
-        let servers = Servers::new(&data, None, writer.clone(), log.clone());
         let readers = Arc::new(Readers::new(data.clone()));
+        let servers = Servers::new(
+            &data,
+            environment.clone(),
+            readers.clone(),
+            writer.clone(),
+            log.clone(),
+        );
         let power_shell = PowerShell::new(
             Instance::Test,
             None,

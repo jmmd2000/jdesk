@@ -331,7 +331,9 @@ impl Reader {
         let snapshot = self.connection.transaction()?;
         let mut messages = snapshot.prepare_cached(
             "SELECT message.role, message.agent_message_id, message.text, segment.source = 'live', turn.status, segment.id,
-               message.subagent_id IS NULL
+               message.subagent_id IS NULL,
+               EXISTS (SELECT 1 FROM message AS other WHERE other.turn_id = message.turn_id AND other.id != message.id
+                 AND other.role = 'user' AND other.subagent_id IS NULL)
              FROM message JOIN turn ON turn.id = message.turn_id JOIN segment ON segment.id = turn.segment_id
              WHERE segment.chat_id = ?1 AND segment.session_id = ?2 AND NOT segment.hidden
              ORDER BY message.position",
@@ -347,6 +349,7 @@ impl Reader {
             let is_own: bool = row.get(3)?;
             let status: String = row.get(4)?;
             let is_cut = status != "ended";
+            let has_other: bool = row.get(7)?;
             known.ends_cut = is_own && is_cut;
             let is_typed: bool = role == Role::User && row.get(6)?;
             if is_own && is_typed {
@@ -366,8 +369,8 @@ impl Reader {
                     item.clear();
                 }
                 item.push_str(&text);
-            } else if is_own && is_typed && is_cut {
-                known.cut_prompts.insert(text.trim().to_string());
+            } else if is_own && is_typed && (is_cut || has_other) {
+                known.bare_prompts.insert(text.trim().to_string());
             }
         }
         let mut calls = snapshot.prepare_cached(
@@ -595,6 +598,38 @@ mod tests {
         assert_eq!(shorter.gone.len(), 1);
         add(&folder, &mut database, ("three", 3), Some("two"), (6, 2));
         assert_eq!(hidden_segments(&reader), ["two"]);
+    }
+
+    /// Nothing of the agent may stand between two prompts in the history then.
+    #[test]
+    fn each_prompt_of_a_turn_that_had_two_may_be_followed_by_nothing() {
+        let parent = tempfile::tempdir().unwrap();
+        let folder = folder(&parent);
+        let mut database = Database::open(&folder).unwrap();
+        let prompt = |id: &str, turn_id: &str, position: i64| {
+            let mut row = message(id, "one", turn_id, position);
+            row.fields.insert("role".to_string(), json!("user"));
+            row.fields.insert("text".to_string(), json!(id));
+            row
+        };
+        let ended = json!({ "status": "ended" });
+        let rows = [
+            chat("one", 5),
+            segment("live", "one", 1),
+            patch(Table::Segment, "live", json!({ "session_id": "s" })),
+            turn("alone", "live", 1),
+            turn("two", "live", 2),
+            patch(Table::Turn, "alone", ended.clone()),
+            patch(Table::Turn, "two", ended),
+            prompt("Dig", "alone", 1),
+            prompt("Sow", "two", 2),
+            prompt("Water", "two", 3),
+        ];
+        database.write(&rows).unwrap();
+        let mut reader = Reader::open(&folder).unwrap();
+        let known = reader.known_items("one", "s").unwrap();
+        let bare: Vec<&str> = known.bare_prompts.iter().map(String::as_str).collect();
+        assert_eq!(bare, ["Sow", "Water"]);
     }
 
     #[test]

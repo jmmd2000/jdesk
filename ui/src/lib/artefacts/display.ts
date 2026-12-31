@@ -11,8 +11,10 @@ const megabyte = 1024 * 1024;
 export const markdownLimit = megabyte / 2;
 export const textLimit = 2 * megabyte;
 export const imageLimit = 25 * megabyte;
+/** A larger page has no small picture, because each one is the whole page. */
+export const pagePictureLimit = megabyte;
 
-export const kindNames: Record<Kind, string> = { markdown: "Markdown", image: "Image", text: "Text", html: "HTML", other: "File" };
+export const kindNames: Record<Kind, string> = { markdown: "Markdown", image: "Image", text: "Text", html: "Web page", other: "File" };
 
 export function chooseDisplay(kind: Kind, size: number): Display {
   if (size === 0) return "empty";
@@ -29,6 +31,11 @@ export function chooseDisplay(kind: Kind, size: number): Display {
     case "other":
       return "download";
   }
+}
+
+/** Whether the pane has a second view, with the text that a page or Markdown is written in. */
+export function hasCode(kind: Kind, size: number): boolean {
+  return (kind === "html" || kind === "markdown") && size > 0 && size <= textLimit;
 }
 
 export function newestVersion({ versions }: Artefact): ArtefactVersionRow {

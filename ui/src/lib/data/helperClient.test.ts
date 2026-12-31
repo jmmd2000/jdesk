@@ -228,7 +228,7 @@ test("the agents, the plans, the settings and the summaries count as new when th
 
 describe("a chat with a new generation", () => {
   const gone = { method: "gone", params: { chat_id: "chat-1", generation: 1, change: 20 } };
-  const rebuiltChat = { table: "chat", row: { ...chat, change: 20, generation: 1, queue: [{ id: "prompt-1", text: "Then prune", attachments: [] }] } };
+  const rebuiltChat = { table: "chat", row: { ...chat, change: 20, generation: 1, queue: [{ id: "prompt-1", text: "Then prune", attachments: [], goes_in: false }] } };
   const rebuiltPage = { change: 20, rows: [{ table: "message", row: { ...message, id: "rebuilt", change: 19 } }], before: null };
   const listPage = { change: 20, rows: [rebuiltChat], next: null };
   const messageIDs = () => store.chatRows("chat-1").messages.map(row => row.id);
@@ -267,7 +267,7 @@ describe("a chat with a new generation", () => {
   test("that is not open gets its open approval back", async () => {
     const approval = {
       ...{ id: "approval-1", change: 7, turn_id: "turn-1", chat_id: "chat-1", position: 2, tool_call_id: null, subagent_title: null, asked_at: 0, answered_at: null },
-      ...{ kind: "execute", title: "ls", command: "ls", locations: [], options: [], answer: null },
+      ...{ kind: "execute", title: "ls", command: "ls", locations: [], options: [], answer: null, extra: {} },
     };
     const socket = await connect();
     await socket.answer("chats.list", {

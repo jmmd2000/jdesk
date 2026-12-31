@@ -56,7 +56,7 @@
   }
 
   li {
-    min-height: 56px;
+    min-height: calc(56px * var(--text-scale) - var(--row-tightening));
     padding: 8px 14px;
     display: flex;
     align-items: center;
@@ -87,7 +87,7 @@
   }
 
   a {
-    font-size: 13.5px;
+    font-size: calc(13.5px * var(--text-scale));
     font-weight: 500;
     text-decoration: none;
 
@@ -97,12 +97,12 @@
     }
 
     @media (width < 720px) {
-      font-size: 15px;
+      font-size: calc(15px * var(--text-scale));
     }
   }
 
   small {
-    font-size: 12.5px;
+    font-size: calc(12.5px * var(--text-scale));
     color: var(--text-tertiary);
   }
 

@@ -42,13 +42,13 @@
 <style>
   button {
     width: 100%;
-    min-height: 52px;
+    min-height: calc(52px * var(--text-scale) - var(--row-tightening));
     padding: 8px 12px;
     border-radius: var(--radius-medium);
     display: flex;
     align-items: center;
     gap: 10px;
-    font-size: 14px;
+    font-size: calc(14px * var(--text-scale));
     text-align: left;
 
     &:hover {
@@ -93,12 +93,12 @@
 
   .model {
     flex: none;
-    font-size: 12px;
+    font-size: calc(12px * var(--text-scale));
     color: var(--text-tertiary);
   }
 
   .line {
-    font-size: 13px;
+    font-size: calc(13px * var(--text-scale));
     color: var(--text-secondary);
   }
 

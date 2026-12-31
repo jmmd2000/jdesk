@@ -9,7 +9,7 @@ test("a chat counts once while it waits for an answer, and not when it is archiv
     chatRow({ id: "archived", state: "approval", archived_at: 1 }),
     chatRow({ id: "working", state: "working" }),
     chatRow({ id: "stopping", state: "stopping" }),
-    chatRow({ id: "held", queue: [{ id: "a", text: "Next", attachments: [] }], queue_held: true }),
+    chatRow({ id: "held", queue: [{ id: "a", text: "Next", attachments: [], goes_in: false }], queue_held: true }),
   ];
   expect(waitingChats(chats).map(chat => chat.id)).toEqual(["question", "approval"]);
 });

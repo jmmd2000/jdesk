@@ -49,10 +49,24 @@ test("a message stays in the box while another program has the chat open", async
   await notice.getByRole("button", { name: "Try again" }).click();
   await expect(notice.getByRole("button", { name: "Try again" })).toBeEnabled();
   await expect(notice).toBeVisible();
+  await expect(notice.getByRole("button", { name: "Use it here" })).toHaveCount(0);
   await notice.getByRole("button", { name: "Try again" }).click();
   await expect(notice).toBeHidden();
   await expect(page.getByLabel("Message")).toHaveValue("");
   await expect(page.locator(".prompt").last()).toHaveText("And in the rain?");
+  expect(problems).toEqual([]);
+});
+
+test("a program that has a chat open is closed for the message once it does nothing", async ({ page }) => {
+  await page.goto(`/chat/${chatIDs.mooringRope}`);
+  await page.getByLabel("Message").fill("And in the frost?");
+  await page.getByRole("button", { name: "Send" }).click();
+  const notice = page.getByRole("region", { name: "Open in another program" });
+  await expect(notice.getByRole("button", { name: "Try again" })).toBeEnabled();
+  await expectNoSidewaysScroll(page);
+  await notice.getByRole("button", { name: "Use it here" }).click();
+  await expect(notice).toBeHidden();
+  await expect(page.locator(".prompt").last()).toHaveText("And in the frost?");
   expect(problems).toEqual([]);
 });
 
@@ -164,7 +178,7 @@ test("an artefact is found by its name, also when the messages can't be searched
   await expect(page.getByRole("button", { name: /^Messages/ })).toHaveCount(0);
   await page.getByRole("combobox", { name: "Search" }).press("Enter");
   await expect(page).toHaveURL(/artefact=/);
-  await expect(page.getByRole("region", { name: "Artefacts" })).toContainText(alertPath);
+  await expect(page.getByRole("article", { name: alertPath })).toBeVisible();
   expect(problems).toEqual([]);
 });
 
@@ -220,6 +234,7 @@ test("a chat is archived, restored and then deleted for good", async ({ page }) 
 
 test("the set-up check names what differs between the agents", async ({ page }) => {
   await page.goto("/set-up");
+  await expect(page).toHaveURL("/settings#set-up");
   await expect(page.getByRole("region", { name: "Differences" })).toContainText("Missing in Codex and Antigravity");
   await expect(page.getByText("An agent may keep a token from jdesk in its own files.")).toBeVisible();
   await expectNoSidewaysScroll(page);

@@ -143,7 +143,7 @@ describe("rows", () => {
 
 test("an older layout doesn't replace a newer one, whichever way it arrives", () => {
   const dock = { is_open: true, panels: [], width: null };
-  const row = (change: number) => ({ id: "layout", change, layout: { docks: { left: dock, right: dock, bottom: dock }, folded: [], hidden: [], projects: [] } });
+  const row = (change: number) => ({ id: "layout", change, layout: { docks: { left: dock, right: dock, bottom: dock }, folded: [], hidden: [], projects: [], artefact_width: null } });
   const store = new RowStore();
   store.apply([{ table: "layout", row: row(9) }]);
   store.setLayout(row(4));
@@ -155,7 +155,7 @@ test("an older layout doesn't replace a newer one, whichever way it arrives", ()
 describe("approvals", () => {
   const approval = {
     ...{ id: "approval-1", change: 7, turn_id: "turn-1", chat_id: "chat-1", position: 2, tool_call_id: null, subagent_title: null },
-    ...{ asked_at: 0, answered_at: null, kind: "execute", title: "ls", command: "ls", locations: [], options: [], answer: null },
+    ...{ asked_at: 0, answered_at: null, kind: "execute", title: "ls", command: "ls", locations: [], options: [], answer: null, extra: {} },
   };
 
   test("one that waits is held for a chat that is not opened, until it is answered", () => {

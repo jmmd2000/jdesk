@@ -17,7 +17,7 @@ const attachment = z.object({ hash: contentHash, name: z.string(), mime_type: z.
 export type Attachment = z.infer<typeof attachment>;
 
 /** A message that waits in the helper. Its ID becomes the ID of the turn it starts. */
-const queuedPrompt = z.object({ id: z.string(), text: z.string(), attachments: z.array(attachment) });
+const queuedPrompt = z.object({ id: z.string(), text: z.string(), attachments: z.array(attachment), goes_in: z.boolean() });
 export type QueuedPrompt = z.infer<typeof queuedPrompt>;
 
 const turnStatus = z.enum(["running", "ended", "cancelled", "cut_short", "failed"]);
@@ -38,7 +38,7 @@ const segmentSource = z.enum(["live", "read", "load"]);
  * - `agent` and `source`: those of its newest segment.
  * - `is_shared`: the chat is in the session that another program started it in, and both can add to it.
  * - `agents`: every agent that it used, each once, the newest first.
- * - `queue`: the messages that wait, in order. `queue_held` means they stay until they are sent by hand.
+ * - `queue`: the messages that wait, in order. One with `goes_in` is with the agent, which takes it into the turn that runs. `queue_held` means they stay until they are sent by hand.
  * - `activity`: one line on what the chat is doing or did last.
  * - `turn_started_at`: when the running turn started.
  * - `child`: where a chat that another chat started comes from, and null for any other chat.
@@ -244,6 +244,8 @@ const approvalRow = requestColumns.extend({
   locations: z.array(z.string()),
   options: z.array(approvalOption),
   answer: z.string().nullable(),
+  /** `allowed_by` is there when the helper allowed the call by itself. */
+  extra: z.object({ allowed_by: z.string().optional() }),
 });
 export type ApprovalRow = z.infer<typeof approvalRow>;
 
@@ -268,6 +270,8 @@ const savedLayout = z.object({
   hidden: z.array(z.string()),
   /** The projects that were given a place in the chat list, in order. */
   projects: z.array(z.string()),
+  /** The width of an open artefact. Null for the width it starts with. */
+  artefact_width: z.number().nullable(),
 });
 export type SavedLayout = z.infer<typeof savedLayout>;
 

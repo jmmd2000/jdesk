@@ -7,9 +7,26 @@
 - One installer for both sides. The window puts the helper in WSL by itself and shows each step. A newer installer updates both.
 - When something stops the setup, such as a missing Node, the page says what to do and tries again.
 - Uninstalling jdesk in Windows can remove it from WSL too. The chats and the backups stay.
+- A message that you send while an agent works goes into its turn. It can wait for the turn to end instead.
+- An MCP server that you have in one agent can be used in every agent, with one switch.
+- "Use it here" closes an idle Claude that still has a chat from outside open, so that the chat can go on in jdesk.
+- An artefact opens beside the chat at full height, from its card.
+- Settings for the text size, the density, motion, the clouds, long lines of code, thoughts, and the key that sends a message.
+- The chat list can be one list by last activity, with no groups.
+
+### Changed
+
+- The scripts of an HTML artefact run unless you turn them off. It still has no network.
+- The set-up check is on the Settings page, and no longer looks for a push guard.
+- jdesk's MCP servers and those of the agents are in one list.
+- A chat waits for its subagents without asking you first.
+- An artefact has a colour and words of its own in the work strip.
 
 ### Fixed
 
+- A chat from outside goes on with the model that it last had in Claude or Codex.
+- The pickers of the message box no longer overlap in a narrow chat.
+- The kinds, the filters and the results of a search line up with the search field.
 - Alerts carry the name and the icon of jdesk again after an uninstall and a new install with the chats kept.
 
 ## [0.1.0] - 2026-12-31

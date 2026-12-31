@@ -20,9 +20,9 @@
     {#each waiting.prompts as prompt (prompt.id)}
       <li>
         <p>
-          {#if !waiting.isHeld}<b>{waiting.label}:</b>{/if}{summary(prompt)}
+          {#if prompt.goes_in}<b>Goes in at the next step:</b>{:else if !waiting.isHeld}<b>{waiting.label}:</b>{/if}{summary(prompt)}
         </p>
-        <Button variant="quiet" onclick={() => remove(prompt.id)}>Remove</Button>
+        {#if !prompt.goes_in}<Button variant="quiet" onclick={() => remove(prompt.id)}>Remove</Button>{/if}
       </li>
     {/each}
   </ul>
@@ -35,10 +35,10 @@
     border: 1px dashed var(--border-strong);
     border-radius: var(--radius-medium);
     overflow: hidden auto;
-    font-size: 13px;
+    font-size: calc(13px * var(--text-scale));
 
     @media (width < 720px) {
-      font-size: 14px;
+      font-size: calc(14px * var(--text-scale));
     }
   }
 
@@ -54,6 +54,10 @@
       min-height: 46px;
       padding-right: 0;
     }
+  }
+
+  li:not(:has(:global(button))) {
+    padding-right: 14px;
   }
 
   header {

@@ -14,10 +14,11 @@ use crate::project_summary::ProjectSummary;
 use crate::quota::QuotaMeter;
 use crate::record::{Agent, Layout, PanelLayout, Role, Row};
 use crate::settings::Settings;
+use crate::shared_server::FoundServer;
 use crate::trust::FolderRun;
 
 /// Goes up when a message or a row changes in a way that breaks an older interface.
-pub const API_VERSION: u32 = 7;
+pub const API_VERSION: u32 = 8;
 
 /// The parameters of one method, which name the method and the reply it gets.
 pub trait Method {
@@ -26,7 +27,7 @@ pub trait Method {
 }
 
 /// Every method that the helper answers. One that is not in the list is an unknown one.
-pub const METHODS: [&str; 58] = [
+pub const METHODS: [&str; 62] = [
     HelloParams::NAME,
     ChatsListParams::NAME,
     ChatHistoryParams::NAME,
@@ -69,10 +70,14 @@ pub const METHODS: [&str; 58] = [
     OutsideReadParams::NAME,
     OutsideFollowParams::NAME,
     OutsideForkParams::NAME,
+    OutsideHolderParams::NAME,
+    OutsideCloseParams::NAME,
     OutsideArchiveParams::NAME,
     ServersListParams::NAME,
     ServersSaveParams::NAME,
     ServersRemoveParams::NAME,
+    ServersFoundParams::NAME,
+    ServersShareParams::NAME,
     ServersImagesParams::NAME,
     ServersSetImageParams::NAME,
     SettingsGetParams::NAME,
@@ -186,6 +191,8 @@ pub enum ErrorCode {
     PreviewChanged,
     /// The chat's session is open in another program, or nothing could tell whether it is. Nothing was sent.
     OpenElsewhere,
+    /// The program that has the chat's session open was asked to close and did not. Nothing was sent.
+    NotClosed,
     /// The chat works or waits for an answer, so it can't be archived or deleted now.
     TurnRunning,
     /// The agent no longer has the session from outside jdesk.
@@ -451,7 +458,7 @@ impl Method for ArtefactOpenParams {
     type Reply = ArtefactOpenReply;
 }
 
-/// Lets the scripts of an HTML artefact run in every version of it, or stops that again.
+/// Stops the scripts of an HTML artefact in every version of it, or lets them run again.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(deny_unknown_fields)]
 pub struct ArtefactSetScriptsParams {
@@ -842,6 +849,38 @@ impl Method for ServersRemoveParams {
     type Reply = Done;
 }
 
+/// Asks for the MCP servers that the user has set up in the agents that are installed. It reads the agents' own files. No
+/// address, command, header or variable is in the reply.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct ServersFoundParams {}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+pub struct ServersFoundReply {
+    /// In the order of their names.
+    pub servers: Vec<FoundServer>,
+}
+
+impl Method for ServersFoundParams {
+    const NAME: &'static str = "servers.found";
+    type Reply = ServersFoundReply;
+}
+
+/// Hands a server that an agent has to the agents that lack it, or stops that. It counts from a chat's next start on.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct ServersShareParams {
+    pub server: String,
+    /// An agent that has it. Two agents can have different servers of one name.
+    pub agent: Agent,
+    pub is_on: bool,
+}
+
+impl Method for ServersShareParams {
+    const NAME: &'static str = "servers.share";
+    type Reply = Done;
+}
+
 /// Asks for the images that the user has given to MCP servers.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(deny_unknown_fields)]
@@ -1050,7 +1089,7 @@ impl Method for ChatStartParams {
     type Reply = ChatStartReply;
 }
 
-/// Sends a prompt. It waits in the queue while a turn runs, and it wakes a chat that sleeps.
+/// Sends a prompt. It waits in the queue while a turn runs, unless it is for that turn, and it wakes a chat that sleeps.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(deny_unknown_fields)]
 pub struct ChatPromptParams {
@@ -1063,6 +1102,9 @@ pub struct ChatPromptParams {
     /// A UUID that the client makes, which becomes the prompt's ID. The same prompt sent again with it changes nothing.
     #[ts(optional = nullable)]
     pub prompt_id: Option<String>,
+    /// Hands the prompt to the turn that runs. It waits in the queue when the agent can't take it. The default is false.
+    #[ts(optional = nullable)]
+    pub into_turn: Option<bool>,
 }
 
 impl Method for ChatPromptParams {
@@ -1439,6 +1481,39 @@ impl Method for OutsideForkParams {
     type Reply = Done;
 }
 
+/// Asks whether the program that has the chat's session open can be closed from here.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct OutsideHolderParams {
+    pub chat_id: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+pub struct OutsideHolderReply {
+    /// Names the program for `outside.close`. Null for one that can't be closed: it works, a terminal shows it, or nothing
+    /// tells.
+    pub closable: Option<String>,
+}
+
+impl Method for OutsideHolderParams {
+    const NAME: &'static str = "outside.holder";
+    type Reply = OutsideHolderReply;
+}
+
+/// Closes the program that has the chat's session open, when it still can be closed. The session is free after it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct OutsideCloseParams {
+    pub chat_id: String,
+    /// What `outside.holder` named. Another program is never closed.
+    pub holder: String,
+}
+
+impl Method for OutsideCloseParams {
+    const NAME: &'static str = "outside.close";
+    type Reply = Done;
+}
+
 /// Asks what the user has set up in each agent. It reads the agents' own files and changes nothing. No text of them is in
 /// the reply, and neither is a header or a variable of a server.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -1459,8 +1534,6 @@ pub struct AgentSetup {
     /// The names of the user's own skills, in order.
     pub skills: Vec<String>,
     pub servers: Vec<SetupServer>,
-    /// Whether a rule or a hook of the agent asks before a push or refuses it.
-    pub has_push_guard: bool,
 }
 
 /// The file with the user's own instructions.

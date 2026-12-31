@@ -16,17 +16,24 @@
   import { groupDrag } from "./groupDrag.svelte";
   import { panelLayout } from "./panelLayout.svelte";
 
-  const groupingNames: Record<Grouping, string> = { project: "Project", agent: "Agent", state: "State" };
+  const groupingNames: Record<Grouping, string> = { project: "Project", agent: "Agent", state: "State", recent: "Recent" };
 
   const minute = $derived(clock.minute);
   const groups = $derived(chatGroups());
   const foldedCount = $derived(groups.filter(group => chatList.foldedGroups.includes(group.key)).length);
 
-  const menuItems: MenuItem[] = $derived([
-    ...groupings.map((grouping): MenuItem => ({ type: "choice", label: groupingNames[grouping], isChosen: grouping === chatList.grouping, choose: () => chooseGrouping(grouping) })),
+  /** One list has no header to fold it with. */
+  const hasGroups = $derived(chatList.grouping !== "recent");
+
+  const foldItems: MenuItem[] = $derived([
     { type: "line" },
     { type: "action", label: "Collapse all groups", icon: "collapse", isDisabled: foldedCount === groups.length, run: () => (chatList.foldedGroups = groups.map(group => group.key)) },
     { type: "action", label: "Expand all groups", icon: "expand", isDisabled: foldedCount === 0, run: () => (chatList.foldedGroups = []) },
+  ]);
+
+  const menuItems: MenuItem[] = $derived([
+    ...groupings.map((grouping): MenuItem => ({ type: "choice", label: groupingNames[grouping], isChosen: grouping === chatList.grouping, choose: () => chooseGrouping(grouping) })),
+    ...(hasGroups ? foldItems : []),
   ]);
 
   const names = new Intl.ListFormat("en-IE");
@@ -107,20 +114,22 @@
   {#each groups as group (group.key)}
     {@const isFolded = chatList.foldedGroups.includes(group.key)}
     <section aria-label={group.label} data-group={group.key} class={{ isLifted: groupDrag.lifted === group.key, isDropPlace: groupDrag.before === group.key }}>
-      <h3>
-        <button
-          type="button"
-          aria-expanded={!isFolded}
-          onclick={() => toggleGroup(group.key)}
-          oncontextmenu={event => openMenu(event, group)}
-          {@attach canMove ? groupDrag.handle(group.key, before => void move(group.key, before)) : undefined}
-        >
-          {#if group.needsAnswer}<i></i>{/if}
-          <span class="name">{group.label}</span>
-          {#if isFolded || group.isCounted}<span class="count">{group.entries.length}</span>{/if}
-          <span class={["arrow", { isFolded }]}><Icon name="down" size={14} /></span>
-        </button>
-      </h3>
+      {#if hasGroups}
+        <h3>
+          <button
+            type="button"
+            aria-expanded={!isFolded}
+            onclick={() => toggleGroup(group.key)}
+            oncontextmenu={event => openMenu(event, group)}
+            {@attach canMove ? groupDrag.handle(group.key, before => void move(group.key, before)) : undefined}
+          >
+            {#if group.needsAnswer}<i></i>{/if}
+            <span class="name">{group.label}</span>
+            {#if isFolded || group.isCounted}<span class="count">{group.entries.length}</span>{/if}
+            <span class={["arrow", { isFolded }]}><Icon name="down" size={14} /></span>
+          </button>
+        </h3>
+      {/if}
       {#if !isFolded}
         <ul>
           {#each group.entries as entry (entry.id)}
@@ -180,7 +189,7 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    font-size: 13px;
+    font-size: calc(13px * var(--text-scale));
     color: var(--text-secondary);
 
     @media (width < 720px) {
@@ -198,7 +207,7 @@
   }
 
   h3 {
-    font-size: 12px;
+    font-size: calc(12px * var(--text-scale));
     font-weight: 500;
     color: var(--text-tertiary);
 
@@ -222,7 +231,7 @@
     }
 
     @media (width < 720px) {
-      font-size: 13px;
+      font-size: calc(13px * var(--text-scale));
     }
   }
 
@@ -256,7 +265,7 @@
 
   p {
     padding: 4px 8px;
-    font-size: 13px;
+    font-size: calc(13px * var(--text-scale));
     color: var(--text-tertiary);
   }
 </style>

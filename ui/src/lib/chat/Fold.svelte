@@ -2,9 +2,11 @@
   import Icon from "$lib/components/Icon.svelte";
   import Markdown from "./Markdown.svelte";
 
-  let { label, texts }: { label: string; texts: string[] } = $props();
+  let { label, texts, startsOpen = false }: { label: string; texts: string[]; startsOpen?: boolean } = $props();
 
-  let isOpen = $state(false);
+  // A click decides from then on.
+  // svelte-ignore state_referenced_locally
+  let isOpen = $state(startsOpen);
 </script>
 
 <button type="button" aria-expanded={isOpen} onclick={() => (isOpen = !isOpen)}>
@@ -25,7 +27,7 @@
     display: flex;
     align-items: center;
     gap: 4px;
-    font-size: 14px;
+    font-size: calc(14px * var(--text-scale));
     font-weight: 500;
     color: var(--text-tertiary);
 
@@ -36,7 +38,7 @@
     @media (width < 720px) {
       height: 44px;
       margin-top: 0;
-      font-size: 14px;
+      font-size: calc(14px * var(--text-scale));
     }
   }
 
@@ -53,7 +55,7 @@
     margin-top: 4px;
     padding-left: 14px;
     border-left: 1px solid var(--border-strong);
-    font-size: 13px;
+    font-size: calc(13px * var(--text-scale));
     color: var(--text-secondary);
   }
 </style>

@@ -98,14 +98,20 @@
       }
     }
 
+    /* A choice is never cut off. */
     & :global(footer button) {
       max-width: 100%;
+      height: auto;
+      min-height: 28px;
+      padding-block: 3px;
+      white-space: normal;
     }
 
     @media (width < 720px) {
       & :global(footer button) {
         flex: 1 1 auto;
         justify-content: center;
+        min-height: 44px;
       }
 
       & :global(footer button:not([data-key])) {
@@ -117,26 +123,25 @@
 
   p {
     margin-top: 6px;
-    font-size: 12.5px;
+    font-size: calc(12.5px * var(--text-scale));
     color: var(--text-tertiary);
     white-space: pre-wrap;
     overflow-wrap: anywhere;
 
     @media (width < 720px) {
-      font-size: 13px;
+      font-size: calc(13px * var(--text-scale));
     }
   }
 
   span {
-    overflow: hidden;
-    text-overflow: ellipsis;
+    overflow-wrap: anywhere;
   }
 
   kbd {
     padding: 0 4px;
     border: 1px solid color-mix(in oklch, currentColor 28%, transparent);
     border-radius: 4px;
-    font: 500 11px/16px var(--mono);
+    font: 500 calc(11px * var(--text-scale)) / calc(16px * var(--text-scale)) var(--mono);
     letter-spacing: 0;
     opacity: 0.8;
 

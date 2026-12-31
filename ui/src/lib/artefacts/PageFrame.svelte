@@ -4,6 +4,7 @@
   import { helper } from "$lib/helper.svelte";
   import type { ArtefactRow, ArtefactVersionRow } from "$lib/messages/rows";
   import { panelDrag } from "$lib/shell/panelDrag.svelte";
+  import { panelLayout } from "$lib/shell/panelLayout.svelte";
 
   /**
    * A page an agent made, in a frame. The page comes from the helper's second port and is never part of this one.
@@ -30,7 +31,13 @@
   <p role="alert">{problem} <Button onclick={() => void load()}>Retry</Button></p>
 {:else if address}
   <!-- Never add allow-same-origin: the page could then read what the browser keeps for the helper's second port. -->
-  <iframe title={artefact.path} sandbox={artefact.scripts_allowed ? "allow-scripts" : ""} referrerpolicy="no-referrer" src={address} class={{ isPassedOver: panelDrag.lifted }}></iframe>
+  <iframe
+    title={artefact.path}
+    sandbox={artefact.scripts_allowed ? "allow-scripts" : ""}
+    referrerpolicy="no-referrer"
+    src={address}
+    class={{ isPassedOver: panelDrag.lifted || panelLayout.isResizing }}
+  ></iframe>
 {/if}
 
 <style>
@@ -40,7 +47,7 @@
     border: 0;
     display: block;
 
-    /* The frame would take the pointer from a panel that is dragged over it. */
+    /* The frame would take the pointer from a panel or an edge that is dragged over it. */
     &.isPassedOver {
       pointer-events: none;
     }
@@ -48,7 +55,7 @@
 
   p {
     padding: 16px;
-    font-size: 13px;
+    font-size: calc(13px * var(--text-scale));
     color: var(--text-secondary);
   }
 </style>

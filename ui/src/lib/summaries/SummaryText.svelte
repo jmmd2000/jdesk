@@ -27,14 +27,14 @@
 
 <style>
   div {
-    font-size: 13px;
+    font-size: calc(13px * var(--text-scale));
 
     & :global(div) {
       line-height: 1.45;
     }
 
     @media (width < 720px) {
-      font-size: 14px;
+      font-size: calc(14px * var(--text-scale));
     }
   }
 
@@ -45,7 +45,7 @@
 
   dt {
     margin-top: 8px;
-    font-size: 12px;
+    font-size: calc(12px * var(--text-scale));
     color: var(--text-tertiary);
 
     &:first-child {
@@ -53,7 +53,7 @@
     }
 
     @media (width < 720px) {
-      font-size: 13px;
+      font-size: calc(13px * var(--text-scale));
     }
   }
 </style>

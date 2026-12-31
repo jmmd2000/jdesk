@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { MediaQuery } from "svelte/reactivity";
+  import { stillness } from "$lib/preferences.svelte";
   import { Sky } from "./clouds";
 
   /** The width of a dot, in CSS pixels. */
@@ -10,7 +10,6 @@
   let canvas: HTMLCanvasElement;
   let width = $state(0);
   let height = $state(0);
-  const isStill = new MediaQuery("prefers-reduced-motion: reduce");
 
   $effect(() => {
     if (width === 0 || height === 0) return;
@@ -31,7 +30,7 @@
       context.fillRect(0, 0, canvas.width, canvas.height);
     };
 
-    if (isStill.current) return draw(0);
+    if (stillness.isStill) return draw(0);
     // A new size empties the canvas, so it is filled again at once.
     draw(performance.now());
     let frame = 0;

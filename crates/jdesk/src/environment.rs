@@ -56,6 +56,10 @@ impl Environment {
             .find(|candidate| is_program(candidate))
     }
 
+    pub fn variables(&self) -> &HashMap<String, String> {
+        &self.variables
+    }
+
     /// The full path of an agent's program. It is that of the link when the program is one, because an update of the
     /// agent replaces what the link leads to.
     ///

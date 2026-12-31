@@ -124,7 +124,8 @@ pub async fn serve(config: Config) -> Result<(), HelperError> {
     let runtime_folder = std::env::var("XDG_RUNTIME_DIR").unwrap_or_default();
     let servers = Arc::new(Servers::new(
         &folder,
-        login_environment.home(),
+        login_environment.clone(),
+        readers.clone(),
         writer.clone(),
         log.clone(),
     ));

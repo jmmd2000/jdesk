@@ -49,17 +49,31 @@ Each of the three agents holds a standard agent and asks it for everything it do
 | A refused approval            | The turn goes on                                                    | The turn ends as `cancelled`                                | The turn goes on                                              |
 | A background command          | Can outlive its turn. Claude then starts a turn by itself           | Can outlive its turn. Its end is one update to the old call | The turn stays open until it ends                             |
 | End of a late turn            | A `usage_update` with `cumulativeUsage`                             | It starts none                                              | It starts none                                                |
+| A message into a turn         | `_session/steering`                                                 | `_session/steering`                                         | None. It waits for the end of the turn                        |
 | Session that is gone          | Error code -32002 from `session/resume`                             | Error code -32002 from `session/resume`                     | Any failed `session/resume`                                   |
 | Second program on one session | Allowed                                                             | Refused                                                     | Allowed                                                       |
 | Open in another program       | `claude agents --json`                                              | The refusal                                                 | The processes of `agy`                                        |
 | Its own MCP servers           | `~/.claude.json`, `.mcp.json`                                       | `~/.codex/config.toml`, `.codex/config.toml`                | `~/.gemini/config/mcp_config.json`, `.agents/mcp_config.json` |
 | Files that can run things     | `.claude/settings.json`, `.claude/settings.local.json`, `.mcp.json` | `.codex/config.toml`                                        | None known                                                    |
 
-No agent is offered files or a terminal. Each gets the user's [MCP servers](mcp-servers.md) that its own config lacks.
+No agent is offered files or a terminal. Each gets the [MCP servers](mcp-servers.md) of jdesk's list, and those switched on for every agent, that its own config lacks.
 
 A **late turn** is work that an agent starts by itself, as when a background command has finished. Claude sends its mark at the end of a prompt's turn too, where the reply to the prompt ends the turn.
 
 The files in the last row can hold hooks and name MCP servers. The agent runs those in a folder it has never seen, and asks nothing.
+
+## A message into a turn
+
+Both adapters have the same extension for it, which is no part of ACP. `crates/jdesk-core/src/steering.rs` has its words, and `ClaudeAgent` and `CodexAgent` use it.
+
+- The reply to `initialize` has `_meta.steering.supported`.
+- `_session/steering` takes a session and the content of a prompt. The helper asks with `idleBehavior` set to `promptRequired`. The adapter then starts no turn when the one that ran has just ended.
+- The outcome `injected` means that the agent has the message. `promptRequired`, `failed` and an error mean that it does not.
+- The request names the prompt in `_meta.jdesk`, so that the answer can be told apart in a trace too.
+
+Codex takes the message at its next step, also with an approval open. Claude does the same, but the adapter gives it a message that comes while a request waits only after the present work. `keeps_messages_for_requests` says so.
+
+[Chat states](chat-states.md#a-message-for-the-turn-that-runs) has the rules.
 
 ## Sign-in
 
@@ -126,17 +140,15 @@ When an agent marks its skills with `$`, a command without it is something else,
 
 `setup_files` in the trait names what `setup.get` reads of each agent, as paths from the home folder. The parsers are in `crates/jdesk-core/src/setup.rs`. No file with a sign-in is opened.
 
-| Item         | Claude                  | Codex                                      | Antigravity                                      |
-| ------------ | ----------------------- | ------------------------------------------ | ------------------------------------------------ |
-| Instructions | `.claude/CLAUDE.md`     | `.codex/AGENTS.md`                         | `.gemini/GEMINI.md`, or else `.gemini/AGENTS.md` |
-| Skills       | `.claude/skills`        | The folders [above](#the-users-own-skills) | The folders [above](#the-users-own-skills)       |
-| MCP servers  | `.claude.json`          | `.codex/config.toml`                       | `.gemini/config/mcp_config.json`                 |
-| Push guard   | `.claude/settings.json` | `.codex/rules/*.rules`                     | `.gemini/policies/*.toml`                        |
+| Item         | Claude              | Codex                                      | Antigravity                                      |
+| ------------ | ------------------- | ------------------------------------------ | ------------------------------------------------ |
+| Instructions | `.claude/CLAUDE.md` | `.codex/AGENTS.md`                         | `.gemini/GEMINI.md`, or else `.gemini/AGENTS.md` |
+| Skills       | `.claude/skills`    | The folders [above](#the-users-own-skills) | The folders [above](#the-users-own-skills)       |
+| MCP servers  | `.claude.json`      | `.codex/config.toml`                       | `.gemini/config/mcp_config.json`                 |
 
 - **Instructions.** A line such as `@notes/style.md` pulls another file into Claude's. Another agent's text is the same when it equals Claude's as it is written, or with those files written out. Only Markdown files are opened for this. Empty lines don't count.
 - **Skills.** A skill is a folder with a `SKILL.md`. Skills that come with a plugin are not looked for.
-- **MCP servers.** Only their names are used. The servers of a chat's folder are not in the check.
-- **Push guard.** For Codex and Antigravity it is a rule that covers every push and asks or refuses. For Claude it is such a rule, or a `PreToolUse` hook for shell commands that looks for the word `push`, itself or in a script that it names. The check says that a guard is there. It does not say that the guard works, and another rule can still let a push through.
+- **MCP servers.** Only their names are used here. The servers of a chat's folder are not in the check.
 
 ## Subagents with a session of their own
 
@@ -302,6 +314,7 @@ A session that belongs to no chat gets none. No file of an agent is changed.
 
 - `segment.introduction` holds a hash of the text that the session has. A new session has it from the start. In any other, the block goes out when the hash is not that of the present text.
 - The hash is saved once the agent has taken the prompt: it said or did something, or the turn ended with no error and no cancel. After a prompt that failed before that, the next one has the block again.
+- A message that goes [into a turn](chat-states.md#a-message-for-the-turn-that-runs) has the block when the session still lacks it. The hash is saved once the agent has taken that message.
 - A prompt that starts with `/` goes without it, because an agent looks for a command only at the start of the first block. The prompt after it has the block.
 - A copy of a session has what the session was told. So has the next part of a chat that stays in the same session.
 

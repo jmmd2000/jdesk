@@ -48,7 +48,7 @@
     display: flex;
     align-items: baseline;
     gap: 8px;
-    font-size: 13.5px;
+    font-size: calc(13.5px * var(--text-scale));
 
     & > :global(h3) {
       min-width: 0;
@@ -59,7 +59,7 @@
     }
 
     @media (width < 720px) {
-      font-size: 14px;
+      font-size: calc(14px * var(--text-scale));
     }
   }
 

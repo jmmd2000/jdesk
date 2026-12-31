@@ -38,9 +38,9 @@
             {#each group.items as { artefact, chat } (artefact.row.id)}
               {@const version = newestVersion(artefact)}
               <li>
-                <ArtefactLink artefact={artefact.row}>
+                <ArtefactLink artefact={artefact.row} picture="gallery">
                   <span class="tile">
-                    <span class="picture" style:view-transition-name={artefactMotion.transitionName(artefact.row.id)}><ArtefactThumb artefact={artefact.row} {version} /></span>
+                    <span class="picture" style:view-transition-name={artefactMotion.pictureName(artefact.row.id, "gallery")}><ArtefactThumb artefact={artefact.row} {version} /></span>
                     <b title={showUnseen(artefact.row.path)}>{showUnseen(artefact.row.path)}</b>
                     <small>{kindNames[artefact.row.kind]} · Version {version.position} · {formatWhen(version.seen_at, clock.minute)}</small>
                     <small>{chatTitle(chat)}</small>
@@ -78,16 +78,16 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    font-size: 13px;
+    font-size: calc(13px * var(--text-scale));
     font-weight: 600;
 
     @media (width < 720px) {
-      font-size: 14px;
+      font-size: calc(14px * var(--text-scale));
     }
   }
 
   .count {
-    font-size: 12px;
+    font-size: calc(12px * var(--text-scale));
     font-weight: 500;
     font-variant-numeric: tabular-nums;
     color: var(--text-tertiary);
@@ -127,12 +127,12 @@
   }
 
   b {
-    font: 500 12.5px/1.5 var(--mono);
+    font: 500 calc(12.5px * var(--text-scale))/1.5 var(--mono);
     letter-spacing: 0;
   }
 
   small {
-    font-size: 12px;
+    font-size: calc(12px * var(--text-scale));
     font-variant-numeric: tabular-nums;
     color: var(--text-tertiary);
   }

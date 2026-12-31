@@ -11,6 +11,7 @@
   import { Handover } from "$lib/handover/handover.svelte";
   import HandoverCard from "$lib/handover/HandoverCard.svelte";
   import type { ChatRow } from "$lib/messages/rows";
+  import { whileWorking } from "$lib/preferences.svelte";
   import { chatCopies } from "$lib/outside/chatCopies.svelte";
   import OpenElsewhere from "$lib/outside/OpenElsewhere.svelte";
   import { FolderTrust } from "$lib/trust/folderTrust.svelte";
@@ -84,10 +85,11 @@
   }
 
   /** The message stays in the box while another program has the chat open. */
-  async function send(message: NewMessage): Promise<boolean> {
+  async function send(message: NewMessage, isOtherWay: boolean): Promise<boolean> {
     isRefused = false;
+    const into_turn = (whileWorking.current === "now") !== isOtherWay;
     try {
-      return await startTurn(() => helper.actions.sendPrompt(chat.id, { ...message, prompt_id: draftFor(chat.id).promptID(message) }));
+      return await startTurn(() => helper.actions.sendPrompt(chat.id, { ...message, prompt_id: draftFor(chat.id).promptID(message), into_turn }));
     } catch (error) {
       if (!hasCode(error, "open_elsewhere")) throw error;
       isRefused = true;
@@ -101,6 +103,20 @@
     if (isHeldElsewhere) await run(release());
     else await composer?.submit();
     isTrying = false;
+  }
+
+  /** Closes the program that has the chat open, and then sends what it held up. */
+  async function takeOver(holder: string): Promise<void> {
+    isTrying = true;
+    problem = null;
+    try {
+      await helper.actions.closeHolder(chat.id, holder);
+    } catch (error) {
+      isTrying = false;
+      problem = `Not sent. ${describeProblem(error)}.`;
+      return;
+    }
+    await retry();
   }
 
   async function copy(): Promise<void> {
@@ -132,7 +148,7 @@
       <TrustQuestion trust={chatCopies.trust} />
       {#if chatCopies.problem}<p role="alert">{chatCopies.problem}</p>{/if}
     {/if}
-    {#if isRefused || isHeldElsewhere}<OpenElsewhere isBusy={isTrying} {retry} {copy} />{/if}
+    {#if isRefused || isHeldElsewhere}<OpenElsewhere chatID={chat.id} isBusy={isTrying} {retry} {copy} {takeOver} />{/if}
     <HandoverCard {handover} {agents} />
     {#if waiting}
       <Queue {waiting} release={() => run(release())} remove={promptID => run(helper.actions.removePrompt(chat.id, promptID))} />
@@ -177,11 +193,11 @@
   p {
     margin-bottom: 8px;
     padding: 0 14px;
-    font-size: 13px;
+    font-size: calc(13px * var(--text-scale));
     color: var(--text-secondary);
 
     @media (width < 720px) {
-      font-size: 14px;
+      font-size: calc(14px * var(--text-scale));
     }
   }
 </style>

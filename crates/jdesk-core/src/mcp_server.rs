@@ -99,7 +99,9 @@ impl StoredServer {
         if server.id.is_empty() || server.id.len() > LONGEST_NAME {
             return Err(ServerError::BadID);
         }
-        check_name(&server.name)?;
+        if !is_name(&server.name) {
+            return Err(ServerError::BadName);
+        }
         let is_taken = list.iter().any(|other| {
             other.id() != server.id && other.0.name.eq_ignore_ascii_case(&server.name)
         });
@@ -137,6 +139,30 @@ impl StoredServer {
             }
         }
         Ok(StoredServer(server))
+    }
+
+    /// A server that an agent has in its own config. It is handed over as it is there and is never saved.
+    pub fn from_config(name: &str, connection: ServerConnection) -> StoredServer {
+        StoredServer(McpServer {
+            id: String::new(),
+            name: name.to_string(),
+            is_on: true,
+            connection,
+        })
+    }
+
+    /// The address, or the command with its arguments, in the form that `UserServer` has it.
+    pub fn identity(&self) -> String {
+        match &self.0.connection {
+            ServerConnection::Http { address, .. } => comparable_address(address),
+            ServerConnection::Command {
+                command, arguments, ..
+            } => std::iter::once(command)
+                .chain(arguments)
+                .map(String::as_str)
+                .collect::<Vec<&str>>()
+                .join("\0"),
+        }
     }
 
     pub fn name(&self) -> &str {
@@ -257,12 +283,9 @@ fn values_mut(connection: &mut ServerConnection) -> &mut [ServerValue] {
 }
 
 /// The agents take no other characters in a name.
-fn check_name(name: &str) -> Result<(), ServerError> {
+pub(crate) fn is_name(name: &str) -> bool {
     let is_known = |character: char| character.is_ascii_alphanumeric() || "-_".contains(character);
-    if name.is_empty() || name.len() > LONGEST_NAME || !name.chars().all(is_known) {
-        return Err(ServerError::BadName);
-    }
-    Ok(())
+    !name.is_empty() && name.len() <= LONGEST_NAME && name.chars().all(is_known)
 }
 
 fn check_command(command: &str, arguments: &[String]) -> Result<(), ServerError> {
@@ -361,7 +384,7 @@ fn check_text(text: &str) -> Result<(), ServerError> {
 }
 
 /// Whether a text is a secret by its shape or its name. One that starts with `$` names a variable that has the secret.
-fn looks_secret(name: &str, value: &str) -> bool {
+pub(crate) fn looks_secret(name: &str, value: &str) -> bool {
     value.chars().count() >= SHORTEST_SECRET
         && !value.starts_with('$')
         && count_hidden(&hide_secrets(&format!("{name}={value}"))) > 0

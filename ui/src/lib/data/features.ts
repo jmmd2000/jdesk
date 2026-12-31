@@ -13,6 +13,7 @@ export const featureMethods = {
   search: "search.find",
   serverImages: "servers.setImage",
   settings: "settings.get",
+  sharedServers: "servers.share",
   setUp: "setup.get",
   subagents: "chat.subagents",
 } as const satisfies Record<string, MethodName>;

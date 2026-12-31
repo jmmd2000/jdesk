@@ -5,7 +5,7 @@ mod subagents;
 #[cfg(test)]
 mod tests;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 use std::sync::{Mutex, PoisonError};
 
@@ -13,19 +13,21 @@ use serde_json::{Value, json};
 
 use crate::adapter::{Adapter, with_cursors};
 use crate::agent::{
-    Account, Agent, AgentCommand, ModeSetting, OpenCheck, SignIn, SignInCall, StandardAgent,
-    TextSession, Translated,
+    Account, Agent, AgentCommand, Holder, ModeSetting, OpenCheck, SignIn, SignInCall,
+    StandardAgent, TextSession, Translated,
 };
 use crate::child_mode::AgentMode;
 use crate::line::{RawLine, SentRequests};
 use crate::mcp_use::{ServerCall, StoredCall};
-use crate::options::OptionChoice;
+use crate::options::{OptionChoice, OptionKind};
 use crate::own_server::{OwnServer, ServerFiles};
 use crate::quota::MeterNews;
 use crate::record::Agent as AgentKind;
 use crate::settings::SharedMode;
-use crate::setup::{GuardFiles, SetupFiles, guard_in_claude_settings};
+use crate::setup::SetupFiles;
+use crate::steering;
 use crate::trust::RunKind;
+use crate::user_server::UserServer;
 use subagents::Subagents;
 
 const SHARED_MODES: [AgentMode; 5] = [
@@ -193,12 +195,28 @@ impl Agent for ClaudeAgent {
     }
 
     fn translate(&self, line: &RawLine, sent: &SentRequests) -> Translated {
+        if let Some(answer) = steering::answer(line, sent) {
+            return answer;
+        }
         let translated = self
             .subagents
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .translate(line, sent);
         servers::add_states(line, translated)
+    }
+
+    fn takes_messages(&self, initialized: &Value) -> bool {
+        steering::is_offered(initialized)
+    }
+
+    fn turn_message(&self, session_id: &str, content: Vec<Value>) -> Option<(&'static str, Value)> {
+        Some(steering::request(session_id, content))
+    }
+
+    /// The adapter gives such a message to Claude for the time after its present work.
+    fn keeps_messages_for_requests(&self) -> bool {
+        true
     }
 
     /// The adapter gives the session's running total once Claude has finished a piece of work.
@@ -218,20 +236,37 @@ impl Agent for ClaudeAgent {
     fn open_check(&self) -> OpenCheck {
         // It lists what runs in a terminal, in the desktop app and through an adapter.
         OpenCheck::List {
-            program: "claude",
+            program: PROGRAM,
             arguments: &["agents", "--json"],
         }
     }
 
-    fn holders(&self, text: &str, session_id: &str) -> Option<Vec<i32>> {
+    fn holders(&self, text: &str, session_id: &str) -> Option<Vec<Holder>> {
         let sessions: Vec<Value> = serde_json::from_str(text).ok()?;
         let mut holders = Vec::new();
         for session in &sessions {
+            let has_number = |other: &&Value| other["pid"] == session["pid"];
+            // A process has one session. With two, one of them is of an older process with the same number.
+            let is_certain = sessions.iter().filter(has_number).count() == 1;
             if session["sessionId"].as_str()? == session_id {
-                holders.push(i32::try_from(session["pid"].as_i64()?).ok()?);
+                holders.push(Holder {
+                    process: i32::try_from(session["pid"].as_i64()?).ok()?,
+                    opened_at: session["startedAt"].as_i64(),
+                    is_idle: is_certain && session["status"] == "idle",
+                });
             }
         }
         Some(holders)
+    }
+
+    /// Each program that carries Claude Code names it in the path, such as `.claude/remote` or `claude-agent-sdk`.
+    fn is_own_program(&self, path: &str) -> bool {
+        path.split('/').any(|part| part.contains("claude"))
+    }
+
+    /// The effort level that it gives is the one of the user's settings.
+    fn told_options(&self) -> &'static [OptionKind] {
+        &[OptionKind::Model]
     }
 
     fn session_is_open_elsewhere(&self, error: &Value) -> bool {
@@ -256,11 +291,6 @@ impl Agent for ClaudeAgent {
         Some(SetupFiles {
             instructions: &[".claude/CLAUDE.md"],
             skills: &[".claude/skills"],
-            guard: GuardFiles {
-                path: ".claude/settings.json",
-                ending: "",
-                read: guard_in_claude_settings,
-            },
         })
     }
 
@@ -278,6 +308,14 @@ impl Agent for ClaudeAgent {
 
     fn own_servers(&self, text: &str, folders: &[String]) -> Option<Vec<OwnServer>> {
         self.standard.own_servers(text, folders)
+    }
+
+    fn user_servers(
+        &self,
+        text: &str,
+        environment: &HashMap<String, String>,
+    ) -> Option<Vec<UserServer>> {
+        self.standard.user_servers(text, environment)
     }
 
     fn server_call(&self, call: &StoredCall) -> Option<ServerCall> {

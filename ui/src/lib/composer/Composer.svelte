@@ -7,6 +7,7 @@
   import type { NewMessage } from "$lib/data/helperActions";
   import { describeSendProblem } from "$lib/data/problems";
   import type { Agent, SlashCommand } from "$lib/messages/rows";
+  import { sendKey } from "$lib/preferences.svelte";
   import { isShortcut } from "$lib/shortcuts";
   import { draftFor } from "./drafts.svelte";
   import SendButtons, { type StopAction } from "./SendButtons.svelte";
@@ -27,8 +28,11 @@
     lastMessage?: string | null;
     /** What went wrong with something other than sending. */
     problem?: string | null;
-    /** Returns false when the message was not sent and there is nothing to say about it. */
-    send: (message: NewMessage) => Promise<boolean>;
+    /**
+     * Returns false when the message was not sent and there is nothing to say about it. `isOtherWay` asks for what the setting for a message to
+     * a working agent does not say.
+     */
+    send: (message: NewMessage, isOtherWay: boolean) => Promise<boolean>;
     pickers?: Snippet;
     /** How to stop the turn that runs. Null when none does. */
     stop?: StopAction | null;
@@ -64,14 +68,14 @@
   });
 
   /** Sends what is in the box. */
-  export async function submit(): Promise<void> {
+  export async function submit(isOtherWay = false): Promise<void> {
     const text = draft.text.trim();
     const { attachments } = draft;
     if ((text === "" && attachments.length === 0) || draft.isAdding || isSending) return;
     isSending = true;
     problem = null;
     try {
-      const isSent = await send({ text, attachments });
+      const isSent = await send({ text, attachments }, isOtherWay);
       if (!isSent) return;
       draft.forgetPromptID();
       recalled = null;
@@ -166,7 +170,7 @@
   }
 
   /**
-   * Enter sends and Shift+Enter starts a new line. On a touch keyboard, which has no Shift+Enter, Enter starts a new line.
+   * Enter sends, or Ctrl+Enter by the setting. Alt+Enter sends the other way, and Shift+Enter starts a new line. On a touch keyboard, which has no Shift+Enter, Enter starts a new line.
    * Escape leaves the box, so the keys of an approval work.
    */
   function handleKey(event: KeyboardEvent): void {
@@ -176,8 +180,11 @@
     }
     if (isShortcut(event, "leaveBox")) box.blur();
     if (event.key !== "Enter" || event.shiftKey || event.isComposing || isTouch) return;
+    const isOtherWay = isShortcut(event, "sendOtherWay");
+    const isNewLine = sendKey.current === "controlEnter" && !isOtherWay && !isShortcut(event, "sendWithControl");
+    if (isNewLine) return;
     event.preventDefault();
-    void submit();
+    void submit(isOtherWay);
   }
 </script>
 
@@ -234,6 +241,11 @@
       box-shadow: 0 0 0 3px color-mix(in oklab, var(--agent-colour, var(--accent)) 18%, transparent);
     }
 
+    /* The buttons have no room beside the pickers. */
+    @container (width < 460px) {
+      grid-template: "files files" auto "text actions" auto "pickers pickers" auto / minmax(0, 1fr) auto;
+    }
+
     @media (width < 720px) {
       padding: 4px 4px 4px 14px;
       grid-template: "files files" auto "text actions" auto "pickers pickers" auto / minmax(0, 1fr) auto;
@@ -275,7 +287,7 @@
     @media (width < 720px) {
       min-height: 44px;
       padding: 10px 0;
-      font-size: 16px;
+      font-size: calc(16px * var(--text-scale));
     }
   }
 
@@ -302,7 +314,7 @@
   p {
     margin-bottom: 8px;
     padding: 0 14px;
-    font-size: 13px;
+    font-size: calc(13px * var(--text-scale));
     color: var(--text-secondary);
   }
 </style>

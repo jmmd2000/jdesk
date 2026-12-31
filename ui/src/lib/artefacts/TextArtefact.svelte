@@ -33,7 +33,7 @@
 
 <style>
   pre {
-    font: 400 12px/20px var(--mono);
+    font: 400 calc(12px * var(--text-scale)) / calc(20px * var(--text-scale)) var(--mono);
     letter-spacing: 0;
     tab-size: 4;
     white-space: pre-wrap;
@@ -41,7 +41,7 @@
   }
 
   p {
-    font-size: 13px;
+    font-size: calc(13px * var(--text-scale));
     color: var(--text-secondary);
   }
 </style>

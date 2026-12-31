@@ -105,7 +105,7 @@
 
 <style>
   p {
-    font-size: 12px;
+    font-size: calc(12px * var(--text-scale));
     overflow-wrap: anywhere;
     color: var(--text-tertiary);
 

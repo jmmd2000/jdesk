@@ -6,14 +6,14 @@ What has not been tried on a PC yet is under [In progress](#in-progress).
 
 ## Features
 
-- **Chats:** messages, a queue while the agent works, approvals, questions and a way to stop a turn, in Claude Code, Codex and Antigravity.
+- **Chats:** messages, a message into the turn that runs or after it, approvals, questions and a way to stop a turn, in Claude Code, Codex and Antigravity.
 - **Message box:** one picker for every agent's models, effort levels, slash commands, images, files and `@` file names.
 - **Diagrams:** a Mermaid block in a reply is drawn, and a Markdown block is shown as a document.
 - **Subagents:** a map of who started whom, with each one's time, its prompt, its work and its answer.
 - **Handover:** a chat continues in another agent, after a look at the exact text that goes out, with secrets hidden.
 - **Summaries:** a small model sums up a chat from its record, and the next chat starts with one summary of the whole project.
 - **Search:** chats by title, messages by text and artefacts by name, with each message opened at its place.
-- **Set-up check:** the instructions, skills, MCP servers and push guard of each agent, side by side.
+- **Set-up check:** the instructions, skills and MCP servers of each agent, side by side.
 - **Chats from outside:** what was started in a terminal is in the list and in the search, can be read as it grows, and goes on in the same session or in a copy.
 - **Usage:** how much of each plan's limits is gone, and when they reset.
 - **Desk:** every chat in one table, with the ones that wait for an answer first.
@@ -23,8 +23,8 @@ What has not been tried on a PC yet is under [In progress](#in-progress).
 - **Background:** one switch keeps jdesk running with no window open, from the Windows sign-in on. It is off until you turn it on.
 - **Awake:** the PC doesn't go to sleep by itself while a chat works.
 - **Window:** a Windows program that puts the helper in WSL, keeps it up to date, signs in and shows jdesk in a window of its own, with the number of chats that wait on its taskbar icon.
-- **MCP servers:** one list, added once, that every agent gets. No agent's own config is changed. A panel shows the servers of a chat, how often it has called each tool and in which turns. A server can have an image of your own.
-- **Settings:** the model, effort level and mode that new chats start with, the theme, and when a chat sleeps.
+- **MCP servers:** one list with those of every agent. A server that you have in one agent, or add in jdesk, can be used in all of them. No agent's own config is changed. A panel shows the servers of a chat, how often it has called each tool and in which turns. A server can have an image of your own.
+- **Settings:** the model, effort level and mode that new chats start with, the theme, the text size and other looks, and when a chat sleeps.
 - **Trusted folders:** a folder's hooks and MCP servers run only after a yes to the exact list.
 - **Artefacts:** each version of a file that an agent makes to be looked at is kept, and an HTML one is shown with no network.
 - **Projects:** chats are grouped by the git repo they work in.

@@ -1,14 +1,17 @@
 //! The methods that ask something of a chat.
 
+use std::sync::Arc;
+
 use jdesk_core::api::{
     AgentProblem, AgentsCheckParams, AgentsListParams, AgentsListReply, ApprovalAnswerParams,
     ChatArchiveParams, ChatCancelParams, ChatDeleteParams, ChatHandoverParams,
     ChatPreviewHandoverParams, ChatPromptParams, ChatReleaseQueueParams, ChatRemovePromptParams,
     ChatRenameParams, ChatSeenParams, ChatSetOptionParams, ChatStartParams, ChatStartReply, Done,
     ErrorCode, FolderFilesParams, FolderFilesReply, FolderInspectParams, FolderTrustParams, Method,
-    OutsideArchiveParams, OutsideForkParams, OutsideReadParams, OutsideReadReply,
-    OutsideRefreshParams, OutsideRefreshReply, ProjectUpdateSummaryParams, QuestionAnswer,
-    QuestionAnswerParams, RequestMessage, SetupGetParams, SetupGetReply, SummaryWriteParams,
+    OutsideArchiveParams, OutsideCloseParams, OutsideForkParams, OutsideHolderParams,
+    OutsideHolderReply, OutsideReadParams, OutsideReadReply, OutsideRefreshParams,
+    OutsideRefreshReply, ProjectUpdateSummaryParams, QuestionAnswer, QuestionAnswerParams,
+    RequestMessage, SetupGetParams, SetupGetReply, SummaryWriteParams,
 };
 use jdesk_core::change::Answer;
 use jdesk_core::chat::Refused;
@@ -68,7 +71,8 @@ pub async fn call(api: &Api, request: &RequestMessage) -> Result<Value, ApiError
                 text: params.text,
                 attachments: params.attachments.unwrap_or_default(),
             };
-            chats.prompt(&params.chat_id, prompt).await
+            let into_turn = params.into_turn.unwrap_or(false);
+            chats.prompt(&params.chat_id, prompt, into_turn).await
         }
         ChatRemovePromptParams::NAME => {
             let params: ChatRemovePromptParams = params(request)?;
@@ -158,6 +162,7 @@ pub async fn call(api: &Api, request: &RequestMessage) -> Result<Value, ApiError
             let OutsideReadParams { id } = params(request)?;
             let read = chats.read_outside(&id).await;
             let chat_id = read.map_err(|error| refusal(api, &error))?;
+            note_told_options(api, chat_id.clone());
             return result::<OutsideReadParams>(api, &OutsideReadReply { chat_id });
         }
         SetupGetParams::NAME => {
@@ -169,6 +174,16 @@ pub async fn call(api: &Api, request: &RequestMessage) -> Result<Value, ApiError
             let OutsideForkParams { chat_id } = params(request)?;
             chats.fork_outside(&chat_id).await
         }
+        OutsideHolderParams::NAME => {
+            let OutsideHolderParams { chat_id } = params(request)?;
+            let found = chats.closable_holder(&chat_id).await;
+            let closable = found.map_err(|error| refusal(api, &error))?;
+            return result::<OutsideHolderParams>(api, &OutsideHolderReply { closable });
+        }
+        OutsideCloseParams::NAME => {
+            let OutsideCloseParams { chat_id, holder } = params(request)?;
+            chats.close_holder(&chat_id, &holder).await
+        }
         OutsideArchiveParams::NAME => {
             let OutsideArchiveParams { id } = params(request)?;
             chats.archive_outside(&id).await
@@ -178,6 +193,18 @@ pub async fn call(api: &Api, request: &RequestMessage) -> Result<Value, ApiError
     done.map_err(|error| refusal(api, &error))?;
     // Every method that comes to here replies with `Done`.
     result::<ChatPromptParams>(api, &Done {})
+}
+
+/// Shows what the session last ran on, a moment after the chat is there. The agent takes too long for the user to wait.
+fn note_told_options(api: &Api, chat_id: String) {
+    let (chats, log) = (Arc::clone(&api.chats), api.log.clone());
+    tokio::spawn(async move {
+        if let Err(error) = chats.note_told_options(&chat_id).await {
+            log.warn(&format!(
+                "chat {chat_id} has no model from its session: {error}"
+            ));
+        }
+    });
 }
 
 fn refusal(api: &Api, error: &ChatError) -> ApiError {
@@ -219,6 +246,7 @@ fn refusal(api: &Api, error: &ChatError) -> ApiError {
         ChatError::PreviewChanged => ErrorCode::PreviewChanged,
         ChatError::Archived => ErrorCode::ReadOnly,
         ChatError::OpenElsewhere => ErrorCode::OpenElsewhere,
+        ChatError::NotClosed => ErrorCode::NotClosed,
         ChatError::SessionGone => ErrorCode::SessionGone,
         ChatError::Agent(error) => {
             api.log

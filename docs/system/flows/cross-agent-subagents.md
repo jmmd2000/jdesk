@@ -46,7 +46,15 @@ No agent lets one call run for as long as a subagent may work:
 
 So a wait lasts 150 seconds in every agent, and its answer is an event stream that opens at once. Claude and Codex send several calls at the same time, and Antigravity sends one after the other.
 
-In the mode that asks first, Claude and Antigravity ask the user before each start and each wait. Codex asks before a start only, because the wait is marked as one that only reads.
+In the mode that asks first, an agent asks the user before each start. Claude and Antigravity ask before each wait too, and jdesk allows that one by itself. Codex doesn't ask, because the wait is marked as one that only reads.
+
+jdesk allows a call when all of this is true. Any other request goes to the user, also one for `start_subagent` and all that a child asks.
+
+- The request names the server `jdesk` and the tool `wait_for_subagents`, in the way of its agent.
+- The chat has a token for jdesk's server, and its agent has no other server with that name. A config of the agent that can't be read counts as one that may have it.
+- The request has an option that allows one call only.
+
+The approval is in the record with `allowed_by` in its `extra`, and the interface doesn't draw it.
 
 ## The rules for a start
 

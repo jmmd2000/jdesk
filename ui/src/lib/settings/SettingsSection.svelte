@@ -26,17 +26,17 @@
   }
 
   h2 {
-    font-size: 15px;
+    font-size: calc(15px * var(--text-scale));
     font-weight: 600;
     letter-spacing: -0.012em;
 
     @media (width < 720px) {
-      font-size: 16px;
+      font-size: calc(16px * var(--text-scale));
     }
   }
 
   p {
-    font-size: 13px;
+    font-size: calc(13px * var(--text-scale));
     color: var(--text-tertiary);
   }
 </style>
