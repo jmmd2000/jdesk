@@ -47,6 +47,7 @@ impl Thread {
             mode: "default".to_string(),
             model: None,
             effort: None,
+            is_shared: false,
         }));
         thread.take(Event::AgentReady { process: 1 });
         thread

@@ -36,6 +36,7 @@ fn options() -> StartOptions {
         mode: "default".to_string(),
         model: Some("small".to_string()),
         effort: Some("low".to_string()),
+        is_shared: false,
     }
 }
 
@@ -512,6 +513,49 @@ fn note_asked() {
     }
     assert_eq!(actions(&take(&idle(), ask(), 1)), [sent]);
     assert_eq!(refused(&running(), ask()), Refused::NotIdle);
+}
+
+#[test]
+fn a_prompt_into_a_shared_session_waits_for_a_look_and_each_look_is_for_one() {
+    let shared = ChatState {
+        is_shared: true,
+        ..idle()
+    };
+    let asked = take(&with_queue(shared, false), Event::QueueReleased, 1);
+    assert!(asked.effects.contains(&Effect::CheckSession));
+    assert_eq!(asked.state.queue.len(), 2);
+    assert_eq!(asked.state.report().status, ChatStatus::Working);
+
+    let clear = Event::SessionClear { process: PROCESS };
+    let sent = take(&asked.state, clear, 2);
+    assert_eq!(sent.state.queue, ["after"]);
+    assert_eq!(sent.state.phase, Phase::Running);
+    let next = take(&sent.state, prompt_ended(Some("end_turn"), None), 3);
+    assert!(next.effects.contains(&Effect::CheckSession));
+    assert_eq!(next.state.queue, ["after"]);
+
+    let taken = Event::SessionTaken { process: PROCESS };
+    let held = take(&next.state, taken, 4).state;
+    assert_eq!(held.queue, ["after"]);
+    assert_eq!(held.queue_held, Some(HoldReason::OpenElsewhere));
+    assert_eq!(held.report().status, ChatStatus::Idle);
+    let again = take(&held, Event::QueueReleased, 5);
+    assert!(again.effects.contains(&Effect::CheckSession));
+}
+
+#[test]
+fn an_answer_is_held_too_while_another_program_has_the_session() {
+    let answer = answer_prompt_id("question");
+    let state = ChatState {
+        is_shared: true,
+        queue: vec![answer.clone()],
+        ..starting()
+    };
+    let taken = Event::SessionTaken { process: PROCESS };
+    let held = take(&state, taken, 1).state;
+    assert_eq!(held.phase, Phase::Asleep);
+    assert_eq!(held.queue, [answer]);
+    assert_eq!(held.queue_held, Some(HoldReason::OpenElsewhere));
 }
 
 #[test]

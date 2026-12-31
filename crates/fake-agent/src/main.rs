@@ -86,6 +86,10 @@ struct Heard {
     chosen: HashMap<String, Value>,
     /// The MCP servers that came with the session.
     servers: Value,
+    /// What the agent knows of the session of another program that it has open.
+    memory: Option<Vec<Value>>,
+    /// How many turns this process has added to it.
+    turns: usize,
 }
 
 impl Agent {
@@ -145,7 +149,10 @@ impl Agent {
             "session/set_mode" if self.script.refuses_mode => {
                 refuse(id, -32602, "There is no such mode");
             }
+            "session/resume" if self.is_locked(params) => refuse_locked(id),
             "session/resume" => {
+                let session = self.session_of(params);
+                self.heard(|heard| heard.memory = session.map(|session| session.updates));
                 reply(id, &self.options());
                 self.send_commands(&params["sessionId"]);
             }
@@ -227,16 +234,58 @@ impl Agent {
         found
     }
 
+    fn session_of(&self, params: &Value) -> Option<Session> {
+        let mut sessions = self.sessions().into_iter();
+        sessions.find(|session| params["sessionId"] == session.id)
+    }
+
+    fn is_locked(&self, params: &Value) -> bool {
+        self.session_of(params)
+            .is_some_and(|session| session.is_locked)
+    }
+
+    /// Adds a turn that has ended to what the agent knows of the session, and saves that as the whole session.
+    fn save_turn(&self, session_id: &Value, prompt: &Value, steps: &[Step]) {
+        let mut memory = None;
+        self.heard(|heard| {
+            heard.turns += 1;
+            let number = heard.turns;
+            let Some(updates) = &mut heard.memory else {
+                return;
+            };
+            for block in prompt.as_array().into_iter().flatten() {
+                let id = format!("prompt-{}-{number}", std::process::id());
+                updates.push(json!({ "sessionUpdate": "user_message_chunk", "messageId": id, "content": block }));
+            }
+            updates.extend(steps.iter().filter_map(|step| match step {
+                Step::Update(update) => Some(update.clone()),
+                _ => None,
+            }));
+            memory = Some(updates.clone());
+        });
+        if let Some(updates) = memory
+            && let Err(error) = write_session(session_id, &updates)
+        {
+            eprintln!("fake-agent: could not save the session: {error}");
+        }
+    }
+
     fn read_session(&self, id: &Value, params: &Value) {
         let Some(session) = self.find_session(id, params) else {
             return;
         };
+        add_line("reads.txt", &session.id);
+        if session.is_broken {
+            refuse(id, -32603, "The history can't be read");
+            return;
+        }
         let cursor = params["replayFrom"]["cursorId"].as_str();
-        if session.forgets_cursors && cursor.is_some() {
+        let from = cursor.map_or(0, number);
+        let is_known = !session.forgets_cursors && from <= session.updates.len();
+        if cursor.is_some() && !is_known {
             refuse(id, -32602, "Unknown cursor");
             return;
         }
-        let from = cursor.map_or(0, number);
         for update in session.updates.iter().skip(from) {
             send_update(&params["sessionId"], update);
         }
@@ -357,9 +406,12 @@ impl Agent {
         };
         self.heard(|heard| heard.is_cancelled = false);
         let agent = Arc::clone(self);
-        let session_id = params["sessionId"].clone();
+        let (session_id, prompt) = (params["sessionId"].clone(), params["prompt"].clone());
         thread::spawn(move || {
             for step in &steps {
+                if matches!(step, Step::End(_)) {
+                    agent.save_turn(&session_id, &prompt, &steps);
+                }
                 agent.take(step, &id, &session_id);
             }
         });
@@ -423,6 +475,22 @@ impl Agent {
     }
 }
 
+/// Changes the session in the script of the home folder.
+fn write_session(session_id: &Value, updates: &[Value]) -> Result<(), Box<dyn Error>> {
+    let home = PathBuf::from(std::env::var_os("FAKE_AGENT_HOME").unwrap_or_default());
+    let file = home.join(SCRIPT_FILE);
+    let mut script: Value = serde_json::from_str(&fs::read_to_string(&file)?)?;
+    for session in script["sessions"].as_array_mut().into_iter().flatten() {
+        if session["id"] == *session_id {
+            session["updates"] = json!(updates);
+        }
+    }
+    let new = home.join(format!("{}.json", std::process::id()));
+    fs::write(&new, script.to_string())?;
+    fs::rename(new, file)?;
+    Ok(())
+}
+
 fn number(cursor: &str) -> usize {
     cursor.parse().unwrap_or_default()
 }
@@ -480,6 +548,15 @@ fn send_update(session_id: &Value, update: &Value) {
 
 fn reply(id: &Value, result: &Value) {
     send(&json!({ "jsonrpc": "2.0", "id": id, "result": result }));
+}
+
+fn refuse_locked(id: &Value) {
+    let error = json!({
+        "code": INVALID_REQUEST,
+        "message": "This session is in use by another client",
+        "data": { "reason": "thread_active_writer" },
+    });
+    send(&json!({ "jsonrpc": "2.0", "id": id, "error": error }));
 }
 
 fn refuse(id: &Value, code: i64, message: &str) {

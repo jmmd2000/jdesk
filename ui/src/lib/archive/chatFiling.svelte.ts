@@ -26,6 +26,15 @@ class ChatFiling {
     }
   }
 
+  async archiveSession(sessionID: string): Promise<void> {
+    this.problem = null;
+    try {
+      await helper.actions.archiveSession(sessionID);
+    } catch (error) {
+      this.problem = { chatID: sessionID, title: "Not archived.", detail: `${describeProblem(error)}.` };
+    }
+  }
+
   askForTitle(chat: ChatRow): void {
     this.renameProblem = null;
     this.renamed = chat;

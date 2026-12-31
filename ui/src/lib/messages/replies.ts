@@ -181,7 +181,8 @@ const newChatSettings = z.object({
 });
 export type NewChatSettings = z.infer<typeof newChatSettings>;
 
-const settings = z.object({ new_chat: newChatSettings, idle_minutes: z.number().nullable(), live_limit: z.number().nullable() });
+/** `read_older_chats` is null until the user has turned it on or off, and it counts as on then. */
+const settings = z.object({ new_chat: newChatSettings, idle_minutes: z.number().nullable(), live_limit: z.number().nullable(), read_older_chats: z.boolean().nullable() });
 export type Settings = z.infer<typeof settings>;
 
 /** A limit that counts now. `variable` names the environment variable that sets it, whatever the settings say. */
@@ -192,7 +193,10 @@ export type Limit = z.infer<typeof limit>;
 const backupState = z.object({ folder: z.string(), is_elsewhere: z.boolean(), free_bytes: z.number().nullable(), last_at: z.number().nullable(), failed_at: z.number().nullable() });
 export type BackupState = z.infer<typeof backupState>;
 
-export const settingsGetReply = z.object({ settings, idle_minutes: limit, live_limit: limit, backup: backupState });
+/** How many of the chats from outside are read. It is null until the agents have been asked for them. */
+const olderChats = z.object({ done: z.number().int(), total: z.number().int() }).nullable();
+
+export const settingsGetReply = z.object({ settings, idle_minutes: limit, live_limit: limit, older_chats: olderChats, backup: backupState });
 export type SavedSettings = z.infer<typeof settingsGetReply>;
 
 /** The reply to `POST /content`, which is not a message on the socket. */

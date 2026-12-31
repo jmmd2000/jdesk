@@ -2,15 +2,18 @@
   import { agentNames } from "$lib/chats/labels";
   import { modeOptions } from "$lib/chats/modes";
   import { withSession, type PickedModel } from "$lib/chats/models";
-  import { waitingMessages } from "$lib/chats/queue";
+  import { isOpenElsewhere, waitingMessages } from "$lib/chats/queue";
   import { findRunningTurn } from "$lib/chats/turns";
   import Button from "$lib/components/Button.svelte";
   import Icon from "$lib/components/Icon.svelte";
-  import { describeProblem } from "$lib/data/problems";
+  import type { NewMessage } from "$lib/data/helperActions";
+  import { describeProblem, hasCode } from "$lib/data/problems";
   import { helper } from "$lib/helper.svelte";
   import { Handover } from "$lib/handover/handover.svelte";
   import HandoverCard from "$lib/handover/HandoverCard.svelte";
   import type { ChatRow } from "$lib/messages/rows";
+  import { chatCopies } from "$lib/outside/chatCopies.svelte";
+  import OpenElsewhere from "$lib/outside/OpenElsewhere.svelte";
   import { FolderTrust } from "$lib/trust/folderTrust.svelte";
   import TrustQuestion from "$lib/trust/TrustQuestion.svelte";
   import { agentList } from "./agentList.svelte";
@@ -25,12 +28,17 @@
 
   const trust = new FolderTrust();
   let problem = $state<string | null>(null);
+  let composer = $state<Composer>();
+  /** Another program had the chat open when the message in the box was sent. */
+  let isRefused = $state(false);
+  let isTrying = $state(false);
   // A message box belongs to one chat for as long as it exists.
   // svelte-ignore state_referenced_locally
   const handover = new Handover(chat.id);
 
   const rows = $derived(helper.rows.chatRows(chat.id));
   const waiting = $derived(waitingMessages(chat, rows));
+  const isHeldElsewhere = $derived(isOpenElsewhere(chat));
   const session = $derived(rows.segments.at(-1));
   const agents = $derived(chat.agent ? withSession(agentList.agents, chat.agent, session?.options) : agentList.agents);
   /** Until its session is open, an agent offers what it did in its last one. */
@@ -76,6 +84,33 @@
     return isDone !== null;
   }
 
+  /** The message stays in the box while another program has the chat open. */
+  async function send(message: NewMessage): Promise<boolean> {
+    isRefused = false;
+    try {
+      return await startTurn(() => helper.actions.sendPrompt(chat.id, { ...message, prompt_id: draftFor(chat.id).promptID(message) }));
+    } catch (error) {
+      if (!hasCode(error, "open_elsewhere")) throw error;
+      isRefused = true;
+      return false;
+    }
+  }
+
+  /** Sends what the other program held up: the messages that wait, or the one in the box. */
+  async function retry(): Promise<void> {
+    isTrying = true;
+    if (isHeldElsewhere) await run(release());
+    else await composer?.submit();
+    isTrying = false;
+  }
+
+  async function copy(): Promise<void> {
+    isTrying = true;
+    const isMade = await chatCopies.make(chat);
+    isTrying = false;
+    if (isMade) await retry();
+  }
+
   async function release(): Promise<void> {
     await startTurn(() => helper.actions.releaseQueue(chat.id));
   }
@@ -85,7 +120,8 @@
     try {
       await action;
     } catch (error) {
-      problem = `${describeProblem(error)}.`;
+      // The notice says it already.
+      if (!hasCode(error, "open_elsewhere")) problem = `${describeProblem(error)}.`;
     }
   }
 </script>
@@ -93,6 +129,11 @@
 <div class="composer">
   <div class="column">
     <TrustQuestion {trust} />
+    {#if chatCopies.chatID === chat.id}
+      <TrustQuestion trust={chatCopies.trust} />
+      {#if chatCopies.problem}<p role="alert">{chatCopies.problem}</p>{/if}
+    {/if}
+    {#if isRefused || isHeldElsewhere}<OpenElsewhere isBusy={isTrying} {retry} {copy} />{/if}
     <HandoverCard {handover} {agents} />
     {#if waiting}
       <Queue {waiting} release={() => run(release())} remove={promptID => run(helper.actions.removePrompt(chat.id, promptID))} />
@@ -104,8 +145,9 @@
       agent={chat.agent}
       folder={chat.folder}
       {hasFocus}
-      send={message => startTurn(() => helper.actions.sendPrompt(chat.id, { ...message, prompt_id: draftFor(chat.id).promptID(message) }))}
+      {send}
       bind:problem
+      bind:this={composer}
     >
       {#snippet pickers()}
         {#if chat.agent}<ModelPicker {agents} chosen={{ agent: chat.agent, model: chat.model }} hasStarted choose={pickModel} />{/if}
@@ -136,5 +178,16 @@
   .column {
     max-width: var(--chat-width);
     margin: 0 auto;
+  }
+
+  p {
+    margin-bottom: 8px;
+    padding: 0 14px;
+    font-size: 13px;
+    color: var(--text-secondary);
+
+    @media (width < 720px) {
+      font-size: 14px;
+    }
   }
 </style>

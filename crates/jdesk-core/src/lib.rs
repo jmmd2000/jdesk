@@ -12,6 +12,7 @@ pub mod claude;
 pub mod codex;
 pub mod handover;
 pub mod introduction;
+pub mod known;
 pub mod line;
 pub mod mcp_server;
 pub mod note;

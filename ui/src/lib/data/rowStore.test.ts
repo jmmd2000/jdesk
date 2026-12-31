@@ -41,7 +41,19 @@ describe("rows", () => {
   test("only a session that jdesk runs has times", () => {
     const store = storeWithChat();
     const turn = { change: 1, kind: "prompt", status: "ended", stalled: false, error: null, started_at: 1 } as const;
-    const segment = { change: 1, chat_id: "chat-1", position: 1, agent: "claude", read_short: false, hidden: false, options: null, commands: null, started_at: 1 } as const;
+    const segment = {
+      change: 1,
+      chat_id: "chat-1",
+      position: 1,
+      agent: "claude",
+      fork_of: null,
+      read_short: false,
+      messages_only: false,
+      hidden: false,
+      options: null,
+      commands: null,
+      started_at: 1,
+    } as const;
     for (const source of ["live", "read", "load"] as const) {
       store.apply([
         { table: "segment", row: { ...segment, id: source, source } },
@@ -96,7 +108,19 @@ describe("rows", () => {
   test("dropping a chat's rows leaves its own row and the other chats", () => {
     const store = storeWithChat();
     store.setHistory("chat-2", { status: "ready", before: null });
-    const segment = { change: 1, position: 0, agent: "codex", source: "live", read_short: false, hidden: false, options: null, commands: null, started_at: 0 } as const;
+    const segment = {
+      change: 1,
+      position: 0,
+      agent: "codex",
+      source: "live",
+      fork_of: null,
+      read_short: false,
+      messages_only: false,
+      hidden: false,
+      options: null,
+      commands: null,
+      started_at: 0,
+    } as const;
     const turn = { change: 1, kind: "prompt", status: "ended", stalled: false, error: null, started_at: 0 } as const;
     store.apply([
       { table: "chat", row: chatRow() },

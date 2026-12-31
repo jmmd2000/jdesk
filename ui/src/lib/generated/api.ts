@@ -42,6 +42,7 @@ export interface Methods {
   "outside.read": { params: OutsideReadParams; result: OutsideReadReply };
   "outside.follow": { params: OutsideFollowParams; result: Done };
   "outside.fork": { params: OutsideForkParams; result: Done };
+  "outside.archive": { params: OutsideArchiveParams; result: Done };
   "servers.list": { params: ServersListParams; result: ServersListReply };
   "servers.save": { params: ServersSaveParams; result: Done };
   "servers.remove": { params: ServersRemoveParams; result: Done };
@@ -509,6 +510,15 @@ export type OutsideFollowParams = {
 /** Goes on with a chat from outside in a copy of its session, which jdesk runs. */
 export type OutsideForkParams = { chat_id: string };
 
+/**
+ * Archives a session from outside that is not a chat yet. It becomes a chat with nothing in it, and is read when that is
+ * opened.
+ */
+export type OutsideArchiveParams = {
+  /** The ID of the session's row. */
+  id: string;
+};
+
 /** Asks for the user's list of MCP servers. */
 export type ServersListParams = Record<symbol, never>;
 
@@ -548,13 +558,27 @@ export type ServerValue = {
 /** Asks for what the user has chosen, and for what counts now. */
 export type SettingsGetParams = Record<symbol, never>;
 
-export type SettingsGetReply = { settings: Settings; idle_minutes: Limit; live_limit: Limit; backup: BackupState };
+export type SettingsGetReply = {
+  settings: Settings;
+  idle_minutes: Limit;
+  live_limit: Limit;
+  /** Null until the agents have been asked for their sessions. */
+  older_chats: OlderChats | null;
+  backup: BackupState;
+};
 
 /** A limit that counts now. */
 export type Limit = {
   value: number;
   /** The environment variable that sets it, and that wins over the user's choice. Null when it is not set. */
   variable: string | null;
+};
+
+/** How far the reading of the chats from outside is. */
+export type OlderChats = {
+  /** Those that are chats now, and those that could not be read. */
+  done: number;
+  total: number;
 };
 
 export type BackupState = {
@@ -579,6 +603,8 @@ export type Settings = {
   idle_minutes: number | null;
   /** How many chats may be awake at once. */
   live_limit: number | null;
+  /** Whether the messages of the chats from outside are read in the background. They are when it is null. */
+  read_older_chats: boolean | null;
 };
 
 /** What a new chat starts with. A client puts it in `chat.start`. */
@@ -692,6 +718,7 @@ export type ErrorCode =
   | "already_answered"
   | "not_queued"
   | "preview_changed"
+  | "open_elsewhere"
   | "turn_running"
   | "session_gone"
   | "read_only"
@@ -761,7 +788,7 @@ export type Row =
   | { table: "artefact_version"; row: ArtefactVersion };
 
 /**
- * `agent`, `source`, `queue`, `turn_started_at` and `child` are read from other tables with the row. The store sends the chat again
+ * `agent`, `source`, `is_shared`, `queue`, `turn_started_at` and `child` are read from other tables with the row. The store sends the chat again
  * when they change. The store sets `activity_change`.
  */
 export type Chat = {
@@ -799,8 +826,10 @@ export type Chat = {
   activity: string | null;
   /** The agent of the newest segment. Null for a chat with no segment. */
   agent: Agent | null;
-  /** The source of the newest segment, or `live` for a chat with none. A chat takes prompts only while it is `live`. */
+  /** The source of the newest segment, or `live` for a chat with none. */
   source: SegmentSource;
+  /** Whether the chat is in the session that another program started it in, so that both can add to it. */
+  is_shared: boolean;
   /** The prompts that wait to be sent, in order. */
   queue: Array<WaitingPrompt>;
   /** When the running turn started. Null with none running. */
@@ -856,7 +885,7 @@ export type WaitingPrompt = { id: string; text: string; attachments: Array<Attac
 export type ChatStatus = "idle" | "working" | "stopping" | "approval" | "question";
 
 /** Why the waiting prompts are held. */
-export type HoldReason = "turn_failed" | "cancelled" | "start_failed" | "agent_stopped";
+export type HoldReason = "turn_failed" | "cancelled" | "start_failed" | "agent_stopped" | "open_elsewhere";
 
 export type Origin = "jdesk" | "outside";
 
@@ -880,9 +909,13 @@ export type Segment = {
   /** True until the handover text has gone out. */
   handover_pending: boolean;
   source: SegmentSource;
+  /** The session that the segment's own starts as a copy of. */
+  fork_of: string | null;
   read_cursor: string | null;
   /** True when a read did not reach the chat's first message. */
   read_short: boolean;
+  /** True while it has only what the user and the agent said. The rest comes when the chat is opened. */
+  messages_only: boolean;
   hidden: boolean;
   started_at: number;
   ended_at: number | null;

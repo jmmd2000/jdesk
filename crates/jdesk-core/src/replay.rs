@@ -266,6 +266,7 @@ mod tests {
                 mode: "default".to_string(),
                 model: None,
                 effort: None,
+                is_shared: false,
             };
             traced.own(Event::StartAsked(options), None);
             traced.own(Event::AgentReady { process: 1 }, None);

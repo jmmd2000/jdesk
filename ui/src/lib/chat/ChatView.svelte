@@ -11,7 +11,6 @@
   import { helper } from "$lib/helper.svelte";
   import ChatLoading from "$lib/loading/ChatLoading.svelte";
   import { hasRun } from "$lib/loading/loadingRun";
-  import OutsideBox from "$lib/outside/OutsideBox.svelte";
   import { lateAnswers } from "$lib/requests/lateAnswers";
   import type { ChatRow } from "$lib/messages/rows";
   import Prompt from "./Prompt.svelte";
@@ -20,6 +19,8 @@
 
   /** The next page is asked for this far before the top. */
   const loadDistance = 600;
+  /** How long the messages wait for the rest of a chat, in milliseconds. */
+  const longestWait = 4_000;
   /** Within this of the end, the view follows new text. */
   const followDistance = 40;
 
@@ -44,10 +45,21 @@
 
   const starting = $derived(history?.status === "ready" ? startingPrompt(chat, rows) : null);
 
+  /** Only the messages are there. The helper reads the rest now that the chat is open. */
+  const isPartial = $derived(rows.segments.some(segment => segment.messages_only && !segment.hidden));
+
   // A new chat gets a new component.
   // svelte-ignore state_referenced_locally
-  let isArriving = $state(history?.status !== "ready" || hasRun(chat.id));
+  let isArriving = $state(history?.status !== "ready" || hasRun(chat.id) || isPartial);
   let column = $state<HTMLElement>();
+
+  /** A large chat takes long to read, so its messages show before the rest is there. */
+  let isTooLong = $state(false);
+
+  $effect(() => {
+    const timer = setTimeout(() => (isTooLong = true), longestWait);
+    return () => clearTimeout(timer);
+  });
 
   let scroller: HTMLElement;
   let scrollerHeight = $state(0);
@@ -132,6 +144,8 @@
     });
   });
   $effect(() => {
+    // The rows are read anew when the rest of the chat has come in, and the place has moved then.
+    if (history?.status !== "ready") shownID = null;
     if (!wantedRow || wantedRow.id === shownID || history?.status !== "ready") return;
     shownID = wantedRow.id;
     // With no position, only the pages that are loaded are searched.
@@ -171,14 +185,15 @@
           <TurnStatus label="Starting {chat.agent ? agentNames[chat.agent] : 'the agent'}" tone="accent" />
         </div>
       {/if}
+      {#if isPartial && isTooLong}<div class="starting"><TurnStatus label="Reading the rest of the chat" tone="accent" /></div>{/if}
       {#if chat.last_error}<div class="error"><Notice title="The agent didn't start">{chat.last_error}</Notice></div>{/if}
     </div>
   </div>
   {#if isArriving && chat.agent && history?.status !== "failed"}
-    <ChatLoading id={chat.id} agent={chat.agent} content={column} isReady={history?.status === "ready"} onend={() => (isArriving = false)} />
+    <ChatLoading id={chat.id} agent={chat.agent} content={column} isReady={history?.status === "ready" && (!isPartial || isTooLong)} onend={() => (isArriving = false)} />
   {/if}
 </div>
-{#if chat.archived_at !== null}<ArchivedBox {chat} />{:else if chat.source === "live"}<ChatComposer {chat} />{:else}<OutsideBox {chat} />{/if}
+{#if chat.archived_at !== null}<ArchivedBox {chat} />{:else}<ChatComposer {chat} />{/if}
 
 <style>
   .stage {

@@ -65,6 +65,8 @@ export interface FakeSegment {
   age: number;
   /** `live` when it is left out. */
   source?: SegmentRow["source"];
+  /** The segment is a copy of the session before it. */
+  isCopy?: boolean;
   /** The history starts after the first message. */
   isShort?: boolean;
   turns: FakeTurn[];
@@ -547,7 +549,8 @@ export function saveSegment(record: FakeRecord, chat: Pick<FakeChat, "id" | "pro
   record.save({
     table: "segment",
     row: {
-      ...{ id: segmentID, chat_id: chat.id, position: place.index, agent: segment.agent, source: segment.source ?? "live", read_short: segment.isShort ?? false, hidden: false },
+      ...{ id: segmentID, chat_id: chat.id, position: place.index, agent: segment.agent, source: segment.source ?? "live", read_short: segment.isShort ?? false, messages_only: false, hidden: false },
+      fork_of: segment.isCopy ? "session" : null,
       ...{ options: sessionOptions(segment.agent), commands: [...commands[segment.agent], ...extraCommands], started_at: place.now - segment.age },
     },
   });
@@ -570,7 +573,7 @@ export function saveChat(record: FakeRecord, chat: FakeChat, now: number): void 
   chat.segments.forEach((segment, index) => {
     position = saveSegment(record, chat, segment, { index, position, now });
   });
-  const agent = chat.segments.at(-1)?.agent ?? null;
+  const { agent, source = "live" } = chat.segments.at(-1) ?? { agent: null };
   const isIdle = chat.state === undefined;
   const queue = (chat.queue ?? []).map((text, index) => ({ id: `${chat.id}-waiting-${index}`, text, attachments: [] }));
   record.save({
@@ -580,7 +583,7 @@ export function saveChat(record: FakeRecord, chat: FakeChat, now: number): void 
       ...{ origin: chat.origin ?? "jdesk", archived_at: chat.archivedAge === undefined ? null : now - chat.archivedAge, last_error: null, last_activity_at: now - chat.age, seen_change: 0 },
       ...{ state: chat.state ?? "idle", agent, ...firstChoices(agent ?? "claude"), ...(chat.model && { model: chat.model }) },
       ...{ queue, queue_held: isIdle && queue.length > 0, activity: chat.activity ?? null, turn_started_at: isIdle ? null : now - 42_000 },
-      source: chat.segments.at(-1)?.source ?? "live",
+      ...{ source, is_shared: source !== "live", queue_held_reason: null },
       child: childOrigin(chat, now),
       generation: 0,
     },

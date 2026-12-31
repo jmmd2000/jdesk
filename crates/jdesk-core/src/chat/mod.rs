@@ -72,6 +72,9 @@ pub struct ChatState {
     pub note: Option<String>,
     /// What a new session is told before its first prompt.
     pub handover: Option<String>,
+    /// True when another program can have the chat's session. Each prompt then waits for a look at it.
+    pub is_shared: bool,
+    pub look: Look,
     /// True while the chat's scope holds a process that is neither the agent nor one of its MCP servers.
     pub scope_busy: bool,
     /// The tool calls that were still running when their turn ended.
@@ -99,6 +102,8 @@ impl ChatState {
             queue,
             note: None,
             handover: None,
+            is_shared: false,
+            look: Look::None,
             scope_busy: false,
             tools_left_running: BTreeSet::new(),
             subagents: BTreeSet::new(),
@@ -123,7 +128,7 @@ impl ChatState {
     fn report(&self) -> Report {
         Report {
             is_asleep: self.phase == Phase::Asleep,
-            is_working: self.is_working(),
+            is_working: self.is_working() || self.look == Look::Wanted,
             status: self.status(),
             queue_held: self.queue_held,
         }
@@ -137,12 +142,21 @@ impl ChatState {
             ChatStatus::Approval
         } else if asks(RequestKind::Question) || !self.standing_questions.is_empty() {
             ChatStatus::Question
-        } else if self.is_working() {
+        } else if self.is_working() || self.look == Look::Wanted {
             ChatStatus::Working
         } else {
             ChatStatus::Idle
         }
     }
+}
+
+/// Whether a look at a session that is shared says that the next prompt can go.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Look {
+    None,
+    /// A prompt waits for it.
+    Wanted,
+    Clear,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -166,6 +180,9 @@ pub struct StartOptions {
     pub mode: String,
     pub model: Option<String>,
     pub effort: Option<String>,
+    /// Whether another program can have the session too.
+    #[serde(default)]
+    pub is_shared: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -242,6 +259,15 @@ pub enum Event {
         line: LinePlace,
     },
 
+    /// No other program has the session, and the agent knows everything in it. Comes after `Effect::CheckSession`.
+    SessionClear {
+        process: u32,
+    },
+    /// Another program has the session, or nothing could tell. No prompt goes out.
+    SessionTaken {
+        process: u32,
+    },
+
     /// The session is new and knows nothing of what was said before.
     HandoverReady {
         text: String,
@@ -293,6 +319,8 @@ impl Event {
         match self {
             Event::ScopeBusyChanged { process, .. }
             | Event::AgentReady { process }
+            | Event::SessionClear { process }
+            | Event::SessionTaken { process }
             | Event::AgentFailed { process, .. }
             | Event::AgentExited { process, .. }
             | Event::Update { process, .. }
@@ -320,6 +348,8 @@ pub enum Effect {
         process: u32,
         options: StartOptions,
     },
+    /// Finds out whether the next prompt can go. `SessionClear` or `SessionTaken` follows.
+    CheckSession,
     CloseSession,
     CloseInput,
     /// Ends the scope of this process, with everything still in it. A newer process has a scope of its own.

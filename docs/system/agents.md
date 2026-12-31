@@ -51,6 +51,7 @@ Each of the three agents holds a standard agent and asks it for everything it do
 | End of a late turn            | A `usage_update` with `cumulativeUsage`                             | It starts none                                              | It starts none                                                |
 | Session that is gone          | Error code -32002 from `session/resume`                             | Error code -32002 from `session/resume`                     | Any failed `session/resume`                                   |
 | Second program on one session | Allowed                                                             | Refused                                                     | Allowed                                                       |
+| Open in another program       | `claude agents --json`                                              | The refusal                                                 | The processes of `agy`                                        |
 | Its own MCP servers           | `~/.claude.json`, `.mcp.json`                                       | `~/.codex/config.toml`, `.codex/config.toml`                | `~/.gemini/config/mcp_config.json`, `.agents/mcp_config.json` |
 | Files that can run things     | `.claude/settings.json`, `.claude/settings.local.json`, `.mcp.json` | `.codex/config.toml`                                        | None known                                                    |
 
@@ -252,7 +253,7 @@ Each adapter carries its own engine and does not use a `claude` or `codex` comma
 
 `JDESK_ADAPTERS` names the folder whose `node_modules` holds them. `node` comes from the login shell's `PATH`.
 
-Some of what the helper reads belongs to the adapters and not to ACP, so a new version can change it: `_session/read`, the `_meta` fields and `cumulativeUsage`.
+Some of what the helper reads belongs to the adapters and not to ACP, so a new version can change it: `_session/read`, the `_meta` fields and `cumulativeUsage`. The same goes for the fields of `claude agents --json` and for Codex's `thread_active_writer`. [Chats from outside](flows/outside-chats.md#a-prompt) has what they are for.
 
 ## The introduction
 

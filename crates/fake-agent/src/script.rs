@@ -50,6 +50,9 @@ pub struct Script {
 }
 
 /// A session of another program. The cursor of a read is the number of updates that it has given.
+///
+/// An agent that resumes it knows the updates of that moment. Each turn that ends writes those and its own in their place,
+/// so what another program has added since is lost, as with an agent that has no lock.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Session {
@@ -64,6 +67,12 @@ pub struct Session {
     /// Can only be read from the start.
     #[serde(default)]
     pub forgets_cursors: bool,
+    /// Another program has it open, and the agent refuses a second one.
+    #[serde(default)]
+    pub is_locked: bool,
+    /// Can't be read, for a reason of the agent's own.
+    #[serde(default)]
+    pub is_broken: bool,
     /// Is listed but can't be opened or read any more.
     #[serde(default)]
     pub is_gone: bool,

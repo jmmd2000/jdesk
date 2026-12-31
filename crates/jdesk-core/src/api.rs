@@ -24,7 +24,7 @@ pub trait Method {
 }
 
 /// Every method that the helper answers. One that is not in the list is an unknown one.
-pub const METHODS: [&str; 44] = [
+pub const METHODS: [&str; 45] = [
     HelloParams::NAME,
     ChatsListParams::NAME,
     ChatHistoryParams::NAME,
@@ -62,6 +62,7 @@ pub const METHODS: [&str; 44] = [
     OutsideReadParams::NAME,
     OutsideFollowParams::NAME,
     OutsideForkParams::NAME,
+    OutsideArchiveParams::NAME,
     ServersListParams::NAME,
     ServersSaveParams::NAME,
     ServersRemoveParams::NAME,
@@ -166,6 +167,8 @@ pub enum ErrorCode {
     NotQueued,
     /// The text of the handover is not the one that was shown.
     PreviewChanged,
+    /// The chat's session is open in another program, or nothing could tell whether it is. Nothing was sent.
+    OpenElsewhere,
     /// The chat works or waits for an answer, so it can't be archived or deleted now.
     TurnRunning,
     /// The agent no longer has the session from outside jdesk.
@@ -594,7 +597,17 @@ pub struct SettingsGetReply {
     pub settings: Settings,
     pub idle_minutes: Limit,
     pub live_limit: Limit,
+    /// Null until the agents have been asked for their sessions.
+    pub older_chats: Option<OlderChats>,
     pub backup: BackupState,
+}
+
+/// How far the reading of the chats from outside is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+pub struct OlderChats {
+    /// Those that are chats now, and those that could not be read.
+    pub done: u32,
+    pub total: u32,
 }
 
 /// A limit that counts now.
@@ -1099,6 +1112,20 @@ pub struct OutsideFollowParams {
 
 impl Method for OutsideFollowParams {
     const NAME: &'static str = "outside.follow";
+    type Reply = Done;
+}
+
+/// Archives a session from outside that is not a chat yet. It becomes a chat with nothing in it, and is read when that is
+/// opened.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct OutsideArchiveParams {
+    /// The ID of the session's row.
+    pub id: String,
+}
+
+impl Method for OutsideArchiveParams {
+    const NAME: &'static str = "outside.archive";
     type Reply = Done;
 }
 

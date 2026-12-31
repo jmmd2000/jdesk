@@ -11,7 +11,7 @@ export interface ListEntry {
   folder: string;
   lastActivityAt: number;
   state: ChatRow["state"];
-  /** `outside` for a chat that another program runs, and `unopened` for a session that jdesk has not read. */
+  /** `outside` for a chat that another program runs, and `unopened` for a session that is not a chat yet. */
   mark: "outside" | "unopened" | null;
   chat: ChatRow | null;
 }

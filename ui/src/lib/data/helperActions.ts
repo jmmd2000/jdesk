@@ -146,6 +146,11 @@ export class HelperActions {
     await this.client.request("outside.fork", { chat_id: chatID });
   }
 
+  /** Archives a session from outside that is not a chat yet. It becomes one. */
+  async archiveSession(sessionID: string): Promise<void> {
+    await this.client.request("outside.archive", { id: sessionID });
+  }
+
   async markSeen(chatID: string, change: number): Promise<void> {
     await this.client.request("chat.seen", { chat_id: chatID, change });
   }

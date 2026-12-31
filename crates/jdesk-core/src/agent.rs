@@ -84,6 +84,19 @@ pub trait Agent: Send + Sync {
     /// Whether the error in a reply to `session/resume` means that the session no longer exists.
     fn session_is_gone(&self, error: &Value) -> bool;
 
+    /// How to find out whether another program has one of the agent's sessions open.
+    fn open_check(&self) -> OpenCheck;
+
+    /// The IDs of the processes that have the session open, in what the program of `OpenCheck::List` printed. `None` when
+    /// the text can't be understood.
+    fn holders(&self, text: &str, session_id: &str) -> Option<Vec<i32>>;
+
+    /// Whether the error in a reply to `session/resume` means that another program has the session open.
+    fn session_is_open_elsewhere(&self, error: &Value) -> bool;
+
+    /// Whether a history has this text as a prompt where a turn was cancelled.
+    fn marks_cancel(&self, prompt: &str) -> bool;
+
     /// Where the user's own skills are, as paths from the home folder. Each skill is a folder there. Empty for an agent
     /// that tells by itself which commands are the user's skills.
     fn skill_folders(&self) -> &[&'static str];
@@ -110,6 +123,46 @@ pub struct AgentCommand {
     pub program: String,
     pub arguments: Vec<String>,
     pub environment: BTreeMap<String, String>,
+}
+
+/// How to find out whether another program has a session open.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OpenCheck {
+    /// The program prints the sessions that are open. `Agent::holders` reads the text.
+    List {
+        program: &'static str,
+        arguments: &'static [&'static str],
+    },
+    /// The agent refuses to resume a session that is open elsewhere, and keeps others out of one that it has open.
+    Resume,
+    /// Nothing tells which session a process of this program has open, so `ForeignProcess::may_hold` decides.
+    Processes {
+        program: &'static str,
+        /// The arguments of a process that can have any session open.
+        shared: &'static [&'static str],
+    },
+    /// Nothing tells, so every session counts as open.
+    None,
+}
+
+/// A process of the agent's own program that jdesk did not start.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ForeignProcess {
+    /// Its working folder. `None` when that can't be read.
+    pub folder: Option<String>,
+    pub arguments: Vec<String>,
+}
+
+impl ForeignProcess {
+    /// Whether it may have the session open. `shared` are the arguments of a process that can have any session open.
+    pub fn may_hold(&self, session_id: &str, folder: &str, shared: &[&str]) -> bool {
+        let has_folder = self.folder.as_deref().is_none_or(|own| own == folder);
+        let names_session = |argument: &String| argument.contains(session_id);
+        let is_shared = |argument: &String| shared.contains(&argument.as_str());
+        has_folder
+            || self.arguments.iter().any(names_session)
+            || self.arguments.iter().any(is_shared)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -339,6 +392,22 @@ impl Agent for StandardAgent {
     fn session_is_gone(&self, error: &Value) -> bool {
         const RESOURCE_NOT_FOUND: i64 = -32002;
         error["code"] == RESOURCE_NOT_FOUND
+    }
+
+    fn open_check(&self) -> OpenCheck {
+        OpenCheck::None
+    }
+
+    fn holders(&self, _text: &str, _session_id: &str) -> Option<Vec<i32>> {
+        None
+    }
+
+    fn session_is_open_elsewhere(&self, _error: &Value) -> bool {
+        false
+    }
+
+    fn marks_cancel(&self, _prompt: &str) -> bool {
+        false
     }
 
     fn skill_folders(&self) -> &[&'static str] {

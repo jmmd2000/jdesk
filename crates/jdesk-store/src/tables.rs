@@ -97,6 +97,7 @@ pub(crate) fn columns(table: Table) -> &'static [Column] {
             ("fork_of", Text),
             ("read_cursor", Text),
             ("read_short", Boolean),
+            ("messages_only", Boolean),
             ("hidden", Boolean),
             ("started_at", Integer),
             ("ended_at", Integer),
@@ -212,6 +213,7 @@ pub(crate) fn columns(table: Table) -> &'static [Column] {
             ("updated_at", Integer),
             ("updated_after_load", Integer),
             ("updated_when_read", Integer),
+            ("updated_when_failed", Integer),
             ("chat_id", Text),
             ("hidden", Boolean),
         ],
@@ -268,6 +270,13 @@ fn read_columns(table: Table) -> &'static [ReadColumn] {
                 "source",
                 Text,
                 "COALESCE((SELECT source FROM segment WHERE chat_id = chat.id ORDER BY position DESC LIMIT 1), 'live')",
+            ),
+            (
+                "is_shared",
+                Boolean,
+                "COALESCE(
+                   (SELECT session_id FROM segment WHERE chat_id = chat.id ORDER BY position DESC LIMIT 1)
+                     = (SELECT session_id FROM outside_session WHERE chat_id = chat.id), 0)",
             ),
             // It takes the place of the column of this name.
             (

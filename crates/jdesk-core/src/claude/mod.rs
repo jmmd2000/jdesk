@@ -12,7 +12,8 @@ use serde_json::{Value, json};
 
 use crate::adapter::{Adapter, with_cursors};
 use crate::agent::{
-    Account, Agent, AgentCommand, ModeSetting, SignIn, SignInCall, StandardAgent, Translated,
+    Account, Agent, AgentCommand, ModeSetting, OpenCheck, SignIn, SignInCall, StandardAgent,
+    Translated,
 };
 use crate::line::{RawLine, SentRequests};
 use crate::options::OptionChoice;
@@ -152,6 +153,33 @@ impl Agent for ClaudeAgent {
 
     fn session_is_gone(&self, error: &Value) -> bool {
         self.standard.session_is_gone(error)
+    }
+
+    fn open_check(&self) -> OpenCheck {
+        // It lists what runs in a terminal, in the desktop app and through an adapter.
+        OpenCheck::List {
+            program: "claude",
+            arguments: &["agents", "--json"],
+        }
+    }
+
+    fn holders(&self, text: &str, session_id: &str) -> Option<Vec<i32>> {
+        let sessions: Vec<Value> = serde_json::from_str(text).ok()?;
+        let mut holders = Vec::new();
+        for session in &sessions {
+            if session["sessionId"].as_str()? == session_id {
+                holders.push(i32::try_from(session["pid"].as_i64()?).ok()?);
+            }
+        }
+        Some(holders)
+    }
+
+    fn session_is_open_elsewhere(&self, error: &Value) -> bool {
+        self.standard.session_is_open_elsewhere(error)
+    }
+
+    fn marks_cancel(&self, prompt: &str) -> bool {
+        prompt.trim().starts_with("[Request interrupted by user")
     }
 
     /// Claude ends the description of a skill with where it is from.

@@ -6,9 +6,9 @@ use jdesk_core::api::{
     ChatPromptParams, ChatReleaseQueueParams, ChatRemovePromptParams, ChatRenameParams,
     ChatSeenParams, ChatSetOptionParams, ChatStartParams, ChatStartReply, Done, ErrorCode,
     FolderFilesParams, FolderFilesReply, FolderInspectParams, FolderTrustParams, Method,
-    NoteWriteParams, OutsideForkParams, OutsideReadParams, OutsideReadReply, OutsideRefreshParams,
-    OutsideRefreshReply, QuestionAnswer, QuestionAnswerParams, RequestMessage, SetupGetParams,
-    SetupGetReply,
+    NoteWriteParams, OutsideArchiveParams, OutsideForkParams, OutsideReadParams, OutsideReadReply,
+    OutsideRefreshParams, OutsideRefreshReply, QuestionAnswer, QuestionAnswerParams,
+    RequestMessage, SetupGetParams, SetupGetReply,
 };
 use jdesk_core::change::Answer;
 use jdesk_core::chat::Refused;
@@ -165,6 +165,10 @@ pub async fn call(api: &Api, request: &RequestMessage) -> Result<Value, ApiError
             let OutsideForkParams { chat_id } = params(request)?;
             chats.fork_outside(&chat_id).await
         }
+        OutsideArchiveParams::NAME => {
+            let OutsideArchiveParams { id } = params(request)?;
+            chats.archive_outside(&id).await
+        }
         other => return Err(unknown_method(other)),
     };
     done.map_err(|error| refusal(api, &error))?;
@@ -202,7 +206,8 @@ fn refusal(api: &Api, error: &ChatError) -> ApiError {
         ChatError::Refused(Refused::AlreadyAwake | Refused::NotIdle) => ErrorCode::Internal,
         ChatError::Working => ErrorCode::TurnRunning,
         ChatError::PreviewChanged => ErrorCode::PreviewChanged,
-        ChatError::Archived | ChatError::NotOwn => ErrorCode::ReadOnly,
+        ChatError::Archived => ErrorCode::ReadOnly,
+        ChatError::OpenElsewhere => ErrorCode::OpenElsewhere,
         ChatError::SessionGone => ErrorCode::SessionGone,
         ChatError::Agent(error) => {
             api.log

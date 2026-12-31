@@ -12,7 +12,7 @@ test.beforeEach(({ page }) => {
   problems = watchProblems(page);
 });
 
-test("a chat from outside is opened, continued in a copy and sent a message", async ({ page }) => {
+test("a chat from outside is opened and sent a message, and its menu continues it in a copy", async ({ page }) => {
   await page.goto("/");
   // The tests before this one can have opened it.
   await page
@@ -21,14 +21,37 @@ test("a chat from outside is opened, continued in a copy and sent a message", as
     .click();
   await expect(page).toHaveURL(`/chat/${chatIDs.netRepairs}`);
   await expect(page.getByText("tie new mesh from the top left knot")).toBeVisible();
-  await expect(page.getByRole("region", { name: "Read-only." })).toBeVisible();
-  await expect(page.getByLabel("Message")).toHaveCount(0);
   await expectNoSidewaysScroll(page);
-  await page.getByRole("button", { name: "Continue in a copy" }).click();
-  await expect(page.locator(".segment").last()).toContainText("Continued in a copy");
   await page.getByLabel("Message").fill("Trim the loose ends.");
   await page.getByRole("button", { name: "Send" }).click();
   await expect(page.locator(".prompt").last()).toHaveText("Trim the loose ends.");
+  await expect(page.locator(".segment")).toHaveCount(1);
+  await expect(page.getByRole("button", { name: "Stop" })).toBeHidden({ timeout: 20_000 });
+
+  await page.getByRole("button", { name: "Chat menu" }).click();
+  await page.getByRole("menuitem", { name: "Continue in a copy" }).click();
+  await expect(page.locator(".segment").last()).toContainText("Continued in a copy");
+  await page.getByRole("button", { name: "Chat menu" }).click();
+  await expect(page.getByRole("menuitem", { name: "Rename" })).toBeVisible();
+  await expect(page.getByRole("menuitem", { name: "Continue in a copy" })).toHaveCount(0);
+  expect(problems).toEqual([]);
+});
+
+test("a message stays in the box while another program has the chat open", async ({ page }) => {
+  await page.goto(`/chat/${chatIDs.mooringRope}`);
+  await page.getByLabel("Message").fill("And in the rain?");
+  await page.getByRole("button", { name: "Send" }).click();
+  const notice = page.getByRole("region", { name: "Open in another program" });
+  await expect(notice).toBeVisible();
+  await expect(page.getByLabel("Message")).toHaveValue("And in the rain?");
+  await expectNoSidewaysScroll(page);
+  await notice.getByRole("button", { name: "Try again" }).click();
+  await expect(notice.getByRole("button", { name: "Try again" })).toBeEnabled();
+  await expect(notice).toBeVisible();
+  await notice.getByRole("button", { name: "Try again" }).click();
+  await expect(notice).toBeHidden();
+  await expect(page.getByLabel("Message")).toHaveValue("");
+  await expect(page.locator(".prompt").last()).toHaveText("And in the rain?");
   expect(problems).toEqual([]);
 });
 

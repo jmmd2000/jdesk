@@ -1,6 +1,6 @@
 import { expect } from "@playwright/test";
 import type { RealHelper } from "./helper";
-import { send, test } from "./page";
+import { expectIdle, send, test } from "./page";
 import { ends, messageChunk, says, type Session } from "./script";
 
 // Chats that another program started, with the real helper. Every session is made up.
@@ -15,7 +15,7 @@ function writeSession(helper: RealHelper, session: Session): void {
   helper.writeUsualScript({ prompts, reads_sessions: ["claude"], sessions: [session] });
 }
 
-test("a chat from a terminal is read, grows on screen and goes on in a copy", async ({ page, helper }) => {
+test("a chat from a terminal grows on screen, goes on in its own session once that is closed there, and then in a copy", async ({ page, helper }) => {
   const session = lakeSession(helper, "claude");
   writeSession(helper, session);
   await page.getByRole("button", { name: "Refresh chats from outside jdesk" }).click();
@@ -24,18 +24,28 @@ test("a chat from a terminal is read, grows on screen and goes on in a copy", as
     .getByRole("link", { name: /Lake depths/ })
     .click();
   await expect(page.getByText("Nine metres at the pier.")).toBeVisible();
-  await expect(page.getByRole("region", { name: "Read-only." })).toContainText("Started in Claude Code, outside jdesk.");
-  await expect(page.getByLabel("Message")).toHaveCount(0);
 
   session.updates.push(messageChunk("user", "3", "In winter too?"), messageChunk("agent", "4", "Ten metres then."));
   writeSession(helper, session);
   await expect(page.getByText("Ten metres then.")).toBeVisible();
 
-  await page.getByRole("button", { name: "Continue in a copy" }).click();
+  helper.setOpenSessions(["lake"]);
+  await page.getByLabel("Message").fill("And at the reeds?");
+  await page.getByRole("button", { name: "Send" }).click();
+  const notice = page.getByRole("region", { name: "Open in another program" });
+  await expect(notice).toBeVisible();
+  helper.setOpenSessions([]);
+  await notice.getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByText("Two metres.")).toBeVisible();
+  await expect(page.locator(".segment")).toHaveCount(1);
+  await expectIdle(page);
+
+  await page.getByRole("button", { name: "Chat menu" }).click();
+  await page.getByRole("menuitem", { name: "Continue in a copy" }).click();
   await expect(page.locator(".segment").last()).toContainText("Continued in a copy");
   await send(page, "And at the reeds?");
-  await expect(page.getByText("Two metres.")).toBeVisible();
-  await expect(page.locator(".prompt")).toHaveText(["How deep is the lake?", "In winter too?", "And at the reeds?"]);
+  await expect(page.locator(".prompt")).toHaveText(["How deep is the lake?", "In winter too?", "And at the reeds?", "And at the reeds?"]);
+  await expectIdle(page);
 
   await page.getByRole("searchbox", { name: "Find" }).fill("ten metres");
   await expect(page.locator("mark").first()).toHaveText(/ten/i);

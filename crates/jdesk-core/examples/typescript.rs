@@ -58,6 +58,7 @@ fn main() {
     print_method::<OutsideReadParams>(&config);
     print_method::<OutsideFollowParams>(&config);
     print_method::<OutsideForkParams>(&config);
+    print_method::<OutsideArchiveParams>(&config);
     print_method::<ServersListParams>(&config);
     print_method::<ServersSaveParams>(&config);
     print_method::<ServersRemoveParams>(&config);
@@ -133,6 +134,7 @@ fn main() {
     print_type::<OutsideReadReply>(&config);
     print_type::<OutsideFollowParams>(&config);
     print_type::<OutsideForkParams>(&config);
+    print_type::<OutsideArchiveParams>(&config);
     print_type::<ServersListParams>(&config);
     print_type::<ServersListReply>(&config);
     print_type::<ServersSaveParams>(&config);
@@ -143,6 +145,7 @@ fn main() {
     print_type::<SettingsGetParams>(&config);
     print_type::<SettingsGetReply>(&config);
     print_type::<Limit>(&config);
+    print_type::<OlderChats>(&config);
     print_type::<BackupState>(&config);
     print_type::<SettingsSetParams>(&config);
     print_type::<Settings>(&config);

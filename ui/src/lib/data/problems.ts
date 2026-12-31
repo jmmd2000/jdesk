@@ -12,6 +12,7 @@ const problems: Partial<Record<ErrorCode, string>> = {
   not_queued: "The message was sent already",
   not_signed_in: "Not signed in. Run jdesk open",
   not_running: "The turn has ended",
+  open_elsewhere: "Open in another program",
   option_refused: "The agent didn't take it",
   preview_changed: "The chat changed. Read the new text",
   session_gone: "The agent no longer has this chat",

@@ -46,6 +46,13 @@ impl Scopes {
         format!("{}-{chat_id}-{process}.scope", self.prefix)
     }
 
+    /// Whether a process runs inside one of this helper's scopes. One that can't be read counts as outside.
+    pub fn hold_process(&self, process_id: i32) -> bool {
+        let start = format!("{}-", self.prefix);
+        fs::read_to_string(format!("/proc/{process_id}/cgroup"))
+            .is_ok_and(|cgroup| names_a_scope(&cgroup, &start))
+    }
+
     /// Ends every scope of this helper, all at the same time. One that does not end leaves the others alone.
     pub async fn end_all(&self) -> Result<Ended, HelperError> {
         end_named(&format!("{}-", self.prefix)).await
@@ -209,23 +216,27 @@ impl ScopeWatch {
 /// Whether a process runs inside a chat's scope. A process that can't be read counts as inside.
 pub fn holds_process(process_id: i32) -> bool {
     match fs::read_to_string(format!("/proc/{process_id}/cgroup")) {
-        Ok(cgroup) => names_a_chat_scope(&cgroup),
+        Ok(cgroup) => names_a_scope(&cgroup, "jdesk-"),
         Err(_) => true,
     }
 }
 
-/// Looks for a chat's scope in the text of a process's `cgroup` file.
+/// Looks for a scope whose name starts with `start` in the text of a process's `cgroup` file.
 /// `Scopes::name` gives the name: `jdesk-<instance>-<hash of the data folder>-<chat>-<process number>.scope`.
-fn names_a_chat_scope(cgroup: &str) -> bool {
+fn names_a_scope(cgroup: &str, start: &str) -> bool {
     cgroup
         .lines()
         .flat_map(|line| line.split('/'))
-        .any(|name| name.starts_with("jdesk-") && name.ends_with(".scope"))
+        .any(|name| name.starts_with(start) && name.ends_with(".scope"))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn names_a_chat_scope(cgroup: &str) -> bool {
+        names_a_scope(cgroup, "jdesk-")
+    }
 
     const USER: &str = "0::/user.slice/user-1000.slice/user@1000.service";
 

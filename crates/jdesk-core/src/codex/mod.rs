@@ -14,7 +14,8 @@ use serde_json::{Value, json};
 
 use crate::adapter::{Adapter, with_cursors};
 use crate::agent::{
-    Account, Agent, AgentCommand, ModeSetting, SignIn, SignInCall, StandardAgent, Translated,
+    Account, Agent, AgentCommand, ModeSetting, OpenCheck, SignIn, SignInCall, StandardAgent,
+    Translated,
 };
 use crate::line::{RawLine, SentRequests};
 use crate::options::OptionChoice;
@@ -167,6 +168,22 @@ impl Agent for CodexAgent {
     /// A session that another program is writing is refused with another code, and still exists.
     fn session_is_gone(&self, error: &Value) -> bool {
         self.standard.session_is_gone(error)
+    }
+
+    fn open_check(&self) -> OpenCheck {
+        OpenCheck::Resume
+    }
+
+    fn holders(&self, text: &str, session_id: &str) -> Option<Vec<i32>> {
+        self.standard.holders(text, session_id)
+    }
+
+    fn session_is_open_elsewhere(&self, error: &Value) -> bool {
+        error["data"]["reason"] == "thread_active_writer"
+    }
+
+    fn marks_cancel(&self, prompt: &str) -> bool {
+        self.standard.marks_cancel(prompt)
     }
 
     fn skill_folders(&self) -> &[&'static str] {

@@ -12,7 +12,8 @@ use std::sync::{Mutex, PoisonError};
 use serde_json::{Value, json};
 
 use crate::agent::{
-    Account, Agent, AgentCommand, ModeSetting, SignIn, SignInCall, StandardAgent, Translated,
+    Account, Agent, AgentCommand, ModeSetting, OpenCheck, SignIn, SignInCall, StandardAgent,
+    Translated,
 };
 use crate::line::{RawLine, SentRequests};
 use crate::options::OptionChoice;
@@ -186,6 +187,31 @@ impl Agent for AntigravityAgent {
     /// A missing session gets the same general error as any other failure, so every failed resume counts.
     fn session_is_gone(&self, _error: &Value) -> bool {
         true
+    }
+
+    fn open_check(&self) -> OpenCheck {
+        OpenCheck::Processes {
+            program: PROGRAM,
+            shared: &[
+                "server",
+                "remote-control",
+                "--hub",
+                "--remote-control",
+                "agentview",
+            ],
+        }
+    }
+
+    fn holders(&self, text: &str, session_id: &str) -> Option<Vec<i32>> {
+        self.standard.holders(text, session_id)
+    }
+
+    fn session_is_open_elsewhere(&self, error: &Value) -> bool {
+        self.standard.session_is_open_elsewhere(error)
+    }
+
+    fn marks_cancel(&self, prompt: &str) -> bool {
+        self.standard.marks_cancel(prompt)
     }
 
     fn skill_folders(&self) -> &[&'static str] {

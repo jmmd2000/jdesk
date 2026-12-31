@@ -16,7 +16,7 @@ use tokio::sync::{Mutex, OwnedMutexGuard};
 
 use super::super::Services;
 use super::super::error::ChatError;
-use crate::acp::{AgentError, SideAgent};
+use crate::acp::{AgentError, Filter, SideAgent};
 use crate::error::HelperError;
 
 /// How long the process stays with nothing to do. It is longer than the pause between two reads of a chat that is followed.
@@ -27,6 +27,8 @@ const MEMORY_PAUSE: Duration = Duration::from_secs(2);
 /// Holds the agent's process while there is one. One question is asked at a time.
 pub struct Seat {
     kind: Agent,
+    /// What it is for, which is a part of the name of its place.
+    task: &'static str,
     /// Whether the agent said so when it last started.
     can_read: AtomicBool,
     seated: Arc<Mutex<Option<Seated>>>,
@@ -50,9 +52,10 @@ pub struct Answered {
 }
 
 impl Seat {
-    pub fn new(kind: Agent) -> Seat {
+    pub fn new(kind: Agent, task: &'static str) -> Seat {
         Seat {
             kind,
+            task,
             can_read: AtomicBool::new(false),
             seated: Arc::default(),
         }
@@ -69,7 +72,7 @@ impl Seat {
             if !services.places.has_memory() {
                 return Err(ChatError::LowMemory);
             }
-            let started = start(services, Arc::clone(&agent)).await?;
+            let started = start(services, Arc::clone(&agent), self.task).await?;
             let can_read = can_read_sessions(&started.agent.initialized);
             self.can_read.store(can_read, Ordering::Relaxed);
             *seated = Some(started);
@@ -90,6 +93,16 @@ impl Seat {
     /// Whether the agent gives a session's history without opening it. False until it has started once.
     pub fn can_read(&self) -> bool {
         self.can_read.load(Ordering::Relaxed)
+    }
+
+    /// Whether somebody asks the agent something now.
+    pub fn is_busy(&self) -> bool {
+        self.seated.try_lock().is_err()
+    }
+
+    /// Ends the process, if there is one.
+    pub async fn clear(&self) -> Result<(), HelperError> {
+        leave(&mut *self.hold().await).await
     }
 
     /// Keeps everybody else from asking the agent. It starts nothing.
@@ -117,8 +130,12 @@ impl Seat {
     }
 }
 
-async fn start(services: &Services, agent: Arc<dyn AgentRules>) -> Result<Seated, ChatError> {
-    let name = format!("outside-{}", agent.kind().name());
+async fn start(
+    services: &Services,
+    agent: Arc<dyn AgentRules>,
+    task: &str,
+) -> Result<Seated, ChatError> {
+    let name = format!("{task}-{}", agent.kind().name());
     let folder = services
         .data
         .open_empty_folder(&name)
@@ -140,11 +157,22 @@ async fn leave(seated: &mut Option<Seated>) -> Result<(), HelperError> {
 impl Lease {
     /// Fails when the agent gives no answer. Its process is ended then.
     pub async fn ask(&mut self, method: &str, params: Value) -> Result<Answered, ChatError> {
+        self.ask_and_keep(method, params, None).await
+    }
+
+    /// Does the same, and keeps only some of the updates.
+    pub async fn ask_and_keep(
+        &mut self,
+        method: &str,
+        params: Value,
+        filter: Option<Filter>,
+    ) -> Result<Answered, ChatError> {
         let Some(seated) = self.seated.as_mut() else {
             return Err(AgentError::Closed.into());
         };
         // What came between two questions is about neither.
         seated.agent.take_updates();
+        seated.agent.keep_only(filter);
         let reply = seated.agent.ask_raw(method, params).await;
         seated.used_at = Instant::now();
         let updates = seated.agent.take_updates();

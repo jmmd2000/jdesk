@@ -27,6 +27,8 @@ type PartMethod =
   | "outside.read"
   | "outside.follow"
   | "outside.fork"
+  | "outside.archive"
+  | "chat.prompt"
   | "chat.rename"
   | "chat.archive"
   | "chat.delete"
@@ -94,13 +96,40 @@ function startChat(record: FakeRecord, turns: FakeTurns, params: ParamsOf<"chat.
   const project = record.list("project").find(row => row.path === path);
   record.save({
     table: "segment",
-    row: { id: `${id}-segment`, chat_id: id, position: 0, agent, source: "live", read_short: false, hidden: false, options: sessionOptions(agent), commands: commands[agent], started_at: Date.now() },
+    row: {
+      id: `${id}-segment`,
+      chat_id: id,
+      position: 0,
+      agent,
+      source: "live",
+      fork_of: null,
+      read_short: false,
+      messages_only: false,
+      hidden: false,
+      options: sessionOptions(agent),
+      commands: commands[agent],
+      started_at: Date.now(),
+    },
   });
   record.save({
     table: "chat",
     row: {
       ...{ id, project_id: project?.id ?? null, folder: path, title: null, title_by_user: null, origin: "jdesk", archived_at: null, last_error: null },
-      ...{ last_activity_at: Date.now(), seen_change: 0, state: "idle", agent, source: "live", queue: [], queue_held: false, activity: null, turn_started_at: null, child: null, generation: 0 },
+      ...{
+        last_activity_at: Date.now(),
+        seen_change: 0,
+        state: "idle",
+        agent,
+        source: "live",
+        is_shared: false,
+        queue: [],
+        queue_held: false,
+        queue_held_reason: null,
+        activity: null,
+        turn_started_at: null,
+        child: null,
+        generation: 0,
+      },
       ...{ model: params.model ?? first.model, effort: params.effort ?? first.effort, mode: params.mode ?? first.mode },
     },
   });
@@ -158,10 +187,6 @@ function builtMethods(record: FakeRecord, turns: FakeTurns, artefactServer: Arte
     },
     "folder.files": ({ folder }) => ({ files: listFiles(checkFolder(folder)), more: false }),
     "chat.start": params => ({ chat_id: startChat(record, turns, params) }),
-    "chat.prompt": ({ chat_id: chatID, prompt_id: promptID, text, attachments }) => {
-      turns.submit(chatID, { promptID, text, attachments: checkAttachments(attachments) });
-      return done;
-    },
     "chat.removePrompt": ({ chat_id: chatID, prompt_id: promptID }) => {
       turns.removePrompt(chatID, promptID);
       return done;
@@ -231,10 +256,19 @@ function partMethods(record: FakeRecord, turns: FakeTurns, news: News): Handlers
       turns.writeNote(chatID);
       return done;
     },
+    "chat.prompt": ({ chat_id: chatID, prompt_id: promptID, text, attachments }) => {
+      outside.goOn(chatID);
+      turns.submit(chatID, { promptID, text, attachments: checkAttachments(attachments) });
+      return done;
+    },
     "outside.refresh": () => outside.refresh(),
     "outside.read": ({ id }) => outside.read(id),
     "outside.follow": ({ chat_id: chatID }) => {
       outside.follow(chatID);
+      return done;
+    },
+    "outside.archive": ({ id }) => {
+      outside.archive(id);
       return done;
     },
     "outside.fork": async ({ chat_id: chatID }) => {
