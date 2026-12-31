@@ -486,7 +486,7 @@ A panel is one component that draws itself inside `Panel`. There are seven: Chat
 
 ### Order of the projects
 
-The chat list is grouped by project, by agent or by state, and the browser keeps the choice. A chat that was handed over stands with the agent it runs in now.
+The chat list is grouped by project, by agent or by state, and the browser keeps the choice. "Recent" is one list in the order of the last activity, with the project on the second line of each chat. A chat that was handed over stands with the agent it runs in now.
 
 With "Group by: Project", a section of the chat list is dragged into another place by its header. The header's menu has "Move up" and "Move down", for the keyboard and by touch. The order is `projects` in the layout.
 
