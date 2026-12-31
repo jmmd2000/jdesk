@@ -52,7 +52,7 @@ pub enum Request {
         value: String,
         reply: Reply,
     },
-    /// Answered once everything before it is done.
+    /// End the agent, if there is one. Answered once that is saved.
     Finish {
         reply: Reply,
     },
@@ -183,7 +183,12 @@ impl ChatTask {
             Request::Tick => self.tick().await,
             Request::Sleep => self.sleep().await,
             Request::Prompt { prompt, reply } => {
-                let _ = reply.send(self.prompt(prompt).await);
+                let done = self.prompt(prompt).await;
+                if done.is_err() && self.state.phase == Phase::Asleep {
+                    // A new chat has its place before its first prompt comes.
+                    self.services.places.give_back(&self.id);
+                }
+                let _ = reply.send(done);
             }
             Request::ReleaseQueue { reply } => {
                 let _ = reply.send(self.release_queue().await);
@@ -201,6 +206,9 @@ impl ChatTask {
                 self.set_option(new).await;
             }
             Request::Finish { reply } => {
+                let process = self.state.process;
+                let code = None;
+                self.step_or_log(Event::AgentExited { process, code }).await;
                 let _ = reply.send(Ok(()));
             }
             Request::Event { event, reply } => {
@@ -425,7 +433,11 @@ impl ChatTask {
         Ok(options)
     }
 
+    /// Starts nothing when the helper stops. The chat is then told to finish.
     fn start_agent(&mut self, process: u32, options: StartOptions) {
+        if self.services.places.is_closed() {
+            return;
+        }
         let Some(awake) = &mut self.awake else {
             return;
         };

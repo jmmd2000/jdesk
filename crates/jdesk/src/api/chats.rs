@@ -135,6 +135,8 @@ fn refusal(api: &Api, error: &ChatError) -> ApiError {
         ChatError::Refused(Refused::AnswerDoesNotFit) => ErrorCode::BadParams,
         // The chat's own task asks for these two, never a client.
         ChatError::Refused(Refused::AlreadyAwake | Refused::NotIdle) => ErrorCode::Internal,
+        // The client loses its connection next.
+        ChatError::Stopping => ErrorCode::Internal,
         ChatError::Helper(error) => return failed(api, error),
     };
     ApiError::new(code, error.to_string())

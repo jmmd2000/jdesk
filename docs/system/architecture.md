@@ -58,7 +58,17 @@ Once ready, the helper wakes every hour. It deletes content files that no row na
 
 The helper stops with an error if the writer thread or one of its two ports ends by itself. systemd then starts it again.
 
-On SIGTERM or SIGINT the helper ends every agent, waits up to 5 seconds for the chats to save their turns as cut short, clears its "running" mark and stops. A start that finds the mark still set knows the last run crashed.
+On SIGTERM or SIGINT the helper stops in these steps:
+
+1. It refuses every new start. A client that asks for one gets `internal`.
+2. It stops the scope of every agent, all at the same time.
+3. It waits up to 8 seconds for the chats to save. A chat that was still starting is told to end its agent.
+4. It stops the scopes again, for one that systemd made after step 2.
+5. It stops the upkeep, saves the last text, and clears its "running" mark. A start that finds the mark still set knows the last run crashed.
+
+A chat in the middle of a turn keeps what the agent said so far. The turn is marked as cut short, and its waiting prompts are held. The next prompt starts the agent again in the same session, and nothing is sent again by itself.
+
+The steps take 35 seconds at most. systemd kills a helper that is still there after 45.
 
 ## Threads
 

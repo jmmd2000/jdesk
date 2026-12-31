@@ -16,6 +16,9 @@ EnvironmentFile=-%h/.config/jdesk/service.env
 # What a WSL terminal has and a service lacks. `jdesk hold` writes it at each sign-in.
 EnvironmentFile=-%t/jdesk/windows.env
 
+# The helper ends its agents and saves their turns when it stops, which takes it 35 seconds at most.
+TimeoutStopSec=45
+
 # The wait between restarts grows from 2 seconds to 5 minutes.
 Restart=on-failure
 RestartSec=2

@@ -206,6 +206,54 @@ fn a_scope_that_does_not_stop_at_first_keeps_no_other_and_is_tried_again() {
     desk.close();
 }
 
+/// `systemd-run` is slow, as on a busy PC, so the agent has no scope yet when the helper looks for them.
+#[test]
+fn an_agent_that_is_starting_when_the_helper_stops_does_not_outlive_it() {
+    let programs = tempfile::tempdir().unwrap();
+    let slow = "sleep 3\nexec /usr/bin/systemd-run \"$@\"";
+    let mut desk = Desk::open_with(with_program(programs.path(), "systemd-run", slow));
+    let script = json!({ "ignores_closed_input": true, "prompts": two_prompts() });
+    let id = desk.start_chat(&script, "First");
+    desk.helper.stop();
+    thread::sleep(Duration::from_millis(3500));
+    assert_eq!(desk.scopes(), Vec::<String>::new());
+    assert_eq!(desk.processes(), Vec::<String>::new());
+
+    desk.helper.run();
+    desk.client = desk.helper.connect();
+    let chat = desk.chat(&id);
+    assert_eq!(chat["queue_held_reason"], "start_failed");
+    assert_eq!(desk.waiting(&id).len(), 1);
+    desk.close();
+}
+
+#[test]
+fn a_helper_that_stops_starts_no_chat() {
+    let programs = tempfile::tempdir().unwrap();
+    let slow = "if [ \"$2\" = stop ]; then sleep 1; fi\nexec /usr/bin/systemctl \"$@\"";
+    let mut desk = Desk::open_with(with_program(programs.path(), "systemctl", slow));
+    let script = json!({ "ignores_closed_input": true, "prompts": two_prompts() });
+    let id = desk.start_chat(&script, "First");
+    desk.wait_for_state(&id, "idle");
+    let folder = desk.folder("late", &script);
+    let process = desk.helper.process.as_ref().unwrap().id().to_string();
+    assert!(
+        Command::new("kill")
+            .arg(process)
+            .status()
+            .unwrap()
+            .success()
+    );
+    thread::sleep(Duration::from_millis(300));
+
+    let params = json!({ "folder": folder, "agent": "claude", "text": "First" });
+    let refused = desk.client.ask("chat.start", params);
+    assert_eq!(refused["error"]["message"], "the helper is stopping");
+    let status = desk.helper.process.take().unwrap().wait().unwrap();
+    assert!(status.success());
+    desk.close();
+}
+
 #[test]
 fn a_stop_of_the_helper_ends_the_agents_and_saves_their_turns_as_cut_short() {
     let mut desk = Desk::open();

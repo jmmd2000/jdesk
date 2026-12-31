@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
+use futures_util::future::join_all;
 use jdesk_core::agent::Agent as AgentRules;
 use jdesk_core::api::{AgentChoice, ChatStartParams, FolderInspectReply};
 use jdesk_core::change::Answer;
@@ -43,7 +44,9 @@ pub use self::prompt::NewPrompt;
 
 const TICK_EVERY: Duration = Duration::from_secs(1);
 /// How long the chats may take to save their turns when the helper stops.
-const STOP_LIMIT: Duration = Duration::from_secs(5);
+const STOP_LIMIT: Duration = Duration::from_secs(8);
+/// How much of that goes to the agents that exit by themselves once their scope is stopped.
+const EXIT_LIMIT: Duration = Duration::from_secs(1);
 /// How often the helper tries to end the agents of an earlier run.
 const SWEEPS_AT_START: usize = 3;
 const PAUSE_BETWEEN_SWEEPS: Duration = Duration::from_secs(1);
@@ -367,21 +370,27 @@ impl Chats {
         Ok(())
     }
 
-    /// Ends every agent, and waits until each chat has saved that its turn was cut short.
+    /// Ends every agent, starts no new one, and waits until each chat has saved that its turn was cut short.
     /// What is not saved in time is put right when the helper next starts.
     pub async fn stop(&self) {
+        self.services.places.close();
         self.end_scopes().await;
         let save = async {
-            self.services.places.wait_until_all_sleep().await;
+            // Most agents are gone now, and their chats hear what they said last before they hear of the exit.
+            let sleep = self.services.places.wait_until_all_sleep();
+            let _ = tokio::time::timeout(EXIT_LIMIT, sleep).await;
             let ids: Vec<String> = lock(&self.tasks).keys().cloned().collect();
-            for id in ids {
+            let finish = |id: String| async move {
                 let _ = self.ask(&id, |reply| Request::Finish { reply }).await;
-            }
+            };
+            join_all(ids.into_iter().map(finish)).await;
         };
         if tokio::time::timeout(STOP_LIMIT, save).await.is_err() {
             let log = &self.services.log;
             log.warn("stopped before every chat had saved its last turn");
         }
+        // systemd may have made a scope after the first look.
+        self.end_scopes().await;
     }
 
     /// Ends the agents that an earlier run left. Call it before the first chat starts: process numbers begin again

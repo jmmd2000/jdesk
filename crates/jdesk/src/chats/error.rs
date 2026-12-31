@@ -26,6 +26,8 @@ pub enum ChatError {
     LiveLimit { limit: usize },
     #[error("too little memory is free to start another agent")]
     LowMemory,
+    #[error("the helper is stopping")]
+    Stopping,
     #[error("the prompt has no text and no attachment")]
     EmptyPrompt,
     #[error("a prompt can have {0} attachments")]

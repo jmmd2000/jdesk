@@ -1,6 +1,7 @@
 //! Which chats are awake, and which one sleeps when another needs its place.
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -18,6 +19,8 @@ const RESERVE_BYTES: u64 = 1024 * 1024 * 1024;
 pub struct Places {
     limit: usize,
     awake: Mutex<HashMap<String, Awake>>,
+    /// Set when the helper stops.
+    is_closed: AtomicBool,
     /// Told of every change that may free a place.
     changed: Notify,
     /// Puts a chat to sleep, if it is still idle when it hears of it. Gives false when the chat can't hear it now.
@@ -55,6 +58,7 @@ impl Places {
         Places {
             limit,
             awake: Mutex::new(HashMap::new()),
+            is_closed: AtomicBool::new(false),
             changed: Notify::new(),
             ask_to_sleep,
             free_memory,
@@ -75,6 +79,9 @@ impl Places {
     }
 
     fn try_take(&self, chat_id: &str) -> Outcome {
+        if self.is_closed() {
+            return Outcome::Refused(ChatError::Stopping);
+        }
         let mut awake = self.lock();
         if awake.contains_key(chat_id) {
             return Outcome::Taken;
@@ -109,6 +116,18 @@ impl Places {
             return Outcome::Refused(ChatError::LowMemory);
         }
         Outcome::Refused(ChatError::LiveLimit { limit: self.limit })
+    }
+
+    /// Refuses every start from now on, also one that waits for a place.
+    pub fn close(&self) {
+        self.is_closed.store(true, Ordering::Relaxed);
+        self.changed.notify_waiters();
+    }
+
+    /// Whether the helper stops. A chat may have taken its place just before that, so it asks again before its agent
+    /// starts.
+    pub fn is_closed(&self) -> bool {
+        self.is_closed.load(Ordering::Relaxed)
     }
 
     /// Takes note of what a chat does now.
@@ -264,6 +283,22 @@ mod tests {
         assert_eq!(*asked.lock().unwrap(), ["one"]);
         // A chat that has a place needs no second one.
         places.take("one").await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_start_that_waits_for_a_place_is_refused_when_the_helper_stops() {
+        let (places, _) = places(PLENTY);
+        places.take("one").await.unwrap();
+        places.take("two").await.unwrap();
+        places.report("one", report(false, false));
+        let third = places.take("three");
+        let stop = async {
+            tokio::task::yield_now().await;
+            places.close();
+        };
+        let (taken, ()) = tokio::join!(third, stop);
+        assert!(matches!(taken, Err(ChatError::Stopping)));
+        assert!(matches!(places.take("two").await, Err(ChatError::Stopping)));
     }
 
     #[tokio::test]
