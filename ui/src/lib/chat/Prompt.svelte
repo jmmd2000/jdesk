@@ -1,16 +1,17 @@
 <script lang="ts">
-  import { showUnseen } from "$lib/chats/approvals";
   import { isImage } from "$lib/chats/attachments";
   import { isTooLong, shownLines } from "$lib/chats/promptFold";
   import AttachmentChip from "$lib/components/AttachmentChip.svelte";
   import Button from "$lib/components/Button.svelte";
-  import { contentAddress } from "$lib/data/content";
   import type { Attachment } from "$lib/messages/rows";
   import type { Attachment as ElementAttachment } from "svelte/attachments";
+  import PromptImages from "./PromptImages.svelte";
 
-  /** A message that was sent, with its images and the names of its files. A long one is cut. `isWanted` is set when a link led to it, and it is whole then. */
+  /** A message that was sent, with its images above it and the names of its files. A long one is cut. `isWanted` is set when a link led to it, and it is whole then. */
   let { text, attachments, isWanted = false }: { text: string; attachments: Attachment[]; isWanted?: boolean } = $props();
 
+  const images = $derived(attachments.filter(isImage));
+  const files = $derived(attachments.filter(attachment => !isImage(attachment)));
   let isLong = $state(false);
   let isOpen = $derived(isWanted);
 
@@ -24,27 +25,22 @@
   };
 </script>
 
-<div class="card">
-  {#if text}
-    <p class={{ isCut: isLong && !isOpen }} style:--shown-lines={shownLines} {@attach measure}>{text}</p>
-    {#if isLong}
-      <div class="more"><Button variant="quiet" isSmall aria-expanded={isOpen} onclick={() => (isOpen = !isOpen)}>{isOpen ? "Show less" : "Show more"}</Button></div>
+{#if images.length > 0}<PromptImages attachments={images} />{/if}
+{#if text || files.length > 0}
+  <div class="card">
+    {#if text}
+      <p class={{ isCut: isLong && !isOpen }} style:--shown-lines={shownLines} {@attach measure}>{text}</p>
+      {#if isLong}
+        <div class="more"><Button variant="quiet" isSmall aria-expanded={isOpen} onclick={() => (isOpen = !isOpen)}>{isOpen ? "Show less" : "Show more"}</Button></div>
+      {/if}
     {/if}
-  {/if}
-  {#if attachments.length > 0}
-    <ul>
-      {#each attachments as attachment, index (index)}
-        <li>
-          {#if isImage(attachment)}
-            <img src={contentAddress(attachment.hash)} alt={showUnseen(attachment.name)} title={showUnseen(attachment.name)} />
-          {:else}
-            <AttachmentChip {attachment} />
-          {/if}
-        </li>
-      {/each}
-    </ul>
-  {/if}
-</div>
+    {#if files.length > 0}
+      <ul>
+        {#each files as file, index (index)}<li><AttachmentChip attachment={file} /></li>{/each}
+      </ul>
+    {/if}
+  </div>
+{/if}
 
 <style>
   /* On the right and filled, so it can't be taken for a reply. */
@@ -93,18 +89,5 @@
     align-items: end;
     gap: 8px;
     margin-bottom: 4px;
-  }
-
-  /* The size is fixed, so the thread doesn't move when an image arrives. */
-  img {
-    display: block;
-    width: 240px;
-    max-width: 100%;
-    height: 160px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-medium);
-    background: var(--background);
-    object-fit: scale-down;
-    font-size: 12px;
   }
 </style>
