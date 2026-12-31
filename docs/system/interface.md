@@ -138,7 +138,7 @@ Each message is checked with its schema. A message or a row that fails is report
 
 `buildThread` turns a chat's rows into the list the chat view draws.
 
-- A line marks where the chat starts, where another agent takes over and where jdesk continues a [chat from outside](#chats-from-outside) in a copy. After a handover it shows before the first message to the new agent.
+- A line marks where the chat starts, where another agent takes over and where jdesk continues a [chat from outside](#chats-from-outside) in a copy. After a handover it shows before the first message to the new agent, and goes from the colour of the agent before to that of the new one.
 - A turn is drawn in the order it happened. The finished tool calls between two texts are one line that opens to the calls, and the thoughts between them are one fold in front of it. A call that is still running has its own row with a clock.
 - A turn that is running with no call in progress ends with "Working" and its time. One that failed, was cancelled or was cut short says so.
 - What a subagent wrote and did is in its [lane](#subagents), where the call that started it was.

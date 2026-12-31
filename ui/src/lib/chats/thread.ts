@@ -15,7 +15,8 @@ export type SegmentStart = "new" | "outside" | "copied" | "handed_over";
 
 /** One thing the thread draws. `key` stays the same while the thing grows. */
 export type ThreadItem =
-  | { type: "segment"; key: string; agent: Agent; start: SegmentStart; startedAt: number }
+  /** `before` is the agent that handed over. */
+  | { type: "segment"; key: string; agent: Agent; before: Agent | null; start: SegmentStart; startedAt: number }
   /** The history of the segment above starts part-way. */
   | { type: "shortened"; key: string }
   | MessageItem
@@ -198,7 +199,7 @@ function segmentStart(segment: SegmentRow, previous: SegmentRow | undefined): Se
 function segmentItems(segment: SegmentRow, previous: SegmentRow | undefined): ThreadItem[] {
   const start = segmentStart(segment, previous);
   if (start === "handed_over" && previous?.agent === segment.agent) return [];
-  const items: ThreadItem[] = [{ type: "segment", key: segment.id, agent: segment.agent, start, startedAt: segment.started_at }];
+  const items: ThreadItem[] = [{ type: "segment", key: segment.id, agent: segment.agent, before: start === "handed_over" ? (previous?.agent ?? null) : null, start, startedAt: segment.started_at }];
   if (segment.read_short) items.push({ type: "shortened", key: `${segment.id}-shortened` });
   return items;
 }

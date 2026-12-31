@@ -43,7 +43,7 @@
 {#each items as item (item.key)}
   <div class={item.type} data-wanted={item.key === (wantedKey ?? wantedMessageKey) ? "" : undefined}>
     {#if item.type === "segment"}
-      <SegmentLine agent={item.agent} start={item.start} startedAt={item.startedAt} />
+      <SegmentLine agent={item.agent} before={item.before} start={item.start} startedAt={item.startedAt} />
     {:else if item.type === "shortened"}
       <TurnStatus label="The history starts part-way" />
     {:else if item.type === "prompt" || item.type === "handover" || item.type === "reply" || item.type === "thoughts"}
