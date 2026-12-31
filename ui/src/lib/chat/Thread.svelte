@@ -72,7 +72,7 @@
 <style>
   .segment,
   .prompt {
-    margin-top: 20px;
+    margin-top: 32px;
   }
 
   .shortened,
@@ -80,7 +80,7 @@
   .thoughts,
   .ending,
   .working {
-    margin-top: 12px;
+    margin-top: 20px;
   }
 
   .tools,
@@ -89,13 +89,13 @@
   .runningTool,
   .approval,
   .question {
-    margin-top: 8px;
+    margin-top: 12px;
   }
 
   /* An open request stands clear of what is above it. */
   .approval:has(> :global(div > section)),
   .question:has(> :global(div > section)) {
-    margin-top: 12px;
+    margin-top: 20px;
   }
 
   .reply + .tools,
@@ -104,7 +104,12 @@
   .prompt + .tools,
   .prompt + .lanes,
   .prompt + .runningTool {
-    margin-top: 12px;
+    margin-top: 20px;
+  }
+
+  /* The line of the chat's start belongs to the prompt under it. */
+  .segment + .prompt {
+    margin-top: 20px;
   }
 
   /* The message that a search led to. */

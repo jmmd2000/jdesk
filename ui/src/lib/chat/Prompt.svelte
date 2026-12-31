@@ -28,7 +28,7 @@
 
 <style>
   .card {
-    padding: 9px 14px;
+    padding: 12px 16px;
     border: 1px solid var(--border);
     border-radius: var(--radius-large);
     background: var(--background-subtle);
@@ -36,7 +36,7 @@
     gap: 8px;
 
     @media (width < 720px) {
-      padding: 10px 14px;
+      padding: 12px 14px;
     }
   }
 

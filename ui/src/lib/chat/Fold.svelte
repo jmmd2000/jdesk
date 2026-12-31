@@ -19,7 +19,7 @@
 <style>
   button {
     height: 24px;
-    margin: 4px 0 0 -2px;
+    margin: 0 0 0 -2px;
     padding-right: 6px;
     border-radius: var(--radius-tiny);
     display: flex;
