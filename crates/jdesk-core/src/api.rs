@@ -9,6 +9,7 @@ use ts_rs::TS;
 use crate::attachment::Attachment;
 use crate::options::{OptionKind, SessionOptions, SlashCommand};
 use crate::record::{Agent, Row};
+use crate::trust::FolderRun;
 
 /// Goes up when a message or a row changes in a way that breaks an older interface.
 pub const API_VERSION: u32 = 3;
@@ -93,6 +94,10 @@ pub enum ErrorCode {
     /// The agent did not take the model, the effort level or the mode.
     OptionRefused,
     FolderMissing,
+    /// The folder would make the agent run something that has not been allowed. `folder.inspect` lists it.
+    FolderNotTrusted,
+    /// The folder's list is not the one that was shown.
+    FolderChanged,
     /// An attachment is not in the store. The client uploads it again.
     ContentMissing,
     /// As many chats as may be awake are working.
@@ -307,6 +312,45 @@ pub struct AgentChoice {
 impl Method for AgentsListParams {
     const NAME: &'static str = "agents.list";
     type Reply = AgentsListReply;
+}
+
+/// Asks what a folder would make an agent run without asking.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct FolderInspectParams {
+    /// A full path, or one that starts with `~`.
+    pub folder: String,
+    pub agent: Agent,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+pub struct FolderInspectReply {
+    /// The full path.
+    pub folder: String,
+    /// A chat can start with nothing more to ask when there are none.
+    pub runs: Vec<FolderRun>,
+    /// Stands for exactly this list, and goes back in `folder.trust`.
+    pub listed: String,
+}
+
+impl Method for FolderInspectParams {
+    const NAME: &'static str = "folder.inspect";
+    type Reply = FolderInspectReply;
+}
+
+/// Allows what a folder makes an agent run. It fails with `folder_changed` when the list is another one by now.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct FolderTrustParams {
+    pub folder: String,
+    pub agent: Agent,
+    /// The `listed` that `folder.inspect` gave.
+    pub listed: String,
+}
+
+impl Method for FolderTrustParams {
+    const NAME: &'static str = "folder.trust";
+    type Reply = Done;
 }
 
 /// Makes a chat and sends its first prompt.

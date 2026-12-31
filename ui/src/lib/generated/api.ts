@@ -1,4 +1,5 @@
 // Generated from the Rust types by `pnpm types`. Do not edit.
+/* eslint-disable max-lines -- it has every type of the API */
 
 export const API_VERSION = 3;
 
@@ -9,6 +10,8 @@ export interface Methods {
   "chat.history": { params: ChatHistoryParams; result: ChatHistoryReply };
   "changes.since": { params: ChangesSinceParams; result: ChangesSinceReply };
   "agents.list": { params: AgentsListParams; result: AgentsListReply };
+  "folder.inspect": { params: FolderInspectParams; result: FolderInspectReply };
+  "folder.trust": { params: FolderTrustParams; result: Done };
   "chat.start": { params: ChatStartParams; result: ChatStartReply };
   "chat.prompt": { params: ChatPromptParams; result: Done };
   "chat.removePrompt": { params: ChatRemovePromptParams; result: Done };
@@ -116,6 +119,41 @@ export type AgentChoice = {
   effort: string | null;
   /** The mode in which the agent asks before it acts. Null for an agent that is not available. */
   mode: string | null;
+};
+
+/** Asks what a folder would make an agent run without asking. */
+export type FolderInspectParams = {
+  /** A full path, or one that starts with `~`. */
+  folder: string;
+  agent: Agent;
+};
+
+export type FolderInspectReply = {
+  /** The full path. */
+  folder: string;
+  /** A chat can start with nothing more to ask when there are none. */
+  runs: Array<FolderRun>;
+  /** Stands for exactly this list, and goes back in `folder.trust`. */
+  listed: string;
+};
+
+/** One thing that a folder makes an agent run. */
+export type FolderRun = {
+  kind: RunKind;
+  /** The command, or the address of a server that is not a program. */
+  runs: string;
+  /** The file that says so, as a path from the folder. */
+  file: string;
+};
+
+export type RunKind = "hook" | "mcp_server";
+
+/** Allows what a folder makes an agent run. It fails with `folder_changed` when the list is another one by now. */
+export type FolderTrustParams = {
+  folder: string;
+  agent: Agent;
+  /** The `listed` that `folder.inspect` gave. */
+  listed: string;
 };
 
 /** Makes a chat and sends its first prompt. */
@@ -230,6 +268,8 @@ export type ErrorCode =
   | "agent_unavailable"
   | "option_refused"
   | "folder_missing"
+  | "folder_not_trusted"
+  | "folder_changed"
   | "content_missing"
   | "live_limit"
   | "low_memory"

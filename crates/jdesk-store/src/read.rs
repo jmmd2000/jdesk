@@ -69,7 +69,7 @@ pub struct OpenRequest {
 ///
 /// Each read of rows sees one snapshot and gives its change number. A page's `limit` is at least 1.
 pub struct Reader {
-    connection: Connection,
+    pub(crate) connection: Connection,
 }
 
 impl Reader {

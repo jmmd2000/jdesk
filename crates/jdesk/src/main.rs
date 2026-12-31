@@ -23,6 +23,7 @@ mod readers;
 mod scope;
 mod serve;
 mod status;
+mod trust;
 mod upkeep;
 mod writer;
 

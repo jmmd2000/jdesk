@@ -205,6 +205,7 @@ impl ChatTask {
 
     /// Puts a prompt in the queue. It wakes the chat, unless the queue is held.
     async fn prompt(&mut self, prompt: Prompt) -> Result<(), ChatError> {
+        self.check_trust().await?;
         if self.state.queue_held.is_none() {
             self.wake().await?;
         }
@@ -224,10 +225,27 @@ impl ChatTask {
     }
 
     async fn release_queue(&mut self) -> Result<(), ChatError> {
+        self.check_trust().await?;
         if !self.state.queue.is_empty() {
             self.wake().await?;
         }
         self.step(Event::QueueReleased).await
+    }
+
+    /// Fails when the folder would make the agent run something that has not been allowed. A chat that is awake is
+    /// checked too, because an agent may take up a new hook while it runs.
+    async fn check_trust(&self) -> Result<(), ChatError> {
+        let ResumePoint { chat, segment, .. } = self.resume_point().await?;
+        let agent = self
+            .services
+            .agents
+            .find(segment.agent)
+            .ok_or(ChatError::AgentUnavailable(segment.agent))?;
+        let folder = Path::new(&chat.folder);
+        if !self.services.trust.allows(agent, folder).await? {
+            return Err(ChatError::FolderNotTrusted);
+        }
+        Ok(())
     }
 
     // Options

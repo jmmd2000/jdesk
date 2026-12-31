@@ -4,13 +4,15 @@ use jdesk_core::api::*;
 use jdesk_core::attachment::*;
 use jdesk_core::options::*;
 use jdesk_core::record::*;
+use jdesk_core::trust::*;
 use ts_rs::{Config, TS};
 
 fn main() {
     // Every number the API sends fits a JavaScript number, so no `bigint`.
     let config = Config::default().with_large_int("number");
 
-    println!("// Generated from the Rust types by `pnpm types`. Do not edit.\n");
+    println!("// Generated from the Rust types by `pnpm types`. Do not edit.");
+    println!("/* eslint-disable max-lines -- it has every type of the API */\n");
     println!("export const API_VERSION = {API_VERSION};\n");
 
     println!("/** Each method's parameters and the `result` of its reply. */");
@@ -20,6 +22,8 @@ fn main() {
     print_method::<ChatHistoryParams>(&config);
     print_method::<ChangesSinceParams>(&config);
     print_method::<AgentsListParams>(&config);
+    print_method::<FolderInspectParams>(&config);
+    print_method::<FolderTrustParams>(&config);
     print_method::<ChatStartParams>(&config);
     print_method::<ChatPromptParams>(&config);
     print_method::<ChatRemovePromptParams>(&config);
@@ -43,6 +47,11 @@ fn main() {
     print_type::<AgentsListParams>(&config);
     print_type::<AgentsListReply>(&config);
     print_type::<AgentChoice>(&config);
+    print_type::<FolderInspectParams>(&config);
+    print_type::<FolderInspectReply>(&config);
+    print_type::<FolderRun>(&config);
+    print_type::<RunKind>(&config);
+    print_type::<FolderTrustParams>(&config);
     print_type::<ChatStartParams>(&config);
     print_type::<ChatStartReply>(&config);
     print_type::<ChatPromptParams>(&config);

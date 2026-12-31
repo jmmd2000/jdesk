@@ -18,6 +18,10 @@ pub enum ChatError {
     AgentUnavailable(Agent),
     #[error("there is no folder {0}")]
     FolderMissing(PathBuf),
+    #[error("the folder would make the agent run something that has not been allowed")]
+    FolderNotTrusted,
+    #[error("the folder has another list by now")]
+    FolderChanged,
     #[error("{limit} chats are working, and no more can be awake at once")]
     LiveLimit { limit: usize },
     #[error("too little memory is free to start another agent")]

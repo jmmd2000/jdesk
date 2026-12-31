@@ -22,6 +22,7 @@ impl Agents {
                 arguments: Vec::new(),
                 environment: BTreeMap::new(),
             },
+            trust_files: vec![".mcp.json", ".claude/settings.json"],
         }))
     }
 }

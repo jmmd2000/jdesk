@@ -3,8 +3,8 @@
 use jdesk_core::api::{
     AgentsListParams, AgentsListReply, ApprovalAnswerParams, ChatCancelParams, ChatPromptParams,
     ChatReleaseQueueParams, ChatRemovePromptParams, ChatSeenParams, ChatSetOptionParams,
-    ChatStartParams, ChatStartReply, Done, ErrorCode, Method, QuestionAnswer, QuestionAnswerParams,
-    RequestMessage,
+    ChatStartParams, ChatStartReply, Done, ErrorCode, FolderInspectParams, FolderTrustParams,
+    Method, QuestionAnswer, QuestionAnswerParams, RequestMessage,
 };
 use jdesk_core::change::Answer;
 use jdesk_core::chat::Refused;
@@ -22,6 +22,20 @@ pub async fn call(api: &Api, request: &RequestMessage) -> Result<Value, ApiError
             let AgentsListParams {} = params(request)?;
             let agents = chats.agents().await.map_err(|error| failed(api, &error))?;
             return result::<AgentsListParams>(api, &AgentsListReply { agents });
+        }
+        FolderInspectParams::NAME => {
+            let params: FolderInspectParams = params(request)?;
+            let inspected = chats.inspect_folder(&params.folder, params.agent).await;
+            let reply = inspected.map_err(|error| refusal(api, &error))?;
+            return result::<FolderInspectParams>(api, &reply);
+        }
+        FolderTrustParams::NAME => {
+            let FolderTrustParams {
+                folder,
+                agent,
+                listed,
+            } = params(request)?;
+            chats.trust_folder(&folder, agent, &listed).await
         }
         ChatStartParams::NAME => {
             let started = chats.start(params(request)?).await;
@@ -92,6 +106,8 @@ fn refusal(api: &Api, error: &ChatError) -> ApiError {
         ChatError::UnknownRequest => ErrorCode::UnknownRequest,
         ChatError::AgentUnavailable(_) => ErrorCode::AgentUnavailable,
         ChatError::FolderMissing(_) => ErrorCode::FolderMissing,
+        ChatError::FolderNotTrusted => ErrorCode::FolderNotTrusted,
+        ChatError::FolderChanged => ErrorCode::FolderChanged,
         ChatError::LiveLimit { .. } => ErrorCode::LiveLimit,
         ChatError::LowMemory => ErrorCode::LowMemory,
         ChatError::ContentMissing(_) => ErrorCode::ContentMissing,

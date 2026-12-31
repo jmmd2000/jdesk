@@ -749,6 +749,7 @@ mod tests {
                         arguments: Vec::new(),
                         environment: BTreeMap::new(),
                     },
+                    trust_files: Vec::new(),
                 },
                 state: ChatState::asleep(Vec::new()),
                 recorder: Recorder::new("one".to_string(), "s".to_string(), resume.next),

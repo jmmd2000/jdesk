@@ -12,7 +12,8 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use jdesk_core::api::{AgentChoice, ChatStartParams};
+use jdesk_core::agent::Agent as AgentRules;
+use jdesk_core::api::{AgentChoice, ChatStartParams, FolderInspectReply};
 use jdesk_core::change::Answer;
 use jdesk_core::chat::{CancelTarget, Event, Refused};
 use jdesk_core::options::{OptionKind, SessionOptions};
@@ -31,6 +32,7 @@ use crate::log::Log;
 use crate::random;
 use crate::readers::Readers;
 use crate::scope::Scopes;
+use crate::trust::{Inspection, Trust};
 use crate::writer::Writer;
 
 pub use self::agents::Agents;
@@ -74,6 +76,7 @@ pub struct Services {
     scopes: Scopes,
     stall: Duration,
     places: Places,
+    trust: Trust,
 }
 
 type Tasks = Arc<Mutex<HashMap<String, mpsc::Sender<Request>>>>;
@@ -93,7 +96,9 @@ impl Chats {
             let task = lock(&to_ask).get(chat_id).cloned();
             task.is_some_and(|task| task.try_send(Request::Sleep).is_ok())
         };
+        let trust = Trust::new(Arc::clone(&settings.readers), settings.writer.clone());
         let services = Services {
+            trust,
             readers: settings.readers,
             writer: settings.writer,
             log: settings.log,
@@ -139,6 +144,52 @@ impl Chats {
         self.services.places.awake()
     }
 
+    /// The full path of a folder that a client named.
+    pub fn folder(&self, path: &str) -> Result<PathBuf, ChatError> {
+        let expanded = self.services.environment.expand_home(path);
+        if !expanded.is_absolute() || !expanded.is_dir() {
+            return Err(ChatError::FolderMissing(expanded));
+        }
+        // Without a slash at the end, so that one folder has one path.
+        Ok(expanded.components().collect())
+    }
+
+    fn agent(&self, kind: Agent) -> Result<Arc<dyn AgentRules>, ChatError> {
+        let agent = self.services.agents.find(kind);
+        agent.ok_or(ChatError::AgentUnavailable(kind))
+    }
+
+    /// Lists what the folder would make the agent run without asking.
+    pub async fn inspect_folder(
+        &self,
+        folder: &str,
+        agent: Agent,
+    ) -> Result<FolderInspectReply, ChatError> {
+        let folder = self.folder(folder)?;
+        let agent = self.agent(agent)?;
+        let Inspection { runs, listed } = self.services.trust.inspect(agent, &folder).await?;
+        Ok(FolderInspectReply {
+            folder: folder.display().to_string(),
+            runs,
+            listed,
+        })
+    }
+
+    /// Allows the list that `listed` stands for.
+    pub async fn trust_folder(
+        &self,
+        folder: &str,
+        agent: Agent,
+        listed: &str,
+    ) -> Result<(), ChatError> {
+        let folder = self.folder(folder)?;
+        let agent = self.agent(agent)?;
+        if !self.services.trust.allow(agent, &folder, listed).await? {
+            return Err(ChatError::FolderChanged);
+        }
+        Ok(())
+    }
+
     /// Makes a chat and sends its first prompt. Gives the chat's ID once the chat and the prompt are saved.
     pub async fn start(&self, params: ChatStartParams) -> Result<String, ChatError> {
         let prompt = NewPrompt {
@@ -146,12 +197,10 @@ impl Chats {
             attachments: params.attachments.unwrap_or_default(),
         };
         let prompt = prompt.check(&self.services.contents).await?;
-        let folder = self.services.environment.expand_home(&params.folder);
-        if !folder.is_absolute() || !folder.is_dir() {
-            return Err(ChatError::FolderMissing(folder));
-        }
-        if self.services.agents.find(params.agent).is_none() {
-            return Err(ChatError::AgentUnavailable(params.agent));
+        let folder = self.folder(&params.folder)?;
+        let agent = self.agent(params.agent)?;
+        if !self.services.trust.allows(agent, &folder).await? {
+            return Err(ChatError::FolderNotTrusted);
         }
 
         let chat_id = random::uuid()?;

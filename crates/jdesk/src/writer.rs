@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use jdesk_core::api::{Changed, HelperEvent, HelperMessage};
 use jdesk_core::change::RecordWrite;
-use jdesk_core::record::Patch;
+use jdesk_core::record::{Agent, Patch};
 use jdesk_store::{Applied, Database, RecordWriter, StoreError, Written};
 use tokio::sync::{broadcast, oneshot};
 use tokio::task::JoinHandle;
@@ -33,6 +33,12 @@ enum Command {
     SaveUpload {
         bytes: Vec<u8>,
         reply: oneshot::Sender<Result<String, StoreError>>,
+    },
+    TrustFolder {
+        folder: String,
+        agent: Agent,
+        listed: String,
+        reply: oneshot::Sender<Result<(), StoreError>>,
     },
     Upkeep,
     Stop,
@@ -95,6 +101,24 @@ impl Writer {
         self.send(Command::SaveUpload { bytes, reply })?;
         let hash = saved.await.map_err(|_| HelperError::WriterStopped)??;
         Ok(hash)
+    }
+
+    /// Allows what the folder makes the agent run. `listed` is a hash of the list.
+    pub async fn trust_folder(
+        &self,
+        folder: String,
+        agent: Agent,
+        listed: String,
+    ) -> Result<(), HelperError> {
+        let (reply, saved) = oneshot::channel();
+        self.send(Command::TrustFolder {
+            folder,
+            agent,
+            listed,
+            reply,
+        })?;
+        saved.await.map_err(|_| HelperError::WriterStopped)??;
+        Ok(())
     }
 
     /// Asks for the background jobs that are due.
@@ -176,6 +200,15 @@ impl Work {
                 let contents = &self.upkeep.contents;
                 let at = clock::now_milliseconds();
                 let _ = reply.send(contents.save_upload(&self.database, &bytes, at));
+            }
+            Command::TrustFolder {
+                folder,
+                agent,
+                listed,
+                reply,
+            } => {
+                let at = clock::now_milliseconds();
+                let _ = reply.send(self.database.trust_folder(&folder, agent, &listed, at));
             }
             Command::Upkeep => self.upkeep.run(&mut self.database),
             Command::Stop => {}

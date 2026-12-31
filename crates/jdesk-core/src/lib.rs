@@ -10,3 +10,4 @@ pub mod options;
 pub mod record;
 pub mod recorder;
 pub mod translate;
+pub mod trust;

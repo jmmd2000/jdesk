@@ -9,6 +9,7 @@ use crate::chat::Event;
 use crate::line::{RawLine, SentRequests};
 use crate::record::Agent as AgentKind;
 use crate::translate::translate_standard;
+use crate::trust::{RunKind, runs_in_json};
 
 /// One agent's own ways. It reads no file and starts no process.
 pub trait Agent: Send + Sync {
@@ -38,6 +39,16 @@ pub trait Agent: Send + Sync {
 
     /// Whether the error in a reply to `session/resume` means that the session no longer exists.
     fn session_is_gone(&self, error: &Value) -> bool;
+
+    /// The files that can make this agent run something without asking, as paths from the working folder.
+    fn trust_files(&self) -> &[&'static str] {
+        &[]
+    }
+
+    /// What one of `trust_files` makes the agent run. `None` when the text can't be understood.
+    fn folder_runs(&self, _file: &str, text: &str) -> Option<Vec<(RunKind, String)>> {
+        runs_in_json(text)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -107,6 +118,7 @@ pub fn read_line(
 pub struct StandardAgent {
     pub kind: AgentKind,
     pub command: AgentCommand,
+    pub trust_files: Vec<&'static str>,
 }
 
 impl Agent for StandardAgent {
@@ -155,6 +167,10 @@ impl Agent for StandardAgent {
         const RESOURCE_NOT_FOUND: i64 = -32002;
         error["code"] == RESOURCE_NOT_FOUND
     }
+
+    fn trust_files(&self) -> &[&'static str] {
+        &self.trust_files
+    }
 }
 
 #[cfg(test)]
@@ -170,6 +186,7 @@ mod tests {
                 arguments: Vec::new(),
                 environment: BTreeMap::new(),
             },
+            trust_files: Vec::new(),
         }
     }
 

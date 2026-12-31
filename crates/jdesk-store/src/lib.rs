@@ -5,6 +5,7 @@ mod backup_content;
 mod content;
 mod database;
 mod error;
+mod folder_trust;
 mod folders;
 mod growing;
 mod read;
