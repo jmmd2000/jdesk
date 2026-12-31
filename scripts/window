@@ -38,7 +38,10 @@ copy_sources() {
 }
 
 build() {
-  (cd "$repo" && node scripts/writeNotices.mjs window desktop/notices)
+  (cd "$repo" && scripts/build-release --any-libc && node scripts/writeNotices.mjs window desktop/notices)
+  # The window puts it in WSL.
+  mkdir -p "$repo/desktop/helper"
+  cp "$repo/build/release/jdesk-linux-x64.tar.gz" "$repo/desktop/helper/"
   copy_sources
   "$cargo" tauri --version > /dev/null 2>&1 || fail "The Tauri command line is not installed in Windows. See docs/system/operations.md."
   rm -rf target/release/bundle/nsis

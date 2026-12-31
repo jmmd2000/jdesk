@@ -76,7 +76,8 @@ jobs:
           if-no-files-found: error
 
   window:
-    needs: [checks, notes]
+    # The installer of the window has the archive for WSL in it.
+    needs: [checks, notes, linux]
     runs-on: windows-latest
     timeout-minutes: 60
     defaults:
@@ -96,6 +97,15 @@ jobs:
       - name: Install Rust
         run: rustup toolchain install
 
+      - uses: actions/download-artifact@v8
+        with:
+          name: linux
+          path: desktop/helper
+
+      - name: Check the archive
+        run: sha256sum --check jdesk-linux-x64.tar.gz.sha256
+        working-directory: desktop/helper
+
       - name: Write the notices
         run: node scripts/writeNotices.mjs window desktop/notices
         working-directory: .
@@ -107,9 +117,10 @@ jobs:
       - name: Name the installer
         run: cp "target/release/bundle/nsis/jdesk_${GITHUB_REF_NAME#v}_x64-setup.exe" jdesk-window-x64-setup.exe
 
-      - name: Check that the notices are in it
+      - name: Check that the archive and the notices are in it
         run: |
           7z l jdesk-window-x64-setup.exe > contents.txt
+          grep -F jdesk-linux-x64.tar.gz contents.txt
           grep -F THIRD-PARTY-NOTICES.txt contents.txt
           grep -F RUST-LIBRARY-NOTICES.html contents.txt
 

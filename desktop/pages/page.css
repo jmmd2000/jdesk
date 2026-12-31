@@ -59,15 +59,91 @@ pre {
 }
 
 [hidden] {
-  display: none;
+  display: none !important;
+}
+
+ul,
+ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+ul {
+  margin: -12px 0 24px;
+}
+
+ul li,
+ol li {
+  color: light-dark(oklch(0.43 0.012 270), oklch(0.74 0.008 270));
+}
+
+ol {
+  display: grid;
+  gap: 8px;
+}
+
+ol li {
+  position: relative;
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding-left: 24px;
+}
+
+li[aria-current] {
+  color: inherit;
+  font-weight: 600;
+}
+
+time {
+  flex: none;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+/* A tick, from two sides of a box. */
+.done::before {
+  content: "";
+  position: absolute;
+  top: 5px;
+  left: 4px;
+  width: 4px;
+  height: 8px;
+  border: solid;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
+}
+
+li[aria-current]::before {
+  content: "";
+  position: absolute;
+  top: 7px;
+  left: 3px;
+  width: 7px;
+  height: 7px;
+  border-radius: 2px;
+  background: currentColor;
+}
+
+nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
 a {
-  display: inline-block;
   padding: 4px 12px;
+  border: 1px solid transparent;
   border-radius: 6px;
   background: light-dark(oklch(0.24 0.012 270), oklch(0.93 0.004 270));
   color: light-dark(oklch(0.985 0.002 270), oklch(0.18 0.006 270));
   font-weight: 500;
   text-decoration: none;
+}
+
+a.plain {
+  border-color: light-dark(oklch(0.87 0.006 270), oklch(0.31 0.008 270));
+  background: none;
+  color: inherit;
 }

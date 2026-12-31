@@ -4,11 +4,13 @@ use crate::address::StartAddress;
 use crate::computer::{Computer, Output, RunError};
 use crate::problem::Problem;
 
-const WSL: &str = "wsl.exe";
+pub(crate) const WSL: &str = "wsl.exe";
+/// Has wsl.exe start a program in the home folder.
+pub(crate) const HOME: [&str; 2] = ["--cd", "~"];
 /// Prints a start address, and first starts a helper that doesn't run. `--exec` starts no shell, so the path hangs off the home folder that `--cd ~` opens.
 const OPEN: [&str; 8] = [
-    "--cd",
-    "~",
+    HOME[0],
+    HOME[1],
     "--exec",
     "/usr/bin/env",
     "JDESK_INSTANCE=daily",
@@ -20,7 +22,7 @@ const TASKS: &str = "schtasks.exe";
 /// The task that keeps WSL running after the window has closed. It is there when the user has turned the background on.
 const START_TASK: [&str; 3] = ["/run", "/tn", "jdesk helper"];
 /// What `env` answers when the program is not there.
-const NO_SUCH_PROGRAM: i32 = 127;
+pub(crate) const NO_SUCH_PROGRAM: i32 = 127;
 /// How `jdesk` starts each of its error messages.
 const ERROR_START: &str = "jdesk: ";
 /// Tries with a pause of a second between.
@@ -71,7 +73,7 @@ fn ask(computer: &impl Computer) -> Result<Answer, Problem> {
     if is_from_jdesk {
         return Ok(Answer::Silent { details });
     }
-    Err(Problem::WslFailed { details })
+    Err(Problem::of_wsl(computer, details))
 }
 
 /// Starts the task, in case it was stopped, and asks until the helper answers.
@@ -94,16 +96,23 @@ fn start(computer: &impl Computer) -> Result<StartAddress, Problem> {
 }
 
 fn run_in_wsl(computer: &impl Computer, arguments: &[&str]) -> Result<Output, Problem> {
-    computer.run(WSL, arguments).map_err(|error| match error {
+    computer
+        .run(WSL, arguments)
+        .map_err(|error| problem_of(&error))
+}
+
+/// Why wsl.exe itself didn't run.
+pub(crate) fn problem_of(error: &RunError) -> Problem {
+    match error {
         RunError::Missing => Problem::NoWsl,
-        RunError::TooSlow | RunError::Failed(_) => Problem::WslFailed {
+        RunError::TooSlow(_) | RunError::Failed(_) => Problem::WslFailed {
             details: format!("{WSL}: {error}"),
         },
-    })
+    }
 }
 
 /// What a failed program said. wsl.exe prints its own errors as normal output.
-fn words_of(output: &Output) -> String {
+pub(crate) fn words_of(output: &Output) -> String {
     [output.errors.trim(), output.printed.trim()]
         .join("\n")
         .trim()
@@ -112,65 +121,10 @@ fn words_of(output: &Output) -> String {
 
 #[cfg(test)]
 mod tests {
-    use std::cell::{Cell, RefCell};
-    use std::collections::VecDeque;
+    use std::time::Duration;
 
     use super::*;
-
-    /// A computer whose programs give the answers of a list, in order.
-    #[derive(Default)]
-    struct FakeComputer {
-        answers: RefCell<VecDeque<Result<Output, RunError>>>,
-        /// Given once the list is empty.
-        last_answer: Option<Output>,
-        calls: RefCell<Vec<String>>,
-        /// How many tries of the port fail first.
-        port_opens_after: usize,
-        port_tries: Cell<usize>,
-        pauses: Cell<usize>,
-    }
-
-    impl FakeComputer {
-        fn with(answers: impl IntoIterator<Item = Result<Output, RunError>>) -> FakeComputer {
-            FakeComputer {
-                answers: RefCell::new(answers.into_iter().collect()),
-                ..FakeComputer::default()
-            }
-        }
-
-        fn calls_of(&self, program: &str) -> usize {
-            let calls = self.calls.borrow();
-            calls.iter().filter(|call| call.contains(program)).count()
-        }
-    }
-
-    impl Computer for FakeComputer {
-        fn run(&self, program: &str, arguments: &[&str]) -> Result<Output, RunError> {
-            let call = format!("{program} {}", arguments.join(" "));
-            self.calls.borrow_mut().push(call);
-            match self.answers.borrow_mut().pop_front() {
-                Some(answer) => answer,
-                None => Ok(self.last_answer.clone().unwrap()),
-            }
-        }
-
-        fn answers(&self, _port: u16) -> bool {
-            self.port_tries.set(self.port_tries.get() + 1);
-            self.port_tries.get() > self.port_opens_after
-        }
-
-        fn pause(&self) {
-            self.pauses.set(self.pauses.get() + 1);
-        }
-    }
-
-    fn output(code: i32, printed: &str, errors: &str) -> Output {
-        Output {
-            code: Some(code),
-            printed: printed.to_string(),
-            errors: errors.to_string(),
-        }
-    }
+    use crate::testing::{FakeComputer, output};
 
     fn address() -> Output {
         let token = "0a".repeat(32);
@@ -242,8 +196,18 @@ mod tests {
         let missing = FakeComputer::with([Err(RunError::Missing)]);
         assert_eq!(connect(&missing), Err(Problem::NoWsl));
 
-        let slow = FakeComputer::with([Err(RunError::TooSlow)]);
+        let slow = FakeComputer::with([Err(RunError::TooSlow(Duration::from_secs(1)))]);
         assert!(matches!(connect(&slow), Err(Problem::WslFailed { .. })));
+
+        // Windows has a wsl.exe before WSL is installed.
+        let mut absent = FakeComputer::with([Ok(output(1, "Install it with wsl --install", ""))]);
+        absent.lacks_wsl = true;
+        assert_eq!(connect(&absent), Err(Problem::NoWsl));
+
+        let no_linux =
+            "None. Error code: Wsl/Service/CreateInstance/WSL_E_DEFAULT_DISTRO_NOT_FOUND";
+        let empty = FakeComputer::with([Ok(output(-1, no_linux, ""))]);
+        assert!(matches!(connect(&empty), Err(Problem::NoLinux { .. })));
 
         let no_distribution = "There is no distribution with the supplied name.";
         let broken = FakeComputer::with([Ok(output(-1, no_distribution, ""))]);

@@ -51,6 +51,8 @@ use crate::error::HelperError;
 use crate::install::Places;
 use crate::status::Status;
 
+/// The window knows by it that an update was refused because of a chat. The `install` of a release has the other codes.
+const CHATS_WORKING: u8 = 16;
 const LOOK_EVERY: Duration = Duration::from_millis(200);
 
 #[derive(Parser)]
@@ -99,6 +101,12 @@ enum Command {
         #[arg(long, default_value_t = 60)]
         wait: u64,
     },
+    /// Fails when an install can't go on now. The `install` of a release asks before it fetches anything
+    #[command(hide = true)]
+    MayInstall,
+    /// Prints the PATH of the login shell. The `install` of a release looks for Node with it
+    #[command(hide = true)]
+    LoginPath,
     /// Keeps the installed copy running with no window and no terminal open, from the Windows sign-in on, or stops that
     Background { state: Turn },
     /// Reverses what the installer changed, and keeps the data
@@ -131,6 +139,8 @@ fn main() -> ExitCode {
             };
             install::install(backup.as_deref(), &built, Duration::from_secs(wait))
         }
+        Command::MayInstall => install::may_install(),
+        Command::LoginPath => login_path(),
         Command::Background { state } => background(state),
         Command::Uninstall => install::uninstall(),
     };
@@ -138,7 +148,10 @@ fn main() -> ExitCode {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("jdesk: {error}");
-            ExitCode::FAILURE
+            match error {
+                HelperError::ChatsWorking(_) => ExitCode::from(CHATS_WORKING),
+                _ => ExitCode::FAILURE,
+            }
         }
     }
 }
@@ -153,6 +166,13 @@ fn runtime() -> Result<tokio::runtime::Runtime, HelperError> {
         .enable_all()
         .build()
         .map_err(HelperError::Runtime)
+}
+
+fn login_path() -> Result<(), HelperError> {
+    let shell = std::env::var_os("SHELL").map_or_else(|| PathBuf::from("/bin/sh"), PathBuf::from);
+    let path = runtime()?.block_on(environment::login_path(&shell, login_shell::SHELL_LIMIT));
+    println!("{}", path.ok_or(HelperError::NoLoginShell)?);
+    Ok(())
 }
 
 fn open(wait: Duration) -> Result<(), HelperError> {

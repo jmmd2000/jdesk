@@ -3,6 +3,7 @@ target/
 build/
 desktop/gen/
 desktop/notices/
+desktop/helper/
 .svelte-kit/
 .env
 test-results/
