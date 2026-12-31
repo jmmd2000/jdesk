@@ -1,4 +1,4 @@
-import type { ChatServersReply, McpServer, ServerImage } from "../../src/lib/generated/api.ts";
+import type { Agent, ChatServersReply, FoundServer, McpServer, ServerImage } from "../../src/lib/generated/api.ts";
 import { ApiError } from "./apiError.ts";
 import { readMimeType } from "../../src/lib/chats/attachments.ts";
 import { chatIDs } from "./chats.ts";
@@ -41,6 +41,30 @@ const tides: McpServer = {
   connection: { kind: "command", command: "npx", arguments: ["-y", "tide-tables", "--station", "North pier"], variables: [{ name: "TIDES_PLACE", value: "pier", is_secret: false }] },
 };
 for (const server of [lanterns, tides]) servers.set(server.id, server);
+
+/** The servers in the agents' own configs: one of each state, and two with one name. */
+const found: FoundServer[] = [
+  { name: "chart-room", agents: ["codex"], listed_id: null, sharing: "missing_variable", has_token: false },
+  { name: "compass", agents: ["claude", "codex", "antigravity"], listed_id: null, sharing: "not_needed", has_token: false },
+  { name: "harbour", agents: ["claude"], listed_id: null, sharing: "on", has_token: true },
+  { name: "lanterns", agents: ["antigravity"], listed_id: "lanterns", sharing: "not_needed", has_token: true },
+  { name: "ship-log-of-the-whole-north-coast", agents: ["claude"], listed_id: null, sharing: "needs_sign_in", has_token: false },
+  { name: "signals", agents: ["claude"], listed_id: null, sharing: "off", has_token: false },
+  { name: "signals", agents: ["codex"], listed_id: null, sharing: "off", has_token: true },
+  { name: "tide-tables", agents: ["claude", "codex"], listed_id: null, sharing: "off", has_token: false },
+  { name: "weather", agents: ["antigravity"], listed_id: null, sharing: "unsupported", has_token: false },
+];
+
+export function findServers(): FoundServer[] {
+  const isTaken = (server: FoundServer) => found.some(other => other !== server && other.name === server.name && other.sharing === "on");
+  return found.map(server => (server.sharing === "off" && isTaken(server) ? { ...server, sharing: "name_taken" } : server));
+}
+
+export function shareServer(name: string, agent: Agent, isOn: boolean): void {
+  const place = findServers().findIndex(server => server.name === name && server.agents.includes(agent));
+  if (place < 0 || !["on", "off"].includes(findServers()[place].sharing)) throw new ApiError("bad_params", "this server can't be used in every agent");
+  found[place] = { ...found[place], sharing: isOn ? "on" : "off" };
+}
 
 /** The hash of each image, by the name of its server. */
 const images = new Map<string, string>();

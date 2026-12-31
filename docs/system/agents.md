@@ -55,7 +55,7 @@ Each of the three agents holds a standard agent and asks it for everything it do
 | Its own MCP servers           | `~/.claude.json`, `.mcp.json`                                       | `~/.codex/config.toml`, `.codex/config.toml`                | `~/.gemini/config/mcp_config.json`, `.agents/mcp_config.json` |
 | Files that can run things     | `.claude/settings.json`, `.claude/settings.local.json`, `.mcp.json` | `.codex/config.toml`                                        | None known                                                    |
 
-No agent is offered files or a terminal. Each gets the user's [MCP servers](mcp-servers.md) that its own config lacks.
+No agent is offered files or a terminal. Each gets the [MCP servers](mcp-servers.md) of jdesk's list, and those switched on for every agent, that its own config lacks.
 
 A **late turn** is work that an agent starts by itself, as when a background command has finished. Claude sends its mark at the end of a prompt's turn too, where the reply to the prompt ends the turn.
 
@@ -134,7 +134,7 @@ When an agent marks its skills with `$`, a command without it is something else,
 
 - **Instructions.** A line such as `@notes/style.md` pulls another file into Claude's. Another agent's text is the same when it equals Claude's as it is written, or with those files written out. Only Markdown files are opened for this. Empty lines don't count.
 - **Skills.** A skill is a folder with a `SKILL.md`. Skills that come with a plugin are not looked for.
-- **MCP servers.** Only their names are used. The servers of a chat's folder are not in the check.
+- **MCP servers.** Only their names are used here. The servers of a chat's folder are not in the check.
 
 ## Subagents with a session of their own
 

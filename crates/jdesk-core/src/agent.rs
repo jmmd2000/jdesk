@@ -1,6 +1,6 @@
 //! What differs between one agent and another.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::time::Duration;
 
 use serde::Serialize;
@@ -18,6 +18,7 @@ use crate::record::Agent as AgentKind;
 use crate::setup::SetupFiles;
 use crate::translate::translate_standard;
 use crate::trust::{RunKind, runs_in_json};
+use crate::user_server::{UserServer, user_servers_in_json};
 
 /// One agent's own ways. It reads no file and starts no process.
 pub trait Agent: Send + Sync {
@@ -128,6 +129,14 @@ pub trait Agent: Send + Sync {
     /// The servers that one of `server_files` names for a chat in the first of `folders`. The others are the folders
     /// above it that count. `None` when the text can't be understood.
     fn own_servers(&self, text: &str, folders: &[String]) -> Option<Vec<OwnServer>>;
+
+    /// The user's servers in the file `in_home` of `server_files`, in full. `environment` has the variables that the file
+    /// can name. `None` when the text can't be understood.
+    fn user_servers(
+        &self,
+        text: &str,
+        environment: &HashMap<String, String>,
+    ) -> Option<Vec<UserServer>>;
 
     /// The tool of an MCP server that a call was to. `None` for a call to another tool.
     fn server_call(&self, call: &StoredCall) -> Option<ServerCall>;
@@ -480,6 +489,14 @@ impl Agent for StandardAgent {
 
     fn own_servers(&self, text: &str, folders: &[String]) -> Option<Vec<OwnServer>> {
         own_servers_in_json(text, folders)
+    }
+
+    fn user_servers(
+        &self,
+        text: &str,
+        environment: &HashMap<String, String>,
+    ) -> Option<Vec<UserServer>> {
+        user_servers_in_json(text, environment)
     }
 
     fn server_call(&self, _call: &StoredCall) -> Option<ServerCall> {

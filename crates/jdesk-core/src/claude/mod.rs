@@ -5,7 +5,7 @@ mod subagents;
 #[cfg(test)]
 mod tests;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 use std::sync::{Mutex, PoisonError};
 
@@ -26,6 +26,7 @@ use crate::record::Agent as AgentKind;
 use crate::settings::SharedMode;
 use crate::setup::SetupFiles;
 use crate::trust::RunKind;
+use crate::user_server::UserServer;
 use subagents::Subagents;
 
 const SHARED_MODES: [AgentMode; 5] = [
@@ -265,6 +266,14 @@ impl Agent for ClaudeAgent {
 
     fn own_servers(&self, text: &str, folders: &[String]) -> Option<Vec<OwnServer>> {
         self.standard.own_servers(text, folders)
+    }
+
+    fn user_servers(
+        &self,
+        text: &str,
+        environment: &HashMap<String, String>,
+    ) -> Option<Vec<UserServer>> {
+        self.standard.user_servers(text, environment)
     }
 
     fn server_call(&self, call: &StoredCall) -> Option<ServerCall> {

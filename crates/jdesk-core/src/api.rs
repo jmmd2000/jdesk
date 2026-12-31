@@ -14,6 +14,7 @@ use crate::project_summary::ProjectSummary;
 use crate::quota::QuotaMeter;
 use crate::record::{Agent, Layout, PanelLayout, Role, Row};
 use crate::settings::Settings;
+use crate::shared_server::FoundServer;
 use crate::trust::FolderRun;
 
 /// Goes up when a message or a row changes in a way that breaks an older interface.
@@ -26,7 +27,7 @@ pub trait Method {
 }
 
 /// Every method that the helper answers. One that is not in the list is an unknown one.
-pub const METHODS: [&str; 56] = [
+pub const METHODS: [&str; 58] = [
     HelloParams::NAME,
     ChatsListParams::NAME,
     ChatHistoryParams::NAME,
@@ -73,6 +74,8 @@ pub const METHODS: [&str; 56] = [
     ServersListParams::NAME,
     ServersSaveParams::NAME,
     ServersRemoveParams::NAME,
+    ServersFoundParams::NAME,
+    ServersShareParams::NAME,
     ServersImagesParams::NAME,
     ServersSetImageParams::NAME,
     SettingsGetParams::NAME,
@@ -803,6 +806,38 @@ pub struct ServersRemoveParams {
 
 impl Method for ServersRemoveParams {
     const NAME: &'static str = "servers.remove";
+    type Reply = Done;
+}
+
+/// Asks for the MCP servers that the user has set up in the agents that are installed. It reads the agents' own files. No
+/// address, command, header or variable is in the reply.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct ServersFoundParams {}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+pub struct ServersFoundReply {
+    /// In the order of their names.
+    pub servers: Vec<FoundServer>,
+}
+
+impl Method for ServersFoundParams {
+    const NAME: &'static str = "servers.found";
+    type Reply = ServersFoundReply;
+}
+
+/// Hands a server that an agent has to the agents that lack it, or stops that. It counts from a chat's next start on.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct ServersShareParams {
+    pub server: String,
+    /// An agent that has it. Two agents can have different servers of one name.
+    pub agent: Agent,
+    pub is_on: bool,
+}
+
+impl Method for ServersShareParams {
+    const NAME: &'static str = "servers.share";
     type Reply = Done;
 }
 

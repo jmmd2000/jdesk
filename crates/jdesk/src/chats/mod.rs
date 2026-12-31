@@ -38,6 +38,7 @@ use jdesk_core::mcp_use::chat_servers;
 use jdesk_core::options::{ChosenOptions, Offer, OptionKind, SessionOptions, stored_commands};
 use jdesk_core::project_summary::project_text;
 use jdesk_core::record::{Agent, ChatStatus, HoldReason, Patch, Table};
+use jdesk_core::shared_server::FoundServer;
 use jdesk_core::standing_question::{answer_prompt_id, answer_text};
 use jdesk_store::{ContentStore, DataFolder, ResumePoint};
 use serde_json::{Map, Value, json};
@@ -155,6 +156,13 @@ impl Services {
     fn agent(&self, kind: Agent) -> Result<Arc<dyn AgentRules>, ChatError> {
         let agent = self.agents.find(kind, &self.environment);
         agent.ok_or(ChatError::AgentUnavailable(kind))
+    }
+
+    fn installed_agents(&self) -> Vec<Arc<dyn AgentRules>> {
+        let agents = Agent::ALL.into_iter();
+        agents
+            .filter_map(|kind| self.agents.find(kind, &self.environment))
+            .collect()
     }
 
     /// What the agent offered in its last session, or when it was asked with no chat. `None` before either.
@@ -781,20 +789,30 @@ impl Chats {
         let Some(home) = self.services.environment.home() else {
             return Ok(Vec::new());
         };
-        let agents = Agent::ALL
-            .into_iter()
-            .filter_map(|kind| self.services.agent(kind).ok())
-            .collect();
+        let agents = self.services.installed_agents();
         let log = Arc::clone(&self.services.log);
-        let listed = self.services.servers.list().await.unwrap_or_else(|error| {
-            log.warn(&format!(
-                "the set-up check has no MCP servers of jdesk's list: {error}"
-            ));
-            Vec::new()
-        });
-        tokio::task::spawn_blocking(move || setup::read(agents, &listed, &home, &log))
+        let handed = self.services.servers.handed(agents.clone()).await?;
+        tokio::task::spawn_blocking(move || setup::read(agents, &handed.servers, &home, &log))
             .await
             .map_err(HelperError::Task)
+    }
+
+    /// The MCP servers that the user has set up in the agents that are installed.
+    pub async fn found_servers(&self) -> Result<Vec<FoundServer>, HelperError> {
+        let agents = self.services.installed_agents();
+        self.services.servers.found(agents).await
+    }
+
+    /// Switches a server that `agent` has on or off for every agent. False when it can't be switched on.
+    pub async fn share_server(
+        &self,
+        server: String,
+        agent: Agent,
+        is_on: bool,
+    ) -> Result<bool, HelperError> {
+        let agents = self.services.installed_agents();
+        let servers = &self.services.servers;
+        servers.share(agents, server, agent, is_on).await
     }
 
     pub async fn remove_prompt(&self, chat_id: &str, prompt_id: String) -> Result<(), ChatError> {
@@ -1142,8 +1160,14 @@ mod tests {
         let no_shell = Path::new("/usr/bin/false");
         let limit = Duration::from_secs(5);
         let (environment, _) = environment::read(no_shell, limit, &parent.join("none")).await;
-        let servers = Servers::new(&data, None, writer.clone(), log.clone());
         let readers = Arc::new(Readers::new(data.clone()));
+        let servers = Servers::new(
+            &data,
+            Environment::with_path(&parent.join("none")),
+            readers.clone(),
+            writer.clone(),
+            log.clone(),
+        );
         let power_shell = PowerShell::new(
             Instance::Test,
             None,

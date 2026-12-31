@@ -6,7 +6,7 @@ mod subagents;
 #[cfg(test)]
 mod tests;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::{Mutex, PoisonError};
 
 use serde_json::{Value, json};
@@ -25,6 +25,7 @@ use crate::record::Agent as AgentKind;
 use crate::settings::SharedMode;
 use crate::setup::SetupFiles;
 use crate::trust::RunKind;
+use crate::user_server::UserServer;
 use questions::Questions;
 use quota_text::read_quota_text;
 use subagents::Subagents;
@@ -278,6 +279,14 @@ impl Agent for AntigravityAgent {
 
     fn own_servers(&self, text: &str, folders: &[String]) -> Option<Vec<OwnServer>> {
         self.standard.own_servers(text, folders)
+    }
+
+    fn user_servers(
+        &self,
+        text: &str,
+        environment: &HashMap<String, String>,
+    ) -> Option<Vec<UserServer>> {
+        self.standard.user_servers(text, environment)
     }
 
     /// A server is called through one tool, whose arguments name it.

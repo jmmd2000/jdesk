@@ -987,7 +987,11 @@ impl ChatTask {
             started,
             mut secrets,
             is_every_config_read,
-        } = self.services.servers.hand_to(&agent, folder).await?;
+        } = self
+            .services
+            .servers
+            .hand_to(&agent, self.services.installed_agents(), folder)
+            .await?;
         let mut pass = None;
         if resume.chat.parent_chat_id.is_none() && self.may_start_subagents().await? {
             let (token, own_pass) = self.services.callers.admit(&self.id)?;

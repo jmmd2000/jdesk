@@ -52,6 +52,10 @@ impl Environment {
             .find(|candidate| is_program(candidate))
     }
 
+    pub fn variables(&self) -> &HashMap<String, String> {
+        &self.variables
+    }
+
     pub fn home(&self) -> Option<PathBuf> {
         self.variables.get("HOME").map(PathBuf::from)
     }
