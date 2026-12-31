@@ -31,6 +31,7 @@
   import { panelLayout } from "$lib/shell/panelLayout.svelte";
   import { helperSettings } from "$lib/settings/savedSettings.svelte";
   import { summaryWork } from "$lib/summaries/summaryWork.svelte";
+  import { showTabIcon } from "$lib/shell/tabIcon";
   import TopBar from "$lib/shell/TopBar.svelte";
 
   let { children } = $props();
@@ -43,6 +44,7 @@
   const waitingCount = $derived(waitingChats(helper.rows.listChats()).length);
 
   $effect(() => showAppBadge(waitingCount));
+  $effect(() => showTabIcon(waitingCount > 0));
 
   // A phone asks for it when its panels are opened.
   $effect(() => {

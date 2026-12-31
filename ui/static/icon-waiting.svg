@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20">
+  <mask id="gap">
+    <rect width="20" height="20" fill="#fff" />
+    <circle cx="15.5" cy="4.5" r="6" fill="#000" />
+  </mask>
+  <g mask="url(#gap)">
+    <rect width="20" height="20" rx="5" fill="#16181d" />
+    <path fill="#fdfdfe" d="M12 3h2v2h-2zM10 7h4v8h-2V9h-2zM6 13h2v2H6zM8 15h4v2H8z" />
+  </g>
+  <circle cx="15.5" cy="4.5" r="4.5" fill="#eba13a" />
+</svg>

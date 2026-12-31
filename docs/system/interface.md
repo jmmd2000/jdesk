@@ -423,7 +423,7 @@ A message to a sleeping chat asks in the same way, because its folder is checked
 
 ## Desk
 
-The Desk shows each chat that waits for an answer, with the oldest thing it asks, then every chat in a table. The number of waiting chats is on the Desk link, in the page's title and on the taskbar icon, of the installed app and of the [window](window.md#look). A chat's own title that starts with `(` gets a character with no width in front, so it is not read as the number.
+The Desk shows each chat that waits for an answer, with the oldest thing it asks, then every chat in a table. The number of waiting chats is on the Desk link, in the page's title and on the taskbar icon, of the installed app and of the [window](window.md#look). The icon of the browser's tab has a dot while there are any. A chat's own title that starts with `(` gets a character with no width in front, so it is not read as the number.
 
 The page tells the helper which chat the user looks at, with `lookedAt` in `lib/shell`. Only `/chat/[id]` counts, and only while the window has the focus. `#open=/chat/<id>` or `#open=/desk` in the address has the page go there without loading again. The window uses it, and `askedPlace.ts` refuses every other place.
 
