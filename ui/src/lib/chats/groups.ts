@@ -1,6 +1,5 @@
 import type { ChatRow, ProjectRow } from "$lib/messages/rows";
 import type { ListEntry } from "./listEntries";
-import { isToday } from "./times";
 
 export type Grouping = "project" | "state";
 
@@ -37,17 +36,16 @@ function groupByProject(entries: ListEntry[], findProject: FindProject): ChatGro
   return [...groups.values(), unfiled];
 }
 
-function groupByState(entries: ListEntry[], now: number): ChatGroup[] {
-  const settled = entries.filter(entry => entry.state === "idle");
+/** A chat that needs the user comes first. Each state has its chats in the order of the list, the newest first. */
+function groupByState(entries: ListEntry[]): ChatGroup[] {
   return [
     { key: "needs-you", label: "Needs you", needsAnswer: true, isCounted: true, entries: entries.filter(isWaitingForAnswer) },
     { key: "working", label: "Working", needsAnswer: false, isCounted: true, entries: entries.filter(entry => entry.state === "working" || entry.state === "stopping") },
-    { key: "today", label: "Today", needsAnswer: false, isCounted: false, entries: settled.filter(entry => isToday(entry.lastActivityAt, now)) },
-    { key: "earlier", label: "Earlier", needsAnswer: false, isCounted: false, entries: settled.filter(entry => !isToday(entry.lastActivityAt, now)) },
+    { key: "idle", label: "Idle", needsAnswer: false, isCounted: true, entries: entries.filter(entry => entry.state === "idle") },
   ];
 }
 
-export function groupChats(entries: ListEntry[], grouping: Grouping, findProject: FindProject, now: number): ChatGroup[] {
-  const groups = grouping === "project" ? groupByProject(entries, findProject) : groupByState(entries, now);
+export function groupChats(entries: ListEntry[], grouping: Grouping, findProject: FindProject): ChatGroup[] {
+  const groups = grouping === "project" ? groupByProject(entries, findProject) : groupByState(entries);
   return groups.filter(group => group.entries.length > 0);
 }

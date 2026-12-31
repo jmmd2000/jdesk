@@ -20,12 +20,11 @@
   const groups = $derived.by(() => {
     const rows = helper.rows;
     const entries = listEntries(rows.listChats(), rows.listUnopenedSessions());
-    return groupChats(entries, chatList.grouping, projectID => rows.findProject(projectID), minute);
+    return groupChats(entries, chatList.grouping, projectID => rows.findProject(projectID));
   });
   const foldedCount = $derived(groups.filter(group => chatList.foldedGroups.includes(group.key)).length);
 
   const menuItems: MenuItem[] = $derived([
-    { type: "heading", label: "Group by" },
     ...groupings.map((grouping): MenuItem => ({ type: "choice", label: groupingNames[grouping], isChosen: grouping === chatList.grouping, choose: () => (chatList.grouping = grouping) })),
     { type: "line" },
     { type: "action", label: "Collapse all groups", icon: "collapse", isDisabled: foldedCount === groups.length, run: () => (chatList.foldedGroups = groups.map(group => group.key)) },
@@ -57,7 +56,6 @@
 
 <Panel panel="chats" canShrink>
   {#snippet controls()}
-    <Picker label="Group by {groupingNames[chatList.grouping]}" menuLabel="Chat groups" items={menuItems}>{groupingNames[chatList.grouping]}</Picker>
     {#if helper.offers("outside")}
       <span class="refresh"
         ><Button variant="quiet" isSquare isSmall aria-label="Refresh chats from outside jdesk" title="Refresh chats from outside jdesk" disabled={isRefreshing} onclick={refresh}
@@ -67,6 +65,11 @@
     {/if}
   {/snippet}
   {#if refreshProblem}<p role="alert">{refreshProblem}</p>{/if}
+
+  <div class="grouping">
+    <span>Group by</span>
+    <Picker label="Group by {groupingNames[chatList.grouping]}" menuLabel="Chat groups" items={menuItems} isAtEnd>{groupingNames[chatList.grouping]}</Picker>
+  </div>
 
   {#each groups as group (group.key)}
     {@const isFolded = chatList.foldedGroups.includes(group.key)}
@@ -95,6 +98,20 @@
 <style>
   section + section {
     margin-top: 8px;
+  }
+
+  .grouping {
+    margin-bottom: 4px;
+    padding: 0 4px 0 8px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 13px;
+    color: var(--text-secondary);
+
+    @media (width < 720px) {
+      padding-right: 0;
+    }
   }
 
   .refresh {
