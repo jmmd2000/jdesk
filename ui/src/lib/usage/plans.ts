@@ -40,10 +40,22 @@ function windowName(window: string | null): string | null {
   return null;
 }
 
-/** The length of the window, unless the agent has two of that length. The vendor's own label then tells them apart. */
+/** Such as "Fable" for `seven_day_fable`, the pool of one model. Null for the pool of the whole plan. */
+function poolName(pool: string): string | null {
+  if (pool === "plan") return null;
+  const name = pool.replace(/^seven_day_/, "").replaceAll("_", " ");
+  return name[0].toUpperCase() + name.slice(1);
+}
+
+/** The length of the window. Two of one length are told apart by the vendor's labels, or by their pools when the labels are the same. */
 function lineLabel(meter: QuotaMeter, meters: QuotaMeter[]): string {
-  const isOnly = meters.filter(other => other.window === meter.window).length === 1;
-  return (isOnly && windowName(meter.window)) || meter.label;
+  const name = windowName(meter.window);
+  const sameLength = meters.filter(other => other.window === meter.window);
+  if (name === null) return meter.label;
+  if (sameLength.length === 1) return name;
+  if (sameLength.filter(other => other.label === meter.label).length === 1) return meter.label;
+  const pool = poolName(meter.pool);
+  return pool === null ? name : `${name}, ${pool}`;
 }
 
 function planLine(meter: QuotaMeter, meters: QuotaMeter[], now: number): PlanLine[] {

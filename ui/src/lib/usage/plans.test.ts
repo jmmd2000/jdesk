@@ -18,6 +18,7 @@ describe("a plan's lines", () => {
     const week = { window: "P7D", label: "Weekly limit" };
     expect(lines(meter({}), meter({ ...week, meter: "week" })).map(line => line.label)).toEqual(["5 hours", "Week"]);
     expect(lines(meter({ ...week, meter: "week" }), meter({ meter: "model", window: "P7D", label: "Weekly Opus limit" })).map(line => line.label)).toEqual(["Weekly limit", "Weekly Opus limit"]);
+    expect(lines(meter({ ...week, meter: "week" }), meter({ ...week, meter: "week", pool: "seven_day_opus" })).map(line => line.label)).toEqual(["Week", "Week, Opus"]);
     expect(lines(meter({ window: "P1M" }))[0].label).toBe("5-hour limit");
   });
 
