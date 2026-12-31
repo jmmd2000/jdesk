@@ -1,0 +1,159 @@
+use std::fs;
+use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+use std::path::{Path, PathBuf};
+
+use crate::StoreError;
+
+/// Which kind of data a folder holds. The folder's name decides it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Tier {
+    /// The copy used every day. Its folder is named `jdesk`.
+    Daily,
+    /// The development copy. Its folder's name ends in `_dev`.
+    Dev,
+    /// Test data. Its folder's name ends in `_test`.
+    Test,
+    /// End-to-end test data. Its folder's name ends in `_test_e2e`.
+    TestE2E,
+}
+
+impl Tier {
+    fn from_folder_name(name: &str) -> Option<Tier> {
+        if name == "jdesk" {
+            return Some(Tier::Daily);
+        }
+        if name.ends_with("_test_e2e") {
+            return Some(Tier::TestE2E);
+        }
+        if name.ends_with("_test") {
+            return Some(Tier::Test);
+        }
+        if name.ends_with("_dev") {
+            return Some(Tier::Dev);
+        }
+        None
+    }
+}
+
+/// The folder that holds everything jdesk stores. Only its owner can read it.
+#[derive(Debug, Clone)]
+pub struct DataFolder {
+    root: PathBuf,
+    tier: Tier,
+}
+
+impl DataFolder {
+    /// Opens the folder at `root`, creating it and its subfolders when they are missing.
+    /// Fails when the folder's name names no tier.
+    pub fn open(root: &Path) -> Result<DataFolder, StoreError> {
+        let name = root
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or_default();
+        let tier = Tier::from_folder_name(name)
+            .ok_or_else(|| StoreError::UnknownTier(root.to_path_buf()))?;
+        let folder = DataFolder {
+            root: root.to_path_buf(),
+            tier,
+        };
+
+        for path in [
+            folder.root.clone(),
+            folder.backups(),
+            folder.logs(),
+            folder.crashes(),
+        ] {
+            create_private_folder(&path)?;
+        }
+        Ok(folder)
+    }
+
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
+    pub fn tier(&self) -> Tier {
+        self.tier
+    }
+
+    pub fn backups(&self) -> PathBuf {
+        self.root.join("backups")
+    }
+
+    pub fn logs(&self) -> PathBuf {
+        self.root.join("logs")
+    }
+
+    pub fn crashes(&self) -> PathBuf {
+        self.root.join("crashes")
+    }
+
+    /// Deletes the folder and everything in it. Refuses the daily folder.
+    pub fn wipe(self) -> Result<(), StoreError> {
+        if self.tier == Tier::Daily {
+            return Err(StoreError::WipeRefused(self.root));
+        }
+        fs::remove_dir_all(&self.root).map_err(StoreError::io("delete", &self.root))
+    }
+}
+
+fn create_private_folder(path: &Path) -> Result<(), StoreError> {
+    fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(path)
+        .map_err(StoreError::io("create", path))?;
+    // A folder that already existed keeps its old mode, so set it again.
+    fs::set_permissions(path, fs::Permissions::from_mode(0o700))
+        .map_err(StoreError::io("set the mode of", path))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_the_tier_from_the_folder_name() {
+        assert_eq!(Tier::from_folder_name("jdesk"), Some(Tier::Daily));
+        assert_eq!(Tier::from_folder_name("jdesk_dev"), Some(Tier::Dev));
+        assert_eq!(Tier::from_folder_name("jdesk_test"), Some(Tier::Test));
+        assert_eq!(
+            Tier::from_folder_name("jdesk_test_e2e"),
+            Some(Tier::TestE2E)
+        );
+        assert_eq!(Tier::from_folder_name("jdesk_backup"), None);
+        assert_eq!(Tier::from_folder_name("my_jdesk"), None);
+    }
+
+    #[test]
+    fn refuses_a_folder_with_no_tier() {
+        let parent = tempfile::tempdir().unwrap();
+        let result = DataFolder::open(&parent.path().join("notes"));
+        assert!(matches!(result, Err(StoreError::UnknownTier(_))));
+    }
+
+    #[test]
+    fn creates_folders_only_the_owner_can_read() {
+        let parent = tempfile::tempdir().unwrap();
+        let folder = DataFolder::open(&parent.path().join("jdesk_test")).unwrap();
+        let mode = fs::metadata(folder.backups()).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o700);
+    }
+
+    #[test]
+    fn wipes_a_test_folder() {
+        let parent = tempfile::tempdir().unwrap();
+        let root = parent.path().join("jdesk_test");
+        DataFolder::open(&root).unwrap().wipe().unwrap();
+        assert!(!root.exists());
+    }
+
+    #[test]
+    fn refuses_to_wipe_the_daily_folder() {
+        let parent = tempfile::tempdir().unwrap();
+        let root = parent.path().join("jdesk");
+        let result = DataFolder::open(&root).unwrap().wipe();
+        assert!(matches!(result, Err(StoreError::WipeRefused(_))));
+        assert!(root.exists());
+    }
+}
