@@ -64,6 +64,8 @@ impl Environment {
     /// The session's folders go at the end of `PATH`, for a helper that started before there was a session.
     pub fn for_agent(&self, session_file: &Path) -> HashMap<String, String> {
         let mut variables = self.variables.clone();
+        // The helper's own settings would point a `jdesk` that an agent runs at this helper's data.
+        variables.retain(|name, _| !name.starts_with("JDESK_"));
         let Ok(text) = fs::read_to_string(session_file) else {
             return variables;
         };
@@ -244,9 +246,12 @@ mod tests {
                 ("PATH".to_string(), "/home/tools:/usr/bin".to_string()),
                 ("WSL_INTEROP".to_string(), "/run/WSL/old".to_string()),
                 ("LANG".to_string(), "en_IE.UTF-8".to_string()),
+                ("JDESK_INSTANCE".to_string(), "daily".to_string()),
             ]),
         };
-        assert_eq!(environment.for_agent(&session_file), environment.variables);
+        let without_session = environment.for_agent(&session_file);
+        assert_eq!(without_session["WSL_INTEROP"], "/run/WSL/old");
+        assert!(!without_session.contains_key("JDESK_INSTANCE"));
 
         for socket in ["/run/WSL/1_interop", "/run/WSL/2_interop"] {
             write_session(socket);

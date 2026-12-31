@@ -132,12 +132,7 @@ impl ChatTask {
         // The caller may have gone. What it asked for stands either way.
         match request {
             Request::Tick => self.tick().await,
-            Request::Sleep => {
-                if self.step(Event::SleepAsked).await.is_err() {
-                    let is_working = self.state.is_working();
-                    self.services.places.refuses_to_sleep(&self.id, is_working);
-                }
-            }
+            Request::Sleep => self.sleep().await,
             Request::Prompt { text, reply } => {
                 let _ = reply.send(self.prompt(text).await);
             }
@@ -177,6 +172,21 @@ impl ChatTask {
     }
 
     // Waking and sleeping
+
+    async fn sleep(&mut self) {
+        // A tick tells of a command left running only after two looks at the scope, and a sleep would end it.
+        let watch = self.awake.as_mut().and_then(|awake| awake.scope.as_mut());
+        if watch.is_some_and(ScopeWatch::is_busy_now) {
+            let process = self.state.process;
+            let busy = true;
+            self.step_or_log(Event::ScopeBusyChanged { process, busy })
+                .await;
+        }
+        if self.step(Event::SleepAsked).await.is_err() {
+            let is_working = self.state.is_working();
+            self.services.places.refuses_to_sleep(&self.id, is_working);
+        }
+    }
 
     /// Starts the chat's agent, if the chat is asleep. Returns before the agent is ready.
     async fn wake(&mut self) -> Result<(), ChatError> {

@@ -171,6 +171,10 @@ impl Chats {
             self.services.places.give_back(&chat_id);
             return Err(error.into());
         }
+        if let Err(error) = self.task(&chat_id).await {
+            self.services.places.give_back(&chat_id);
+            return Err(error);
+        }
         self.prompt(&chat_id, text).await?;
         Ok(chat_id)
     }

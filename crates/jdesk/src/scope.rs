@@ -132,12 +132,11 @@ impl ScopeWatch {
     /// Looks at a scope with no turn open. Gives whether it is busy when that is news.
     /// A finding counts once two looks agree, because a process may be about to end.
     pub fn look(&mut self) -> Option<bool> {
-        let processes = self.processes();
         if !self.has_prompted {
-            self.own.extend(processes);
+            self.own.extend(self.processes());
             return None;
         }
-        let is_busy = processes.iter().any(|process| !self.own.contains(process));
+        let is_busy = self.holds_others();
         let is_settled = self.last_look == Some(is_busy);
         self.last_look = Some(is_busy);
         if !is_settled || self.told == Some(is_busy) {
@@ -145,6 +144,20 @@ impl ScopeWatch {
         }
         self.told = Some(is_busy);
         Some(is_busy)
+    }
+
+    /// Whether the scope is busy at this moment. A yes counts as told.
+    pub fn is_busy_now(&mut self) -> bool {
+        let is_busy = self.holds_others();
+        if is_busy {
+            self.told = Some(true);
+        }
+        is_busy
+    }
+
+    fn holds_others(&self) -> bool {
+        let processes = self.processes();
+        self.has_prompted && processes.iter().any(|process| !self.own.contains(process))
     }
 
     /// Empty for a scope that is gone.
@@ -233,6 +246,14 @@ mod tests {
         );
         // Still busy after another turn, which is no news.
         watch.note_turn();
+        assert_eq!([watch.look(), watch.look()], [None, None]);
+        holds("10\n11\n");
+        assert_eq!([watch.look(), watch.look()], [None, Some(false)]);
+
+        // Before a sleep there is no time for a second look.
+        assert!(!watch.is_busy_now());
+        holds("10\n11\n13\n");
+        assert!(watch.is_busy_now());
         assert_eq!([watch.look(), watch.look()], [None, None]);
         holds("10\n11\n");
         assert_eq!([watch.look(), watch.look()], [None, Some(false)]);
