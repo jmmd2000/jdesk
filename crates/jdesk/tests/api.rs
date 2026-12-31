@@ -499,8 +499,7 @@ fn a_connected_client_gets_changes_a_gone_chat_and_a_heartbeat() {
     assert_eq!(changed["params"]["rows"][0]["row"]["change"], change);
 
     helper.write(&[json!({ "table": "chat", "id": "chat", "fields": { "generation": 1 } })]);
-    let gone = client.next().unwrap();
-    assert_eq!(gone["method"], "gone");
+    let gone = client.next_with_method("gone");
     assert_eq!(gone["params"]["chat_id"], "chat");
     assert_eq!(client.next().unwrap()["method"], "changed");
 
