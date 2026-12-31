@@ -317,6 +317,8 @@ pub struct Segment {
     pub read_cursor: Option<String>,
     /// True when a read did not reach the chat's first message.
     pub read_short: bool,
+    /// True while it has only what the user and the agent said. The rest comes when the chat is opened.
+    pub messages_only: bool,
     pub hidden: bool,
     pub started_at: i64,
     pub ended_at: Option<i64>,
@@ -383,6 +385,10 @@ pub struct OutsideSession {
     #[serde(default, skip_serializing)]
     #[ts(skip)]
     pub updated_when_read: Option<i64>,
+    /// What `updated_at` was when the session could not be read in the background. The helper's own.
+    #[serde(default, skip_serializing)]
+    #[ts(skip)]
+    pub updated_when_failed: Option<i64>,
     /// The chat that the session became.
     pub chat_id: Option<String>,
     /// True once its chat is deleted, or the agent no longer lists the session.

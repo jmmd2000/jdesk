@@ -70,6 +70,9 @@ pub struct Session {
     /// Another program has it open, and the agent refuses a second one.
     #[serde(default)]
     pub is_locked: bool,
+    /// Can't be read, for a reason of the agent's own.
+    #[serde(default)]
+    pub is_broken: bool,
     /// Is listed but can't be opened or read any more.
     #[serde(default)]
     pub is_gone: bool,

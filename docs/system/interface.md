@@ -151,21 +151,22 @@ A chat opens at its end and stays there while it grows. Scrolling near the top l
 
 ## Chats from outside
 
-A chat that was started outside jdesk, such as in a terminal, is in the chat list beside jdesk's own. Each agent lists its sessions, and the helper sends one `outside_session` row for each. A session with no `chat_id` has not been read yet.
+A chat that was started outside jdesk, such as in a terminal, is in the chat list beside jdesk's own. Each agent lists its sessions, and the helper sends one `outside_session` row for each. A session with no `chat_id` is not a chat yet.
 
 ```mermaid
 stateDiagram-v2
   [*] --> Unopened: the agent lists it
+  Unopened --> Shared: the helper reads its messages
   Unopened --> Shared: outside.read
   Shared --> Shared: messages from jdesk and from the other program
   Shared --> Own: outside.fork
 ```
 
-| State    | In the chat list                                       | In the chat                                                    |
-| -------- | ------------------------------------------------------ | -------------------------------------------------------------- |
-| Unopened | Grey, an icon and "Not opened"                         | Opening it asks for `outside.read`, then shows the chat        |
-| Shared   | Grey and an icon while its newest part is from outside | The message box of any chat. The menu has "Continue in a copy" |
-| Own      | As any other chat                                      | A line says "Continued in a copy"                              |
+| State    | In the chat list                                       | In the chat                                                                                    |
+| -------- | ------------------------------------------------------ | ---------------------------------------------------------------------------------------------- |
+| Unopened | Grey and an icon                                       | Opening it asks for `outside.read`, then shows the chat. Its menu in the chat list archives it |
+| Shared   | Grey and an icon while its newest part is from outside | The message box of any chat. The menu has "Continue in a copy"                                 |
+| Own      | As any other chat                                      | A line says "Continued in a copy"                                                              |
 
 - `chat.is_shared` is true in the state Shared, and `chat.source` is the source of the chat's newest segment.
 - While a shared chat is on screen, `outside.follow` names it, and the helper sends what another program adds. Null stops it. After a lost connection it is sent again.
@@ -591,7 +592,7 @@ A new chat in `~/orchard` with Claude Code asks for trust first. One in `~/grana
 
 | Chat or session                      | State                                                                                                                                                     |
 | ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| "Net repairs" and "Kites"            | Not opened. The title of "Kites" has a script in it                                                                                                       |
+| "Net repairs" and "Kites"            | Not chats yet. The title of "Kites" has a script in it                                                                                                    |
 | "Gull counts"                        | Found by the first refresh                                                                                                                                |
 | "Storm log"                          | Another program writes three more turns while it is open                                                                                                  |
 | "Mooring rope"                       | Its history starts part-way, its folder asks for trust when the chat is continued in a copy, and it is open in another program for the first two messages |

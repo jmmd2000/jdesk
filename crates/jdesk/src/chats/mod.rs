@@ -22,7 +22,9 @@ use std::time::Duration;
 
 use futures_util::future::join_all;
 use jdesk_core::agent::Agent as AgentRules;
-use jdesk_core::api::{AgentChoice, ChatStartParams, FolderInspectReply, HandoverPreview};
+use jdesk_core::api::{
+    AgentChoice, ChatStartParams, FolderInspectReply, HandoverPreview, OlderChats,
+};
 use jdesk_core::change::{Answer, RecordWrite};
 use jdesk_core::chat::{CancelTarget, Event, Refused};
 use jdesk_core::note::note_text;
@@ -593,6 +595,22 @@ impl Chats {
         let session = readers.read(move |reader| reader.session_of_chat(&id));
         let session = session.await.ok().flatten();
         session.is_some_and(|session| self.services.outside.can_read(session.agent))
+    }
+
+    /// Archives a session that is not a chat yet, by making it one.
+    pub async fn archive_outside(&self, session_id: &str) -> Result<(), ChatError> {
+        let (Opened::New(chat_id) | Opened::Known(chat_id)) =
+            outside::add_unread(&self.services, session_id).await?;
+        self.archive(&chat_id, true).await
+    }
+
+    /// Turns the background read of the messages of every chat from outside on or off.
+    pub fn read_older_chats(&self, is_on: bool) {
+        outside::set_reads_older(&self.services, is_on);
+    }
+
+    pub async fn older_chats(&self) -> Result<Option<OlderChats>, HelperError> {
+        outside::progress(&self.services).await
     }
 
     /// Goes on with a chat from outside in a copy of its session. The agent makes the copy when the first prompt goes out.

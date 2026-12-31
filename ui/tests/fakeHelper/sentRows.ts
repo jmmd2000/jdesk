@@ -6,7 +6,7 @@ import type { TableRow } from "../../src/lib/messages/rows.ts";
 const noExtra = { extra: {} };
 const chatColumns = { parent_chat_id: null, parent_turn_id: null, trace_whole: true, ...noExtra } as const;
 const segmentColumns = {
-  ...{ session_id: null, adapter_version: null, engine_version: null, next_line: 1, handover_pending: false, read_cursor: null, ended_at: null },
+  ...{ session_id: null, adapter_version: null, engine_version: null, next_line: 1, messages_only: false, handover_pending: false, read_cursor: null, ended_at: null },
   ...noExtra,
 };
 const turnColumns = { position: 1, slept: false, stop_reason: null, cancel_step: null, plan: null, ended_at: null, prompt_start: null, ...noExtra };

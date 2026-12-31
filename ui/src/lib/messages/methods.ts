@@ -80,6 +80,7 @@ export const replySchemas = {
   "outside.read": outsideReadReply,
   "outside.follow": doneReply,
   "outside.fork": doneReply,
+  "outside.archive": doneReply,
   "search.find": searchFindReply,
   "setup.get": setupGetReply,
 } satisfies Record<MethodName, z.ZodType>;

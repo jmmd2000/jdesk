@@ -1,6 +1,7 @@
 <script lang="ts">
   import Notice from "$lib/components/Notice.svelte";
   import Segments from "$lib/components/Segments.svelte";
+  import Switch from "$lib/components/Switch.svelte";
   import { agentList } from "$lib/composer/agentList.svelte";
   import { helper } from "$lib/helper.svelte";
   import TopBar from "$lib/shell/TopBar.svelte";
@@ -22,6 +23,7 @@
   ];
 
   const saved = $derived(helperSettings.saved);
+  const readsOlder = $derived(saved?.settings.read_older_chats ?? true);
   let agentProblem = $state<string | null>(null);
   const problem = $derived(helperSettings.problem ?? agentProblem);
 
@@ -50,6 +52,10 @@
       <SettingsSection title="Chats">
         <LimitField label="Sleep after" unit="minutes" limit={saved.idle_minutes} most={minutesInWeek} change={idle_minutes => void helperSettings.change({ idle_minutes })} />
         <LimitField label="Awake at once" unit="chats" limit={saved.live_limit} most={20} change={live_limit => void helperSettings.change({ live_limit })} />
+        <SettingRow label="Read older chats">
+          {#if saved.older_chats}<span class="progress">{saved.older_chats.done} of {saved.older_chats.total}</span>{/if}
+          <Switch label="Read older chats" isOn={readsOlder} toggle={() => void helperSettings.change({ read_older_chats: !readsOlder })} />
+        </SettingRow>
       </SettingsSection>
       <BackupsSection backup={saved.backup} />
     {/if}
@@ -61,6 +67,10 @@
     flex: 1;
     min-height: 0;
     overflow: hidden auto;
+  }
+
+  .progress {
+    font-variant-numeric: tabular-nums;
   }
 
   .page {

@@ -4,7 +4,7 @@
   import { chatPlace } from "$lib/chats/labels";
   import type { ListEntry } from "$lib/chats/listEntries";
   import { formatWhen } from "$lib/chats/times";
-  import { chatMenuItems } from "$lib/archive/chatMenuItems";
+  import { chatMenuItems, sessionMenuItems } from "$lib/archive/chatMenuItems";
   import AgentMark from "$lib/components/AgentMark.svelte";
   import Badge from "$lib/components/Badge.svelte";
   import ContextMenu, { type MenuPlace } from "$lib/components/ContextMenu.svelte";
@@ -16,12 +16,14 @@
 
   const address = $derived(entry.mark === "unopened" ? resolve("/outside/[id]", { id: entry.id }) : resolve("/chat/[id]", { id: entry.id }));
 
-  /** A session from outside that was never opened has no chat yet. */
+  /** A session from outside that was not read has no chat yet. */
   const chat = $derived(helper.rows.findChat(entry.id));
   let menuPlace = $state.raw<MenuPlace | null>(null);
 
+  const menuItems = $derived(chat ? chatMenuItems(chat) : sessionMenuItems(entry.id));
+
   function openMenu(event: MouseEvent): void {
-    if (!chat) return;
+    if (menuItems.length === 0) return;
     event.preventDefault();
     menuPlace = { x: event.clientX, y: event.clientY };
   }
@@ -35,9 +37,7 @@
   <span class="title">{entry.title}</span>
   <span class="end">
     {#if entry.mark}<abbr title="Started outside jdesk"><Icon name="outside" size={14} /></abbr>{/if}
-    {#if entry.mark === "unopened" && !hasTwoLines}
-      Not opened
-    {:else if hasTwoLines || entry.state === "idle"}
+    {#if hasTwoLines || entry.state === "idle"}
       <time datetime={new Date(entry.lastActivityAt).toISOString()}>{formatWhen(entry.lastActivityAt, now)}</time>
     {:else if entry.state === "approval"}
       <Badge needsAnswer>Approve</Badge>
@@ -47,9 +47,9 @@
       <Badge>{entry.state === "stopping" ? "Stopping" : "Working"}</Badge>
     {/if}
   </span>
-  {#if hasTwoLines}<small>{chatPlace(entry, helper.rows.findProject(entry.projectID))}{entry.mark === "unopened" ? " · Not opened" : ""}</small>{/if}
+  {#if hasTwoLines}<small>{chatPlace(entry, helper.rows.findProject(entry.projectID))}</small>{/if}
 </a>
-{#if chat && menuPlace}<ContextMenu label="Chat" items={chatMenuItems(chat)} place={menuPlace} close={() => (menuPlace = null)} />{/if}
+{#if menuPlace}<ContextMenu label="Chat" items={menuItems} place={menuPlace} close={() => (menuPlace = null)} />{/if}
 
 <style>
   a {

@@ -124,6 +124,8 @@
     });
   });
   $effect(() => {
+    // The rows are read anew when the rest of the chat has come in, and the place has moved then.
+    if (history?.status !== "ready") shownID = null;
     if (!wantedRow || wantedRow.id === shownID || history?.status !== "ready") return;
     shownID = wantedRow.id;
     // With no position, only the pages that are loaded are searched.

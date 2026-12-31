@@ -21,6 +21,8 @@ pub struct Settings {
     pub idle_minutes: Option<u32>,
     /// How many chats may be awake at once.
     pub live_limit: Option<u32>,
+    /// Whether the messages of the chats from outside are read in the background. They are when it is null.
+    pub read_older_chats: Option<bool>,
 }
 
 /// What a new chat starts with. A client puts it in `chat.start`.
@@ -62,6 +64,10 @@ pub enum SettingsError {
 }
 
 impl Settings {
+    pub fn reads_older_chats(&self) -> bool {
+        self.read_older_chats.unwrap_or(true)
+    }
+
     pub fn check(&self) -> Result<(), SettingsError> {
         let is_in =
             |value: Option<u32>, most: u32| value.is_none_or(|value| (1..=most).contains(&value));

@@ -6,8 +6,9 @@ use jdesk_core::api::{
     ChatPromptParams, ChatReleaseQueueParams, ChatRemovePromptParams, ChatRenameParams,
     ChatSeenParams, ChatSetOptionParams, ChatStartParams, ChatStartReply, Done, ErrorCode,
     FolderFilesParams, FolderFilesReply, FolderInspectParams, FolderTrustParams, Method,
-    NoteWriteParams, OutsideForkParams, OutsideReadParams, OutsideReadReply, OutsideRefreshParams,
-    OutsideRefreshReply, QuestionAnswer, QuestionAnswerParams, RequestMessage,
+    NoteWriteParams, OutsideArchiveParams, OutsideForkParams, OutsideReadParams, OutsideReadReply,
+    OutsideRefreshParams, OutsideRefreshReply, QuestionAnswer, QuestionAnswerParams,
+    RequestMessage,
 };
 use jdesk_core::change::Answer;
 use jdesk_core::chat::Refused;
@@ -158,6 +159,10 @@ pub async fn call(api: &Api, request: &RequestMessage) -> Result<Value, ApiError
         OutsideForkParams::NAME => {
             let OutsideForkParams { chat_id } = params(request)?;
             chats.fork_outside(&chat_id).await
+        }
+        OutsideArchiveParams::NAME => {
+            let OutsideArchiveParams { id } = params(request)?;
+            chats.archive_outside(&id).await
         }
         other => return Err(unknown_method(other)),
     };

@@ -46,6 +46,20 @@ pub fn can_read_sessions(initialized: &Value) -> bool {
     initialized["_meta"]["sessionRead"]["supported"] == true
 }
 
+/// Whether a line of a session's history is text that the user or the main agent said, or the session's title.
+pub fn is_said_in(message: &Value, session_id: &str) -> bool {
+    let params = &message["params"];
+    let update = &params["update"];
+    let is_text = || update["content"]["type"] == "text";
+    match update["sessionUpdate"].as_str() {
+        Some("user_message_chunk" | "agent_message_chunk") => {
+            params["sessionId"] == session_id && is_text()
+        }
+        Some("session_info_update") => params["sessionId"] == session_id,
+        _ => false,
+    }
+}
+
 /// Whether `folder` is `parent` or is inside it.
 pub fn is_inside(folder: &str, parent: &str) -> bool {
     folder

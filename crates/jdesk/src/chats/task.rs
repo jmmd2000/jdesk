@@ -464,6 +464,10 @@ impl ChatTask {
     /// Puts the old agent to sleep and makes a segment for the new one, which starts with the next prompt.
     async fn hand_over(&mut self, to: NewAgent, preview_id: &str) -> Result<(), ChatError> {
         self.check_has_no_work()?;
+        if self.resume_point().await?.segment.messages_only {
+            // The new agent's part goes after it, and nothing would bring in the rest later.
+            self.bring_in(true).await?;
+        }
         let chat = self.resume_point().await?;
         self.services.check_can_take_over(&chat, &to).await?;
         let preview = handover::preview(&self.services, &chat, to.agent).await?;
@@ -570,7 +574,7 @@ impl ChatTask {
             return Ok(());
         };
         if chat.segment.source != SegmentSource::Live {
-            return outside::bring_in(&self.services, &chat, &session, is_forced).await;
+            return self.bring_in_read(&chat, &session, is_forced).await;
         }
         let found = outside::find_news(&self.services, &chat, &session).await?;
         let is_behind = found.has_messages() || found.is_other_history();
@@ -579,6 +583,25 @@ impl ChatTask {
             return Ok(());
         }
         found.save(&self.services, &chat, &session).await
+    }
+
+    async fn bring_in_read(
+        &self,
+        chat: &ResumePoint,
+        session: &OutsideSession,
+        is_forced: bool,
+    ) -> Result<(), ChatError> {
+        let read = outside::bring_in(&self.services, chat, session, is_forced).await;
+        if !read.as_ref().is_err_and(ChatError::is_read_already) {
+            return read;
+        }
+        // The background has read the messages again in the meantime.
+        match self.shared().await? {
+            Some((chat, session)) => {
+                outside::bring_in(&self.services, &chat, &session, is_forced).await
+            }
+            None => Ok(()),
+        }
     }
 
     /// Makes sure that no other program has the session, that the chat has all of it, and that an agent that is awake
@@ -618,7 +641,7 @@ impl ChatTask {
         session: &OutsideSession,
     ) -> Result<(), ChatError> {
         if chat.segment.source != SegmentSource::Live {
-            return outside::bring_in(&self.services, chat, session, false).await;
+            return self.bring_in_read(chat, session, false).await;
         }
         let found = outside::find_news(&self.services, chat, session).await?;
         // An agent that has just started knows the history as it is now.

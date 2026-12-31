@@ -4,6 +4,12 @@ import type { ChatRow } from "$lib/messages/rows";
 import { chatCopies } from "$lib/outside/chatCopies.svelte";
 import { chatFiling } from "./chatFiling.svelte";
 
+/** What can be done with a session from outside that is not a chat yet. */
+export function sessionMenuItems(sessionID: string): MenuItem[] {
+  if (!helper.offers("archive")) return [];
+  return [{ type: "action", label: "Archive", icon: "archive", isDisabled: false, run: () => void chatFiling.archiveSession(sessionID) }];
+}
+
 /** What can be done with a whole chat. One that works or waits for an answer has to end its turn before it is archived or deleted. */
 export function chatMenuItems(chat: ChatRow): MenuItem[] {
   const isBusy = chat.state !== "idle";

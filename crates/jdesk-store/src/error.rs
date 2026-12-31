@@ -4,6 +4,10 @@ use std::path::{Path, PathBuf};
 /// Everything that can go wrong in the store.
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {
+    /// Another read has brought the session in, or a newer copy of it.
+    #[error("the session has been read by another in the meantime")]
+    ReadAlready,
+
     #[error(
         "the data folder {0} has no tier: its name must be jdesk or end in _dev, _test or _test_e2e"
     )]

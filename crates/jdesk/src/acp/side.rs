@@ -51,10 +51,15 @@ pub struct SideAgent {
     keep_open: oneshot::Sender<()>,
 }
 
+/// Says of a `session/update` message whether it is kept.
+pub type Filter = Box<dyn Fn(&Value) -> bool + Send>;
+
 /// The agent's `session/update` messages that nobody has taken yet, in order.
 #[derive(Default)]
 struct Heard {
     updates: Mutex<Vec<String>>,
+    /// Which updates are kept. All of them when it is not set.
+    filter: Mutex<Option<Filter>>,
     news: Notify,
 }
 
@@ -133,6 +138,15 @@ impl SideAgent {
             .map_err(|_| AgentError::TooSlow(ANSWER_LIMIT))
     }
 
+    /// Drops from now on every `session/update` that the filter does not keep, as soon as it comes.
+    pub fn keep_only(&self, filter: Option<Filter>) {
+        *self
+            .heard
+            .filter
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = filter;
+    }
+
     /// Takes every `session/update` that has come so far. Those that came before a reply are there once the reply is.
     pub fn take_updates(&self) -> Vec<String> {
         std::mem::take(&mut *self.heard.lock())
@@ -178,6 +192,11 @@ async fn end(process: &mut AgentProcess, scope: &str) -> Result<(), HelperError>
 }
 
 impl Heard {
+    fn keeps(&self, message: &Value) -> bool {
+        let filter = self.filter.lock().unwrap_or_else(PoisonError::into_inner);
+        filter.as_ref().is_none_or(|filter| filter(message))
+    }
+
     fn lock(&self) -> std::sync::MutexGuard<'_, Vec<String>> {
         self.updates.lock().unwrap_or_else(PoisonError::into_inner)
     }
@@ -203,12 +222,14 @@ async fn read_output(
         let Ok(message) = serde_json::from_str::<Map<String, Value>>(&text) else {
             continue;
         };
-        if message
-            .get("method")
-            .is_some_and(|method| method == "session/update")
-        {
-            heard.lock().push(text.clone());
-            heard.news.notify_waiters();
+        let message = Value::Object(message);
+        if message["method"] == "session/update" {
+            // The crate has no use for it.
+            if heard.keeps(&message) {
+                heard.lock().push(text);
+                heard.news.notify_waiters();
+            }
+            continue;
         }
         // Fails once the input is closed, and then nobody waits for a reply.
         let _ = to_client.unbounded_send(Ok(text));

@@ -125,7 +125,19 @@ impl Home {
         self.open_with_limit("3")
     }
 
+    /// A helper that reads no session before it is opened.
     fn open_with_limit(&self, limit: &str) -> Desk {
+        let mut desk = self.open_reading(limit);
+        read_older(&mut desk, false);
+        desk
+    }
+
+    fn times_read(&self, id: &str) -> usize {
+        let read = fs::read_to_string(self.parent.path().join("reads.txt")).unwrap_or_default();
+        read.lines().filter(|line| *line == id).count()
+    }
+
+    fn open_reading(&self, limit: &str) -> Desk {
         self.set_open(&[]);
         let list = format!("cat '{}/open.json'", self.parent.path().display());
         let mut settings = with_program(self.parent.path(), "claude", &list);
@@ -135,6 +147,13 @@ impl Home {
         ]);
         Desk::open_with(settings)
     }
+}
+
+fn read_older(desk: &mut Desk, is_on: bool) {
+    let mut reply = desk.client.result("settings.get", json!({}));
+    reply["settings"]["read_older_chats"] = json!(is_on);
+    let settings = json!({ "settings": reply["settings"] });
+    desk.client.result("settings.set", settings);
 }
 
 fn code(reply: &Value) -> &str {
@@ -642,5 +661,163 @@ fn a_process_of_antigravity_in_the_folder_counts_as_having_the_session_open() {
     send(&mut desk, &id, "And the middle?");
     desk.wait_for_state(&id, "idle");
     assert_eq!(desk.messages(&id).len(), 2 + 12);
+    desk.close();
+}
+
+/// A session of one turn with a thought, a command and an answer.
+fn busy_session(id: &str, folder: &Path, minute: u32) -> Value {
+    let mut busy = session("claude", id, folder, minute);
+    let call = json!({ "sessionUpdate": "tool_call", "toolCallId": "m", "title": "Measure", "status": "completed" });
+    let image = json!({ "sessionUpdate": "agent_message_chunk", "messageId": "3", "content": { "type": "image", "mimeType": "image/png", "data": "AAAA" } });
+    busy["updates"] = json!([
+        asks("1", "How deep is it?"),
+        chunk("agent_thought_chunk", "2", "A rope would do."),
+        call,
+        image,
+        answers("4", &format!("{id} is two metres deep.")),
+    ]);
+    busy
+}
+
+fn chat_of(desk: &mut Desk, id: &str) -> Option<String> {
+    let session = listed(desk, id)?;
+    session["chat_id"].as_str().map(str::to_string)
+}
+
+fn wait_for_reads(desk: &mut Desk, done: u32, total: u32) {
+    let wanted = json!({ "done": done, "total": total });
+    desk.wait_until(|desk| {
+        let settings = desk.client.result("settings.get", json!({}));
+        settings["older_chats"] == wanted
+    });
+}
+
+#[test]
+fn a_session_that_nobody_opened_is_a_chat_with_its_messages_and_gets_the_rest_when_it_is_opened() {
+    let home = Home::new();
+    home.write(&[
+        busy_session("Pond", &home.folder(), 3),
+        busy_session("Weir", &home.folder(), 5),
+        session("antigravity", "Lake", &home.folder(), 4),
+    ]);
+    let mut desk = home.open_reading("3");
+    refresh(&mut desk);
+    wait_for_reads(&mut desk, 2, 2);
+    let pond = chat_of(&mut desk, "Pond").unwrap();
+    assert_eq!(chat_of(&mut desk, "Lake"), None);
+    let said = ["user: How deep is it?", "agent: Pond is two metres deep."];
+    assert_eq!(desk.messages(&pond), said);
+    assert_eq!(desk.rows(&pond, "tool_call"), Vec::<Value>::new());
+    let find = json!({ "text": "pond two metres" });
+    // The index is a file of its own, which is saved a moment after the rows.
+    desk.wait_until(|desk| {
+        let found = desk.client.result("search.find", find.clone());
+        !found["results"][0].is_null()
+    });
+    let found = desk.client.result("search.find", find.clone());
+    let hit = found["results"][0]["hits"][0].clone();
+    assert_eq!(found["results"][0]["chat_id"], json!(pond));
+
+    let rename = json!({ "chat_id": pond, "title": "My pond" });
+    desk.client.result("chat.rename", rename);
+    let archive = json!({ "chat_id": pond, "archived": true });
+    desk.client.result("chat.archive", archive);
+    let before = desk.chat(&pond);
+    follow(&mut desk, json!(pond));
+    desk.wait_until(|desk| desk.rows(&pond, "tool_call").len() == 1);
+    let after = desk.chat(&pond);
+    for column in [
+        "title_by_user",
+        "archived_at",
+        "last_activity_at",
+        "activity_change",
+    ] {
+        assert_eq!(after[column], before[column], "{column}");
+    }
+    assert_eq!(after["last_activity_at"], 1_798_624_980_000_i64);
+    assert_eq!(desk.messages(&pond).len(), 4);
+    assert_eq!(sources(&mut desk, &pond), [json!(["read", false, false])]);
+    // The result that was found before still leads to its message.
+    desk.wait_until(|desk| {
+        let found = desk.client.result("search.find", find.clone());
+        let first = &found["results"][0];
+        first["count"] == 1 && first["hits"][0]["message_id"] == hit["message_id"]
+    });
+    desk.close();
+}
+
+#[test]
+fn a_prompt_in_a_chat_that_has_messages_only_waits_for_the_rest() {
+    let home = Home::new();
+    home.write(&[busy_session("Pond", &home.folder(), 3)]);
+    let mut desk = home.open_reading("3");
+    refresh(&mut desk);
+    wait_for_reads(&mut desk, 1, 1);
+    let id = chat_of(&mut desk, "Pond").unwrap();
+    send(&mut desk, &id, "And the middle?");
+    wait_for_answer(&mut desk, &id, "Three metres.");
+    assert_eq!(desk.rows(&id, "tool_call").len(), 1);
+    assert_eq!(desk.messages(&id).len(), 6);
+    assert_eq!(home.texts("Pond").len(), 5);
+    desk.close();
+}
+
+#[test]
+fn the_background_leaves_a_session_that_failed_until_it_changes_and_goes_on_after_a_restart() {
+    let home = Home::new();
+    let mut weir = session("claude", "Weir", &home.folder(), 5);
+    weir["is_broken"] = json!(true);
+    let pond = session("claude", "Pond", &home.folder(), 3);
+    home.write(&[weir.clone(), pond.clone()]);
+    let mut desk = home.open_reading("3");
+    refresh(&mut desk);
+    wait_for_reads(&mut desk, 2, 2);
+    refresh(&mut desk);
+    wait_for_reads(&mut desk, 2, 2);
+    thread::sleep(Duration::from_millis(700));
+    assert_eq!([home.times_read("Weir"), home.times_read("Pond")], [1, 1]);
+    assert_eq!(chat_of(&mut desk, "Weir"), None);
+
+    // What is new is not read while it is off, and is after a restart with it on.
+    read_older(&mut desk, false);
+    weir["is_broken"] = json!(false);
+    weir["updated_at"] = json!("2026-12-30T11:00:00Z");
+    home.write(&[weir, pond]);
+    refresh(&mut desk);
+    thread::sleep(Duration::from_millis(700));
+    assert_eq!(home.times_read("Weir"), 1);
+    let mut settings = desk.client.result("settings.get", json!({}))["settings"].clone();
+    settings["read_older_chats"] = Value::Null;
+    desk.database()
+        .execute("UPDATE settings SET settings = ?1", [settings.to_string()])
+        .unwrap();
+    desk.helper.restart();
+    desk.client = desk.helper.connect();
+    desk.wait_until(|desk| chat_of(desk, "Weir").is_some());
+    assert_eq!([home.times_read("Weir"), home.times_read("Pond")], [2, 1]);
+    desk.close();
+}
+
+#[test]
+fn a_session_that_was_not_read_can_be_archived_and_is_read_when_it_is_opened() {
+    let home = Home::new();
+    home.write(&[session("antigravity", "Lake", &home.folder(), 3)]);
+    let mut desk = home.open();
+    refresh(&mut desk);
+    let row = listed(&mut desk, "Lake").unwrap();
+    desk.client
+        .result("outside.archive", json!({ "id": row["id"] }));
+    let id = chat_of(&mut desk, "Lake").unwrap();
+    let chat = desk.chat(&id);
+    assert!(chat["archived_at"].is_i64());
+    assert_eq!(chat["title"], "Title of Lake");
+    assert_eq!(chat["last_activity_at"], 1_798_624_980_000_i64);
+    assert_eq!(desk.messages(&id), Vec::<String>::new());
+
+    let restore = json!({ "chat_id": id, "archived": false });
+    desk.client.result("chat.archive", restore);
+    follow(&mut desk, json!(id));
+    desk.wait_until(|desk| desk.messages(&id).len() == 2);
+    assert_eq!(sources(&mut desk, &id), [json!(["load", false, false])]);
     desk.close();
 }

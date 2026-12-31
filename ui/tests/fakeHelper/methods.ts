@@ -27,6 +27,7 @@ type PartMethod =
   | "outside.read"
   | "outside.follow"
   | "outside.fork"
+  | "outside.archive"
   | "chat.prompt"
   | "chat.rename"
   | "chat.archive"
@@ -263,6 +264,10 @@ function partMethods(record: FakeRecord, turns: FakeTurns, news: News): Handlers
     "outside.read": ({ id }) => outside.read(id),
     "outside.follow": ({ chat_id: chatID }) => {
       outside.follow(chatID);
+      return done;
+    },
+    "outside.archive": ({ id }) => {
+      outside.archive(id);
       return done;
     },
     "outside.fork": async ({ chat_id: chatID }) => {

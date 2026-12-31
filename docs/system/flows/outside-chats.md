@@ -18,7 +18,9 @@ sequenceDiagram
   Client->>Helper: chats.list, or outside.refresh
   Helper->>Agent: session/list, page by page
   Helper-->>Client: changed, with an outside_session row for each session
-  Client->>Helper: outside.read, when the user opens one
+  Helper->>Agent: _session/read, for the messages alone
+  Helper-->>Client: changed, with the chat
+  Client->>Helper: outside.read or outside.follow, when the user opens one
   Helper->>Agent: _session/read, or session/load
   Agent-->>Helper: its history, and a cursor
   Helper-->>Client: changed, with the chat
@@ -46,9 +48,24 @@ These sessions are left out:
 
 A session that its agent no longer lists is hidden, unless it is a chat.
 
+## The messages of every chat
+
+After each list the helper goes over the sessions that are not chats yet, the one that changed last first, and one at a time. It keeps only what the user and the main agent said. Tool calls, their output, thoughts, subagents and images are left out as the lines come in, so a large session takes little memory. The session is then a chat. It can be renamed and archived, and `search.find` finds its text.
+
+- `segment.messages_only` marks such a part. The rest comes when the chat is opened.
+- A session that changes while it has messages only is read this way again.
+- A session that can't be read is left alone until it changes. `outside_session.updated_when_failed` says so.
+- The reads have a process of their own for each agent, apart from the one that answers the user. No read starts while the user asks that agent for something, or while too little memory is free.
+- What is left when the helper stops is read after the next list.
+- `settings.read_older_chats` turns it off. `settings.get` has the progress in `older_chats`.
+
+Antigravity's sessions are left out, because a load opens the session and can move its time. `outside.archive` archives a session that is not a chat yet, by making a chat with nothing in it. That is read when it is opened.
+
+A chat has the session's own time in the list, whenever it is read.
+
 ## The history
 
-A session is only a row of the list until the user opens it. Its history is read then, and it becomes a chat. `search.find` finds the text of a session from that moment.
+When the user opens a chat, its whole history is read. The new part takes the place of the one with messages only, in one write. The chat's title, note and archive state stay. The messages keep their IDs, so a result of `search.find` still leads to its place. A prompt, a handover or a copy in a chat that has messages only waits for the same read.
 
 | Agent                   | Request         | Opens the session | Followed |
 | ----------------------- | --------------- | ----------------- | -------- |

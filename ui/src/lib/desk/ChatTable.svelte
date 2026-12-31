@@ -17,7 +17,7 @@
   </thead>
   <tbody>
     {#each entries as { id, title, agent, projectID, mark, state, lastActivityAt, chat } (id)}
-      {@const activity = chat ? describeActivity(chat, helper.rows.openRequests(id)[0]) : { state: null, detail: "Not opened" }}
+      {@const activity = chat ? describeActivity(chat, helper.rows.openRequests(id)[0]) : { state: null, detail: "" }}
       <tr class={{ outside: mark !== null }}>
         <td class="chat">
           <span class="name">

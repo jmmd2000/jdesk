@@ -42,6 +42,7 @@ pub async fn call(api: &Api, request: &RequestMessage) -> Result<Value, ApiError
             let idle = place.limits.idle(&settings);
             api.chats
                 .set_limits(idle, place.limits.live_limit(&settings));
+            api.chats.read_older_chats(settings.reads_older_chats());
             api.writer.tell(HelperEvent::SettingsChanged);
             result::<SettingsSetParams>(api, &Done {})
         }
@@ -62,7 +63,9 @@ async fn read(api: &Api) -> Result<SettingsGetReply, ApiError> {
         Ok((reader.settings()?, backup))
     });
     let (settings, backup) = read.await.map_err(|error| failed(api, &error))?;
+    let older_chats = api.chats.older_chats().await;
     Ok(SettingsGetReply {
+        older_chats: older_chats.map_err(|error| failed(api, &error))?,
         idle_minutes: limits.idle_shown(&settings),
         live_limit: limits.live_limit_shown(&settings),
         settings,

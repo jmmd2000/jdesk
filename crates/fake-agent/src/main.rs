@@ -274,6 +274,11 @@ impl Agent {
         let Some(session) = self.find_session(id, params) else {
             return;
         };
+        add_line("reads.txt", &session.id);
+        if session.is_broken {
+            refuse(id, -32603, "The history can't be read");
+            return;
+        }
         let cursor = params["replayFrom"]["cursorId"].as_str();
         let from = cursor.map_or(0, number);
         let is_known = !session.forgets_cursors && from <= session.updates.len();

@@ -256,3 +256,4 @@ A page is cut at a position or at a change number, never between two rows that s
 | `0022_message_owner.sql`      | Indexes for the messages and calls of a turn or a subagent                              |
 | `0023_outside.sql`            | `outside_session` and `segment.fork_of`. Puts the time in `chat_by_activity`            |
 | `0024_settings.sql`           | `settings` and `account.is_signed_in`                                                   |
+| `0026_messages_only.sql`      | `segment.messages_only` and `outside_session.updated_when_failed`                       |

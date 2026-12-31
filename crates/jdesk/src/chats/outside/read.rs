@@ -4,7 +4,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use jdesk_core::known::{IDs, News, leave_out_known};
-use jdesk_core::outside::{HistoryPlace, HistoryReader};
+use jdesk_core::outside::{HistoryPlace, HistoryReader, is_said_in};
 use jdesk_core::record::{OutsideSession, Segment, SegmentSource, Table};
 use jdesk_core::recorder::{NextPositions, Recorder};
 use jdesk_store::{LARGEST_WRITE, NewHistory, ResumePoint};
@@ -14,7 +14,7 @@ use super::super::error::ChatError;
 use super::super::{Services, agents, patch};
 use super::list;
 use super::seat::{Answered, Lease};
-use crate::acp::{AgentError, error_value, refused};
+use crate::acp::{AgentError, Filter, error_value, refused};
 use crate::clock;
 use crate::error::HelperError;
 use crate::random;
@@ -27,6 +27,8 @@ struct History {
     cursor: Option<String>,
     /// The agent's time for the session after a load, which can move it.
     updated_at: Option<i64>,
+    /// Whether the rest of the history was left out.
+    messages_only: bool,
 }
 
 /// Where a history goes in a chat that is there already.
@@ -58,9 +60,97 @@ pub async fn read(services: &Services, id: &str) -> Result<Opened, ChatError> {
     let session = find(services, id).await?.ok_or(ChatError::SessionGone)?;
     match session.chat_id.clone() {
         Some(chat_id) => Ok(Opened::Known(chat_id)),
-        None => Ok(Opened::New(
-            add(services, &mut lease, &session, None).await?,
-        )),
+        None => match add(services, &mut lease, &session, None).await {
+            Ok(chat_id) => Ok(Opened::New(chat_id)),
+            // The background has read its messages meanwhile.
+            Err(error) if error.is_read_already() => {
+                let session = find(services, id).await?.ok_or(ChatError::SessionGone)?;
+                let chat_id = session.chat_id.ok_or(ChatError::SessionGone)?;
+                Ok(Opened::Known(chat_id))
+            }
+            Err(error) => Err(error),
+        },
+    }
+}
+
+/// Brings in what the user and the agent said in a session, and nothing else, for the list and for Find. `lease` is that of
+/// the background.
+pub async fn read_messages(
+    services: &Services,
+    lease: &mut Lease,
+    session: &OutsideSession,
+) -> Result<(), ChatError> {
+    let chat = match session.chat_id.clone() {
+        Some(id) => {
+            let read = services
+                .readers
+                .read(move |reader| reader.resume_point(&id));
+            read.await?
+        }
+        None => None,
+    };
+    let params = json!({
+        "sessionId": session.session_id,
+        "cwd": session.folder,
+        "replayFrom": { "type": "start" },
+    });
+    let session_id = session.session_id.clone();
+    let is_said: Filter = Box::new(move |message| is_said_in(message, &session_id));
+    let answered = lease
+        .ask_and_keep("_session/read", params, Some(is_said))
+        .await?;
+    let (updates, _) = opened(services, lease, session, answered).await?;
+    let history = History {
+        updates,
+        source: SegmentSource::Read,
+        // What comes later is not all that is missing, so there is no place to go on from.
+        cursor: None,
+        updated_at: None,
+        messages_only: true,
+    };
+    let at = time_of(session, chat.as_ref());
+    save_history(
+        services,
+        session,
+        chat.as_ref(),
+        history,
+        at,
+        Place::Instead,
+    )
+    .await?;
+    Ok(())
+}
+
+/// Makes a chat with nothing in it of a session that was not read. It is read when it is opened.
+pub async fn add_unread(services: &Services, id: &str) -> Result<Opened, ChatError> {
+    let session = find(services, id).await?.ok_or(ChatError::SessionGone)?;
+    if let Some(chat_id) = session.chat_id {
+        return Ok(Opened::Known(chat_id));
+    }
+    let source = if services.outside.can_read(session.agent) {
+        SegmentSource::Read
+    } else {
+        SegmentSource::Load
+    };
+    let history = History {
+        updates: Vec::new(),
+        source,
+        cursor: None,
+        // It has never been read, so any time of the session is newer.
+        updated_at: Some(0),
+        messages_only: true,
+    };
+    let at = time_of(&session, None);
+    let chat_id = save_history(services, &session, None, history, at, Place::Instead).await?;
+    Ok(Opened::New(chat_id))
+}
+
+/// The time that a session gives its chat in the list. A chat never goes back in time.
+fn time_of(session: &OutsideSession, chat: Option<&ResumePoint>) -> i64 {
+    match (session.updated_at, chat) {
+        (0, None) => clock::now_milliseconds(),
+        (listed, None) => listed,
+        (listed, Some(chat)) => listed.max(chat.chat.last_activity_at),
     }
 }
 
@@ -82,8 +172,12 @@ pub async fn bring_in(
 ) -> Result<(), ChatError> {
     let mut lease = services.outside.seat(session.agent).take(services).await?;
     let segment = &chat.segment;
+    if segment.messages_only {
+        add(services, &mut lease, session, Some(chat)).await?;
+        return Ok(());
+    }
     if segment.read_cursor.is_some() {
-        let at = clock::now_milliseconds();
+        let at = time_of_news(session);
         match catch_up(services, &mut lease, session, segment, at).await {
             // The agent does not know the place any more, so the whole history is read again.
             Err(ChatError::Agent(AgentError::Refused { .. })) => {}
@@ -99,6 +193,18 @@ pub async fn bring_in(
     // A new copy in the place of the old ones would have jdesk's own turns twice.
     let found = compare(services, &mut lease, chat, session, None).await?;
     found.save(services, chat, session).await
+}
+
+/// The time of what is new in a session: that of the session when its agent has told a newer one, or else now.
+fn time_of_news(session: &OutsideSession) -> i64 {
+    let is_told = session
+        .updated_when_read
+        .is_some_and(|read| session.updated_at > read);
+    if is_told {
+        session.updated_at
+    } else {
+        clock::now_milliseconds()
+    }
 }
 
 async fn has_own_part(
@@ -163,7 +269,7 @@ impl Found {
         session.updated_at = history.updated_at.unwrap_or(session.updated_at);
         if self.news.has_messages {
             history.updates = self.news.updates;
-            let at = clock::now_milliseconds();
+            let at = time_of_news(&session).max(chat.chat.last_activity_at);
             save_history(services, &session, Some(chat), history, at, Place::After).await?;
             return Ok(());
         }
@@ -312,10 +418,7 @@ async fn add(
         load(services, lease, &session).await?
     };
     session.updated_at = history.updated_at.unwrap_or(session.updated_at);
-    let at = match session.updated_at {
-        0 => clock::now_milliseconds(),
-        updated_at => updated_at,
-    };
+    let at = time_of(&session, chat);
     save_history(services, &session, chat, history, at, Place::Instead).await
 }
 
@@ -365,16 +468,18 @@ async fn save_history(
         "source": history.source,
         "read_cursor": history.cursor,
         "read_short": place == Place::Instead && reader.starts_part_way(),
+        "messages_only": history.messages_only,
         "next_line": reader.next_line(),
         "started_at": at,
     });
+    let read_at = history.updated_at.unwrap_or(session.updated_at);
     let mut seen = json!({
         "chat_id": chat_id,
         "updated_at": session.updated_at,
-        "updated_when_read": session.updated_at,
+        "updated_when_read": read_at,
     });
     if history.source == SegmentSource::Load {
-        seen["updated_after_load"] = json!(session.updated_at);
+        seen["updated_after_load"] = json!(read_at);
     }
     let old = chat.map(|chat| chat.segment.id.clone());
     let history = NewHistory {
@@ -427,6 +532,7 @@ async fn read_from(
         source: SegmentSource::Read,
         cursor: reply["cursorId"].as_str().map(str::to_string),
         updated_at: None,
+        messages_only: false,
     })
 }
 
@@ -459,6 +565,7 @@ async fn load(
         source: SegmentSource::Load,
         cursor: None,
         updated_at,
+        messages_only: false,
     })
 }
 

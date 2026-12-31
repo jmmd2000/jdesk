@@ -35,7 +35,8 @@ pub struct NewHistory {
     pub chat: Patch,
     pub segment: Patch,
     pub session: Patch,
-    /// The segment that the new one takes the place of. It is hidden, unless it holds more than the new one.
+    /// The segment that the new one takes the place of. It is hidden, unless it holds more than the new one. One with
+    /// messages only is deleted.
     pub replaces: Option<String>,
 }
 
@@ -83,6 +84,8 @@ impl NewHistory {
 
 impl Database {
     /// Puts the history in its chat, all or nothing. A chat that is there already gets a higher generation.
+    /// Fails with `ReadAlready` when the session has become a chat in the meantime, or the segment to replace is no longer
+    /// the chat's newest one.
     pub fn add_history(&mut self, copy: &HistoryCopy) -> Result<Written, StoreError> {
         let file = copy.file.display().to_string();
         self.with_rebuilt(&file, |database| database.add_segment(&copy.history))
@@ -100,10 +103,20 @@ impl Database {
         let is_new: bool = !transaction
             .prepare("SELECT 1 FROM chat WHERE id = ?1")?
             .exists([&chat.id])?;
+        if !is_current(&transaction, history, is_new)? {
+            return Err(StoreError::ReadAlready);
+        }
+        let messages = match replaces {
+            Some(old) => take_messages_only(&transaction, old)?,
+            None => None,
+        };
         for patch in [chat, segment, session] {
             apply(&transaction, patch, change)?;
         }
         add_rebuilt_rows(&transaction, change)?;
+        if let Some(ids) = &messages {
+            keep_message_ids(&transaction, &segment.id, ids)?;
+        }
         transaction.execute(
             "UPDATE main.segment AS new SET options = read.options, commands = read.commands, extra = read.extra
              FROM rebuilt.segment AS read WHERE read.id = new.id AND new.id = ?1",
@@ -118,6 +131,7 @@ impl Database {
             (&chat.id, i64::from(!is_new)),
         )?;
         if let Some(old) = replaces
+            && messages.is_none()
             && length(&transaction, old)? <= length(&transaction, &segment.id)?
         {
             let hidden = "UPDATE segment SET hidden = 1, change = ?2 WHERE id = ?1";
@@ -147,6 +161,77 @@ impl Database {
         transaction.commit()?;
         Ok(Written { change, rows, gone })
     }
+}
+
+fn is_current(
+    connection: &Connection,
+    history: &NewHistory,
+    is_new: bool,
+) -> Result<bool, StoreError> {
+    if is_new {
+        let is_chat = connection
+            .prepare_cached("SELECT 1 FROM outside_session WHERE id = ?1 AND chat_id IS NOT NULL")?
+            .exists([&history.session.id])?;
+        return Ok(!is_chat);
+    }
+    let Some(old) = &history.replaces else {
+        return Ok(true);
+    };
+    let newest: Option<String> = connection
+        .prepare_cached("SELECT id FROM segment WHERE chat_id = ?1 ORDER BY position DESC LIMIT 1")?
+        .query_row([&history.chat.id], |row| row.get(0))
+        .optional()?;
+    Ok(newest.as_ref() == Some(old))
+}
+
+/// The ID of each message by the agent's own ID and the role.
+type MessageIDs = Vec<(String, String, String)>;
+
+/// Deletes a segment that has messages only. Gives their IDs. `None` for any other segment, which stays.
+fn take_messages_only(
+    connection: &Connection,
+    segment_id: &str,
+) -> Result<Option<MessageIDs>, StoreError> {
+    let is_messages_only = connection
+        .prepare_cached("SELECT 1 FROM segment WHERE id = ?1 AND messages_only")?
+        .exists([segment_id])?;
+    if !is_messages_only {
+        return Ok(None);
+    }
+    let ids = connection
+        .prepare_cached(
+            "SELECT message.id, message.agent_message_id, message.role FROM message
+             JOIN turn ON turn.id = message.turn_id
+             WHERE turn.segment_id = ?1 AND message.agent_message_id IS NOT NULL ORDER BY message.position",
+        )?
+        .query_map([segment_id], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
+        .collect::<Result<MessageIDs, rusqlite::Error>>()?;
+    for delete in [
+        "DELETE FROM message WHERE turn_id IN (SELECT id FROM turn WHERE segment_id = ?1)",
+        "DELETE FROM turn WHERE segment_id = ?1",
+        "DELETE FROM segment WHERE id = ?1",
+    ] {
+        connection.execute(delete, [segment_id])?;
+    }
+    Ok(Some(ids))
+}
+
+/// Gives the messages of the whole history the IDs that they had before, so that a search result still leads to its message.
+fn keep_message_ids(
+    connection: &Connection,
+    segment_id: &str,
+    ids: &MessageIDs,
+) -> Result<(), StoreError> {
+    let mut keep = connection.prepare_cached(
+        "UPDATE message SET id = ?1 WHERE id = (
+           SELECT message.id FROM message JOIN turn ON turn.id = message.turn_id
+           WHERE turn.segment_id = ?2 AND message.agent_message_id = ?3 AND message.role = ?4
+           ORDER BY message.position LIMIT 1)",
+    )?;
+    for (id, agent_id, role) in ids {
+        keep.execute([id.as_str(), segment_id, agent_id.as_str(), role.as_str()])?;
+    }
+    Ok(())
 }
 
 /// How many rows of the chat's thread a segment has.
@@ -203,6 +288,37 @@ impl Reader {
             )?,
             deleted: read("SELECT session_id FROM deleted_session WHERE agent = ?1")?,
         })
+    }
+
+    /// The session of one of these agents that is to be read in the background next: the one that changed last of those that
+    /// were not read, and of those whose messages alone were read before they changed. One that failed waits for a change.
+    pub fn next_to_read(&mut self, agents: &[Agent]) -> Result<Option<OutsideSession>, StoreError> {
+        let rest = format!(
+            "WHERE agent IN ({}) AND NOT hidden AND updated_when_failed IS NOT updated_at
+               AND (chat_id IS NULL OR updated_at > COALESCE(updated_when_read, 0) AND (
+                 SELECT messages_only FROM segment WHERE chat_id = outside_session.chat_id ORDER BY position DESC LIMIT 1))
+             ORDER BY updated_at DESC, id LIMIT 1",
+            names(agents)
+        );
+        let rows = read_rows(&self.connection, Table::OutsideSession, &rest, [])?;
+        Ok(rows.into_iter().find_map(|row| match row {
+            Row::OutsideSession(session) => Some(session),
+            _ => None,
+        }))
+    }
+
+    /// How many of the sessions of these agents are chats or could not be read, and how many there are.
+    pub fn count_read(&mut self, agents: &[Agent]) -> Result<(u32, u32), StoreError> {
+        let counts = self.connection.query_row(
+            &format!(
+                "SELECT COUNT(*) FILTER (WHERE chat_id IS NOT NULL OR updated_when_failed IS updated_at), COUNT(*)
+                 FROM outside_session WHERE agent IN ({}) AND NOT hidden",
+                names(agents)
+            ),
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )?;
+        Ok(counts)
     }
 
     /// What the chat has of one session, by the agent's own IDs.
@@ -328,6 +444,15 @@ impl Reader {
             },
         })
     }
+}
+
+/// The agents' names for an `IN`.
+fn names(agents: &[Agent]) -> String {
+    let names: Vec<String> = agents
+        .iter()
+        .map(|agent| format!("'{}'", agent.name()))
+        .collect();
+    names.join(", ")
 }
 
 fn into_fields(value: Value) -> Map<String, Value> {

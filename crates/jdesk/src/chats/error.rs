@@ -4,6 +4,7 @@ use jdesk_core::attachment::BadFile;
 use jdesk_core::chat::Refused;
 use jdesk_core::options::OptionKind;
 use jdesk_core::record::Agent;
+use jdesk_store::StoreError;
 
 use crate::acp::AgentError;
 use crate::error::HelperError;
@@ -69,4 +70,14 @@ pub enum ChatError {
     Refused(#[from] Refused),
     #[error(transparent)]
     Helper(#[from] HelperError),
+}
+
+impl ChatError {
+    /// Whether another read of the same session was faster.
+    pub fn is_read_already(&self) -> bool {
+        matches!(
+            self,
+            ChatError::Helper(HelperError::Store(StoreError::ReadAlready))
+        )
+    }
 }

@@ -57,6 +57,15 @@ export class FakeOutside {
     return { chat_id: chatID };
   }
 
+  archive(sessionID: string): void {
+    const session = this.record.list("outside_session").find(row => row.id === sessionID);
+    const chat = this.unopened.get(sessionID);
+    if (!session || !chat) throw new ApiError("session_gone");
+    saveChat(this.record, chat, Date.now());
+    this.record.updateChat(chat.id, { archived_at: Date.now() });
+    this.record.save({ table: "outside_session", row: { ...session, chat_id: chat.id, updated_after_load: 0 } });
+  }
+
   /** The newer copy goes after the old one, which is hidden. */
   private replaceCopy(chatID: string): void {
     const old = this.record.findSegment(chatID);
