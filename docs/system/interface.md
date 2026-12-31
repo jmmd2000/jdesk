@@ -170,6 +170,7 @@ stateDiagram-v2
 - `chat.source` is the source of the chat's newest segment. The chat is read-only until it is `live`.
 - While a read-only chat is on screen, `outside.follow` names it, and the helper sends what another program adds. Null stops it. After a lost connection it is sent again.
 - An agent whose sessions can only be loaded, and not followed, has `updated_after_load` on its session. When `updated_at` is later, a line under the top bar offers "Bring it in". The new copy is a new segment, and the old one is hidden.
+- Its history has no times, so its tool calls show none.
 - When `read_short` is true on a segment, the chat says that its history starts part-way.
 - Reading or continuing a chat can start an agent, so it can ask for [trust in the folder](#new-chat).
 - The button in the header of the chat list sends `outside.refresh`. An agent that doesn't answer is named.

@@ -2,9 +2,12 @@
   import { formatDuration, minutesBetween } from "$lib/chats/times";
   import { clock } from "$lib/clock.svelte";
   import Icon, { type IconName } from "$lib/components/Icon.svelte";
+  import { helper } from "$lib/helper.svelte";
   import type { ToolCallRow } from "$lib/messages/rows";
 
   let { toolCall }: { toolCall: ToolCallRow } = $props();
+
+  const hasTimes = $derived(helper.rows.hasTimes(toolCall.turn_id));
 
   const icons: Record<string, IconName> = { read: "file", edit: "pen", delete: "file", move: "file", search: "search" };
 </script>
@@ -14,6 +17,8 @@
   <span class="title">{toolCall.title}</span>
   {#if toolCall.status === "failed"}
     <span class="end">Failed</span>
+  {:else if !hasTimes}
+    <!-- Nothing tells how long it took. -->
   {:else if toolCall.ended_at !== null}
     <span class="end">{formatDuration(toolCall.ended_at - toolCall.started_at)}</span>
   {:else if toolCall.long_running}
