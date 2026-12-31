@@ -25,6 +25,7 @@ mod record_writer;
 mod search;
 mod server_images;
 mod settings;
+mod shared_servers;
 mod sizes;
 mod stop;
 mod tables;

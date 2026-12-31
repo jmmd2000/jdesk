@@ -10,6 +10,7 @@ use jdesk_core::project_summary::*;
 use jdesk_core::quota::*;
 use jdesk_core::record::*;
 use jdesk_core::settings::*;
+use jdesk_core::shared_server::*;
 use jdesk_core::trust::*;
 use ts_rs::{Config, TS};
 
@@ -69,6 +70,8 @@ fn main() {
     print_method::<ServersListParams>(&config);
     print_method::<ServersSaveParams>(&config);
     print_method::<ServersRemoveParams>(&config);
+    print_method::<ServersFoundParams>(&config);
+    print_method::<ServersShareParams>(&config);
     print_method::<ServersImagesParams>(&config);
     print_method::<ServersSetImageParams>(&config);
     print_method::<SettingsGetParams>(&config);
@@ -170,6 +173,11 @@ fn main() {
     print_type::<ServersListReply>(&config);
     print_type::<ServersSaveParams>(&config);
     print_type::<ServersRemoveParams>(&config);
+    print_type::<ServersFoundParams>(&config);
+    print_type::<ServersFoundReply>(&config);
+    print_type::<FoundServer>(&config);
+    print_type::<Sharing>(&config);
+    print_type::<ServersShareParams>(&config);
     print_type::<ServersImagesParams>(&config);
     print_type::<ServersImagesReply>(&config);
     print_type::<ServerImage>(&config);

@@ -1,4 +1,5 @@
-//! The user's list of MCP servers: which agent gets which of them, and where their tokens never are.
+//! The user's MCP servers, on jdesk's list and in the agents' own configs: which agent gets which of them, and where their
+//! tokens never are.
 
 // The lint allows `unwrap` in tests, but it can't tell that the helper functions here are test code.
 #![allow(clippy::unwrap_used)]
@@ -101,29 +102,34 @@ fn files_in(folder: &Path) -> Vec<PathBuf> {
 /// The files of the data folder that have one of the tokens in them, packed files included.
 fn files_with_a_token(data: &Path) -> Vec<PathBuf> {
     // The second one has quotes in it, so its last word stands for it in any way of writing it.
-    let tokens = [HEADER_TOKEN, "harbour"];
-    let has_token = |file: &PathBuf| {
+    files_with(data, &[HEADER_TOKEN, "harbour"])
+}
+
+fn files_with(data: &Path, texts: &[&str]) -> Vec<PathBuf> {
+    let has_text = |file: &PathBuf| {
         let mut bytes = fs::read(file).unwrap();
         if file.extension().is_some_and(|extension| extension == "zst") {
             bytes = zstd::decode_all(bytes.as_slice()).unwrap();
         }
-        tokens.iter().any(|token| {
+        texts.iter().any(|text| {
             bytes
-                .windows(token.len())
-                .any(|window| window == token.as_bytes())
+                .windows(text.len())
+                .any(|window| window == text.as_bytes())
         })
     };
-    files_in(data).into_iter().filter(has_token).collect()
+    files_in(data).into_iter().filter(has_text).collect()
+}
+
+fn write(home: &Path, file: &str, text: &str) {
+    let file = home.join(file);
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    fs::write(file, text).unwrap();
 }
 
 #[test]
 fn each_agent_gets_the_servers_that_its_own_config_lacks() {
     let home = tempfile::tempdir().unwrap();
-    let write = |file: &str, text: &str| {
-        let file = home.path().join(file);
-        fs::create_dir_all(file.parent().unwrap()).unwrap();
-        fs::write(file, text).unwrap();
-    };
+    let write = |file: &str, text: &str| write(home.path(), file, text);
     // Each has one of the servers: by its name, by its address, and by its name with another address.
     write(
         ".claude.json",
@@ -497,5 +503,277 @@ fn a_name_has_an_image_that_was_uploaded_until_it_is_taken_away() {
     desk.client.result("servers.setImage", set(&Value::Null));
     let images = desk.client.result("servers.images", json!({}));
     assert_eq!(images["images"], json!([]));
+    desk.close();
+}
+
+/// Made up. Each is what one agent's config has in its own way.
+const CLAUDE_KEY: &str = "made-up-ferry-3301";
+const CODEX_KEY: &str = "made-up-crane-8842";
+const ANTIGRAVITY_KEY: &str = "made-up-gull-5519";
+
+/// Gives each agent a server of its own, with a key in it. Codex names a variable that has the key.
+fn write_a_server_for_each_agent(home: &Path) {
+    let of_claude = json!({ "numStartups": 4, "mcpServers": {
+        "ferries": {
+            "type": "http",
+            "url": "https://ferries.example/mcp",
+            "headers": { "Authorization": format!("Bearer {CLAUDE_KEY}") },
+        },
+        "piers": { "type": "http", "url": "https://piers.example/mcp" },
+    } });
+    write(home, ".claude.json", &of_claude.to_string());
+    let of_codex = "model = \"made-up\"\n[mcp_servers.cranes]\nurl = \"https://cranes.example/mcp\"\nbearer_token_env_var = \"CRANES_KEY\"\n";
+    write(home, ".codex/config.toml", of_codex);
+    let of_antigravity = json!({ "mcpServers": {
+        "gulls": { "command": "count-gulls", "args": ["--port", "4"], "env": { "GULLS_KEY": ANTIGRAVITY_KEY } },
+    } });
+    let file = ".gemini/config/mcp_config.json";
+    write(home, file, &of_antigravity.to_string());
+}
+
+fn open_with_key(home: &Path) -> Desk {
+    let home = home.display().to_string();
+    Desk::open_with(vec![
+        ("HOME", home.clone()),
+        ("FAKE_AGENT_HOME", home),
+        ("CRANES_KEY", CODEX_KEY.to_string()),
+    ])
+}
+
+fn found(desk: &mut Desk) -> Vec<Value> {
+    let reply = desk.client.result("servers.found", json!({}));
+    reply["servers"].as_array().unwrap().clone()
+}
+
+/// The state of each server that was found, with its name.
+fn states(desk: &mut Desk) -> Vec<(String, String)> {
+    let text = |value: &Value| value.as_str().unwrap().to_string();
+    let found = found(desk);
+    found
+        .iter()
+        .map(|server| (text(&server["name"]), text(&server["sharing"])))
+        .collect()
+}
+
+fn state(name: &str, sharing: &str) -> (String, String) {
+    (name.to_string(), sharing.to_string())
+}
+
+fn share(desk: &mut Desk, server: &str, agent: &str, is_on: bool) {
+    let params = json!({ "server": server, "agent": agent, "is_on": is_on });
+    assert_eq!(desk.client.result("servers.share", params), json!({}));
+}
+
+/// Starts a chat and gives the servers that jdesk handed to its agent.
+fn handed_to_a_new_chat(desk: &mut Desk, home: &Path, agent: &str) -> Vec<Value> {
+    let script = json!({ "prompts": { "Hello": [says("Hello."), ends()] } });
+    let id = desk.start_chat_with(agent, &script, "Hello");
+    desk.wait_until(|desk| desk.statuses(&id) == ["ended"]);
+    handed(home).pop().unwrap()
+}
+
+#[test]
+fn a_server_of_one_agent_reaches_the_others_once_it_is_switched_on() {
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    write_a_server_for_each_agent(home);
+    let mut desk = open_with_key(home);
+    let row = |name: &str, agent: &str, sharing: &str, has_token: bool| json!({ "name": name, "agents": [agent], "listed_id": null, "sharing": sharing, "has_token": has_token });
+    let expected = [
+        row("cranes", "codex", "off", true),
+        row("ferries", "claude", "off", true),
+        row("gulls", "antigravity", "off", true),
+        row("piers", "claude", "needs_sign_in", false),
+    ];
+    assert_eq!(found(&mut desk), expected);
+    let nothing = handed_to_a_new_chat(&mut desk, home, "codex");
+    assert_eq!(nothing, Vec::<Value>::new());
+
+    for (server, agent) in [
+        ("ferries", "claude"),
+        ("cranes", "codex"),
+        ("gulls", "antigravity"),
+    ] {
+        share(&mut desk, server, agent, true);
+    }
+    let with_key = |name: &str, key: &str| {
+        json!({
+            "type": "http",
+            "name": name,
+            "url": format!("https://{name}.example/mcp"),
+            "headers": [{ "name": "Authorization", "value": format!("Bearer {key}") }],
+        })
+    };
+    let ferries = with_key("ferries", CLAUDE_KEY);
+    let cranes = with_key("cranes", CODEX_KEY);
+    let gulls = json!({
+        "name": "gulls",
+        "command": "count-gulls",
+        "args": ["--port", "4"],
+        "env": [{ "name": "GULLS_KEY", "value": ANTIGRAVITY_KEY }],
+    });
+    for (agent, expected) in [
+        ("claude", [&cranes, &gulls]),
+        ("codex", [&ferries, &gulls]),
+        ("antigravity", [&ferries, &cranes]),
+    ] {
+        let handed = handed_to_a_new_chat(&mut desk, home, agent);
+        assert_eq!(handed.iter().collect::<Vec<&Value>>(), expected, "{agent}");
+    }
+    // The set-up check says the same.
+    let setup = desk.client.result("setup.get", json!({}));
+    let of_codex = &setup["agents"][1]["servers"];
+    let from_jdesk = json!({ "name": "ferries", "from": "jdesk", "has_token": true });
+    assert!(of_codex.as_array().unwrap().contains(&from_jdesk));
+
+    share(&mut desk, "ferries", "claude", false);
+    let handed = handed_to_a_new_chat(&mut desk, home, "codex");
+    assert_eq!(names(&handed), ["gulls"]);
+    desk.close();
+}
+
+#[test]
+fn a_key_of_an_agents_own_server_is_written_nowhere() {
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    write_a_server_for_each_agent(home);
+    let mut desk = open_with_key(home);
+    for (server, agent) in [
+        ("ferries", "claude"),
+        ("cranes", "codex"),
+        ("gulls", "antigravity"),
+    ] {
+        share(&mut desk, server, agent, true);
+    }
+    // Every agent repeats all that it was given, also the ones that have a server by themselves.
+    let all = format!("{CLAUDE_KEY} {CODEX_KEY} {ANTIGRAVITY_KEY} https://ferries.example/mcp");
+    let failed = json!({ "fail": { "code": -32603, "message": format!("No entry with {all}") } });
+    let script = json!({ "prompts": {
+        "Tell me": [{ "tell_servers": null }, says(&all), ends()],
+        "Fail": [{ "tell_servers": null }, failed],
+    } });
+    let mut replies = Vec::new();
+    for agent in ["claude", "codex", "antigravity"] {
+        let id = desk.start_chat_with(agent, &script, "Tell me");
+        desk.wait_until(|desk| desk.statuses(&id) == ["ended"]);
+        desk.client
+            .result("chat.prompt", json!({ "chat_id": id, "text": "Fail" }));
+        desk.wait_until(|desk| desk.statuses(&id).len() == 2);
+        desk.wait_until(|desk| desk.statuses(&id)[1] != "running");
+        let said = desk.messages(&id).join("\n");
+        assert!(said.contains("[secret hidden]"), "{said}");
+        replies.push(said);
+        replies.push(desk.chat(&id).to_string());
+        let servers = desk.client.result("chat.servers", json!({ "chat_id": id }));
+        replies.push(servers.to_string());
+        let refused = desk.start_chat_with(agent, &json!({ "refuses_sessions": true }), "Hello");
+        let chat = desk.wait_for_chat(&refused, |chat| !chat["last_error"].is_null());
+        replies.push(chat.to_string());
+    }
+    for method in ["servers.found", "servers.list", "setup.get"] {
+        replies.push(desk.client.result(method, json!({})).to_string());
+    }
+    let ends = ["ferry-3301", "crane-8842", "gull-5519"];
+    let addresses = ["ferries.example", "cranes.example", "count-gulls"];
+    for reply in &replies {
+        for text in ends.iter().chain(&addresses[..2]) {
+            assert!(!reply.contains(text), "{text} is in {reply}");
+        }
+    }
+    let found = desk.client.result("servers.found", json!({})).to_string();
+    assert!(!found.contains(addresses[2]));
+
+    let data = desk.helper.data();
+    // The variables of the login shell are kept there, as they are without any server.
+    let kept = [data.join("environment.json")];
+    let texts = [&ends[..], &addresses[..2]].concat();
+    assert_eq!(files_with(&data, &texts), kept);
+    desk.helper.stop();
+    assert_eq!(files_with(&data, &texts), kept);
+    desk.close();
+}
+
+#[test]
+fn a_server_that_its_agent_no_longer_has_is_not_handed_on_until_it_is_back() {
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    let config = |address: &str| {
+        json!({ "mcpServers": { "lamps": { "url": address, "type": "http" } } }).to_string()
+    };
+    write(home, ".claude.json", &config("http://127.0.0.1:4/old"));
+    let mut desk = open(home);
+    share(&mut desk, "lamps", "claude", true);
+    let handed = handed_to_a_new_chat(&mut desk, home, "codex");
+    assert_eq!(handed[0]["url"], "http://127.0.0.1:4/old");
+
+    for gone in ["{}", "{ \"mcpServers\": { \"a-cut-off-name"] {
+        write(home, ".claude.json", gone);
+        assert_eq!(found(&mut desk), Vec::<Value>::new());
+        let handed = handed_to_a_new_chat(&mut desk, home, "codex");
+        assert_eq!(handed, Vec::<Value>::new());
+    }
+    fs::remove_file(home.join(".claude.json")).unwrap();
+    assert_eq!(found(&mut desk), Vec::<Value>::new());
+
+    write(home, ".claude.json", &config("http://127.0.0.1:4/new"));
+    assert_eq!(states(&mut desk), [state("lamps", "on")]);
+    let handed = handed_to_a_new_chat(&mut desk, home, "codex");
+    assert_eq!(handed[0]["url"], "http://127.0.0.1:4/new");
+    let log = desk.close_and_read_log();
+    assert!(log.contains("could not read the MCP servers in"), "{log}");
+    assert!(log.contains(".claude.json"));
+    assert!(!log.contains("a-cut-off-name"));
+}
+
+#[test]
+fn only_one_server_of_a_name_can_be_switched_on() {
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    let of_claude = r#"{ "mcpServers": {
+        "tides": { "command": "tides" },
+        "ropes": { "command": "ropes" },
+        "piers": { "type": "http", "url": "https://piers.example/mcp" }
+    } }"#;
+    write(home, ".claude.json", of_claude);
+    let of_codex =
+        "[mcp_servers.tides]\ncommand = \"other\"\n[mcp_servers.ropes]\ncommand = \"ropes\"\n";
+    write(home, ".codex/config.toml", of_codex);
+    let mut desk = open(home);
+    share(&mut desk, "tides", "codex", true);
+    let rows: Vec<Value> = found(&mut desk)
+        .iter()
+        .map(|row| json!([row["name"], row["agents"], row["sharing"]]))
+        .collect();
+    let expected = [
+        json!(["piers", ["claude"], "needs_sign_in"]),
+        json!(["ropes", ["claude", "codex"], "off"]),
+        json!(["tides", ["claude"], "name_taken"]),
+        json!(["tides", ["codex"], "on"]),
+    ];
+    assert_eq!(rows, expected);
+    for (server, agent) in [
+        ("tides", "claude"),
+        ("piers", "claude"),
+        ("ropes", "antigravity"),
+        ("no-such", "codex"),
+    ] {
+        let params = json!({ "server": server, "agent": agent, "is_on": true });
+        let refused = desk.client.ask("servers.share", params);
+        assert_eq!(refused["error"]["data"]["code"], "bad_params", "{server}");
+    }
+    let handed = handed_to_a_new_chat(&mut desk, home, "antigravity");
+    assert_eq!(handed.len(), 1);
+    assert_eq!(handed[0]["command"], "other");
+    // Claude keeps its own server of that name.
+    let handed = handed_to_a_new_chat(&mut desk, home, "claude");
+    assert_eq!(handed, Vec::<Value>::new());
+
+    // A server of jdesk's own list goes before one of an agent.
+    save(&mut desk, &command_server("two", "tides"));
+    let taken = state("tides", "name_taken");
+    assert_eq!(states(&mut desk)[2..], [taken.clone(), taken]);
+    let handed = handed_to_a_new_chat(&mut desk, home, "antigravity");
+    assert_eq!(handed.len(), 1);
+    assert_eq!(handed[0]["command"], "tide-server");
     desk.close();
 }

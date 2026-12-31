@@ -193,6 +193,22 @@ export type ChatServers = z.infer<typeof chatServersReply>;
 
 export const serversListReply = z.object({ servers: z.array(mcpServer) });
 
+/**
+ * An MCP server in the agents' own configs. Two of one name are two rows when their addresses or commands differ.
+ * - `listed_id`: the ID of the same server on jdesk's own list, or null when it is not there.
+ * - `sharing`: `on` or `off` for one that can be switched on for every agent, or else why it can't be.
+ */
+const foundServer = z.object({
+  name: z.string(),
+  agents: z.array(agent),
+  listed_id: z.string().nullable(),
+  sharing: z.enum(["on", "off", "not_needed", "name_taken", "needs_sign_in", "missing_variable", "unsupported"]),
+  has_token: z.boolean(),
+});
+export type FoundServer = z.infer<typeof foundServer>;
+
+export const serversFoundReply = z.object({ servers: z.array(foundServer) });
+
 /** The image of each server that has one, by the server's name. */
 const serverImage = z.object({ server: z.string(), hash: z.string() });
 export type ServerImage = z.infer<typeof serverImage>;

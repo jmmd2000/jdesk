@@ -51,6 +51,8 @@ export interface Methods {
   "servers.list": { params: ServersListParams; result: ServersListReply };
   "servers.save": { params: ServersSaveParams; result: Done };
   "servers.remove": { params: ServersRemoveParams; result: Done };
+  "servers.found": { params: ServersFoundParams; result: ServersFoundReply };
+  "servers.share": { params: ServersShareParams; result: Done };
   "servers.images": { params: ServersImagesParams; result: ServersImagesReply };
   "servers.setImage": { params: ServersSetImageParams; result: Done };
   "settings.get": { params: SettingsGetParams; result: SettingsGetReply };
@@ -651,6 +653,40 @@ export type ServersSaveParams = { server: McpServer };
 
 /** Takes a server off the list. One that is not there changes nothing. */
 export type ServersRemoveParams = { server_id: string };
+
+/**
+ * Asks for the MCP servers that the user has set up in the agents that are installed. It reads the agents' own files. No
+ * address, command, header or variable is in the reply.
+ */
+export type ServersFoundParams = Record<symbol, never>;
+
+export type ServersFoundReply = {
+  /** In the order of their names. */
+  servers: Array<FoundServer>;
+};
+
+/** A server that at least one agent has in the user's own config. Nothing but its name comes from there. */
+export type FoundServer = {
+  name: string;
+  /** The agents that have it. Two servers of one name are two rows when their addresses or commands differ. */
+  agents: Array<Agent>;
+  /** The ID of the same server on jdesk's own list. Its switch is there. */
+  listed_id: string | null;
+  sharing: Sharing;
+  /** Whether it has a secret that an agent would get. */
+  has_token: boolean;
+};
+
+/** Whether the other agents get a server, or why they can't. */
+export type Sharing = "on" | "off" | "not_needed" | "name_taken" | "needs_sign_in" | "missing_variable" | "unsupported";
+
+/** Hands a server that an agent has to the agents that lack it, or stops that. It counts from a chat's next start on. */
+export type ServersShareParams = {
+  server: string;
+  /** An agent that has it. Two agents can have different servers of one name. */
+  agent: Agent;
+  is_on: boolean;
+};
 
 /** Asks for the images that the user has given to MCP servers. */
 export type ServersImagesParams = Record<symbol, never>;

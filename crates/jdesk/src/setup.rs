@@ -24,10 +24,10 @@ const LARGEST_FILE: u64 = 64 * 1024 * 1024;
 const DEEPEST_IMPORT: usize = 5;
 const SKILL_FILE: &str = "SKILL.md";
 
-/// `listed` is the user's list of MCP servers. It waits for the disk, so call it on a blocking thread.
+/// `handed` has the MCP servers that jdesk hands to an agent that lacks them. It waits for the disk, so call it on a blocking thread.
 pub fn read(
     agents: Vec<Arc<dyn Agent>>,
-    listed: &[StoredServer],
+    handed: &[StoredServer],
     home: &Path,
     log: &Log,
 ) -> Vec<AgentSetup> {
@@ -42,7 +42,7 @@ pub fn read(
             agent: agent.kind(),
             instructions: instructions(&files, home, &mut first),
             skills: skills(&files, home),
-            servers: servers(agent.as_ref(), listed, home, log),
+            servers: servers(agent.as_ref(), handed, home, log),
             has_push_guard: has_push_guard(&files.guard, home),
         });
     }
@@ -138,10 +138,10 @@ fn skills(files: &SetupFiles, home: &Path) -> Vec<String> {
 
 // Servers
 
-/// The servers that the agent has by itself, then those of the user's list that it gets from jdesk.
-fn servers(agent: &dyn Agent, listed: &[StoredServer], home: &Path, log: &Log) -> Vec<SetupServer> {
+/// The servers that the agent has by itself, then those that it gets from jdesk.
+fn servers(agent: &dyn Agent, handed: &[StoredServer], home: &Path, log: &Log) -> Vec<SetupServer> {
     let own = own_servers(agent, home, log);
-    let handed_over = lacking(listed, &own).into_iter().map(|server| SetupServer {
+    let handed_over = lacking(handed, &own).into_iter().map(|server| SetupServer {
         name: server.for_client().name,
         from: ServerSource::Jdesk,
         has_token: !server.secrets().is_empty(),

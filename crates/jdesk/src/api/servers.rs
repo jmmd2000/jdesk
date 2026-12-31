@@ -1,11 +1,11 @@
-//! The methods of the user's list of MCP servers, and of the images of servers. No reply has a secret in it.
+//! The methods of the user's MCP servers, both those of jdesk's own list and those of the agents, and of their images. No reply has a secret in it.
 
 use std::sync::Arc;
 
 use jdesk_core::api::{
-    Done, ErrorCode, Method, RequestMessage, ServersImagesParams, ServersImagesReply,
-    ServersListParams, ServersListReply, ServersRemoveParams, ServersSaveParams,
-    ServersSetImageParams,
+    Done, ErrorCode, Method, RequestMessage, ServersFoundParams, ServersFoundReply,
+    ServersImagesParams, ServersImagesReply, ServersListParams, ServersListReply,
+    ServersRemoveParams, ServersSaveParams, ServersSetImageParams, ServersShareParams,
 };
 use jdesk_core::attachment::check_server_image;
 use jdesk_store::StoreError;
@@ -50,6 +50,25 @@ pub async fn call(api: &Api, request: &RequestMessage) -> Result<Value, ApiError
             let removed = api.servers.remove(server_id).await;
             removed.map_err(|error| failed(api, &error))?;
             result::<ServersRemoveParams>(api, &Done {})
+        }
+        ServersFoundParams::NAME => {
+            let ServersFoundParams {} = params(request)?;
+            let found = api.chats.found_servers().await;
+            let servers = found.map_err(|error| failed(api, &error))?;
+            result::<ServersFoundParams>(api, &ServersFoundReply { servers })
+        }
+        ServersShareParams::NAME => {
+            let ServersShareParams {
+                server,
+                agent,
+                is_on,
+            } = params(request)?;
+            let shared = api.chats.share_server(server, agent, is_on).await;
+            if !shared.map_err(|error| failed(api, &error))? {
+                let reason = "this server can't be used in every agent";
+                return Err(ApiError::new(ErrorCode::BadParams, reason));
+            }
+            result::<ServersShareParams>(api, &Done {})
         }
         ServersImagesParams::NAME => {
             let ServersImagesParams {} = params(request)?;

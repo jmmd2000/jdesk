@@ -12,9 +12,9 @@ use jdesk_core::api::{
     HelloParams, HelloReply, HelperEvent, HelperMessage, LayoutGetParams, LayoutGetReply,
     LayoutSetParams, METHODS, Method, OutsideFollowParams, ProjectSummaryParams,
     ProjectUpdateCostParams, Protocol, ReplyMessage, RequestID, RequestMessage, ScreenSetParams,
-    SearchFindParams, ServersImagesParams, ServersListParams, ServersRemoveParams,
-    ServersSaveParams, ServersSetImageParams, SettingsGetParams, SettingsSetParams,
-    SummaryWorkParams, UsageGetParams, UsageGetReply,
+    SearchFindParams, ServersFoundParams, ServersImagesParams, ServersListParams,
+    ServersRemoveParams, ServersSaveParams, ServersSetImageParams, ServersShareParams,
+    SettingsGetParams, SettingsSetParams, SummaryWorkParams, UsageGetParams, UsageGetReply,
 };
 use jdesk_core::record::{Layout, Patch, Table};
 use jdesk_store::{ListPlace, SearchScope};
@@ -370,6 +370,8 @@ async fn call(
         ServersListParams::NAME
         | ServersSaveParams::NAME
         | ServersRemoveParams::NAME
+        | ServersFoundParams::NAME
+        | ServersShareParams::NAME
         | ServersImagesParams::NAME
         | ServersSetImageParams::NAME => servers::call(api, request).await,
         SettingsGetParams::NAME

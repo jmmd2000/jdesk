@@ -11,7 +11,7 @@ import { handOver, holdText, previewHandover } from "./handover.ts";
 import { FakeOutside } from "./outside.ts";
 import type { FakeRecord } from "./record.ts";
 import { findText } from "./search.ts";
-import { listServerImages, listServers, readChatServers, removeServer, saveServer, setServerImage } from "./servers.ts";
+import { findServers, listServerImages, listServers, readChatServers, removeServer, saveServer, setServerImage, shareServer } from "./servers.ts";
 import { backUp, backupAccess, readSettings, saveSettings, setBackupFolder } from "./settings.ts";
 import { agentSetups } from "./setup.ts";
 import type { FakeTurns } from "./turns.ts";
@@ -46,6 +46,8 @@ type PartMethod =
   | "servers.list"
   | "servers.save"
   | "servers.remove"
+  | "servers.found"
+  | "servers.share"
   | "servers.images"
   | "servers.setImage"
   | "settings.get"
@@ -306,6 +308,12 @@ function partMethods(record: FakeRecord, turns: FakeTurns, news: News): Handlers
     },
     "servers.remove": ({ server_id: serverID }) => {
       removeServer(serverID);
+      news.settingsChanged();
+      return done;
+    },
+    "servers.found": () => ({ servers: findServers() }),
+    "servers.share": ({ server, agent, is_on: isOn }) => {
+      shareServer(server, agent, isOn);
       news.settingsChanged();
       return done;
     },
