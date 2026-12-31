@@ -34,6 +34,9 @@ pub enum HelperError {
     #[error("the helper could not answer: {0}")]
     Refused(String),
 
+    #[error("`{command}` failed: {reason}")]
+    Command { command: String, reason: String },
+
     #[error("could not start the runtime: {0}")]
     Runtime(#[source] io::Error),
 }

@@ -2,11 +2,14 @@
 
 mod backup_access;
 mod clock;
+mod command;
 mod config;
 mod control;
 mod crash;
 mod environment;
+mod environment_file;
 mod error;
+mod hold;
 mod lock;
 mod log;
 mod serve;
@@ -37,6 +40,8 @@ enum Command {
     Serve,
     /// Prints the running helper's sizes, free space, last backup and last check
     Status,
+    /// Starts the helper and keeps this WSL session open. The Windows start task runs it
+    Hold,
 }
 
 fn main() -> ExitCode {
@@ -44,6 +49,7 @@ fn main() -> ExitCode {
     let result = match cli.command {
         Command::Serve => serve(),
         Command::Status => status(),
+        Command::Hold => hold::hold(),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
