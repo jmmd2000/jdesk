@@ -104,7 +104,9 @@
     position: absolute;
     z-index: 4;
     left: 0;
-    width: 208px;
+    width: max-content;
+    min-width: 208px;
+    max-width: calc(100vw - 32px);
     max-height: 40dvh;
     padding: 4px;
     border: 1px solid var(--border-strong);
@@ -149,6 +151,7 @@
     gap: 8px;
     font-size: 13px;
     text-align: left;
+    white-space: nowrap;
 
     & :global(svg) {
       color: var(--text-tertiary);
@@ -215,6 +218,7 @@
 
   small {
     margin-left: auto;
+    padding-left: 16px;
     font-size: 12px;
     color: var(--text-tertiary);
   }
