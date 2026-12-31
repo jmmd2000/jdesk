@@ -288,7 +288,7 @@ impl RecordWriter {
                 Table::Turn,
                 "SELECT turn.id FROM turn JOIN segment ON segment.id = turn.segment_id
                  WHERE turn.status = 'running' AND (?1 IS NULL OR segment.chat_id = ?1)",
-                json!({ "status": "cut_short", "ended_at": at }),
+                json!({ "status": "cut_short", "stalled": false, "ended_at": at }),
             ),
         ];
 
@@ -522,6 +522,11 @@ mod tests {
     fn cutting_one_chat_short_leaves_the_others() {
         let mut store = store(&[
             turn("t", "s", 1),
+            patch(
+                Table::Turn,
+                "t".to_string(),
+                Map::from_iter([("stalled".to_string(), json!(true))]),
+            ),
             tool_call("c", "one", "t", 1),
             chat("two", 1),
             segment("s2", "two", 1),
@@ -530,15 +535,18 @@ mod tests {
         store.apply(vec![RecordWrite::CutShort {
             chat_id: "one".to_string(),
         }]);
-        let statuses: Vec<TurnStatus> = store
+        let turns: Vec<(TurnStatus, bool)> = store
             .rows(Table::Turn)
             .iter()
             .map(|row| match row {
-                Row::Turn(turn) => turn.status,
+                Row::Turn(turn) => (turn.status, turn.stalled),
                 other => panic!("not a turn: {other:?}"),
             })
             .collect();
-        assert_eq!(statuses, [TurnStatus::CutShort, TurnStatus::Running]);
+        assert_eq!(
+            turns,
+            [(TurnStatus::CutShort, false), (TurnStatus::Running, false)]
+        );
         assert_eq!(store.tool_call().ended_at, Some(9));
     }
 

@@ -106,7 +106,7 @@ A tick does the first of these that applies:
 
 1. The wall clock has run over a minute further than the steady clock since the last tick: the PC slept. The turn is marked `slept` and goes on, and every timer starts again.
 2. A start, a cancel step or a late turn with no news has reached its limit.
-3. A prompt turn has had no news for the stall time, with no tool call running and no request open: it is marked `stalled`. The next update clears the mark.
+3. A prompt turn has had no news for the stall time, with no tool call running and no request open: it is marked `stalled`. The next update clears the mark, and so does the end of the turn.
 4. A tool call has run for the long-running time: it is marked `long_running`.
 
 The stall time and the long-running time are parameters.

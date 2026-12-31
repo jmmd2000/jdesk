@@ -198,6 +198,7 @@ impl Recorder {
         }
         let fields = json!({
             "status": close.status,
+            "stalled": false,
             "stop_reason": close.stop_reason,
             "error": close.error,
             "cancel_step": close.cancel_step,
@@ -881,6 +882,7 @@ mod tests {
         }));
         assert_eq!(writes[0], finish(2));
         assert_eq!(fields(&writes[1])["status"], "ended");
+        assert_eq!(fields(&writes[1])["stalled"], false);
     }
 
     #[test]
