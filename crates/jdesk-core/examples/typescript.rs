@@ -3,6 +3,7 @@
 use jdesk_core::api::*;
 use jdesk_core::attachment::*;
 use jdesk_core::options::*;
+use jdesk_core::quota::*;
 use jdesk_core::record::*;
 use jdesk_core::trust::*;
 use ts_rs::{Config, TS};
@@ -21,6 +22,7 @@ fn main() {
     print_method::<ChatsListParams>(&config);
     print_method::<ChatHistoryParams>(&config);
     print_method::<ChangesSinceParams>(&config);
+    print_method::<UsageGetParams>(&config);
     print_method::<LayoutGetParams>(&config);
     print_method::<LayoutSetParams>(&config);
     print_method::<AgentsListParams>(&config);
@@ -46,6 +48,11 @@ fn main() {
     print_type::<ChatHistoryReply>(&config);
     print_type::<ChangesSinceParams>(&config);
     print_type::<ChangesSinceReply>(&config);
+    print_type::<UsageGetParams>(&config);
+    print_type::<UsageGetReply>(&config);
+    print_type::<QuotaMeter>(&config);
+    print_type::<ChatUsage>(&config);
+    print_type::<AgentTokens>(&config);
     print_type::<LayoutGetParams>(&config);
     print_type::<LayoutGetReply>(&config);
     print_type::<LayoutSetParams>(&config);

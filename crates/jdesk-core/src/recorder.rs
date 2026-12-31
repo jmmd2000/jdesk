@@ -160,6 +160,10 @@ impl Recorder {
             }
             Change::Title(title) => writes.push(self.chat_row(json!({ "title": title }))),
             Change::Usage(usage) => self.usage(context, usage, writes),
+            Change::Quota(meters) => writes.push(RecordWrite::Quota {
+                segment_id: self.segment_id.clone(),
+                meters: meters.clone(),
+            }),
             Change::TurnExtra(extra) => writes.push(self.turn_or_segment_extra(context, extra)),
             Change::SegmentExtra(extra) => writes.push(self.segment_extra(extra)),
             Change::Unknown { kind, fields } => {

@@ -8,6 +8,7 @@ use ts_rs::TS;
 
 use crate::attachment::Attachment;
 use crate::options::{OptionKind, SessionOptions, SlashCommand};
+use crate::quota::QuotaMeter;
 use crate::record::{Agent, Layout, PanelLayout, Row};
 use crate::trust::FolderRun;
 
@@ -306,6 +307,46 @@ pub struct LayoutSetParams {
 impl Method for LayoutSetParams {
     const NAME: &'static str = "layout.set";
     type Reply = Done;
+}
+
+/// Asks for the figures of every plan, and for what one chat has used.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct UsageGetParams {
+    #[ts(optional = nullable)]
+    pub chat_id: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+pub struct UsageGetReply {
+    pub quota: Vec<QuotaMeter>,
+    /// Null when no chat was asked for.
+    pub chat: Option<ChatUsage>,
+}
+
+/// What a chat has used. The context figures are of its newest turn that has them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+pub struct ChatUsage {
+    pub context_used: Option<i64>,
+    pub context_size: Option<i64>,
+    /// One for each agent the chat has had, in order.
+    pub tokens: Vec<AgentTokens>,
+}
+
+/// The tokens of one agent over a whole chat.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+pub struct AgentTokens {
+    pub agent: Agent,
+    /// What was read for the first time, with what was then written to the cache.
+    pub input: i64,
+    /// What came from the cache.
+    pub cached: i64,
+    pub output: i64,
+}
+
+impl Method for UsageGetParams {
+    const NAME: &'static str = "usage.get";
+    type Reply = UsageGetReply;
 }
 
 /// The reply of a method that has nothing to tell.

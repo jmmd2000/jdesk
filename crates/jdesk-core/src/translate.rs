@@ -12,6 +12,7 @@ use crate::change::{
 };
 use crate::line::{RawLine, SentRequests};
 use crate::options::{ChosenOptions, chosen_options, session_options, slash_commands};
+use crate::quota::read_meters;
 use crate::record::Role;
 
 type Fields = Map<String, Value>;
@@ -26,6 +27,10 @@ pub fn translate_standard(line: &RawLine, sent: &SentRequests) -> Translated {
         (Some("session/update"), _) => {
             Translated::Update(read_update(take_object(&mut message, "params")))
         }
+        (Some("quota/status_update"), _) => match read_meters(&message["params"]) {
+            meters if meters.is_empty() => Translated::Nothing,
+            meters => Translated::Update(vec![Change::Quota(meters)]),
+        },
         (Some("session/request_permission"), Some(id)) => Translated::Request(Box::new(
             read_approval(id, take_object(&mut message, "params")),
         )),

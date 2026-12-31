@@ -35,6 +35,11 @@ pub struct Script {
 pub enum Step {
     /// Sends this update.
     Update(Value),
+    /// Sends a message that is about no session.
+    Notify {
+        method: String,
+        params: Value,
+    },
     /// Sends a request, waits for its answer and says the answer in a message.
     Ask {
         method: String,

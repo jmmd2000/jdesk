@@ -8,6 +8,7 @@ use serde_json::{Map, Value, json};
 
 use crate::line::LinePlace;
 use crate::options::{ChosenOptions, SessionOptions, SlashCommand};
+use crate::quota::MeterNews;
 use crate::record::{CancelStep, Patch, Role, Table, TurnKind, TurnStatus};
 
 /// The changes that one step makes to the record, with what they have in common.
@@ -38,6 +39,8 @@ pub enum Change {
     /// The agent's title for the chat.
     Title(Option<String>),
     Usage(UsageChange),
+    /// The newest figures of the agent's plan.
+    Quota(Vec<MeterNews>),
     TurnExtra(Map<String, Value>),
     SegmentExtra(Map<String, Value>),
     /// An update of a kind that is not known here, or one that lacks the field that says what it is about.
@@ -308,6 +311,11 @@ pub enum RecordWrite {
         table: Table,
         id: String,
         images: Vec<Image>,
+    },
+    /// Figures of a plan. They are of the agent whose segment this is.
+    Quota {
+        segment_id: String,
+        meters: Vec<MeterNews>,
     },
     CutShort {
         chat_id: String,

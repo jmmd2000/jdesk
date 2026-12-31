@@ -465,3 +465,44 @@ fn a_command_left_in_the_background_keeps_the_chat_working_until_it_ends() {
     assert_eq!(desk.processes(), Vec::<String>::new());
     desk.close();
 }
+
+#[test]
+fn the_usage_has_the_plans_figures_and_what_the_chat_used() {
+    let mut desk = Desk::open();
+    let nothing = desk.client.result("usage.get", json!({ "chat_id": null }));
+    assert_eq!(nothing, json!({ "quota": [], "chat": null }));
+
+    let meters = json!([{ "meterId": "week", "label": "Weekly limit", "usedPercent": 64, "window": "P7D", "resetsAt": "2027-01-05T00:00:00.000Z" }]);
+    let quota = json!({ "pools": [{ "poolId": "plan", "state": "available", "meters": meters }] });
+    let usage = json!({ "inputTokens": 5, "cachedReadTokens": 40, "cachedWriteTokens": 10, "outputTokens": 7 });
+    let script = json!({ "prompts": { "Count": [
+        { "update": { "sessionUpdate": "usage_update", "used": 21300, "size": 200000 } },
+        { "end": { "stopReason": "end_turn", "usage": usage } },
+        { "notify": { "method": "quota/status_update", "params": quota } },
+    ]}});
+    let id = desk.start_chat(&script, "Count");
+    desk.wait_until(|desk| {
+        let params = json!({ "chat_id": id });
+        let usage = desk.client.result("usage.get", params);
+        !usage["quota"].as_array().unwrap().is_empty()
+    });
+    let usage = desk.client.result("usage.get", json!({ "chat_id": id }));
+    let mut meter = usage["quota"][0].clone();
+    assert!(meter["seen_at"].is_i64());
+    meter["seen_at"] = Value::Null;
+    let expected = json!({
+        "agent": "claude", "pool": "plan", "meter": "week", "label": "Weekly limit", "window": "P7D",
+        "used_percent": 64.0, "resets_at": 1_799_107_200_000_i64, "state": "available", "seen_at": null,
+    });
+    assert_eq!(meter, expected);
+    let tokens = json!([{ "agent": "claude", "input": 15, "cached": 40, "output": 7 }]);
+    assert_eq!(
+        usage["chat"],
+        json!({ "context_used": 21300, "context_size": 200000, "tokens": tokens })
+    );
+    // News of the plan is not the agent starting to work by itself.
+    assert_eq!(desk.statuses(&id), ["ended"]);
+    let unknown = desk.client.ask("usage.get", json!({ "chat_id": "none" }));
+    assert_eq!(error_code(&unknown), "unknown_chat");
+    desk.close();
+}

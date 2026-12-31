@@ -222,6 +222,9 @@ impl Agent {
     fn take(&self, step: &Step, prompt_id: &Value, session_id: &Value) {
         match step {
             Step::Update(update) => send_update(session_id, update),
+            Step::Notify { method, params } => {
+                send(&json!({ "jsonrpc": "2.0", "method": method, "params": params }));
+            }
             Step::Ask { method, params } => {
                 let answer = self.ask(method, params, session_id);
                 let text = format!("The answer is {answer}.");

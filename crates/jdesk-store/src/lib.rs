@@ -16,6 +16,7 @@ mod tables;
 #[cfg(test)]
 mod testing;
 mod trace;
+mod usage;
 mod write;
 
 pub use backup::{DailyBackup, is_daily_copy, run_daily_backup};

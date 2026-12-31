@@ -973,6 +973,7 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror",
+ "time",
  "ts-rs",
 ]
 

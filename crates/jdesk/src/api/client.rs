@@ -8,7 +8,7 @@ use jdesk_core::api::{
     API_VERSION, ChangesSinceParams, ChatHistoryParams, ChatHistoryReply, ChatsListParams, Done,
     ErrorBody, ErrorCode, ErrorData, ErrorMessage, HelloParams, HelloReply, HelperEvent,
     HelperMessage, LayoutGetParams, LayoutGetReply, LayoutSetParams, Method, Protocol,
-    ReplyMessage, RequestID, RequestMessage,
+    ReplyMessage, RequestID, RequestMessage, UsageGetParams, UsageGetReply,
 };
 use jdesk_core::record::{Layout, Patch, Table};
 use jdesk_store::ListPlace;
@@ -184,6 +184,10 @@ async fn call(
             let reply = read.await.map_err(|error| failed(api, &error))?;
             result::<ChangesSinceParams>(api, &reply)
         }
+        UsageGetParams::NAME => {
+            let reply = usage(api, params(request)?).await?;
+            result::<UsageGetParams>(api, &reply)
+        }
         LayoutGetParams::NAME => {
             let LayoutGetParams {} = params(request)?;
             let read = api.readers.read(|reader| reader.layout()).await;
@@ -248,7 +252,29 @@ async fn chat_history(api: &Api, params: ChatHistoryParams) -> Result<ChatHistor
         .read(move |reader| reader.history(&params.chat_id, params.before, limit))
         .await
         .map_err(|error| failed(api, &error))?
-        .ok_or_else(|| ApiError::new(ErrorCode::UnknownChat, "there is no such chat"))
+        .ok_or_else(unknown_chat)
+}
+
+async fn usage(api: &Api, params: UsageGetParams) -> Result<UsageGetReply, ApiError> {
+    let quota = api.readers.read(|reader| reader.quota()).await;
+    let quota = quota.map_err(|error| failed(api, &error))?;
+    let Some(chat_id) = params.chat_id else {
+        return Ok(UsageGetReply { quota, chat: None });
+    };
+    let chat = api
+        .readers
+        .read(move |reader| reader.chat_usage(&chat_id))
+        .await
+        .map_err(|error| failed(api, &error))?
+        .ok_or_else(unknown_chat)?;
+    Ok(UsageGetReply {
+        quota,
+        chat: Some(chat),
+    })
+}
+
+fn unknown_chat() -> ApiError {
+    ApiError::new(ErrorCode::UnknownChat, "there is no such chat")
 }
 
 /// Reads a method's parameters. A request with none is the same as one with an empty object.

@@ -9,6 +9,7 @@ export interface Methods {
   "chats.list": { params: ChatsListParams; result: ChatsListReply };
   "chat.history": { params: ChatHistoryParams; result: ChatHistoryReply };
   "changes.since": { params: ChangesSinceParams; result: ChangesSinceReply };
+  "usage.get": { params: UsageGetParams; result: UsageGetReply };
   "layout.get": { params: LayoutGetParams; result: LayoutGetReply };
   "layout.set": { params: LayoutSetParams; result: Done };
   "agents.list": { params: AgentsListParams; result: AgentsListReply };
@@ -100,6 +101,49 @@ export type ChangesSinceReply = {
   rows: Array<Row>;
   /** True when there are later changes to ask for now. */
   more: boolean;
+};
+
+/** Asks for the figures of every plan, and for what one chat has used. */
+export type UsageGetParams = { chat_id?: string | null };
+
+export type UsageGetReply = {
+  quota: Array<QuotaMeter>;
+  /** Null when no chat was asked for. */
+  chat: ChatUsage | null;
+};
+
+/** One meter of a plan. A pool with no meter, such as one of credits, has one with an empty `meter`. */
+export type QuotaMeter = {
+  agent: Agent;
+  /** When the agent reported it. */
+  seen_at: number;
+  pool: string;
+  meter: string;
+  label: string;
+  /** How long the meter runs, as an ISO 8601 duration such as `PT5H`. */
+  window: string | null;
+  used_percent: number | null;
+  resets_at: number | null;
+  /** The state of the pool, as sent, such as `available`, `exhausted` or `unavailable`. */
+  state: string | null;
+};
+
+/** What a chat has used. The context figures are of its newest turn that has them. */
+export type ChatUsage = {
+  context_used: number | null;
+  context_size: number | null;
+  /** One for each agent the chat has had, in order. */
+  tokens: Array<AgentTokens>;
+};
+
+/** The tokens of one agent over a whole chat. */
+export type AgentTokens = {
+  agent: Agent;
+  /** What was read for the first time, with what was then written to the cache. */
+  input: number;
+  /** What came from the cache. */
+  cached: number;
+  output: number;
 };
 
 /** Asks for the saved layout of the panels. */

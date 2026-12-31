@@ -103,6 +103,9 @@ impl RecordWriter {
                     let patch = self.add_images(database, table, id, images, at)?;
                     pending.patches.push(patch);
                 }
+                RecordWrite::Quota { segment_id, meters } => {
+                    database.save_meters(&segment_id, &meters, at)?;
+                }
                 RecordWrite::CutShort { chat_id } => {
                     applied.extend(pending.save(database)?.into_iter().map(Applied::Written));
                     pending.patches = self.cut_short_patches(database, Some(&chat_id), at)?;
