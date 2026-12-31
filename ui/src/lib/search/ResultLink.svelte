@@ -66,8 +66,7 @@
 
   .row {
     min-height: 38px;
-    margin-inline: -10px;
-    padding: 0 10px;
+    padding: 0 12px;
     border-radius: var(--radius-small);
     display: flex;
     align-items: center;

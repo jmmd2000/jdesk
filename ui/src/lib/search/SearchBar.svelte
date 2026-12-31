@@ -82,30 +82,22 @@
     display: flex;
   }
 
-  /* The text of the first kind starts where the field does, and the last filter ends with it. */
   .kinds {
     flex: none;
-    margin-left: -10px;
     gap: 4px;
 
     @media (width < 720px) {
-      margin-inline: -8px;
       gap: 0;
     }
   }
 
   .filters {
     position: relative;
-    margin-right: -8px;
-
-    @container (width < 700px) {
-      margin-left: -8px;
-    }
   }
 
   button {
     height: 32px;
-    padding: 0 10px;
+    padding: 0 12px;
     border-radius: var(--radius-small);
     font-size: 13px;
     font-weight: 500;
