@@ -21,6 +21,8 @@ jdesk never starts a sign-in. When one has run out, the chat says so and names t
 
 ## Trying it without installing
 
+To install jdesk from a release, with no Rust and no repo, follow [the README](../README.md#installing). The steps here build it.
+
 This changes nothing outside the repo's folder and `~/.local/share/jdesk_dev`. From the repo root:
 
 ```bash
@@ -109,7 +111,7 @@ Add each server once, under "MCP servers" on the Settings page. jdesk hands each
 
 ## Installing it
 
-`make install` makes a daily copy that starts with Windows. It adds a user service, a Windows task and one WSL setting. [Operations](system/operations.md#installing) lists every change, and `make uninstall` reverses them and keeps the chats.
+[The README](../README.md#installing) has the steps for a release. From the repo, `make install` builds the same thing and installs it. Both make a daily copy that starts with Windows. They add a user service, a Windows task and one WSL setting. [Operations](system/operations.md#changes-to-the-pc) lists every change, and `jdesk uninstall` reverses them and keeps the chats.
 
 Name a backup folder on another physical disk from the one that holds WSL:
 
@@ -146,7 +148,7 @@ Read docs/getting-started.md and set up jdesk for me. Follow its section "For an
 - Never print, copy or move a token, a password or a sign-in file. That covers `~/.claude/.credentials.json`, `~/.codex/auth.json` and the values of environment variables in an MCP server's settings. Name a server, and leave its values out.
 - Never overwrite or delete a skill, an instructions file or a setting that exists. When two files differ, show the difference and ask.
 - Leave every sign-in to the user.
-- Run `make install` only when the user asks for the daily copy.
+- Install the daily copy only when the user asks for it.
 
 ### Steps
 

@@ -1,2 +1,2 @@
-/** The PowerShell command that runs the Windows task made by `make install`. */
+/** The PowerShell command that runs the Windows task that the install makes. */
 export const startCommand = "Start-ScheduledTask -TaskName 'jdesk helper'";

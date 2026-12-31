@@ -33,10 +33,10 @@ An agent is started without any of these variables. It gets one of its own, `JDE
 
 The service sets `JDESK_INSTANCE=daily` and reads two files. Neither has to exist.
 
-| File                                 | Written by                                        | Holds                                       |
-| ------------------------------------ | ------------------------------------------------- | ------------------------------------------- |
-| `~/.config/jdesk/service.env`        | You. `make install` only takes `JDESK_BACKUP` out | Any of the settings above                   |
-| `$XDG_RUNTIME_DIR/jdesk/windows.env` | `jdesk hold`, at each start of the Windows task   | `WSL_INTEROP`, `WSL_DISTRO_NAME` and `PATH` |
+| File                                 | Written by                                      | Holds                                       |
+| ------------------------------------ | ----------------------------------------------- | ------------------------------------------- |
+| `~/.config/jdesk/service.env`        | You. The install only takes `JDESK_BACKUP` out  | Any of the settings above                   |
+| `$XDG_RUNTIME_DIR/jdesk/windows.env` | `jdesk hold`, at each start of the Windows task | `WSL_INTEROP`, `WSL_DISTRO_NAME` and `PATH` |
 
 After a change to `service.env`, run `systemctl --user restart jdesk.service`.
 

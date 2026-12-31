@@ -28,14 +28,14 @@ flowchart TD
 - The Windows task `jdesk helper` keeps WSL running after the window has closed. The window starts the task first, and then the service, which a task that already runs doesn't start again.
 - A second start of the program brings the open window to the front.
 
-| Problem                                      | What the page says to run                                         |
-| -------------------------------------------- | ----------------------------------------------------------------- |
-| Windows has no `wsl.exe`                     | `wsl --install`                                                   |
-| WSL fails, or gives no answer in 60 seconds  | `wsl --status`                                                    |
-| The program or the Windows task is not there | `make install`                                                    |
-| The service does not start                   | `journalctl --user -u jdesk.service -n 50`                        |
-| The address is not the helper's own          | `make install WINDOW=yes`, for a window and helper of one version |
-| Windows can't reach the port                 | `JDESK_INSTANCE=daily jdesk status`                               |
+| Problem                                      | What the page says to run                        |
+| -------------------------------------------- | ------------------------------------------------ |
+| Windows has no `wsl.exe`                     | `wsl --install`                                  |
+| WSL fails, or gives no answer in 60 seconds  | `wsl --status`                                   |
+| The program or the Windows task is not there | The address of the README's steps                |
+| The service does not start                   | `journalctl --user -u jdesk.service -n 50`       |
+| The address is not the helper's own          | The same, for a window and helper of one version |
+| Windows can't reach the port                 | `JDESK_INSTANCE=daily jdesk status`              |
 
 ## Links
 

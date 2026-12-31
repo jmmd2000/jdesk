@@ -17,7 +17,7 @@ const OPEN: [&str; 7] = [
 ];
 const START_SERVICE: [&str; 5] = ["--exec", "systemctl", "--user", "start", "jdesk.service"];
 const TASKS: &str = "schtasks.exe";
-/// The task that `make install` registers. It keeps WSL running after the window has closed.
+/// The task that the helper's install registers. It keeps WSL running after the window has closed.
 const START_TASK: [&str; 3] = ["/run", "/tn", "jdesk helper"];
 /// What `env` answers when the program is not there.
 const NO_SUCH_PROGRAM: i32 = 127;

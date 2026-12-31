@@ -47,13 +47,18 @@ For the installed copy, use `JDESK_INSTANCE=daily jdesk status`.
 
 ## Installing
 
-Run this in a WSL terminal, as a normal user:
+Two ways lead to the same installer, `jdesk install`:
+
+- **From a release:** the README has [the steps](../../README.md#installing). The archive holds the program, the interface, the list of the adapters and the script `install`. The script checks Node and systemd, fetches the adapters from npm and starts the installer. pnpm checks each package against its checksum in the list. The packages are fetched into a folder in `~/.cache`, which is deleted at the end.
+- **From the repo:** `make install` builds everything first. Run it in a WSL terminal, as a normal user:
 
 ```bash
 make install BACKUP='X:\jdesk backup'
 ```
 
-`BACKUP` is a full Windows path to a folder that is new, empty or holds only jdesk's own backups. Put it on another physical disk from the one that holds WSL, and put that disk's drive letter in place of `X`. Two drive letters can be on one disk. The install warns when it can tell that the folder and WSL share a disk, and carries on. It sets the folder on the [Settings](interface.md#settings) page, which can change it later. A later install without `BACKUP` keeps the folder already set. With none ever set, the backups stay inside the data folder.
+`BACKUP`, or `--backup` for a release, is a full Windows path to a folder that is new, empty or holds only jdesk's own backups. Put it on another physical disk from the one that holds WSL, and put that disk's drive letter in place of `X`. Two drive letters can be on one disk. The install warns when it can tell that the folder and WSL share a disk, and carries on. It sets the folder on the [Settings](interface.md#settings) page, which can change it later. A later install without one keeps the folder already set. With none ever set, the backups stay inside the data folder.
+
+The installer prints what it changes before it starts. When there is a database, it then copies it to `backups/before-change/` in the data folder. After a program that did not start it makes no new copy, so the one from before that program stays.
 
 The install refuses while a chat is working, because it restarts the helper and that ends every agent. `jdesk status` shows which chats work.
 
@@ -73,7 +78,7 @@ The Settings page turns the daily backup on and off, changes its folder and make
 
 ### Changes to the PC
 
-| Change                                                                                                                                       | How `make uninstall` reverses it                                                        |
+| Change                                                                                                                                       | How `jdesk uninstall` reverses it                                                       |
 | -------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
 | The program at `~/.local/bin/jdesk`, with the one it replaced beside it as `jdesk.previous`                                                  | Deletes both                                                                            |
 | The interface in `~/.local/lib/jdesk/interface`, with the one it replaced beside it as `interface.previous`                                  | Deletes both                                                                            |
@@ -90,13 +95,15 @@ The Settings page turns the daily backup on and off, changes its folder and make
 
 An older install wrote `JDESK_BACKUP` for the service, and the Settings page can't change the folder while it is there. `make install BACKUP=…` takes it out and sets the folder on the page. When the new helper doesn't start, the line is put back for the previous program.
 
+`make uninstall` runs `jdesk uninstall` from the repo. For a release, run `~/.local/bin/jdesk uninstall`.
+
 The data in `~/.local/share/jdesk` stays after an uninstall. The window has an uninstaller of its own, in Windows.
 
 An install or uninstall that stops half way can be run again.
 
 ### The window
 
-The [window](window.md) is a Windows program with an installer. To build it you need these in Windows:
+The [window](window.md) is a Windows program with an installer, `jdesk-window-x64-setup.exe` in a release. To build it you need these in Windows:
 
 - Rust 1.94 or newer, with the C++ tools of Visual Studio and the Windows SDK.
 - Tauri's command line: `cargo install tauri-cli --version 2.13.0 --locked`.
@@ -108,7 +115,7 @@ make install WINDOW=yes
 This builds the installer after the helper is in place, and starts it. `pnpm build:window` only builds it and prints where it is. The build copies `desktop/` and `package.json` to `%LOCALAPPDATA%\jdesk-window-build` and works there. On its first run, Tauri downloads the installer maker NSIS to `%LOCALAPPDATA%\tauri`.
 
 - The installer is for the current Windows user, and needs no administrator.
-- It is not signed. Windows SmartScreen can warn that the publisher is unknown. "More info" then "Run anyway" starts it.
+- It is not signed. Windows SmartScreen can warn that the publisher is unknown. "More info" then "Run anyway" starts it. Smart App Control, when it is on, blocks it with no way past.
 - It puts the program in `%LOCALAPPDATA%\jdesk` and an entry in the Start menu, and adds the program to the user's list of installed apps. It registers `jdesk:` links for the user, which a click on an [alert](alerts.md) uses. When Windows has no WebView2, it downloads it.
 - A newer installer replaces the program.
 
@@ -209,6 +216,30 @@ JDESK_INSTANCE=daily jdesk rebuild <chat>
 - A chat is refused when lines of its trace are gone, or when a part of it came from outside.
 - A turn that a crash of the helper cut short may get another end time, because the trace does not have it.
 
+## Making a release
+
+```mermaid
+flowchart LR
+  tag["A tag v1.2.3"] --> checks[The checks of CI]
+  tag --> notes[The tag, package.json and the changelog agree]
+  checks --> linux[The archive for Linux]
+  checks --> window[The installer of the window]
+  notes --> linux
+  notes --> window
+  linux --> draft[A draft release]
+  window --> draft
+  draft --> publish[Published by hand]
+```
+
+1. Set the version in `package.json`, and change `## [Unreleased]` in `CHANGELOG.md` to `## [1.2.3] - 2027-01-31`, with the day of the release. Commit both as `chore: release 1.2.3`. The version is nowhere else.
+2. Run `scripts/release-notes v1.2.3`. It prints the text of the release, or says what does not agree.
+3. Push the commit, then tag it `v1.2.3` and push the tag. `.github/workflows/release.yml` does the rest.
+4. Look at the draft on GitHub, try its files, and publish it. The addresses in the README lead to the latest published release.
+
+`pnpm build:release` makes the archive with its checksum in `build/release`. A program runs only where the libc is as new as the one it was built with. So the workflow builds it in a container of Ubuntu 22.04, with libc 2.35, and the script fails when the program needs a newer one.
+
+To make the archive on another Linux, run the steps of the job `linux` in that container.
+
 ## Updating an adapter
 
 ```bash
@@ -218,7 +249,7 @@ scripts/update-adapter claude 1.2.3
 This pins the Claude adapter at that version in the repo, installs it and runs [the tests against the real Claude](#the-real-claude) with it, which use the plan.
 
 - When a test fails, the old version is put back.
-- When all pass, commit `adapters/package.json` and `pnpm-lock.yaml`. `make install` then gives the new version to the daily copy, and keeps the one before it.
+- When all pass, commit `adapters/package.json` and `pnpm-lock.yaml`. The next install then gives the new version to the daily copy, and keeps the one before it.
 - `scripts/update-adapter back` puts back the version from before the last update.
 - pnpm takes no version that is less than a day old.
 - The Codex adapter can't be updated this way yet, because no test runs the real Codex.
@@ -271,6 +302,7 @@ Run these from the repo root. `make <name>` runs the same command. `make install
 | ----------------------- | -------------------------------------------------------------------------------- |
 | `pnpm build`            | `cargo build --release` for the workspace, then the interface's build            |
 | `pnpm build:adapters`   | Copies the pinned adapters into `build/adapters`, for the installer              |
+| `pnpm build:release`    | Builds the archive of a release, on Ubuntu 22.04                                 |
 | `pnpm build:window`     | Builds the installer of the window, with the Rust of Windows                     |
 | `pnpm dev`              | Vite's development server for the interface, on port 48601                       |
 | `pnpm fake-helper`      | The fake helper, on port 48610                                                   |
