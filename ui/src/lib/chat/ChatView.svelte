@@ -1,11 +1,12 @@
 <script lang="ts">
-  import { onMount, tick } from "svelte";
+  import { onMount, tick, untrack } from "svelte";
   import ArchivedBox from "$lib/archive/ArchivedBox.svelte";
   import { findLanding } from "$lib/chats/landing";
   import { agentNames } from "$lib/chats/labels";
   import { startingPrompt } from "$lib/chats/queue";
   import { buildThread } from "$lib/chats/thread";
   import Button from "$lib/components/Button.svelte";
+  import Icon from "$lib/components/Icon.svelte";
   import Notice from "$lib/components/Notice.svelte";
   import ChatComposer from "$lib/composer/ChatComposer.svelte";
   import { helper } from "$lib/helper.svelte";
@@ -65,6 +66,10 @@
   let scrollerHeight = $state(0);
   /** The end of the chat is in view, so it stays in view as the chat grows. */
   let isFollowing = true;
+  let columnHeight = $state(0);
+  /** The newest change to the chat when its end went out of view. Null while the end is in view. */
+  let leftAtChange = $state<number | null>(null);
+  const hasNewBelow = $derived(leftAtChange !== null && helper.rows.latestChange(chat.id) > leftAtChange);
   let drawnBefore: number | null | undefined;
 
   let visibility = $state<DocumentVisibilityState>("visible");
@@ -105,10 +110,17 @@
 
   function checkFollowing(): void {
     isFollowing = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < followDistance;
+    if (isFollowing) leftAtChange = null;
+    else leftAtChange ??= helper.rows.latestChange(chat.id);
   }
 
   function scrollToEnd(): void {
     scroller.scrollTop = scroller.scrollHeight;
+  }
+
+  function showNewest(): void {
+    scrollToEnd();
+    checkFollowing();
   }
 
   function loadOlderNearTop(): void {
@@ -129,13 +141,18 @@
     if (scrollerHeight > 0 && isFollowing) scrollToEnd();
   });
 
+  // A group that is opened, or an image that arrives, moves the end without a scroll.
+  $effect(() => {
+    if (columnHeight > 0) untrack(checkFollowing);
+  });
+
   // Runs before new rows are drawn. The end stays in view, or what is being read stays where it is when rows are added above it.
   $effect.pre(() => {
     const before = history?.before;
     if (items.length === 0 || !scroller) return;
     const isOlderPage = before !== drawnBefore;
     drawnBefore = before;
-    checkFollowing();
+    untrack(checkFollowing);
     const distanceFromEnd = scroller.scrollHeight - scroller.scrollTop;
     void tick().then(() => {
       if (isFollowing) scrollToEnd();
@@ -172,7 +189,7 @@
 
 <div class="stage">
   <div class="scroller" bind:this={scroller} bind:clientHeight={scrollerHeight} onscroll={handleScroll}>
-    <div class="column" bind:this={column}>
+    <div class="column" bind:this={column} bind:clientHeight={columnHeight}>
       {#if history?.status === "failed"}
         <Notice title="The chat didn't load">
           {#snippet footer()}<Button onclick={() => helper.openChat(chat.id)}>Retry</Button>{/snippet}
@@ -191,6 +208,12 @@
   </div>
   {#if isArriving && chat.agent && history?.status !== "failed"}
     <ChatLoading id={chat.id} agent={chat.agent} content={column} isReady={history?.status === "ready" && (!isPartial || isTooLong)} onend={() => (isArriving = false)} />
+  {:else if leftAtChange !== null}
+    <div class="newest" style:--agent-colour={chat.agent ? `var(--agent-${chat.agent})` : null}>
+      <Button aria-label={hasNewBelow ? "Newest, with new text" : undefined} onclick={showNewest}
+        >{#if hasNewBelow}<i></i>{:else}<Icon name="arrowDown" size={14} />{/if}Newest</Button
+      >
+    </div>
   {/if}
 </div>
 {#if chat.archived_at !== null}<ArchivedBox {chat} />{:else}<ChatComposer {chat} />{/if}
@@ -228,6 +251,31 @@
     margin: auto auto 0;
     padding-bottom: 32px;
     font-size: 15px;
+  }
+
+  .newest {
+    position: absolute;
+    bottom: 4px;
+    left: 50%;
+    translate: -50%;
+    border-radius: var(--radius-small);
+    box-shadow: var(--shadow-medium);
+    animation: appear 160ms var(--ease);
+  }
+
+  /* As wide as the arrow it takes the place of. */
+  i {
+    width: 8px;
+    height: 8px;
+    margin: 3px;
+    border-radius: 50%;
+    background: var(--agent-colour, var(--accent));
+  }
+
+  @keyframes appear {
+    from {
+      opacity: 0;
+    }
   }
 
   .starting {
