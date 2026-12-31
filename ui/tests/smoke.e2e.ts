@@ -114,6 +114,8 @@ test("an approval that another window answered first says so", async ({ page }) 
   await page.goto(`/chat/${chatIDs.bait}`);
   await page.getByRole("button", { name: "Deny" }).click();
   await expect(page.getByText("Allowed in another window")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Stop" })).toBeHidden();
+  await expect(page.getByText("Allowed in another window")).toBeVisible();
   expect(problems).toEqual([]);
 });
 

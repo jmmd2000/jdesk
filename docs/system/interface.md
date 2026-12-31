@@ -116,7 +116,7 @@ Stop asks the helper to cancel the turn. The chat shows "Stopping" until the tur
 - Y and N answer the oldest approval in the chat, unless a message is being written. A key does nothing for half a second after the card appears.
 - Characters that draw nothing or turn the text around them are written out, such as `\u202e`.
 - `readForm` reads a question's JSON schema into fields, and `checkAnswer` checks what was filled in before it is sent. A schema with something the form can't hold shows only Decline.
-- The first answer wins. A window that was too late shows "in another window" beside the answer that counted.
+- The first answer wins. A window that was too late shows "in another window" beside the answer that counted, and keeps that line after the turn.
 
 ## New chat
 

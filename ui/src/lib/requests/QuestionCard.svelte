@@ -12,7 +12,9 @@
   let { question, chat, isOnDesk = false }: { question: QuestionRow; chat: ChatRow; isOnDesk?: boolean } = $props();
 
   const formID = $props.id();
-  const answering = new Answering();
+  // A card belongs to one request for as long as it exists.
+  // svelte-ignore state_referenced_locally
+  const answering = new Answering(question.id);
   // The form of a question never changes.
   // svelte-ignore state_referenced_locally
   const fields = readForm(question.options);

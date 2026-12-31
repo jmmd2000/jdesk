@@ -14,7 +14,9 @@
   /** `hasKeys` is for the one approval that Y and N answer. */
   let { approval, chat, isOnDesk = false, hasKeys = false }: { approval: ApprovalRow; chat: ChatRow; isOnDesk?: boolean; hasKeys?: boolean } = $props();
 
-  const answering = new Answering();
+  // A card belongs to one request for as long as it exists.
+  // svelte-ignore state_referenced_locally
+  const answering = new Answering(approval.id);
   const shownAt = Date.now();
   const buttons = $derived(answerButtons(approval.options));
   const wanted = $derived(showUnseen(approval.command ?? approval.title));

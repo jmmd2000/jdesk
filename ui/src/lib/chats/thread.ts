@@ -79,10 +79,10 @@ function isRunning(toolCall: ToolCallRow): boolean {
  * Approvals and questions in order. Once the turn is over, an approval that was allowed is left out, because its call is with
  * the others. So is a request that the end of the turn cancelled.
  */
-function requestItems({ turn, approvals, questions }: LoadedTurn): ThreadItem[] {
+function requestItems({ turn, approvals, questions }: LoadedTurn, keptIDs: ReadonlySet<string>): ThreadItem[] {
   const isLive = turn?.status === "running";
   const shownQuestions = questions.filter(question => isLive || question.answer !== "cancelled");
-  const shownApprovals = approvals.filter(approval => isLive || approvalOutcome(approval).isDenied);
+  const shownApprovals = approvals.filter(approval => isLive || keptIDs.has(approval.id) || approvalOutcome(approval).isDenied);
   const items = [
     ...shownApprovals.map(approval => ({ position: approval.position, item: { type: "approval", key: approval.id, approval } as const })),
     ...shownQuestions.map(question => ({ position: question.position, item: { type: "question", key: question.id, question } as const })),
@@ -103,7 +103,7 @@ function runningStatus(turn: TurnRow, isExplained: boolean, isStopping: boolean)
   return isExplained ? [] : [{ ...item, status: "working" }];
 }
 
-function turnItems(loaded: LoadedTurn, isStopping: boolean): ThreadItem[] {
+function turnItems(loaded: LoadedTurn, isStopping: boolean, keptIDs: ReadonlySet<string>): ThreadItem[] {
   const { id, turn, messages, toolCalls, approvals } = loaded;
   // A subagent's own messages and calls are counted, not drawn.
   const items = messageItems(messages.filter(message => message.subagent_id === null));
@@ -118,7 +118,7 @@ function turnItems(loaded: LoadedTurn, isStopping: boolean): ThreadItem[] {
   // A call that waits for an approval is drawn by the approval.
   const waitingIDs = new Set(approvals.filter(approval => approval.answered_at === null).map(approval => approval.tool_call_id));
   const running = unfinished.filter(toolCall => !waitingIDs.has(toolCall.id));
-  const requests = requestItems(loaded);
+  const requests = requestItems(loaded, keptIDs);
   const openRequests = requests.filter(item => !isAnswered(item));
   if (finished.length > 0 || subagentCount > 0) items.push({ type: "tools", key: `${id}-tools`, toolCalls: finished, subagentCount });
   items.push(...requests.filter(isAnswered));
@@ -141,9 +141,9 @@ function segmentItem(segment: SegmentRow, segments: SegmentRow[]): ThreadItem[] 
 /**
  * Turns a chat's rows into what the thread draws, oldest first. `hasOlder` is true while older rows are not loaded. The line of
  * the oldest segment then waits, because the segment may start further up. `isStopping` is true from the click on
- * Stop until the turn has ended.
+ * Stop until the turn has ended. `keptIDs` are approvals to show for good.
  */
-export function buildThread(rows: ChatRows, hasOlder: boolean, isStopping = false): ThreadItem[] {
+export function buildThread(rows: ChatRows, hasOlder: boolean, isStopping = false, keptIDs: ReadonlySet<string> = new Set()): ThreadItem[] {
   const segments = rows.segments.filter(segment => !segment.hidden);
   const hiddenIDs = new Set(rows.segments.filter(segment => segment.hidden).map(segment => segment.id));
   const items: ThreadItem[] = [];
@@ -157,7 +157,7 @@ export function buildThread(rows: ChatRows, hasOlder: boolean, isStopping = fals
       const mayStartFurtherUp = hasOlder && index === 0;
       if (!mayStartFurtherUp) items.push(...segmentItem(segment, segments));
     }
-    items.push(...turnItems(loaded, isStopping));
+    items.push(...turnItems(loaded, isStopping, keptIDs));
   });
   return items;
 }

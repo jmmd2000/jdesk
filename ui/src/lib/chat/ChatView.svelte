@@ -5,6 +5,7 @@
   import Notice from "$lib/components/Notice.svelte";
   import ChatComposer from "$lib/composer/ChatComposer.svelte";
   import { helper } from "$lib/helper.svelte";
+  import { lateAnswers } from "$lib/requests/lateAnswers";
   import type { ChatRow } from "$lib/messages/rows";
   import Thread from "./Thread.svelte";
 
@@ -17,7 +18,7 @@
 
   const history = $derived(helper.rows.findHistory(chat.id));
   const hasOlder = $derived(history?.before !== null);
-  const items = $derived(history?.status === "ready" ? buildThread(helper.rows.chatRows(chat.id), hasOlder, chat.state === "stopping") : []);
+  const items = $derived(history?.status === "ready" ? buildThread(helper.rows.chatRows(chat.id), hasOlder, chat.state === "stopping", lateAnswers) : []);
 
   let scroller: HTMLElement;
   let scrollerHeight = $state(0);
