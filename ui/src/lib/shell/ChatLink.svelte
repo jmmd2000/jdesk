@@ -1,9 +1,11 @@
 <script lang="ts">
   import { page } from "$app/state";
   import { entryAddress } from "$lib/changes/chatAddresses";
+  import { isWaitingForAnswer } from "$lib/chats/groups";
   import { chatPlace } from "$lib/chats/labels";
   import type { ListEntry } from "$lib/chats/listEntries";
-  import { formatWhen } from "$lib/chats/times";
+  import { formatDuration, formatWhen } from "$lib/chats/times";
+  import { clock } from "$lib/clock.svelte";
   import { chatMenuItems, sessionMenuItems } from "$lib/archive/chatMenuItems";
   import AgentStack from "$lib/components/AgentStack.svelte";
   import Badge from "$lib/components/Badge.svelte";
@@ -17,7 +19,7 @@
     now: number;
     /** The second line names the project. */
     hasTwoLines: boolean;
-    /** The time stands in place of the state, for a group that says the state already. */
+    /** Only the time shows, for a group that says the state already. */
     isStateHidden?: boolean;
   }
 
@@ -25,9 +27,11 @@
 
   /** A session from outside that was not read has no chat yet. */
   const chat = $derived(helper.rows.findChat(entry.id));
+  const needsAnswer = $derived(isWaitingForAnswer(entry));
+  const startedAt = $derived(entry.chat?.turn_started_at ?? null);
   /** It can be a subagent's or a child's, so not always the chat's own. */
   const askingAgent = $derived.by(() => {
-    const request = entry.state === "approval" || entry.state === "question" ? helper.rows.openRequests(entry.id)[0] : undefined;
+    const request = needsAnswer ? helper.rows.openRequests(entry.id)[0] : undefined;
     return request ? helper.rows.askingAgent(request.row) : null;
   });
   let menuPlace = $state.raw<MenuPlace | null>(null);
@@ -54,14 +58,17 @@
   <span class="title">{entry.title}</span>
   <span class="end">
     {#if entry.mark}<abbr title="Started outside jdesk"><Icon name="outside" size={14} /></abbr>{/if}
-    {#if isStateHidden || entry.state === "idle"}
+    {#if entry.state === "idle" || (isStateHidden && needsAnswer)}
       <time datetime={new Date(entry.lastActivityAt).toISOString()}>{formatWhen(entry.lastActivityAt, now)}</time>
     {:else if entry.state === "approval"}
       <Badge needsAnswer agent={askingAgent}>Approve</Badge>
     {:else if entry.state === "question"}
       <Badge needsAnswer agent={askingAgent}>Answer</Badge>
     {:else}
-      <Badge>{entry.state === "stopping" ? "Stopping" : "Working"}</Badge>
+      <span class="busy">
+        {#if entry.state === "stopping"}Stopping{:else if !isStateHidden}Working{/if}
+        {#if entry.state === "working" && startedAt !== null}<time>{formatDuration(clock.now - startedAt)}</time>{/if}
+      </span>
     {/if}
   </span>
   {#if hasTwoLines}<small>{chatPlace(entry, helper.rows.findProject(entry.projectID))}</small>{/if}
@@ -157,6 +164,10 @@
     font-weight: 400;
     font-variant-numeric: tabular-nums;
     color: var(--text-tertiary);
+  }
+
+  .busy {
+    white-space: nowrap;
   }
 
   abbr {
