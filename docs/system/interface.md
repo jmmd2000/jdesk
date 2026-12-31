@@ -117,6 +117,19 @@ sequenceDiagram
 
 Each message is checked with its schema. A message or a row that fails is reported to the browser's console and dropped, and the other rows in the same message are kept. Rows of a table the interface doesn't draw are skipped.
 
+### Builds
+
+The interface is one script and one stylesheet, by `bundleStrategy` in `vite.config.ts`. The browser keeps both, so no later screen has anything to fetch but fonts. With a file for each screen, Vite shows a screen before its stylesheet has arrived. When that request fails, the screen stays without its styles.
+
+An update replaces the files while a page is open. The page then has all it needs, and goes on until the next click:
+
+- After each new connection `lookForOtherBuild` compares the version of the page with `/_app/version.json`.
+- When they differ, the next click on a link loads the page that it leads to from the helper. A file that is on its way to a message box puts that off.
+- After `wrong_version` the page loads again at once, unless it was loaded in the last 10 seconds.
+- `keepDrafts` saves the text and the files of the message boxes in `sessionStorage` when a page goes, and brings them back.
+
+When the script or the stylesheet doesn't load, the start script in `app.html` loads the page again, once.
+
 ### Sign-in
 
 `jdesk open` prints a start address. It gives the browser a cookie, which the page can't read, and leads to `/#page_secret=<64 hex digits>`.
@@ -239,7 +252,7 @@ The section "Set-up" of the settings shows what each agent works with: its instr
 
 ## Messages
 
-Enter sends and Shift+Enter starts a new line. With "Send with" set to Ctrl Enter, Enter starts a new line too. On a touch screen Enter starts a new line. Escape leaves the box. In an empty box the up arrow brings back the last message that is loaded, to change and send as a new one. The down arrow empties the box again while that text is unchanged. The text and the files of a message box are kept while another screen is open, and lost with the page.
+Enter sends and Shift+Enter starts a new line. With "Send with" set to Ctrl Enter, Enter starts a new line too. On a touch screen Enter starts a new line. Escape leaves the box. In an empty box the up arrow brings back the last message that is loaded, to change and send as a new one. The down arrow empties the box again while that text is unchanged. The text and the files of a message box are kept while another screen is open and when the page loads again, and lost when the tab closes.
 
 Each message has an ID, a UUID made in the interface. It goes as `prompt_id` with `chat.prompt` and `chat.start`, and is the same when the message is sent again. A message that was changed, or that is sent after one that arrived, gets a new one. For a new chat only what was typed and picked counts, because the defaults can change between two tries. The helper leaves out a repeat: `chat.prompt` answers as it did before, and `chat.start` answers with the chat that the first try started. When the connection is lost before the answer, the box keeps the message and says that it may not have been sent.
 

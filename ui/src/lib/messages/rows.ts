@@ -13,7 +13,7 @@ export type Agent = z.infer<typeof agent>;
 const contentHash = z.string().regex(/^[0-9a-f]{64}$/);
 
 /** An image or a file that goes with a message. */
-const attachment = z.object({ hash: contentHash, name: z.string(), mime_type: z.string(), size: z.number().int().nonnegative() });
+export const attachment = z.object({ hash: contentHash, name: z.string(), mime_type: z.string(), size: z.number().int().nonnegative() });
 export type Attachment = z.infer<typeof attachment>;
 
 /** A message that waits in the helper. Its ID becomes the ID of the turn it starts. */

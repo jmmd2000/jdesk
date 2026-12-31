@@ -19,6 +19,25 @@
         const picked = localStorage.getItem(name);
         if (picked !== null) document.documentElement.dataset[name] = picked;
       }
+
+      // The script or the stylesheet can fail to load, or belong to another build by now. The page is loaded again, once.
+      const loadedAgain = "loadedAgain";
+      let hasFailed = false;
+      addEventListener(
+        "error",
+        event => {
+          const isPart = event.target instanceof HTMLLinkElement && ["stylesheet", "modulepreload"].includes(event.target.rel);
+          if (!isPart || hasFailed) return;
+          hasFailed = true;
+          if (sessionStorage.getItem(loadedAgain) !== null) return;
+          sessionStorage.setItem(loadedAgain, "yes");
+          location.reload();
+        },
+        true
+      );
+      addEventListener("load", () => {
+        if (!hasFailed) sessionStorage.removeItem(loadedAgain);
+      });
     </script>
     %sveltekit.head%
   </head>

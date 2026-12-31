@@ -1,15 +1,35 @@
+import { z } from "zod";
 import { showUnseen } from "$lib/chats/approvals";
 import { checkFile, sizeLimit, type FileCheck } from "$lib/chats/attachments";
 import { uploadContent } from "$lib/data/content";
 import { describeProblem } from "$lib/data/problems";
-import type { Attachment } from "$lib/messages/rows";
+import { attachment, type Attachment } from "$lib/messages/rows";
+
+const keptDraft = z.object({
+  text: z.string(),
+  attachments: z.array(attachment),
+  lastTry: z.object({ contents: z.string(), promptID: z.string() }).nullable(),
+});
+type KeptDraft = z.infer<typeof keptDraft>;
 
 /** What a message box holds before it is sent. */
 export class Draft {
   text = $state("");
   attachments = $state.raw<Attachment[]>([]);
   private filesOnTheirWay = $state(0);
-  private lastTry: { contents: string; promptID: string } | null = null;
+  private lastTry: KeptDraft["lastTry"] = null;
+
+  static restore({ text, attachments, lastTry }: KeptDraft): Draft {
+    const draft = new Draft();
+    draft.text = text;
+    draft.attachments = attachments;
+    draft.lastTry = lastTry;
+    return draft;
+  }
+
+  toJSON(): KeptDraft {
+    return { text: this.text, attachments: this.attachments, lastTry: this.lastTry };
+  }
 
   /** A message can't be sent yet, because it would go without a file that was just added. */
   get isAdding(): boolean {
@@ -75,4 +95,18 @@ const drafts: Record<string, Draft> = {};
 export function draftFor(key: string): Draft {
   drafts[key] ??= new Draft();
   return drafts[key];
+}
+
+/** Whether a file is on its way to a message box. It is lost when the page is loaded again. */
+export function isAddingFiles(): boolean {
+  return Object.values(drafts).some(draft => draft.isAdding);
+}
+
+const storageKey = "drafts";
+
+/** Brings back the drafts from before the page was loaded again, and keeps them for the next time. The tab holds them until it closes. */
+export function keepDrafts(): void {
+  const kept = z.record(z.string(), keptDraft).safeParse(JSON.parse(sessionStorage.getItem(storageKey) ?? "{}"));
+  for (const [key, draft] of Object.entries(kept.data ?? {})) drafts[key] = Draft.restore(draft);
+  addEventListener("pagehide", () => sessionStorage.setItem(storageKey, JSON.stringify(drafts)));
 }

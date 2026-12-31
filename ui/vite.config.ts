@@ -15,6 +15,8 @@ export default defineConfig({
       },
       // The helper serves these files and answers every unknown path with the fallback page.
       adapter: adapter({ fallback: "index.html" }),
+      // With a stylesheet for each page, a page can show before its own has arrived, and stays without it when that request fails.
+      output: { bundleStrategy: "single" },
       typescript: {
         config: tsconfig => {
           tsconfig.include.push("../playwright.config.ts", "../helperProxy.ts");
