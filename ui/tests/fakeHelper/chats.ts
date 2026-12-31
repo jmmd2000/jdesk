@@ -582,6 +582,7 @@ export function saveChat(record: FakeRecord, chat: FakeChat, now: number): void 
       ...{ queue, queue_held: isIdle && queue.length > 0, activity: chat.activity ?? null, turn_started_at: isIdle ? null : now - 42_000 },
       source: chat.segments.at(-1)?.source ?? "live",
       child: childOrigin(chat, now),
+      generation: 0,
     },
   });
 }

@@ -118,9 +118,9 @@ describe("a lost connection", () => {
     socket.close();
     const next = await connect(300);
     expect(next.requests.at(-1)).toMatchObject({ method: "changes.since", params: { change: 12 } });
-    await next.answer("changes.since", { change: 200, rows: [{ table: "message", row: { ...message, change: 200, text: "Every day" } }], gone: [], more: true });
+    await next.answer("changes.since", { change: 200, rows: [{ table: "message", row: { ...message, change: 200, text: "Every day" } }], more: true });
     expect(next.requests.at(-1)).toMatchObject({ method: "changes.since", params: { change: 200 } });
-    await next.answer("changes.since", { change: 300, rows: [], gone: [], more: false });
+    await next.answer("changes.since", { change: 300, rows: [], more: false });
     expect(client.status).toBe("ready");
     expect(store.chatRows("chat-1").messages[0].text).toBe("Every day");
   });
@@ -142,7 +142,7 @@ describe("a lost connection", () => {
     client.openChat("chat-1");
     socket.close();
     const next = await connect();
-    await next.answer("changes.since", { change: 10, rows: [], gone: [], more: false });
+    await next.answer("changes.since", { change: 10, rows: [], more: false });
     expect(next.requests.at(-1)).toMatchObject({ method: "chat.history", params: { chat_id: "chat-1", before: null } });
   });
 
@@ -170,7 +170,7 @@ describe("a gap in the messages", () => {
     expect(socket.requests.at(-1)).toMatchObject({ method: "changes.since", params: { change: 11 } });
     await socket.say(changed(14, "after"));
     expect(texts()).not.toContain("after");
-    await socket.answer("changes.since", { change: 13, rows: changed(13, "missed").params.rows, gone: [], more: false });
+    await socket.answer("changes.since", { change: 13, rows: changed(13, "missed").params.rows, more: false });
     expect(texts()).toEqual(["Twice a week", "before", "missed", "after"]);
     socket.close();
     const next = await connect(14);
@@ -182,9 +182,9 @@ describe("a gap in the messages", () => {
     await socket.say({ method: "behind" });
     await socket.say(changed(12, "early"));
     await socket.say({ method: "behind" });
-    await socket.answer("changes.since", { change: 11, rows: [], gone: [], more: false });
+    await socket.answer("changes.since", { change: 11, rows: [], more: false });
     expect(socket.requests.at(-1)).toMatchObject({ method: "changes.since", params: { change: 11 } });
-    await socket.answer("changes.since", { change: 20, rows: changed(15, "missed").params.rows, gone: [], more: false });
+    await socket.answer("changes.since", { change: 20, rows: changed(15, "missed").params.rows, more: false });
     expect(texts()).toContain("missed");
   });
 
@@ -193,34 +193,105 @@ describe("a gap in the messages", () => {
     await socket.say({ method: "behind" });
     await socket.answer("chats.list", { change: 10, rows: [{ table: "chat", row: chat }], next: null });
     expect(socket.requests.at(-1)).toMatchObject({ method: "changes.since", params: { change: 10 } });
-    await socket.answer("changes.since", { change: 12, rows: [], gone: [], more: false });
+    await socket.answer("changes.since", { change: 12, rows: [], more: false });
     expect(client.status).toBe("ready");
   });
 });
 
-describe("a chat that is gone", () => {
-  test("a rebuilt chat is loaded again", async () => {
+describe("a chat with a new generation", () => {
+  const gone = { method: "gone", params: { chat_id: "chat-1", generation: 1, change: 20 } };
+  const rebuiltChat = { table: "chat", row: { ...chat, change: 20, generation: 1, queue: [{ id: "prompt-1", text: "Then prune", attachments: [] }] } };
+  const rebuiltPage = { change: 20, rows: [{ table: "message", row: { ...message, id: "rebuilt", change: 19 } }], before: null };
+  const listPage = { change: 20, rows: [rebuiltChat], next: null };
+  const messageIDs = () => store.chatRows("chat-1").messages.map(row => row.id);
+
+  async function refuse(socket: TestSocket, method: string, code: string): Promise<void> {
+    const request = socket.requests.findLast(candidate => candidate.method === method);
+    await socket.say({ id: request?.id, error: { code: -32000, message: code, data: { code } } });
+  }
+
+  test("keeps its own row and loads its history again", async () => {
     const socket = await connectWithChat();
-    await socket.say({ method: "gone", params: { chat_id: "chat-1" } });
-    expect(store.findChat("chat-1")).toBeUndefined();
-    await socket.answer("chats.list", { change: 20, rows: [{ table: "chat", row: { ...chat, change: 20 } }], next: null });
-    await socket.answer("chat.history", { change: 20, rows: [{ table: "message", row: { ...message, id: "rebuilt", change: 20 } }], before: null });
-    expect(store.chatRows("chat-1").messages.map(row => row.id)).toEqual(["rebuilt"]);
+    await socket.say(gone);
+    expect(store.findChat("chat-1")).toBeDefined();
+    expect(messageIDs()).toEqual([]);
+    await socket.say({ method: "changed", params: { change: 20, rows: [rebuiltChat] } });
+    await socket.answer("chat.history", rebuiltPage);
+    await socket.answer("chats.list", listPage);
+    expect(messageIDs()).toEqual(["rebuilt"]);
+    expect(store.findChat("chat-1")?.queue).toHaveLength(1);
   });
 
-  test("the changes of a rebuilt chat are loaded again", async () => {
+  test("is known by its row after a lost connection, and is loaded again after the last page", async () => {
+    const socket = await connectWithChat();
+    socket.close();
+    const next = await connect(30);
+    // The rows of the rebuild come before the new generation, so they are dropped with the old ones.
+    await next.answer("changes.since", { change: 19, rows: rebuiltPage.rows, more: true });
+    await next.answer("changes.since", { change: 20, rows: [rebuiltChat], more: true });
+    expect(next.requests.at(-1)?.method).toBe("changes.since");
+    await next.answer("changes.since", { change: 30, rows: [], more: false });
+    expect(messageIDs()).toEqual([]);
+    await next.answer("chat.history", rebuiltPage);
+    expect(messageIDs()).toEqual(["rebuilt"]);
+  });
+
+  test("that is not open gets its open approval back", async () => {
+    const approval = {
+      ...{ id: "approval-1", change: 7, turn_id: "turn-1", chat_id: "chat-1", position: 2, tool_call_id: null, subagent_title: null, asked_at: 0, answered_at: null },
+      ...{ kind: "execute", title: "ls", command: "ls", locations: [], options: [], answer: null },
+    };
+    const socket = await connect();
+    await socket.answer("chats.list", {
+      change: 10,
+      rows: [
+        { table: "chat", row: chat },
+        { table: "approval", row: approval },
+      ],
+      next: null,
+    });
+    await socket.say(gone);
+    expect(store.openRequests("chat-1")).toEqual([]);
+    socket.close();
+    await vi.advanceTimersByTimeAsync(0);
+    // The connection was lost before the chat was loaded again, so that is still to do.
+    const next = await connect(20);
+    await next.answer("changes.since", { change: 20, rows: [rebuiltChat], more: false });
+    await next.answer("chat.history", { change: 20, rows: [], before: null });
+    await next.answer("chats.list", { ...listPage, rows: [rebuiltChat, { table: "approval", row: approval }] });
+    expect(store.openRequests("chat-1")).toHaveLength(1);
+    expect(store.findHistory("chat-1")).toBeUndefined();
+  });
+
+  test("that was deleted goes with its own row, also when it was never held", async () => {
+    const socket = await connectWithChat();
+    await socket.say(gone);
+    await refuse(socket, "chat.history", "unknown_chat");
+    expect(store.findChat("chat-1")).toBeUndefined();
+    await socket.answer("chats.list", { change: 20, rows: [], next: null });
+    expect(report).not.toHaveBeenCalled();
+
+    socket.close();
+    const next = await connect(30);
+    await next.answer("changes.since", { change: 30, rows: [{ table: "chat", row: { ...chat, id: "chat-2", generation: 1, change: 25 } }], more: false });
+    await refuse(next, "chat.history", "unknown_chat");
+    expect(store.listChats()).toEqual([]);
+  });
+
+  test("loads its changes again", async () => {
     const socket = await connectWithChat();
     client.openPart("changes", "chat-1");
     await socket.answer("chat.changes", { change: 10, rows: [] });
     expect(store.findPartStatus("changes", "chat-1")).toBe("ready");
-    await socket.say({ method: "gone", params: { chat_id: "chat-1" } });
-    await socket.answer("chats.list", { change: 20, rows: [{ table: "chat", row: { ...chat, change: 20 } }], next: null });
+    await socket.say(gone);
+    await socket.answer("chat.history", rebuiltPage);
+    await socket.answer("chats.list", listPage);
     expect(store.findPartStatus("changes", "chat-1")).toBe("loading");
     await socket.answer("chat.changes", { change: 20, rows: [] });
     expect(store.findPartStatus("changes", "chat-1")).toBe("ready");
   });
 
-  test("the artefacts of a deleted chat go, and the gallery is read again", async () => {
+  test("loses its artefacts, and the gallery is read again", async () => {
     const artefact = { id: "art", change: 5, chat_id: "chat-1", path: "flow.html", kind: "html", scripts_allowed: false, created_at: 0 };
     const version = { id: "art-1", change: 6, artefact_id: "art", turn_id: null, position: 1, content_hash: "a".repeat(64), size: 1, seen_at: 0 };
     const socket = await connectWithChat();
@@ -228,21 +299,23 @@ describe("a chat that is gone", () => {
     await socket.answer("artefacts.list", { change: 10, rows: [{ table: "artefact", row: artefact }], next: "art" });
     await socket.answer("artefacts.list", { change: 10, rows: [{ table: "artefact_version", row: version }], next: null });
     expect(store.listArtefacts().map(({ row, versions }) => [row.path, versions.length])).toEqual([["flow.html", 1]]);
-    await socket.say({ method: "gone", params: { chat_id: "chat-1" } });
+    await socket.say(gone);
     expect(store.listArtefacts()).toEqual([]);
+    await refuse(socket, "chat.history", "unknown_chat");
     await socket.answer("chats.list", { change: 20, rows: [], next: null });
     await socket.answer("artefacts.list", { change: 20, rows: [], next: null });
     expect(store.galleryStatus).toBe("ready");
   });
 
-  test("a page asked for before the chat went is not used", async () => {
+  test("doesn't use a page that was asked for before", async () => {
     const socket = await connect();
     await socket.answer("chats.list", { change: 10, rows: [{ table: "chat", row: chat }], next: null });
     client.openChat("chat-1");
     const historyRequest = socket.requests.at(-1);
-    await socket.say({ method: "gone", params: { chat_id: "chat-1" } });
+    await socket.say(gone);
     await socket.say({ id: historyRequest?.id, result: { change: 10, rows: [{ table: "message", row: message }], before: null } });
-    expect(store.findHistory("chat-1")).toBeUndefined();
+    expect(messageIDs()).toEqual([]);
+    expect(store.findHistory("chat-1")?.status).toBe("loading");
   });
 });
 

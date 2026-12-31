@@ -40,6 +40,8 @@ const segmentSource = z.enum(["live", "read", "load"]);
  * - `activity`: one line on what the chat is doing or did last.
  * - `turn_started_at`: when the running turn started.
  * - `child`: where a chat that another chat started comes from, and null for any other chat.
+ *
+ * `generation` is in the table. It goes up when the chat is rebuilt or deleted, and the rows held of the chat are then out of date.
  */
 const chatRow = rowColumns.extend({
   project_id: z.string().nullable(),
@@ -62,6 +64,7 @@ const chatRow = rowColumns.extend({
   activity: z.string().nullable(),
   turn_started_at: z.number().nullable(),
   child: childOrigin.nullable(),
+  generation: z.number().int(),
 });
 export type ChatRow = z.infer<typeof chatRow>;
 /** A chat that another chat started. */

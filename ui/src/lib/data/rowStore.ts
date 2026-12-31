@@ -296,7 +296,15 @@ export class RowStore {
     return [...ownTurns, ...messages, ...toolCalls, ...approvals, ...questions].reduce((latest, row) => Math.max(latest, row.change), 0);
   }
 
-  dropChat(chatID: string): void {
+  /** Takes a chat out with everything held of it. */
+  removeChat(chatID: string): void {
+    this.dropChatRows(chatID);
+    this.chats.delete(chatID);
+    this.listeners.notify();
+  }
+
+  /** Drops what is held of a chat, except its own row, which has the messages that wait in it. */
+  dropChatRows(chatID: string): void {
     const isOwn = (row: { chat_id: string }) => row.chat_id === chatID;
     const segmentIDs = new Set([...this.segments.values()].filter(isOwn).map(segment => segment.id));
     const artefactIDs = new Set([...this.artefacts.values()].filter(isOwn).map(artefact => artefact.id));
@@ -314,7 +322,6 @@ export class RowStore {
     for (const part of chatParts) this.partStatuses[part].delete(chatID);
     // A chat that was rebuilt still has its artefacts, so the gallery is read again.
     this.currentGalleryStatus = undefined;
-    this.chats.delete(chatID);
     this.listeners.notify();
   }
 

@@ -1,9 +1,12 @@
 import type { ApprovalRow, ArtefactRow, ArtefactVersionRow, ChatRow, LayoutRow, MessageRow, NoteRow, OutsideSessionRow } from "../../src/lib/messages/rows.ts";
 import type { ProjectRow, QuestionRow, SegmentRow, SubagentRow, TableRow, ToolCallRow, TurnRow } from "../../src/lib/messages/rows.ts";
+import { ApiError } from "./apiError.ts";
 
 type PositionedRow = Extract<TableRow, { table: "message" | "tool_call" | "approval" | "question" }>;
 type RowOf<Table extends TableRow["table"]> = Extract<TableRow, { table: Table }>["row"];
 type Columns<Row> = Omit<Row, "change">;
+
+type DeletedChat = Extract<TableRow, { table: "chat" }>;
 
 export interface HistoryPage {
   rows: TableRow[];
@@ -19,7 +22,8 @@ function isPositioned(entry: TableRow): entry is PositionedRow {
 /** The fake helper's tables, in memory. Each write raises the change number, as in the real helper. */
 export class FakeRecord {
   private readonly rows = new Map<string, TableRow>();
-  private readonly deleted: { chatID: string; change: number }[] = [];
+  /** The own rows of deleted chats. A page that was away learns of the deletion from them. */
+  private readonly deleted: DeletedChat[] = [];
   change = 0;
   /** Called with each row that is written, as it goes over the connection. */
   onSave: (row: TableRow) => void = () => undefined;
@@ -55,7 +59,7 @@ export class FakeRecord {
 
   findChat(chatID: string): ChatRow {
     const chat = this.list("chat").find(row => row.id === chatID);
-    if (!chat) throw new Error("No such chat");
+    if (!chat) throw new ApiError("unknown_chat");
     return chat;
   }
 
@@ -63,10 +67,12 @@ export class FakeRecord {
     this.save({ table: "chat", row: { ...this.findChat(chatID), ...columns } });
   }
 
-  /** Removes a chat and every row that belongs to it. */
-  deleteChat(chatID: string): void {
+  /** Removes a chat and every row that belongs to it. Returns its own row with the next generation, which is only in `changes.since` from now on. */
+  deleteChat(chatID: string): DeletedChat {
     this.change += 1;
-    this.deleted.push({ chatID, change: this.change });
+    const chat = this.findChat(chatID);
+    const deleted: DeletedChat = { table: "chat", row: { ...chat, generation: chat.generation + 1, change: this.change } };
+    this.deleted.push(deleted);
     const segmentIDs = new Set(
       this.list("segment")
         .filter(segment => segment.chat_id === chatID)
@@ -76,6 +82,11 @@ export class FakeRecord {
       const isOwn = (table === "chat" && row.id === chatID) || (table === "turn" && segmentIDs.has(row.segment_id)) || (table !== "outside_session" && "chat_id" in row && row.chat_id === chatID);
       if (isOwn) this.rows.delete(key);
     }
+    return deleted;
+  }
+
+  /** The session that a deleted chat came from is not listed again. */
+  hideSession(chatID: string): void {
     for (const session of this.list("outside_session")) {
       if (session.chat_id === chatID) this.save({ table: "outside_session", row: { ...session, hidden: true } });
     }
@@ -164,13 +175,12 @@ export class FakeRecord {
     return [...segments, ...turns, ...subagents];
   }
 
-  changedSince(change: number, limit: number): { rows: TableRow[]; change: number; gone: string[]; more: boolean } {
-    const newer = [...this.rows.values()].filter(entry => entry.row.change > change).sort((first, second) => first.row.change - second.row.change);
+  changedSince(change: number, limit: number): { rows: TableRow[]; change: number; more: boolean } {
+    const newer = [...this.rows.values(), ...this.deleted].filter(entry => entry.row.change > change).sort((first, second) => first.row.change - second.row.change);
     const page = newer.slice(0, limit);
     const hasMore = newer.length > limit;
     const reached = hasMore ? (page.at(-1)?.row.change ?? change) : this.change;
-    const gone = this.deleted.filter(entry => entry.change > change && entry.change <= reached).map(entry => entry.chatID);
-    return { rows: page, change: reached, gone, more: hasMore };
+    return { rows: page, change: reached, more: hasMore };
   }
 
   private positionedRows(chatID: string): PositionedRow[] {

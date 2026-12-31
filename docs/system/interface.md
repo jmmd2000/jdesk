@@ -100,7 +100,7 @@ Each message is checked with its schema. A message or a row that fails is report
 - `chat.subagents` brings every subagent of a chat, however old, without its messages and calls. `chat.history` brings the subagents of the turns in its page.
 - `chat.artefacts` brings a chat's artefacts with all their versions, and `artefacts.list` those of every chat, page by page. Neither has a file's content.
 - `stream` adds text to a reply at an offset. Text already held is ignored. Text past the end of the copy held is dropped, and the next `changed` brings the whole row.
-- `gone` drops a chat's rows. The list is read again, and the chat too if it is open and still exists.
+- A chat's `generation` goes up when the chat is rebuilt or deleted. `gone` says so, or the chat's row in `changes.since`, which is acted on after the last page. The chat's rows are dropped except its own, which holds the messages that wait. Then `chat.history` is asked for again, and after it `chats.list`, for older open approvals and the note. `unknown_chat` means that the chat was deleted, and its own row goes too.
 
 ## Thread
 

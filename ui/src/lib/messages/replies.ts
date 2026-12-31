@@ -20,11 +20,10 @@ export const chatHistoryReply = z.object({
   before: z.number().int().nullable(),
 });
 
-/** `change` is the number the page reaches, and `gone` lists the chats that were deleted or rebuilt on the way. */
+/** `change` is the number the page reaches. */
 export const changesSinceReply = z.object({
   change: z.number().int(),
   rows: z.array(uncheckedRow),
-  gone: z.array(z.string()),
   more: z.boolean(),
 });
 

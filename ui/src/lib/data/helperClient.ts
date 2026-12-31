@@ -60,6 +60,8 @@ export class HelperClient {
   /** The helper left messages out since the last catch-up started. */
   private isBehind = false;
   private readonly openedChats = new Set<string>();
+  /** The chats with a new generation whose rows are not loaded again yet. */
+  private readonly rebuiltChats = new Set<string>();
   /** The chats that each part is wanted of. */
   private readonly wantedParts: Record<ChatPart, Set<string>> = { changes: new Set(), artefacts: new Set(), subagents: new Set() };
   private isGalleryWanted = false;
@@ -205,6 +207,7 @@ export class HelperClient {
       // An older database can have been put back while the helper was stopped, so nothing held from another run can be trusted.
       if (hello.run_id !== this.runID) {
         this.store.clear();
+        this.rebuiltChats.clear();
         this.hasChatList = false;
         this.runID = hello.run_id;
       }
@@ -217,10 +220,10 @@ export class HelperClient {
         this.hasChatList = true;
         if (this.isBehind) await this.catchUp();
       }
-      this.releaseMessages();
       this.failedAttempts = 0;
       this.setStatus("ready");
       this.loadWanted();
+      this.carryOn();
     } catch (error) {
       if (!(error instanceof ConnectionLostError)) this.options.report("The chats could not be loaded", error);
       connection.close();
@@ -268,9 +271,9 @@ export class HelperClient {
     while (hasMore) {
       this.isBehind = false;
       const page = await this.request("changes.since", { change: this.syncedChange, limit: changesPerPage }, changesSinceReply);
-      for (const chatID of page.gone) this.store.dropChat(chatID);
-      this.store.apply(this.readRows(page.rows));
-      if (page.gone.length > 0) await this.loadChatList();
+      const rows = this.readRows(page.rows);
+      this.noteRebuilt(rows);
+      this.store.apply(rows);
       this.syncedChange = page.change;
       hasMore = page.more || this.isBehind;
     }
@@ -284,7 +287,7 @@ export class HelperClient {
     this.isSynchronising = true;
     try {
       await this.catchUp();
-      this.releaseMessages();
+      this.carryOn();
     } catch (error) {
       if (!(error instanceof ConnectionLostError)) this.options.report("The missed changes could not be loaded", error);
       connection.close();
@@ -293,9 +296,17 @@ export class HelperClient {
     }
   }
 
-  /** Takes the messages that were held back, in the order they came. */
-  private releaseMessages(): void {
+  /** A chat that is not held counts too, because it can have been made and deleted since the last connection. */
+  private noteRebuilt(rows: TableRow[]): void {
+    for (const { table, row } of rows) {
+      if (table === "chat" && row.generation > (this.store.findChat(row.id)?.generation ?? 0)) this.rebuiltChats.add(row.id);
+    }
+  }
+
+  /** Loads the rebuilt chats again, now that every older change is in, and takes the messages that were held back in the order they came. */
+  private carryOn(): void {
     this.isSynchronising = false;
+    if (this.rebuiltChats.size > 0) void this.reloadChats([...this.rebuiltChats]);
     const messages = this.heldMessages;
     this.heldMessages = [];
     for (const { method, params } of messages) this.receive(method, params);
@@ -325,7 +336,8 @@ export class HelperClient {
       this.store.apply(this.readRows(page.rows));
       this.store.setPartStatus(part, chatID, "ready");
     } catch (error) {
-      if (error instanceof ConnectionLostError) return;
+      // A chat that was deleted goes when its history is asked for.
+      if (error instanceof ConnectionLostError || hasCode(error, "unknown_chat")) return;
       this.options.report(`The ${part} of the chat could not be loaded`, error);
       this.store.setPartStatus(part, chatID, "failed");
     }
@@ -355,8 +367,12 @@ export class HelperClient {
       await this.loadPage(chatID, null);
     } catch (error) {
       if (error instanceof ConnectionLostError) return;
+      if (hasCode(error, "unknown_chat")) {
+        this.forgetChat(chatID);
+        return;
+      }
       this.options.report("The chat could not be loaded", error);
-      this.store.setHistory(chatID, { status: "failed", before: null });
+      if (this.openedChats.has(chatID)) this.store.setHistory(chatID, { status: "failed", before: null });
     }
   }
 
@@ -366,7 +382,8 @@ export class HelperClient {
     // The chat was dropped or loaded again while this page was on its way, so the page may hold rows that no longer exist.
     if (this.store.findHistory(chatID) !== historyAtStart) return;
     this.store.apply(this.readRows(page.rows));
-    this.store.setHistory(chatID, { status: "ready", before: page.before });
+    // Of a chat that is not open, the store keeps only what the Desk and the gallery show.
+    if (historyAtStart) this.store.setHistory(chatID, { status: "ready", before: page.before });
   }
 
   private receive(method: string, params: unknown): void {
@@ -390,7 +407,7 @@ export class HelperClient {
       }
       case "gone": {
         const gone = this.check(method, goneMessage, params);
-        if (gone) void this.reloadChat(gone.chat_id);
+        if (gone) void this.reloadChats([gone.chat_id]);
         return;
       }
       default:
@@ -405,19 +422,31 @@ export class HelperClient {
     this.syncedChange = changed.change;
   }
 
-  /** A chat that was rebuilt comes back with the list. One that was deleted doesn't. */
-  private async reloadChat(chatID: string): Promise<void> {
-    this.store.dropChat(chatID);
+  /**
+   * Drops the rows of chats that were rebuilt or deleted, and loads them again. The list brings what a page of a chat may not have: its older
+   * approvals and its note. A chat stays noted until all of it is in, so a lost connection doesn't leave it half loaded.
+   */
+  private async reloadChats(chatIDs: string[]): Promise<void> {
+    for (const chatID of chatIDs) {
+      this.rebuiltChats.add(chatID);
+      this.store.dropChatRows(chatID);
+      if (this.openedChats.has(chatID)) this.store.setHistory(chatID, { status: "loading", before: null });
+    }
     try {
+      for (const chatID of chatIDs) await this.loadNewestPage(chatID);
       await this.loadChatList();
-      if (!this.store.findChat(chatID)) {
-        this.openedChats.delete(chatID);
-        for (const part of chatParts) this.wantedParts[part].delete(chatID);
-      }
+      for (const chatID of chatIDs) this.rebuiltChats.delete(chatID);
       this.loadWanted();
     } catch (error) {
       if (!(error instanceof ConnectionLostError)) this.options.report("The chats could not be loaded", error);
     }
+  }
+
+  /** Takes out a chat that was deleted. */
+  private forgetChat(chatID: string): void {
+    this.openedChats.delete(chatID);
+    for (const part of chatParts) this.wantedParts[part].delete(chatID);
+    this.store.removeChat(chatID);
   }
 
   private check<Message>(method: string, schema: z.ZodType<Message>, params: unknown): Message | undefined {

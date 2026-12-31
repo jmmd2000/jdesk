@@ -157,7 +157,7 @@ function startChat(record: FakeRecord, turns: FakeTurns, { folder = "", agent = 
     table: "chat",
     row: {
       ...{ id, project_id: project?.id ?? null, folder: path, title: text.slice(0, 60), title_by_user: null, origin: "jdesk", archived_at: null, last_error: null },
-      ...{ last_activity_at: Date.now(), seen_change: 0, state: "idle", agent, source: "live", queue: [], queue_held: false, activity: null, turn_started_at: null, child: null },
+      ...{ last_activity_at: Date.now(), seen_change: 0, state: "idle", agent, source: "live", queue: [], queue_held: false, activity: null, turn_started_at: null, child: null, generation: 0 },
       ...{ model: params.model ?? first.model, effort: params.effort ?? first.effort, mode: params.mode ?? first.mode },
     },
   });
@@ -278,8 +278,10 @@ export function startFakeHelper(port: number): Server {
       checkIdle(record, chat_id);
       const childIDs = record.list("chat").filter(chat => chat.child?.parent_chat_id === chat_id);
       for (const id of [chat_id, ...childIDs.map(child => child.id)]) {
-        record.deleteChat(id);
-        broadcast("gone", { chat_id: id });
+        const deleted = record.deleteChat(id);
+        broadcast("gone", { chat_id: id, generation: deleted.row.generation, change: deleted.row.change });
+        broadcast("changed", { change: deleted.row.change, rows: [deleted] });
+        record.hideSession(id);
       }
       return {};
     },

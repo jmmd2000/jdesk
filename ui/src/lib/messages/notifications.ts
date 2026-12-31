@@ -10,4 +10,5 @@ export const changedMessage = z.object({ change: z.number().int(), rows: z.array
 export const streamMessage = z.object({ id: z.string(), offset: z.number().int().nonnegative(), text: z.string() });
 export type StreamMessage = z.infer<typeof streamMessage>;
 
+/** The chat was rebuilt or deleted. */
 export const goneMessage = z.object({ chat_id: z.string() });

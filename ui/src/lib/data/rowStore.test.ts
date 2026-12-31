@@ -68,12 +68,13 @@ describe("rows", () => {
     expect(store.chatRows("chat-1").toolCalls).toEqual([]);
   });
 
-  test("dropping a chat drops its rows and leaves the others", () => {
+  test("dropping a chat's rows leaves its own row and the other chats", () => {
     const store = storeWithChat();
     store.setHistory("chat-2", { status: "ready", before: null });
     const segment = { change: 1, position: 0, agent: "codex", source: "live", read_short: false, hidden: false, options: null, commands: null, started_at: 0 } as const;
     const turn = { change: 1, kind: "prompt", status: "ended", stalled: false, error: null, started_at: 0 } as const;
     store.apply([
+      { table: "chat", row: chatRow() },
       { table: "segment", row: { ...segment, id: "segment-1", chat_id: "chat-1" } },
       { table: "segment", row: { ...segment, id: "segment-2", chat_id: "chat-2" } },
       { table: "turn", row: { ...turn, id: "turn-1", segment_id: "segment-1" } },
@@ -81,7 +82,8 @@ describe("rows", () => {
       messageRow({ id: "one" }),
       messageRow({ id: "two", chat_id: "chat-2" }),
     ]);
-    store.dropChat("chat-1");
+    store.dropChatRows("chat-1");
+    expect(store.findChat("chat-1")).toBeDefined();
     expect(store.findHistory("chat-1")).toBeUndefined();
     expect(store.chatRows("chat-1").messages).toEqual([]);
     expect(store.chatRows("chat-1").segments).toEqual([]);
