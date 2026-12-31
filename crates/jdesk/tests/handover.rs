@@ -10,7 +10,7 @@ mod browser;
 mod common;
 
 use agent::{Desk, ends, says};
-use jdesk_core::note::NOTE_PROMPT;
+use jdesk_core::summary::SUMMARY_PROMPT;
 use serde_json::{Value, json};
 
 fn script() -> Value {
@@ -18,7 +18,7 @@ fn script() -> Value {
         "Count": [says("Twelve. JAR_TOKEN=abc123 is set."), ends()],
         "Label": [says("Labelled."), ends()],
         "Wait": ["wait_for_cancel", ends()],
-        NOTE_PROMPT: [says("## Done\nTwelve jars."), ends()],
+        SUMMARY_PROMPT: [says("## Done\nTwelve jars."), ends()],
     }})
 }
 
@@ -52,8 +52,9 @@ fn prompt(desk: &mut Desk, id: &str, text: &str) {
 fn the_text_that_was_shown_goes_to_the_new_agent_with_the_next_prompt() {
     let mut desk = Desk::open();
     let id = counted(&mut desk);
-    desk.client.result("note.write", json!({ "chat_id": id }));
-    desk.wait_until(|desk| desk.listed("note").len() == 1);
+    desk.client
+        .result("summary.write", json!({ "chat_id": id }));
+    desk.wait_until(|desk| desk.listed("summary").len() == 1);
     desk.wait_for_state(&id, "idle");
 
     let shown = preview(&mut desk, &id, "codex");
@@ -66,7 +67,7 @@ fn the_text_that_was_shown_goes_to_the_new_agent_with_the_next_prompt() {
         assert!(text.contains(part), "{text}");
     }
     assert_eq!(shown["hidden_count"], 1);
-    // The note is in it once, without the prompt that asked for it.
+    // The summary is in it once, without the prompt that asked for it.
     assert_eq!(text.matches("## Done").count(), 1);
     assert_eq!(desk.rows(&id, "segment").len(), 1);
 

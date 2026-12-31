@@ -76,7 +76,7 @@ pub(crate) fn named_hashes(row: &Row) -> Vec<&str> {
         | Row::Subagent(_)
         | Row::Approval(_)
         | Row::Question(_)
-        | Row::Note(_)
+        | Row::Summary(_)
         | Row::OutsideSession(_)
         | Row::Usage(_)
         | Row::Layout(_)

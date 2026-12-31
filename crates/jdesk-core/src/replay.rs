@@ -334,6 +334,13 @@ mod tests {
     }
 
     #[test]
+    fn an_event_under_its_earlier_name_is_read() {
+        let event = serde_json::from_str::<Event>(r#"{"NoteAsked":{"turn_id":"t"}}"#).unwrap();
+        let turn_id = "t".to_string();
+        assert_eq!(event, Event::SummaryAsked { turn_id });
+    }
+
+    #[test]
     fn a_trace_that_stops_in_a_turn_ends_with_what_ran_cut_short() {
         let traced = Traced::prompted();
         let writes = traced.writes();

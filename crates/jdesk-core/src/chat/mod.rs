@@ -68,8 +68,8 @@ pub struct ChatState {
     pub queue: Vec<String>,
     /// Set when prompts were waiting as a turn ended badly or the agent stopped. They then wait for the user.
     pub queue_held: Option<HoldReason>,
-    /// The ID of the turn that writes a note, until that turn opens.
-    pub note: Option<String>,
+    /// The ID of the turn that writes a summary, until that turn opens.
+    pub summary: Option<String>,
     /// What a new session is told before its first prompt.
     pub handover: Option<String>,
     /// True while the chat's scope holds a process that is neither the agent nor one of its MCP servers.
@@ -97,7 +97,7 @@ impl ChatState {
                 .any(|id| !is_answer_prompt(id))
                 .then_some(HoldReason::AgentStopped),
             queue,
-            note: None,
+            summary: None,
             handover: None,
             scope_busy: false,
             tools_left_running: BTreeSet::new(),
@@ -252,8 +252,11 @@ pub enum Event {
     PromptSubmitted {
         prompt_id: String,
     },
-    /// The agent is to write a note on the chat, in a turn with this ID. It goes before the prompts that wait.
-    NoteAsked {
+    /// The agent is to write a summary of the chat, in a turn with this ID. It goes before the prompts that wait.
+    ///
+    /// A trace keeps this event by its name, and one from before migration 25 has the other name.
+    #[serde(alias = "NoteAsked")]
+    SummaryAsked {
         turn_id: String,
     },
     QueueReleased,
@@ -304,7 +307,7 @@ impl Event {
             | Event::Tick
             | Event::HandoverReady { .. }
             | Event::PromptSubmitted { .. }
-            | Event::NoteAsked { .. }
+            | Event::SummaryAsked { .. }
             | Event::QueueReleased
             | Event::PromptRemoved { .. }
             | Event::CancelAsked(_)

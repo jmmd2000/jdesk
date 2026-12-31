@@ -32,51 +32,51 @@ The first message must be `hello`. After an error to it, the helper closes the s
 
 ### Methods
 
-| Method                 | Parameters                                                                                               | Result                                                  |
-| ---------------------- | -------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
-| `hello`                | `api_version`, `page_secret`                                                                             | `api_version`, `version`, `run_id`, `change`, `methods` |
-| `chats.list`           | `after`, `limit`, both optional                                                                          | `change`, `rows`, `next`                                |
-| `chat.history`         | `chat_id`, and optional `before`, `limit`                                                                | `change`, `rows`, `before`                              |
-| `chat.changes`         | `chat_id`                                                                                                | `change`, `rows`                                        |
-| `chat.subagents`       | `chat_id`                                                                                                | `change`, `rows`                                        |
-| `chat.artefacts`       | `chat_id`                                                                                                | `change`, `rows`                                        |
-| `artefacts.list`       | `after`, `limit`, both optional                                                                          | `change`, `rows`, `next`                                |
-| `artefact.open`        | `artefact_id`, `position`                                                                                | `address`                                               |
-| `artefact.setScripts`  | `artefact_id`, `allowed`                                                                                 | Nothing                                                 |
-| `changes.since`        | `change`, and optional `limit`                                                                           | `change`, `rows`, `gone`, `more`                        |
-| `search.find`          | `text`, optional `limit`                                                                                 | `results`, `more`                                       |
-| `usage.get`            | `chat_id` or null                                                                                        | `quota`, `chat`                                         |
-| `layout.get`           | None                                                                                                     | `layout`                                                |
-| `layout.set`           | `layout`                                                                                                 | Nothing                                                 |
-| `agents.list`          | None                                                                                                     | `agents`                                                |
-| `folder.inspect`       | `folder`, `agent`                                                                                        | `folder`, `runs`, `listed`                              |
-| `folder.trust`         | `folder`, `agent`, `listed`                                                                              | Nothing                                                 |
-| `folder.files`         | `folder`                                                                                                 | `files`, `more`                                         |
-| `chat.start`           | `folder`, `agent`, `text`, and optional `model`, `effort`, `mode`, `attachments`, `note_id`, `prompt_id` | `chat_id`                                               |
-| `chat.prompt`          | `chat_id`, `text`, and optional `attachments`, `prompt_id`                                               | Nothing                                                 |
-| `chat.removePrompt`    | `chat_id`, `prompt_id`                                                                                   | Nothing                                                 |
-| `chat.releaseQueue`    | `chat_id`                                                                                                | Nothing                                                 |
-| `chat.cancel`          | `chat_id`, `turn_id` or null                                                                             | Nothing                                                 |
-| `chat.setOption`       | `chat_id`, `option`, `value`                                                                             | Nothing                                                 |
-| `chat.seen`            | `chat_id`, `change`                                                                                      | Nothing                                                 |
-| `chat.previewHandover` | `chat_id`, `agent`, optional `model`                                                                     | `text`, `hidden_count`, `preview_id`                    |
-| `chat.handover`        | `chat_id`, `agent`, `preview_id`, optional `model`                                                       | Nothing                                                 |
-| `chat.rename`          | `chat_id`, `title` or null                                                                               | Nothing                                                 |
-| `chat.archive`         | `chat_id`, `archived`                                                                                    | Nothing                                                 |
-| `chat.delete`          | `chat_id`                                                                                                | Nothing                                                 |
-| `approval.answer`      | `id`, `option_id`                                                                                        | Nothing                                                 |
-| `question.answer`      | `id`, `answer`                                                                                           | Nothing                                                 |
-| `note.write`           | `chat_id`                                                                                                | Nothing                                                 |
-| `outside.refresh`      | Nothing                                                                                                  | `failed`                                                |
-| `outside.read`         | `id`                                                                                                     | `chat_id`                                               |
-| `outside.follow`       | `chat_id` or null                                                                                        | Nothing                                                 |
-| `outside.fork`         | `chat_id`                                                                                                | Nothing                                                 |
-| `servers.list`         | None                                                                                                     | `servers`                                               |
-| `servers.save`         | `server`                                                                                                 | Nothing                                                 |
-| `servers.remove`       | `server_id`                                                                                              | Nothing                                                 |
-| `settings.get`         | None                                                                                                     | `settings`, `idle_minutes`, `live_limit`, `backup`      |
-| `settings.set`         | `settings`                                                                                               | Nothing                                                 |
-| `agents.check`         | `agent`                                                                                                  | Nothing                                                 |
+| Method                 | Parameters                                                                                                  | Result                                                  |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| `hello`                | `api_version`, `page_secret`                                                                                | `api_version`, `version`, `run_id`, `change`, `methods` |
+| `chats.list`           | `after`, `limit`, both optional                                                                             | `change`, `rows`, `next`                                |
+| `chat.history`         | `chat_id`, and optional `before`, `limit`                                                                   | `change`, `rows`, `before`                              |
+| `chat.changes`         | `chat_id`                                                                                                   | `change`, `rows`                                        |
+| `chat.subagents`       | `chat_id`                                                                                                   | `change`, `rows`                                        |
+| `chat.artefacts`       | `chat_id`                                                                                                   | `change`, `rows`                                        |
+| `artefacts.list`       | `after`, `limit`, both optional                                                                             | `change`, `rows`, `next`                                |
+| `artefact.open`        | `artefact_id`, `position`                                                                                   | `address`                                               |
+| `artefact.setScripts`  | `artefact_id`, `allowed`                                                                                    | Nothing                                                 |
+| `changes.since`        | `change`, and optional `limit`                                                                              | `change`, `rows`, `gone`, `more`                        |
+| `search.find`          | `text`, optional `limit`                                                                                    | `results`, `more`                                       |
+| `usage.get`            | `chat_id` or null                                                                                           | `quota`, `chat`                                         |
+| `layout.get`           | None                                                                                                        | `layout`                                                |
+| `layout.set`           | `layout`                                                                                                    | Nothing                                                 |
+| `agents.list`          | None                                                                                                        | `agents`                                                |
+| `folder.inspect`       | `folder`, `agent`                                                                                           | `folder`, `runs`, `listed`                              |
+| `folder.trust`         | `folder`, `agent`, `listed`                                                                                 | Nothing                                                 |
+| `folder.files`         | `folder`                                                                                                    | `files`, `more`                                         |
+| `chat.start`           | `folder`, `agent`, `text`, and optional `model`, `effort`, `mode`, `attachments`, `summary_id`, `prompt_id` | `chat_id`                                               |
+| `chat.prompt`          | `chat_id`, `text`, and optional `attachments`, `prompt_id`                                                  | Nothing                                                 |
+| `chat.removePrompt`    | `chat_id`, `prompt_id`                                                                                      | Nothing                                                 |
+| `chat.releaseQueue`    | `chat_id`                                                                                                   | Nothing                                                 |
+| `chat.cancel`          | `chat_id`, `turn_id` or null                                                                                | Nothing                                                 |
+| `chat.setOption`       | `chat_id`, `option`, `value`                                                                                | Nothing                                                 |
+| `chat.seen`            | `chat_id`, `change`                                                                                         | Nothing                                                 |
+| `chat.previewHandover` | `chat_id`, `agent`, optional `model`                                                                        | `text`, `hidden_count`, `preview_id`                    |
+| `chat.handover`        | `chat_id`, `agent`, `preview_id`, optional `model`                                                          | Nothing                                                 |
+| `chat.rename`          | `chat_id`, `title` or null                                                                                  | Nothing                                                 |
+| `chat.archive`         | `chat_id`, `archived`                                                                                       | Nothing                                                 |
+| `chat.delete`          | `chat_id`                                                                                                   | Nothing                                                 |
+| `approval.answer`      | `id`, `option_id`                                                                                           | Nothing                                                 |
+| `question.answer`      | `id`, `answer`                                                                                              | Nothing                                                 |
+| `summary.write`        | `chat_id`                                                                                                   | Nothing                                                 |
+| `outside.refresh`      | Nothing                                                                                                     | `failed`                                                |
+| `outside.read`         | `id`                                                                                                        | `chat_id`                                               |
+| `outside.follow`       | `chat_id` or null                                                                                           | Nothing                                                 |
+| `outside.fork`         | `chat_id`                                                                                                   | Nothing                                                 |
+| `servers.list`         | None                                                                                                        | `servers`                                               |
+| `servers.save`         | `server`                                                                                                    | Nothing                                                 |
+| `servers.remove`       | `server_id`                                                                                                 | Nothing                                                 |
+| `settings.get`         | None                                                                                                        | `settings`, `idle_minutes`, `live_limit`, `backup`      |
+| `settings.set`         | `settings`                                                                                                  | Nothing                                                 |
+| `agents.check`         | `agent`                                                                                                     | Nothing                                                 |
 
 - **Rows** come as `{ "table": "message", "row": { ... } }`. [Data model](data-model.md) lists the tables.
 - **`change`** in `chats.list` and `chat.history` is the change number of the snapshot the page was read from. A client keeps the copy of a row with the higher change number.
@@ -86,7 +86,7 @@ The first message must be `hello`. After an error to it, the helper closes the s
 - **`next`** goes back as `after` for the next page, and `before` goes back as `before`. Each is null on the last page.
 - **Order.** The `changed` of what a request wrote comes before the reply to it. The requests of one client run side by side, 32 at most, so a later one can be answered first. A client that needs one request to come after another waits for the reply to the first.
 
-`chats.list` gives the chats, archived ones too, the latest activity first. That is the highest `activity_change`, a change number, and a client that sorts the chats goes by it too. Chats with the same number go by `last_activity_at`. After them in `rows` come every project and every session from outside that is not hidden, on the first page only, and what each chat's state is read from: its newest segment, its newest turn with that turn's segment, its newest note, and its open approvals and questions.
+`chats.list` gives the chats, archived ones too, the latest activity first. That is the highest `activity_change`, a change number, and a client that sorts the chats goes by it too. Chats with the same number go by `last_activity_at`. After them in `rows` come every project and every session from outside that is not hidden, on the first page only, and what each chat's state is read from: its newest segment, its newest turn with that turn's segment, its newest summary, and its open approvals and questions.
 
 `chat.history` gives a chat's messages, tool calls, approvals and questions, newest first. After them in `rows` come the turns they belong to, with their segments, subagents and usage. A turn that spans two pages comes with both.
 
@@ -102,7 +102,7 @@ The first message must be `hello`. After an error to it, the helper closes the s
 
 A method with nothing to tell replies with `{}`. What it did comes in `changed`. A method that fails has saved nothing.
 
-- **`chat.start`** takes a folder as a full path, or one that starts with `~`. With no `mode`, the chat gets the mode in which the agent asks before it acts. The reply does not wait for the agent. A start that fails later leaves its reason in `chat.last_error`. `note_id` names a note that goes to the agent in front of the first prompt.
+- **`chat.start`** takes a folder as a full path, or one that starts with `~`. With no `mode`, the chat gets the mode in which the agent asks before it acts. The reply does not wait for the agent. A start that fails later leaves its reason in `chat.last_error`. `summary_id` names a summary that goes to the agent in front of the first prompt.
 - **`chat.prompt`** puts the prompt in the queue. It goes out at once when the chat is free, and it wakes a chat that sleeps. In a chat whose queue is held it only waits.
 - **`prompt_id`** makes both safe to send again when the connection is lost before the reply. It is a UUID in lower case that the client makes, and it becomes the prompt's ID. A second `chat.prompt` with it changes nothing and gets `{}`. A second `chat.start` with it gives the first one's chat. An ID that a prompt of another chat has gets `bad_params`. A prompt that failed was not saved, so its ID can be used again.
 - **`chat.releaseQueue`** sends the prompts that are held, and wakes the chat for them.
@@ -111,7 +111,7 @@ A method with nothing to tell replies with `{}`. What it did comes in `changed`.
 - **`chat.seen`** keeps the highest number it was given.
 - **`chat.rename`** gives a chat a title of the user's own, of 200 characters or fewer. A null `title` or an empty one goes back to the agent's.
 - **`chat.previewHandover`** gives the text that a [handover](flows/handover.md) to another agent would send. **`chat.handover`** hands the chat over, and the text goes out in front of the next prompt. It takes the `preview_id` of the text that the user has seen, and fails with `preview_changed` when the text is another one by now. A model that the agent has not offered gets `bad_params`.
-- **`note.write`** has the chat's agent write a [note](chat-states.md#notes) in a turn of the kind `note`. The note is a row once that turn has ended. It fails with `turn_running` while the chat works or waits for an answer.
+- **`summary.write`** has the chat's agent write a [summary](chat-states.md#summaries) in a turn of the kind `summary`. The summary is a row once that turn has ended. It fails with `turn_running` while the chat works or waits for an answer.
 - **`chat.archive`** archives a chat or brings it back. An archived chat has no agent running and refuses a prompt with `read_only`.
 - **`chat.delete`** deletes a chat for good, with the chats that its turns started: their rows, traces and artefacts. Their content files go with the next [sweep](data-model.md#content-files). `gone` tells every client. The agent's own session is left alone.
 
@@ -119,7 +119,7 @@ A method with nothing to tell replies with `{}`. What it did comes in `changed`.
 
 - **`approval.answer`** takes the `optionId` of one of the approval's options. **`question.answer`** takes `{ "action": "accept", "content": { ... } }` with the form's values, or `{ "action": "decline" }`. The first answer wins, from whichever client, and a later one gets `already_answered`. The answer to a question that has no request goes to the agent as a prompt and wakes a chat that sleeps, so it can fail as `chat.prompt` can.
 
-`chat.start`, `chat.prompt`, `chat.releaseQueue` and `note.write` fail with `folder_not_trusted` in a folder that would make the agent run something that has not been allowed. See [Trusted folders](auth-and-security.md#trusted-folders).
+`chat.start`, `chat.prompt`, `chat.releaseQueue` and `summary.write` fail with `folder_not_trusted` in a folder that would make the agent run something that has not been allowed. See [Trusted folders](auth-and-security.md#trusted-folders).
 
 ### The waiting prompts
 
@@ -187,7 +187,7 @@ A session that jdesk did not start is an `outside_session` row. Its `chat_id` is
 - **`outside.follow`** keeps one chat in step with its session, for as long as the connection is open. Each connection follows one chat, and null ends that.
 - **`outside.fork`** goes on with a chat in a copy of its session. `chat.source` is `live` from then on, and the chat takes prompts. It fails with `bad_params` for a chat that jdesk runs already.
 
-A chat whose `source` is `read` or `load` refuses a prompt, a note, a handover and a new option with `read_only`. `outside.read` and `outside.fork` fail with `folder_not_trusted` as `chat.start` does, but a session that can be read without opening it needs no trust.
+A chat whose `source` is `read` or `load` refuses a prompt, a summary, a handover and a new option with `read_only`. `outside.read` and `outside.fork` fail with `folder_not_trusted` as `chat.start` does, but a session that can be read without opening it needs no trust.
 
 ### Search
 

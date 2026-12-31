@@ -15,7 +15,7 @@ use std::thread;
 use std::time::Duration;
 
 use agent::{Desk, edits, ends, says};
-use jdesk_core::note::NOTE_PROMPT;
+use jdesk_core::summary::SUMMARY_PROMPT;
 use rusqlite::Connection;
 use rusqlite::types::Value as SQLValue;
 use serde_json::{Value, json};
@@ -30,7 +30,7 @@ const TABLES: [&str; 14] = [
     "approval",
     "question",
     "usage",
-    "note",
+    "summary",
     "queued_prompt",
     "quota",
     "account",
@@ -115,7 +115,7 @@ fn full_script() -> Value {
         "Work": work,
         "Wait": [says("Waiting."), "wait_for_cancel", { "end": { "stopReason": "cancelled" } }],
         "Again": [says("Again."), ends()],
-        NOTE_PROMPT: [says("## Done"), ends()],
+        SUMMARY_PROMPT: [says("## Done"), ends()],
     }})
 }
 
@@ -151,8 +151,9 @@ fn a_rebuilt_chat_has_the_rows_that_the_live_one_made() {
         .result("chat.releaseQueue", json!({ "chat_id": id }));
     desk.wait_until(|desk| desk.statuses(&id) == ["ended", "cancelled", "ended"]);
     desk.wait_for_state(&id, "idle");
-    desk.client.result("note.write", json!({ "chat_id": id }));
-    desk.wait_until(|desk| desk.listed("note").len() == 1);
+    desk.client
+        .result("summary.write", json!({ "chat_id": id }));
+    desk.wait_until(|desk| desk.listed("summary").len() == 1);
     desk.wait_until(|desk| desk.scopes().is_empty());
     thread::sleep(Duration::from_millis(500));
 

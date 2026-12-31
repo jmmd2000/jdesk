@@ -485,7 +485,7 @@ export class HelperClient {
 
   /**
    * Drops the rows of chats that were rebuilt or deleted, and loads them again. The list brings what a page of a chat may not have: its older
-   * approvals and its note. A chat stays noted until all of it is in, so a lost connection doesn't leave it half loaded.
+   * approvals and its summary. A chat stays noted until all of it is in, so a lost connection doesn't leave it half loaded.
    */
   private async reloadChats(chatIDs: string[]): Promise<void> {
     for (const chatID of chatIDs) {

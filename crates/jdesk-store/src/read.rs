@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use jdesk_core::api::{ChangesSinceReply, ChatHistoryReply, ChatRowsReply, ChatsListReply};
 use jdesk_core::handover::{Past, Said};
-use jdesk_core::record::{Agent, Chat, Layout, Note, QueuedPrompt, Role, Row, Segment, Table};
+use jdesk_core::record::{Agent, Chat, Layout, QueuedPrompt, Role, Row, Segment, Summary, Table};
 use jdesk_core::recorder::NextPositions;
 use rusqlite::{Connection, OpenFlags, OptionalExtension};
 use serde_json::Value;
@@ -300,10 +300,10 @@ impl Reader {
         }))
     }
 
-    pub fn note(&mut self, id: &str) -> Result<Option<Note>, StoreError> {
-        let row = read_rows(&self.connection, Table::Note, "WHERE id = ?1", [id])?.pop();
+    pub fn summary(&mut self, id: &str) -> Result<Option<Summary>, StoreError> {
+        let row = read_rows(&self.connection, Table::Summary, "WHERE id = ?1", [id])?.pop();
         Ok(match row {
-            Some(Row::Note(note)) => Some(note),
+            Some(Row::Summary(summary)) => Some(summary),
             _ => None,
         })
     }
@@ -408,16 +408,16 @@ impl Reader {
         }))
     }
 
-    /// The chat's newest note, and what the user and the agent said last. The messages stop once they have `bytes` bytes.
-    /// What a subagent said is left out, and so is the turn that wrote a note.
+    /// The chat's newest summary, and what the user and the agent said last. The messages stop once they have `bytes` bytes.
+    /// What a subagent said is left out, and so is the turn that wrote a summary.
     pub fn past(&mut self, chat_id: &str, bytes: usize) -> Result<Past, StoreError> {
         let snapshot = self.connection.transaction()?;
-        let note = newest_note(&snapshot, chat_id)?.pop();
+        let summary = newest_summary(&snapshot, chat_id)?.pop();
         let mut statement = snapshot.prepare_cached(
             "SELECT message.role = 'user', message.text FROM message
              JOIN turn ON turn.id = message.turn_id JOIN segment ON segment.id = turn.segment_id
              WHERE message.chat_id = ?1 AND message.role IN ('user', 'agent') AND message.subagent_id IS NULL
-               AND turn.kind != 'note' AND NOT segment.hidden
+               AND turn.kind != 'summary' AND NOT segment.hidden
              ORDER BY message.position DESC",
         )?;
         let mut found = statement.query([chat_id])?;
@@ -437,8 +437,8 @@ impl Reader {
         }
         messages.reverse();
         Ok(Past {
-            note: match note {
-                Some(Row::Note(note)) => Some(note.raw),
+            summary: match summary {
+                Some(Row::Summary(summary)) => Some(summary.raw),
                 _ => None,
             },
             messages,
@@ -591,7 +591,7 @@ fn union_of(tables: &[Table], query: impl Fn(&str) -> String) -> String {
 }
 
 /// The rows a chat's state is read from: its newest segment, its newest turn with that turn's segment,
-/// its newest note, and its open approvals and questions.
+/// its newest summary, and its open approvals and questions.
 fn state_of_chat(connection: &Connection, chat_id: &str) -> Result<Vec<Row>, StoreError> {
     let turn = read_rows(
         connection,
@@ -612,7 +612,7 @@ fn state_of_chat(connection: &Connection, chat_id: &str) -> Result<Vec<Row>, Sto
         (chat_id, segment_of_turn),
     )?;
     rows.extend(turn);
-    rows.extend(newest_note(connection, chat_id)?);
+    rows.extend(newest_summary(connection, chat_id)?);
     for table in [Table::Approval, Table::Question] {
         rows.extend(read_rows(
             connection,
@@ -624,10 +624,10 @@ fn state_of_chat(connection: &Connection, chat_id: &str) -> Result<Vec<Row>, Sto
     Ok(rows)
 }
 
-/// The chat's newest note. Empty when it has none.
-fn newest_note(connection: &Connection, chat_id: &str) -> Result<Vec<Row>, StoreError> {
+/// The chat's newest summary. Empty when it has none.
+fn newest_summary(connection: &Connection, chat_id: &str) -> Result<Vec<Row>, StoreError> {
     let newest = "WHERE chat_id = ?1 ORDER BY change DESC LIMIT 1";
-    read_rows(connection, Table::Note, newest, [chat_id])
+    read_rows(connection, Table::Summary, newest, [chat_id])
 }
 
 /// The turns that `rows` belong to, with their segments, subagents and usage.
@@ -685,7 +685,7 @@ mod tests {
     use super::*;
     use crate::Database;
     use crate::testing::{
-        approval, chat, folder, message, note, patch, queued_prompt, segment, tool_call, turn,
+        approval, chat, folder, message, patch, queued_prompt, segment, summary, tool_call, turn,
     };
 
     fn id(row: &Row) -> &str {
@@ -699,7 +699,7 @@ mod tests {
             Row::Subagent(row) => &row.id,
             Row::Approval(row) => &row.id,
             Row::Question(row) => &row.id,
-            Row::Note(row) => &row.id,
+            Row::Summary(row) => &row.id,
             Row::Usage(row) => &row.id,
             Row::Layout(row) => &row.id,
             Row::Artefact(row) => &row.id,
@@ -762,8 +762,8 @@ mod tests {
             ),
             approval("one-open", "one", "one-second", 3),
             queued_prompt("one-waiting", "one", 1),
-            note("one-note-old", "one"),
-            note("one-note", "one"),
+            summary("one-summary-old", "one"),
+            summary("one-summary", "one"),
         ]);
 
         let page = reader.chats(None, 10, None).unwrap();
@@ -776,7 +776,7 @@ mod tests {
                 "one-old",
                 "one-new",
                 "one-second",
-                "one-note",
+                "one-summary",
                 "one-open"
             ]
         );

@@ -3,23 +3,23 @@
   import { formatWhen } from "$lib/chats/times";
   import { clock } from "$lib/clock.svelte";
   import Icon from "$lib/components/Icon.svelte";
-  import type { NoteRow } from "$lib/messages/rows";
-  import NoteText from "./NoteText.svelte";
+  import type { SummaryRow } from "$lib/messages/rows";
+  import SummaryText from "./SummaryText.svelte";
 
-  /** The note that goes out with the first message of a new chat. */
-  let { note, projectName, remove }: { note: NoteRow; projectName: string; remove: () => void } = $props();
+  /** The summary that goes out with the first message of a new chat. */
+  let { summary, projectName, remove }: { summary: SummaryRow; projectName: string; remove: () => void } = $props();
 
-  const title = $derived(`Latest note in ${projectName}`);
+  const title = $derived(`Latest summary in ${projectName}`);
 </script>
 
 <section aria-label={title}>
   <header>
     <Icon name="file" />
     <h2>{title}</h2>
-    <span class="origin">{agentNames[note.agent]} · {formatWhen(note.written_at, clock.minute)}</span>
-    <button type="button" aria-label="Remove the note" onclick={remove}><Icon name="close" /></button>
+    <span class="origin">{agentNames[summary.agent]} · {formatWhen(summary.written_at, clock.minute)}</span>
+    <button type="button" aria-label="Remove the summary" onclick={remove}><Icon name="close" /></button>
   </header>
-  <div><NoteText raw={note.raw} /></div>
+  <div><SummaryText raw={summary.raw} /></div>
 </section>
 
 <style>

@@ -1,7 +1,7 @@
 // Generated from the Rust types by `pnpm types`. Do not edit.
 /* eslint-disable max-lines -- it has every type of the API */
 
-export const API_VERSION = 4;
+export const API_VERSION = 5;
 
 /** Each method's parameters and the `result` of its reply. */
 export interface Methods {
@@ -37,7 +37,7 @@ export interface Methods {
   "chat.delete": { params: ChatDeleteParams; result: Done };
   "approval.answer": { params: ApprovalAnswerParams; result: Done };
   "question.answer": { params: QuestionAnswerParams; result: Done };
-  "note.write": { params: NoteWriteParams; result: Done };
+  "summary.write": { params: SummaryWriteParams; result: Done };
   "outside.refresh": { params: OutsideRefreshParams; result: OutsideRefreshReply };
   "outside.read": { params: OutsideReadParams; result: OutsideReadReply };
   "outside.follow": { params: OutsideFollowParams; result: Done };
@@ -85,7 +85,7 @@ export type ChatsListReply = {
   change: number;
   /**
    * The chats in order. After them come every project, on the first page only, and each chat's newest segment, its newest turn with that turn's segment,
-   * its newest note, and its approvals and questions that wait for an answer.
+   * its newest summary, and its approvals and questions that wait for an answer.
    */
   rows: Array<Row>;
   /** Where the next page starts. Null on the last page. */
@@ -368,8 +368,8 @@ export type ChatStartParams = {
   mode?: string | null;
   text: string;
   attachments?: Array<Attachment> | null;
-  /** The note that goes to the agent in front of the prompt. */
-  note_id?: string | null;
+  /** The summary that goes to the agent in front of the prompt. */
+  summary_id?: string | null;
   /** Makes a repeat safe: a second start with the same ID makes no chat, and gives the first one. See `chat.prompt`. */
   prompt_id?: string | null;
 };
@@ -425,7 +425,7 @@ export type ChatPreviewHandoverParams = {
 };
 
 export type HandoverPreview = {
-  /** The chat's newest note and the messages said last, with `[secret hidden]` in the place of each secret. */
+  /** The chat's newest summary and the messages said last, with `[secret hidden]` in the place of each secret. */
   text: string;
   /** How many secrets are hidden in it. */
   hidden_count: number;
@@ -475,10 +475,10 @@ export type QuestionAnswerParams = {
 export type QuestionAnswer = { action: "accept"; content: { [key in string]: JsonValue } } | { action: "decline" };
 
 /**
- * Asks the chat's agent for a note on the chat. The reply comes at once, and the note is a row once the agent has written
+ * Asks the chat's agent for a summary of the chat. The reply comes at once, and the summary is a row once the agent has written
  * it.
  */
-export type NoteWriteParams = { chat_id: string };
+export type SummaryWriteParams = { chat_id: string };
 
 /**
  * Asks each agent for the sessions that jdesk did not start. Their rows go out before the reply. The helper also does it
@@ -712,7 +712,7 @@ export type Row =
   | { table: "subagent"; row: Subagent }
   | { table: "approval"; row: Approval }
   | { table: "question"; row: Question }
-  | { table: "note"; row: Note }
+  | { table: "summary"; row: Summary }
   | { table: "outside_session"; row: OutsideSession }
   | { table: "usage"; row: Usage }
   | { table: "layout"; row: Layout }
@@ -906,9 +906,9 @@ export type Turn = {
 
 /**
  * `late` is a turn the agent started with no prompt open. `answer` is one whose prompt is the answer to a question.
- * `note` is one that writes a note on the chat.
+ * `summary` is one that writes a summary of the chat.
  */
-export type TurnKind = "prompt" | "late" | "answer" | "note";
+export type TurnKind = "prompt" | "late" | "answer" | "summary";
 
 export type TurnStatus = "running" | "ended" | "cancelled" | "cut_short" | "failed";
 
@@ -1087,8 +1087,8 @@ export type Question = {
   extra: { [key in string]: JsonValue };
 };
 
-/** What a chat's agent wrote when it was asked for a note. */
-export type Note = {
+/** What a chat's agent wrote when it was asked for a summary. */
+export type Summary = {
   id: string;
   chat_id: string;
   /** The project of the chat. Null for a chat in a folder outside any repo. */

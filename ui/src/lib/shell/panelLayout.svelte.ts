@@ -10,7 +10,7 @@ const retryDelay = 5_000;
 function absentPanels(): PanelID[] {
   const absent: PanelID[] = [];
   if (!helper.offers("subagents")) absent.push("subagents");
-  if (!helper.offers("notes")) absent.push("note");
+  if (!helper.offers("summaries")) absent.push("summary");
   return absent;
 }
 

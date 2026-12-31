@@ -1,4 +1,4 @@
-//! Notes: one that a chat's agent writes, and one that a new chat starts with.
+//! Summaries: one that a chat's agent writes, and one that a new chat starts with.
 
 // The lint allows `unwrap` in tests, but it can't tell that the helper functions here are test code.
 #![allow(clippy::unwrap_used)]
@@ -13,20 +13,20 @@ use std::fs;
 use std::process::Command;
 
 use agent::{Desk, ends, says};
-use jdesk_core::note::NOTE_PROMPT;
+use jdesk_core::summary::SUMMARY_PROMPT;
 use serde_json::{Value, json};
 
-const NOTE: &str = "## Done\nTwelve jars. JAR_TOKEN=abc is set.\n## Decided\n## Left\n";
-const HIDDEN_NOTE: &str =
+const SUMMARY: &str = "## Done\nTwelve jars. JAR_TOKEN=abc is set.\n## Decided\n## Left\n";
+const HIDDEN_SUMMARY: &str =
     "## Done\nTwelve jars. JAR_TOKEN=[secret hidden] is set.\n## Decided\n## Left";
 
 fn script() -> Value {
     json!({ "prompts": {
         "Count": [says("Twelve."), ends()],
         "Wait": ["wait_for_cancel", ends()],
-        NOTE_PROMPT: [says("I look back first."), { "update": {
+        SUMMARY_PROMPT: [says("I look back first."), { "update": {
             "sessionUpdate": "tool_call", "toolCallId": "t-1", "title": "Look", "status": "completed",
-        }}, says(NOTE), ends()],
+        }}, says(SUMMARY), ends()],
     }})
 }
 
@@ -34,17 +34,18 @@ fn code(reply: &Value) -> &str {
     reply["error"]["data"]["code"].as_str().unwrap_or("none")
 }
 
-/// Has the chat's agent write a note, and gives the note's row.
-fn write_note(desk: &mut Desk, id: &str) -> Value {
-    let before = desk.listed("note");
-    desk.client.result("note.write", json!({ "chat_id": id }));
-    desk.wait_until(|desk| desk.listed("note") != before);
+/// Has the chat's agent write a summary, and gives the summary's row.
+fn write_summary(desk: &mut Desk, id: &str) -> Value {
+    let before = desk.listed("summary");
+    desk.client
+        .result("summary.write", json!({ "chat_id": id }));
+    desk.wait_until(|desk| desk.listed("summary") != before);
     desk.wait_for_state(id, "idle");
-    desk.listed("note")[0].clone()
+    desk.listed("summary")[0].clone()
 }
 
 #[test]
-fn a_note_is_the_agents_last_reply_in_a_turn_of_its_own() {
+fn a_summary_is_the_agents_last_reply_in_a_turn_of_its_own() {
     let mut desk = Desk::open();
     let folder = desk.folder("jars", &script());
     let mut make_repo = Command::new("git");
@@ -55,37 +56,37 @@ fn a_note_is_the_agents_last_reply_in_a_turn_of_its_own() {
     let id = started["chat_id"].as_str().unwrap();
     desk.wait_for_state(id, "idle");
 
-    let note = write_note(&mut desk, id);
-    assert_eq!(note["raw"], HIDDEN_NOTE);
+    let summary = write_summary(&mut desk, id);
+    assert_eq!(summary["raw"], HIDDEN_SUMMARY);
     assert_eq!(
-        (&note["chat_id"], &note["agent"]),
+        (&summary["chat_id"], &summary["agent"]),
         (&json!(id), &json!("codex"))
     );
     let chat = desk.chat(id);
-    assert!(note["project_id"].is_string());
-    assert_eq!(note["project_id"], chat["project_id"]);
-    // A note is not what the chat did last.
+    assert!(summary["project_id"].is_string());
+    assert_eq!(summary["project_id"], chat["project_id"]);
+    // A summary is not what the chat did last.
     assert_eq!(chat["activity"], "Look");
     let turns = desk.rows(id, "turn");
     assert_eq!(
         (&turns[1]["kind"], &turns[1]["status"]),
-        (&json!("note"), &json!("ended"))
+        (&json!("summary"), &json!("ended"))
     );
 
     // The list has the newest one only.
-    let newer = write_note(&mut desk, id);
-    assert_ne!(newer["id"], note["id"]);
-    assert_eq!(desk.listed("note").len(), 1);
+    let newer = write_summary(&mut desk, id);
+    assert_ne!(newer["id"], summary["id"]);
+    assert_eq!(desk.listed("summary").len(), 1);
     desk.close();
 }
 
 #[test]
-fn a_chat_that_has_work_writes_no_note() {
+fn a_chat_that_has_work_writes_no_summary() {
     let mut desk = Desk::open();
     let id = desk.start_chat(&script(), "Wait");
     desk.wait_until(|desk| desk.statuses(&id) == ["running"]);
-    let note = json!({ "chat_id": id });
-    let refused = desk.client.ask("note.write", note.clone());
+    let summary = json!({ "chat_id": id });
+    let refused = desk.client.ask("summary.write", summary.clone());
     assert_eq!(code(&refused), "turn_running");
 
     let turn_id = desk.rows(&id, "turn")[0]["id"].clone();
@@ -94,23 +95,23 @@ fn a_chat_that_has_work_writes_no_note() {
     desk.wait_for_state(&id, "idle");
     let archive = json!({ "chat_id": id, "archived": true });
     desk.client.result("chat.archive", archive);
-    let refused = desk.client.ask("note.write", note);
+    let refused = desk.client.ask("summary.write", summary);
     assert_eq!(code(&refused), "read_only");
     assert_eq!(desk.statuses(&id), ["cancelled"]);
     desk.close();
 }
 
 #[test]
-fn a_new_chat_sends_the_note_in_front_of_its_first_prompt() {
+fn a_new_chat_sends_the_summary_in_front_of_its_first_prompt() {
     let mut desk = Desk::open();
     let id = desk.start_chat(&script(), "Count");
     desk.wait_for_state(&id, "idle");
-    let note = write_note(&mut desk, &id);
+    let summary = write_summary(&mut desk, &id);
 
     // The agent does not start, and the helper stops before the prompt goes out.
     let folder = desk.folder("later", &json!({ "exit_at_start": 3 }));
     let start = json!({
-        "folder": folder, "agent": "antigravity", "text": "Count", "note_id": note["id"],
+        "folder": folder, "agent": "antigravity", "text": "Count", "summary_id": summary["id"],
         "prompt_id": "0f3c2a51-7b6e-4d5a-9a43-2f1b0c9d8e7f",
     });
     let started = desk.client.result("chat.start", start.clone());
@@ -124,7 +125,7 @@ fn a_new_chat_sends_the_note_in_front_of_its_first_prompt() {
     desk.wait_until(|desk| desk.statuses(&later) == ["ended"]);
 
     let messages = desk.messages(&later);
-    assert!(messages[0].starts_with("handover: ") && messages[0].contains(HIDDEN_NOTE));
+    assert!(messages[0].starts_with("handover: ") && messages[0].contains(HIDDEN_SUMMARY));
     assert_eq!(messages[1..], ["user: Count", "agent: Twelve."]);
     assert!(desk.trace_has(&later, "to_agent", "JAR_TOKEN=[secret hidden]"));
     assert_eq!(desk.rows(&later, "segment")[0]["handover_pending"], false);
@@ -141,7 +142,7 @@ fn a_new_chat_sends_the_note_in_front_of_its_first_prompt() {
         later
     );
     let mut unknown = start;
-    unknown["note_id"] = json!("none");
+    unknown["summary_id"] = json!("none");
     unknown["prompt_id"] = Value::Null;
     let refused = desk.client.ask("chat.start", unknown);
     assert_eq!(code(&refused), "bad_params");

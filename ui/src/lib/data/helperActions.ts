@@ -22,8 +22,8 @@ interface NewChat extends SentMessage {
   model: string | null;
   effort: string | null;
   mode: string | null;
-  /** The note to send with the first message, or null for none. */
-  note_id: string | null;
+  /** The summary to send with the first message, or null for none. */
+  summary_id: string | null;
 }
 
 /** What the person using the app can ask the helper to do. Each one fails with a `RequestError` or a `ConnectionLostError`. */
@@ -99,9 +99,9 @@ export class HelperActions {
     await this.client.request("chat.handover", { chat_id: chatID, agent, model, preview_id: previewID });
   }
 
-  /** Asks the chat's agent for a note. It arrives as a row when the agent has written it. */
-  async writeNote(chatID: string): Promise<void> {
-    await this.client.request("note.write", { chat_id: chatID });
+  /** Asks the chat's agent for a summary. It arrives as a row when the agent has written it. */
+  async writeSummary(chatID: string): Promise<void> {
+    await this.client.request("summary.write", { chat_id: chatID });
   }
 
   /** Looks for text in the messages of every chat, archived ones included. */

@@ -159,7 +159,7 @@ impl Reader {
         }
 
         let snapshot = self.connection.transaction()?;
-        // The helper writes the prompt that asks for a note, not the user.
+        // The helper writes the prompt that asks for a summary, not the user.
         let mut statement = snapshot.prepare_cached(
             "WITH found AS (
                SELECT message.rowid AS number, message.id, message.chat_id, message.position, message.role,
@@ -173,7 +173,7 @@ impl Reader {
                JOIN segment ON segment.id = turn.segment_id
                JOIN chat ON chat.id = message.chat_id
                WHERE message_search MATCH ?1 AND NOT segment.hidden
-                 AND NOT (turn.kind = 'note' AND message.role = 'user')
+                 AND NOT (turn.kind = 'summary' AND message.role = 'user')
                  AND (?2 IS NULL OR substr(chat.folder || '/', 1, length(?2) + 1) != ?2 || '/')
              )
              SELECT * FROM found WHERE place <= ?3 
@@ -397,7 +397,7 @@ mod tests {
     fn a_reply_has_the_newest_hits_of_each_chat_and_says_what_it_leaves_out() {
         let parent = tempfile::tempdir().unwrap();
         let (mut database, mut reader) = open(&folder(&parent));
-        for id in ["old", "hidden", "away", "note", "new"] {
+        for id in ["old", "hidden", "away", "summary", "new"] {
             let texts = ["bed one", "bed two", "bed three", "bed four"];
             database.write(&chat_that_says(id, &texts)).unwrap();
         }
@@ -405,8 +405,8 @@ mod tests {
             .write(&[
                 patch(Table::Segment, "hidden-s", json!({ "hidden": true })),
                 patch(Table::Chat, "away", json!({ "folder": "/work/scratch/a" })),
-                patch(Table::Turn, "note-t", json!({ "kind": "note" })),
-                patch(Table::Message, "note-1", json!({ "role": "user" })),
+                patch(Table::Turn, "summary-t", json!({ "kind": "summary" })),
+                patch(Table::Message, "summary-1", json!({ "role": "user" })),
             ])
             .unwrap();
 
@@ -424,7 +424,7 @@ mod tests {
         let counted = |id: &str, count: i64| (id.to_string(), count);
         assert_eq!(
             chats,
-            [counted("new", 4), counted("note", 3), counted("old", 4)]
+            [counted("new", 4), counted("summary", 3), counted("old", 4)]
         );
         assert!(!reply.more);
         let hits = &reply.results[0].hits;

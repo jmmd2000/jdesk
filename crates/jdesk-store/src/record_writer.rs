@@ -86,12 +86,12 @@ impl RecordWriter {
                     let patch = self.finish_message(database, message_id, at)?;
                     pending.patches.push(patch);
                 }
-                RecordWrite::SaveNote { turn_id } => {
+                RecordWrite::SaveSummary { turn_id } => {
                     // The reply is among the writes before this one.
                     applied.extend(pending.save(database)?.into_iter().map(Applied::Written));
                     pending
                         .patches
-                        .extend(note_of_turn(database, &turn_id, at)?);
+                        .extend(summary_of_turn(database, &turn_id, at)?);
                 }
                 RecordWrite::ToolInput { id, text } => {
                     let fields = self.preview_and_hash(database, "input", &text, at)?;
@@ -384,9 +384,13 @@ impl RecordWriter {
     }
 }
 
-/// The turn's last reply as a note on its chat, with secrets hidden. `None` when the agent said nothing.
-fn note_of_turn(database: &Database, turn_id: &str, at: i64) -> Result<Option<Patch>, StoreError> {
-    let note = database
+/// The turn's last reply as a summary of its chat, with secrets hidden. `None` when the agent said nothing.
+fn summary_of_turn(
+    database: &Database,
+    turn_id: &str,
+    at: i64,
+) -> Result<Option<Patch>, StoreError> {
+    let summary = database
         .connection
         .prepare_cached(
             "SELECT message.text, message.chat_id, chat.project_id, segment.agent FROM message
@@ -408,8 +412,10 @@ fn note_of_turn(database: &Database, turn_id: &str, at: i64) -> Result<Option<Pa
             }))
         })
         .optional()?;
-    Ok(match note {
-        Some(Value::Object(fields)) => Some(patch(Table::Note, format!("{turn_id}-note"), fields)),
+    Ok(match summary {
+        Some(Value::Object(fields)) => {
+            Some(patch(Table::Summary, format!("{turn_id}-summary"), fields))
+        }
         _ => None,
     })
 }

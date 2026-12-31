@@ -13,11 +13,11 @@ use jdesk_core::chat::{
 };
 use jdesk_core::handover::{LONGEST_HANDOVER, Reason, handover_text};
 use jdesk_core::line::LinePlace;
-use jdesk_core::note::NOTE_PROMPT;
 use jdesk_core::options::OptionKind;
 use jdesk_core::record::{Chat, Patch, SegmentSource, Table};
 use jdesk_core::recorder::Recorder;
 use jdesk_core::replay::OwnEvent;
+use jdesk_core::summary::SUMMARY_PROMPT;
 use jdesk_store::{ResumePoint, Trace, TraceFiles, mark_trace_lost};
 use serde_json::{Map, Value, json};
 use tokio::sync::{mpsc, oneshot};
@@ -62,8 +62,8 @@ pub enum Request {
     ReleaseQueue {
         reply: Reply,
     },
-    /// Write a note on the chat. Refused while the chat has work to do.
-    WriteNote {
+    /// Write a summary of the chat. Refused while the chat has work to do.
+    WriteSummary {
         reply: Reply,
     },
     SetOption {
@@ -298,8 +298,8 @@ impl ChatTask {
             Request::ReleaseQueue { reply } => {
                 let _ = reply.send(self.release_queue().await);
             }
-            Request::WriteNote { reply } => {
-                let _ = reply.send(self.write_note().await);
+            Request::WriteSummary { reply } => {
+                let _ = reply.send(self.write_summary().await);
             }
             Request::SetOption {
                 option,
@@ -405,18 +405,18 @@ impl ChatTask {
         Ok(())
     }
 
-    async fn write_note(&mut self) -> Result<(), ChatError> {
+    async fn write_summary(&mut self) -> Result<(), ChatError> {
         self.check_has_no_work()?;
         self.check_can_run().await?;
         self.wake().await?;
         let prompt = Prompt {
             id: random::uuid()?,
-            text: NOTE_PROMPT.to_string(),
+            text: SUMMARY_PROMPT.to_string(),
             attachments: Vec::new(),
         };
         let turn_id = prompt.id.clone();
         self.prompts.insert(turn_id.clone(), prompt);
-        self.step(Event::NoteAsked { turn_id }).await
+        self.step(Event::SummaryAsked { turn_id }).await
     }
 
     /// Puts the old agent to sleep and makes a segment for the new one, which starts with the next prompt.

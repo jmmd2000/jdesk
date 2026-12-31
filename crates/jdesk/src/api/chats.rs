@@ -6,8 +6,8 @@ use jdesk_core::api::{
     ChatPromptParams, ChatReleaseQueueParams, ChatRemovePromptParams, ChatRenameParams,
     ChatSeenParams, ChatSetOptionParams, ChatStartParams, ChatStartReply, Done, ErrorCode,
     FolderFilesParams, FolderFilesReply, FolderInspectParams, FolderTrustParams, Method,
-    NoteWriteParams, OutsideForkParams, OutsideReadParams, OutsideReadReply, OutsideRefreshParams,
-    OutsideRefreshReply, QuestionAnswer, QuestionAnswerParams, RequestMessage,
+    OutsideForkParams, OutsideReadParams, OutsideReadReply, OutsideRefreshParams,
+    OutsideRefreshReply, QuestionAnswer, QuestionAnswerParams, RequestMessage, SummaryWriteParams,
 };
 use jdesk_core::change::Answer;
 use jdesk_core::chat::Refused;
@@ -140,9 +140,9 @@ pub async fn call(api: &Api, request: &RequestMessage) -> Result<Value, ApiError
             };
             chats.answer(Table::Question, params.id, answer).await
         }
-        NoteWriteParams::NAME => {
-            let NoteWriteParams { chat_id } = params(request)?;
-            chats.write_note(&chat_id).await
+        SummaryWriteParams::NAME => {
+            let SummaryWriteParams { chat_id } = params(request)?;
+            chats.write_summary(&chat_id).await
         }
         OutsideRefreshParams::NAME => {
             let OutsideRefreshParams {} = params(request)?;
@@ -180,7 +180,7 @@ fn refusal(api: &Api, error: &ChatError) -> ApiError {
         ChatError::OptionRefused { .. } => ErrorCode::OptionRefused,
         ChatError::AgentFailed(_) => ErrorCode::AgentFailed,
         ChatError::Own
-        | ChatError::UnknownNote
+        | ChatError::UnknownSummary
         | ChatError::EmptyPrompt
         | ChatError::BadPromptID
         | ChatError::PromptIDTaken

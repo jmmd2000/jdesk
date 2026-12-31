@@ -53,7 +53,7 @@ fn main() {
     print_method::<ChatDeleteParams>(&config);
     print_method::<ApprovalAnswerParams>(&config);
     print_method::<QuestionAnswerParams>(&config);
-    print_method::<NoteWriteParams>(&config);
+    print_method::<SummaryWriteParams>(&config);
     print_method::<OutsideRefreshParams>(&config);
     print_method::<OutsideReadParams>(&config);
     print_method::<OutsideFollowParams>(&config);
@@ -125,7 +125,7 @@ fn main() {
     print_type::<ApprovalAnswerParams>(&config);
     print_type::<QuestionAnswerParams>(&config);
     print_type::<QuestionAnswer>(&config);
-    print_type::<NoteWriteParams>(&config);
+    print_type::<SummaryWriteParams>(&config);
     print_type::<OutsideRefreshParams>(&config);
     print_type::<OutsideRefreshReply>(&config);
     print_type::<OutsideReadParams>(&config);
@@ -193,7 +193,7 @@ fn main() {
     print_type::<Subagent>(&config);
     print_type::<Approval>(&config);
     print_type::<Question>(&config);
-    print_type::<Note>(&config);
+    print_type::<Summary>(&config);
     print_type::<OutsideSession>(&config);
     print_type::<Usage>(&config);
     print_type::<Artefact>(&config);

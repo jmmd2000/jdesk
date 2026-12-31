@@ -178,9 +178,9 @@ An agent that works beside the chats, such as one that is asked for its models o
 | `mcp_server`           | One of the user's MCP servers: its check, and what a client, an agent and the trace get of it |
 | `own_server`           | Reads the MCP servers in an agent's own config                                                |
 | `trust`                | Reads the hooks and servers in a settings file                                                |
-| `note`                 | What an agent is asked for a note                                                             |
+| `summary`              | What an agent is asked for a summary                                                          |
 | `handover`             | The text that tells a new session what was said before it                                     |
-| `secrets`              | Hides secrets in a handover, a note, the search and the lines of an agent                     |
+| `secrets`              | Hides secrets in a handover, a summary, the search and the lines of an agent                  |
 | `replay`               | Runs a trace through the rules again, for a rebuild                                           |
 | `translate`            | Reads the standard ACP messages                                                               |
 | `line`                 | A line from an agent, its row IDs, and the requests that wait for a reply                     |

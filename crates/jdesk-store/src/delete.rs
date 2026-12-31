@@ -31,7 +31,7 @@ const CHAT_TABLES: [(&str, &str); 13] = [
     ("tool_call", OF_CHAT),
     ("subagent", OF_CHAT),
     ("queued_prompt", OF_CHAT),
-    ("note", OF_CHAT),
+    ("summary", OF_CHAT),
     ("turn", OF_SEGMENTS),
     ("segment", OF_CHAT),
     ("chat", "id = ?1"),
@@ -163,7 +163,7 @@ mod tests {
     use super::*;
     use crate::tables::TABLES;
     use crate::testing::{
-        approval, chat, folder, message, note, patch, queued_prompt, segment, tool_call, turn,
+        approval, chat, folder, message, patch, queued_prompt, segment, summary, tool_call, turn,
     };
 
     /// The rows left in every table that a chat can have rows in.
@@ -204,7 +204,7 @@ mod tests {
                 &own("question"),
                 json!({ "chat_id": id, "turn_id": turn_id, "position": 4, "request_id": 1, "options": {}, "asked_at": 1 }),
             ),
-            note(&own("note"), id),
+            summary(&own("summary"), id),
             patch(Table::Usage, &own("usage"), json!({ "turn_id": turn_id })),
             queued_prompt(&own("waiting"), id, 1),
             patch(

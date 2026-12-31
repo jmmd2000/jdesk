@@ -1,7 +1,7 @@
 <script lang="ts">
   import TurnStatus from "$lib/chat/TurnStatus.svelte";
   import { agentNames } from "$lib/chats/labels";
-  import { findNoteTurn } from "$lib/chats/notes";
+  import { findSummaryTurn } from "$lib/chats/summaries";
   import { formatWhen } from "$lib/chats/times";
   import { clock } from "$lib/clock.svelte";
   import Button from "$lib/components/Button.svelte";
@@ -12,11 +12,11 @@
   import { openChat } from "$lib/shell/openChat.svelte";
   import { FolderTrust } from "$lib/trust/folderTrust.svelte";
   import TrustQuestion from "$lib/trust/TrustQuestion.svelte";
-  import NoteText from "./NoteText.svelte";
+  import SummaryText from "./SummaryText.svelte";
 
   const chat = $derived(openChat.row);
-  const note = $derived(chat && helper.rows.newestNote(candidate => candidate.chat_id === chat.id));
-  const noteTurn = $derived(chat && findNoteTurn(helper.rows.chatRows(chat.id)));
+  const summary = $derived(chat && helper.rows.newestSummary(candidate => candidate.chat_id === chat.id));
+  const summaryTurn = $derived(chat && findSummaryTurn(helper.rows.chatRows(chat.id)));
 
   const trust = new FolderTrust();
   /** What went wrong, and in which chat. */
@@ -33,26 +33,27 @@
     if (agent === null) return;
     problem = null;
     try {
-      await trust.run(folder, agent, () => helper.actions.writeNote(id));
+      await trust.run(folder, agent, () => helper.actions.writeSummary(id));
     } catch (error) {
-      problem = { chatID: id, text: `The note isn't written. ${describeProblem(error)}.` };
+      problem = { chatID: id, text: `The summary isn't written. ${describeProblem(error)}.` };
     }
   }
 </script>
 
-<Panel panel="note" note={note ? `${agentNames[note.agent]} · ${formatWhen(note.written_at, clock.minute)}` : undefined}>
+<Panel panel="summary" note={summary ? `${agentNames[summary.agent]} · ${formatWhen(summary.written_at, clock.minute)}` : undefined}>
   {#snippet controls()}
-    {#if chat?.agent && chat.source === "live" && chat.archived_at === null && !noteTurn}<span><Button isSmall disabled={chat.state !== "idle"} onclick={() => write(chat)}>Write</Button></span>{/if}
+    {#if chat?.agent && chat.source === "live" && chat.archived_at === null && !summaryTurn}<span><Button isSmall disabled={chat.state !== "idle"} onclick={() => write(chat)}>Write</Button></span
+      >{/if}
   {/snippet}
 
   <div class="content">
     <TrustQuestion {trust} />
     {#if problem && problem.chatID === chat?.id}<p role="alert">{problem.text}</p>{/if}
-    {#if noteTurn}<div class="writing"><TurnStatus label="Writing" startedAt={noteTurn.started_at} tone="accent" /></div>{/if}
-    {#if note}
-      <NoteText raw={note.raw} />
-    {:else if !noteTurn}
-      <p>{chat ? "No note yet" : "No open chat"}</p>
+    {#if summaryTurn}<div class="writing"><TurnStatus label="Writing" startedAt={summaryTurn.started_at} tone="accent" /></div>{/if}
+    {#if summary}
+      <SummaryText raw={summary.raw} />
+    {:else if !summaryTurn}
+      <p>{chat ? "No summary yet" : "No open chat"}</p>
     {/if}
   </div>
 </Panel>

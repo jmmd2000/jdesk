@@ -7,7 +7,7 @@ import { agent, layoutRow, messageRole, sessionOptions, slashCommand, uncheckedR
 /** `run_id` is new each time the helper starts. `methods` names every method it answers. */
 export const helloReply = z.object({ run_id: z.string(), change: z.number().int(), methods: z.array(z.string()) });
 
-/** A page of `chat` and `project` rows, archived chats included, with the newest note of each chat, the approvals and questions that wait for an answer, and the sessions from outside jdesk. `next` is the cursor of the next page, and null on the last one. */
+/** A page of `chat` and `project` rows, archived chats included, with the newest summary of each chat, the approvals and questions that wait for an answer, and the sessions from outside jdesk. `next` is the cursor of the next page, and null on the last one. */
 export const chatsListReply = z.object({
   change: z.number().int(),
   rows: z.array(uncheckedRow),
@@ -80,7 +80,7 @@ export type Usage = z.infer<typeof usageGetReply>;
 export const doneReply = z.object({});
 
 /**
- * What a handover would send to the other agent: the chat's note and its recent turns. `text` is exact, with each secret already replaced
+ * What a handover would send to the other agent: the chat's summary and its recent turns. `text` is exact, with each secret already replaced
  * by `[secret hidden]`. `hidden_count` says how many were. `preview_id` stands for this text, so a yes can't cover another one.
  */
 export const chatPreviewHandoverReply = z.object({ text: z.string(), hidden_count: z.number().int().nonnegative(), preview_id: z.string() });

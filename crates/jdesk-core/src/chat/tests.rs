@@ -489,12 +489,12 @@ fn prompt_submitted() {
 }
 
 #[test]
-fn note_asked() {
-    let ask = || Event::NoteAsked {
-        turn_id: "note".to_string(),
+fn summary_asked() {
+    let ask = || Event::SummaryAsked {
+        turn_id: "summary".to_string(),
     };
     let sent = Effect::SendPrompt {
-        turn_id: "note".to_string(),
+        turn_id: "summary".to_string(),
         handover: None,
     };
     for held in [false, true] {
@@ -506,7 +506,7 @@ fn note_asked() {
 
         // The prompts that wait go out after it, unless they are held.
         let ended = take(&step.state, prompt_ended(Some("end_turn"), None), 3);
-        assert!(changes(&ended).contains(&Change::NoteWritten));
+        assert!(changes(&ended).contains(&Change::SummaryWritten));
         assert_eq!(ended.state.turn.is_none(), held);
         assert_eq!(ended.state.queue_held.is_some(), held);
     }
@@ -515,23 +515,23 @@ fn note_asked() {
 }
 
 #[test]
-fn a_note_is_written_only_by_a_turn_that_ended_well() {
-    let ask = Event::NoteAsked {
-        turn_id: "note".to_string(),
+fn a_summary_is_written_only_by_a_turn_that_ended_well() {
+    let ask = Event::SummaryAsked {
+        turn_id: "summary".to_string(),
     };
     let writing = take(&idle(), ask.clone(), 1).state;
     let failed = take(&writing, prompt_ended(Some("refusal"), None), 2);
-    assert!(!changes(&failed).contains(&Change::NoteWritten));
-    let cancelled = take(&writing, cancel_turn("note"), 2).state;
+    assert!(!changes(&failed).contains(&Change::SummaryWritten));
+    let cancelled = take(&writing, cancel_turn("summary"), 2).state;
     let ended = take(&cancelled, prompt_ended(Some("end_turn"), None), 3);
-    assert!(!changes(&ended).contains(&Change::NoteWritten));
+    assert!(!changes(&ended).contains(&Change::SummaryWritten));
 
     // One that was asked for as the agent failed to start is not written later.
     let waiting = take(&starting(), ask, 1).state;
     let process = PROCESS;
     let reason = "It is not there.".to_string();
     let failed = take(&waiting, Event::AgentFailed { process, reason }, 2);
-    assert_eq!(failed.state.note, None);
+    assert_eq!(failed.state.summary, None);
 }
 
 #[test]

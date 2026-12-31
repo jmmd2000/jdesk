@@ -1,13 +1,13 @@
 <script lang="ts">
   import Markdown from "$lib/chat/Markdown.svelte";
   import { showUnseen } from "$lib/chats/approvals";
-  import { readNote } from "$lib/chats/notes";
+  import { readSummary } from "$lib/chats/summaries";
 
-  /** A note in its sections, or whole when it has none. A note can go to another vendor, so characters that draw nothing are written out. */
+  /** A summary in its sections, or whole when it has none. A summary can go to another vendor, so characters that draw nothing are written out. */
   let { raw }: { raw: string } = $props();
 
   const text = $derived(showUnseen(raw.replaceAll("\r\n", "\n")));
-  const sections = $derived(readNote(text));
+  const sections = $derived(readSummary(text));
 </script>
 
 <div>

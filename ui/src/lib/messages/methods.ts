@@ -69,7 +69,7 @@ export const replySchemas = {
   "chat.delete": doneReply,
   "approval.answer": doneReply,
   "question.answer": doneReply,
-  "note.write": doneReply,
+  "summary.write": doneReply,
   "servers.list": serversListReply,
   "servers.save": doneReply,
   "servers.remove": doneReply,

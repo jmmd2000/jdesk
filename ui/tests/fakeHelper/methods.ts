@@ -30,7 +30,7 @@ type PartMethod =
   | "chat.rename"
   | "chat.archive"
   | "chat.delete"
-  | "note.write"
+  | "summary.write"
   | "search.find"
   | "chat.subagents"
   | "chat.previewHandover"
@@ -104,8 +104,8 @@ function startChat(record: FakeRecord, turns: FakeTurns, params: ParamsOf<"chat.
       ...{ model: params.model ?? first.model, effort: params.effort ?? first.effort, mode: params.mode ?? first.mode },
     },
   });
-  const note = record.list("note").find(row => row.id === params.note_id);
-  if (note) holdText(id, note.raw);
+  const summary = record.list("summary").find(row => row.id === params.summary_id);
+  if (summary) holdText(id, summary.raw);
   turns.submit(id, { promptID, text, attachments });
   return id;
 }
@@ -227,8 +227,8 @@ function partMethods(record: FakeRecord, turns: FakeTurns, news: News): Handlers
       }
       return done;
     },
-    "note.write": ({ chat_id: chatID }) => {
-      turns.writeNote(chatID);
+    "summary.write": ({ chat_id: chatID }) => {
+      turns.writeSummary(chatID);
       return done;
     },
     "outside.refresh": () => outside.refresh(),

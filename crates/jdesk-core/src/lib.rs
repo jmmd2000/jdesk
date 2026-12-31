@@ -13,7 +13,6 @@ pub mod codex;
 pub mod handover;
 pub mod line;
 pub mod mcp_server;
-pub mod note;
 pub mod options;
 pub mod outside;
 pub mod own_server;
@@ -26,6 +25,7 @@ pub mod secrets;
 pub mod settings;
 pub mod standing_question;
 mod subagents;
+pub mod summary;
 #[cfg(test)]
 mod testing;
 pub mod translate;

@@ -11,7 +11,7 @@ The build is under way. The parts under In progress are not ready to use yet.
 - **Diagrams:** a Mermaid block in a reply is drawn, and a Markdown block is shown as a document.
 - **Subagents:** a map of who started whom, with each one's time, its prompt, its work and its answer.
 - **Handover:** a chat continues in another agent, after a look at the exact text that goes out, with secrets hidden.
-- **Notes:** an agent sums up a chat, and the next chat in the project starts with it.
+- **Summaries:** an agent sums up a chat, and the next chat in the project starts with it.
 - **Search:** the text of every chat, with each result opened at its place.
 - **Chats from outside:** what was started in a terminal is in the list, can be read as it grows, and continues in a copy.
 - **Usage:** how much of each plan's limits is gone, and when they reset.

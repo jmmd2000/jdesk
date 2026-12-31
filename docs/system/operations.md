@@ -170,7 +170,7 @@ JDESK_INSTANCE=daily jdesk rebuild <chat>
 
 - The trace goes through the same translation and the same rules as the live chat did. The new rows then take the place of the old turns, messages, tool calls, subagents, approvals, questions and usage, all or none.
 - The database is copied to `backups/before-change/` first.
-- What the user chose stays: the title they typed, the project, the mode, the model and the effort, the queue, the notes, the trusted folders and the artefacts. The text and the files of a prompt come from its old message.
+- What the user chose stays: the title they typed, the project, the mode, the model and the effort, the queue, the summaries, the trusted folders and the artefacts. The text and the files of a prompt come from its old message.
 - A chat is refused when lines of its trace are gone, or when a part of it came from outside.
 - A turn that a crash of the helper cut short may get another end time, because the trace does not have it.
 

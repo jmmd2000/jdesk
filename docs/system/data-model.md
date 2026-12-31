@@ -19,7 +19,7 @@ erDiagram
   turn ||--o{ usage : has
   chat |o--o{ chat : "started by"
   chat ||--o{ queued_prompt : has
-  chat ||--o{ note : has
+  chat ||--o{ summary : has
   project |o--o{ chat : groups
   chat |o--o| outside_session : "read from"
   chat ||--o{ artefact : has
@@ -43,7 +43,7 @@ A message, tool call, approval, question or subagent also names its chat, so a p
 
 In `segment`, `position` counts within the chat. In `turn` it counts within the segment.
 
-`content`, `backup_file`, `deleted_chat`, `deleted_session`, `folder_trust`, `quota`, `account`, `offer`, `settings` and `meta` have none of these, and no client gets their rows. `layout` has an ID and a change number only, and `note` has no `extra`.
+`content`, `backup_file`, `deleted_chat`, `deleted_session`, `folder_trust`, `quota`, `account`, `offer`, `settings` and `meta` have none of these, and no client gets their rows. `layout` has an ID and a change number only, and `summary` has no `extra`.
 
 Times are UTC milliseconds. A yes or no is stored as 1 or 0. Lists and objects are stored as JSON text.
 
@@ -55,7 +55,7 @@ Times are UTC milliseconds. A yes or no is stored as 1 or 0. Lists and objects a
 | Turn that a prompt opened        | The queued prompt's ID                                   |
 | Prompt that carries an answer    | The question's ID, then `-answer`                        |
 | Message that holds a sent prompt | The queued prompt's ID, then `-message`                  |
-| Note                             | The ID of the turn that wrote it, then `-note`           |
+| Summary                          | The ID of the turn that wrote it, then `-summary`        |
 
 The same lines always give the same IDs. A line's number is its number in the segment's trace.
 
@@ -73,7 +73,7 @@ A chat, a segment, a project, an artefact and a version get a random UUID.
 | `subagent`         | Subagent a turn started                                                                                                        |
 | `approval`         | Permission the agent asked for                                                                                                 |
 | `question`         | Question the agent asked. It has the columns of `approval`                                                                     |
-| `note`             | Note that a chat's agent wrote when it was asked for one                                                                       |
+| `summary`          | Summary that a chat's agent wrote when it was asked for one                                                                    |
 | `outside_session`  | Session that an agent lists and jdesk did not start. See [Chats from outside](flows/outside-chats.md)                          |
 | `usage`            | Turn's context size, tokens and cost                                                                                           |
 | `queued_prompt`    | Prompt that waits to be sent. The row goes when it is sent or taken out of the queue. A client reads the queue in `chat.queue` |
@@ -100,13 +100,13 @@ Some fields of a row are read from other tables with it: `chat.agent`, `chat.sou
 
 **Children.** A chat that another chat started names it in `parent_chat_id`, with the turn in `parent_turn_id`. `chat.child` is then what was asked and how the chat's first turn goes, and null for any other chat. While a child waits for an answer, `chat.state` of its parent says so too, and the parent's row is sent again when that changes. Nothing starts such a chat yet.
 
-`chat.activity` is one line on what the chat does or did last: the title of the newest tool call, or the first line of the newest reply. A subagent's work does not show there, and neither does a note.
+`chat.activity` is one line on what the chat does or did last: the title of the newest tool call, or the first line of the newest reply. A subagent's work does not show there, and neither does a summary.
 
 `approval.kind`, `title`, `command` and `locations` are those of the tool call, as they were when the agent asked. `command` is set only for a call of kind `execute`.
 
 `tool_call.diffs` has the changes the agent sent. They count only when `status` is `completed`. An agent sends the text before and after, and `RecordWriter` makes a unified diff of the two. The agent may send a part of a file. The line numbers are then right when it also gives the place of that part, and count from 1 when it does not.
 
-`note.raw` is the last reply of the turn that wrote it, with secrets hidden. A rebuild of the chat leaves its notes alone.
+`summary.raw` is the last reply of the turn that wrote it, with secrets hidden. A rebuild of the chat leaves its summaries alone.
 
 `segment.handover_text` is a text that goes to a new session before its first prompt, when the user has seen it. It stays in the helper, and goes from the row once it has been sent.
 
@@ -216,7 +216,7 @@ A page is cut at a position or at a change number, never between two rows that s
 | `outside_session_by_session`, `outside_session_by_chat`                                                                      | The row of a session. The first allows one                          |
 | `<table>_by_position`                                                                                                        | `chat.history`, on the four thread tables                           |
 | `chat_by_activity`                                                                                                           | `chats.list`                                                        |
-| `segment_by_chat`, `turn_by_segment`, `note_by_chat`                                                                         | The newest segment, turn and note of a chat                         |
+| `segment_by_chat`, `turn_by_segment`, `summary_by_chat`                                                                      | The newest segment, turn and summary of a chat                      |
 | `approval_open`, `question_open`                                                                                             | The requests that wait for an answer                                |
 | `subagent_by_turn`, `usage_by_turn`                                                                                          | The parts of a turn                                                 |
 | `message_by_turn`, `message_by_subagent`, `tool_call_by_turn`, `tool_call_by_subagent`, `subagent_by_chat`, `chat_by_parent` | `chat.subagents`, and the fields of a row that come from other rows |
@@ -256,3 +256,4 @@ A page is cut at a position or at a change number, never between two rows that s
 | `0022_message_owner.sql`      | Indexes for the messages and calls of a turn or a subagent                              |
 | `0023_outside.sql`            | `outside_session` and `segment.fork_of`. Puts the time in `chat_by_activity`            |
 | `0024_settings.sql`           | `settings` and `account.is_signed_in`                                                   |
+| `0025_summary.sql`            | Renames `note` to `summary`, also in `turn.kind` and in the saved layout                |

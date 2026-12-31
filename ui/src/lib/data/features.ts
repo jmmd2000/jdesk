@@ -4,7 +4,7 @@ import type { MethodName } from "$lib/messages/methods";
 export const featureMethods = {
   archive: "chat.archive",
   handover: "chat.previewHandover",
-  notes: "note.write",
+  summaries: "summary.write",
   outside: "outside.refresh",
   rename: "chat.rename",
   search: "search.find",

@@ -85,14 +85,14 @@ test("a panel that is moved is there after a reload and in another window", asyn
   const otherProblems = watchProblems(other);
   await other.goto("/desk");
   await page.goto("/desk");
-  await expect(panelsIn(page, "Right dock")).toHaveText(["Usage", "Subagents", "Changes", "Artefacts", "Note"]);
+  await expect(panelsIn(page, "Right dock")).toHaveText(["Usage", "Subagents", "Changes", "Artefacts", "Summary"]);
   await page.getByRole("button", { name: "Move Usage" }).click();
   await page.getByRole("menuitem", { name: "Move to bottom dock" }).click();
   await expect(panelsIn(page, "Bottom dock")).toHaveText(["Usage"]);
   await expect(panelsIn(other, "Bottom dock")).toHaveText(["Usage"]);
   await page.reload();
   await expect(panelsIn(page, "Bottom dock")).toHaveText(["Usage"]);
-  await expect(panelsIn(page, "Right dock")).toHaveText(["Subagents", "Changes", "Artefacts", "Note"]);
+  await expect(panelsIn(page, "Right dock")).toHaveText(["Subagents", "Changes", "Artefacts", "Summary"]);
   expect(otherProblems).toEqual([]);
 });
 
@@ -128,9 +128,9 @@ test("the parts that the helper doesn't have are hidden, and their addresses say
   const folder = helper.makeFolder("cellar", { prompts: { "Count the jars.": [says("Forty."), ends()] } });
   await startChat(page, folder, "Count the jars.");
   await expectIdle(page);
-  await expect(panelsIn(page, "Right dock")).toHaveText(["Usage", "Subagents", "Changes", "Artefacts", "Note"]);
+  await expect(panelsIn(page, "Right dock")).toHaveText(["Usage", "Subagents", "Changes", "Artefacts", "Summary"]);
   await page.getByRole("button", { name: "Panels", exact: true }).click();
-  await expect(page.getByRole("menuitemcheckbox")).toHaveText(["Chats", "Usage", "Subagents", "Changes", "Artefacts", "Note"]);
+  await expect(page.getByRole("menuitemcheckbox")).toHaveText(["Chats", "Usage", "Subagents", "Changes", "Artefacts", "Summary"]);
   await page.keyboard.press("Escape");
   await page.getByRole("searchbox", { name: "Find" }).fill("nothing has this name");
   await expect(page.getByText("No matches")).toBeVisible();

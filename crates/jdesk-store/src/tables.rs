@@ -32,7 +32,7 @@ pub(crate) const TABLES: [Table; 15] = [
     Table::Subagent,
     Table::Approval,
     Table::Question,
-    Table::Note,
+    Table::Summary,
     Table::OutsideSession,
     Table::Usage,
     Table::Layout,
@@ -196,7 +196,7 @@ pub(crate) fn columns(table: Table) -> &'static [Column] {
             ("answer", Json),
             ("extra", Json),
         ],
-        Table::Note => &[
+        Table::Summary => &[
             ("chat_id", Text),
             ("project_id", Text),
             ("agent", Text),

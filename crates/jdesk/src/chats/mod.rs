@@ -25,10 +25,10 @@ use jdesk_core::agent::Agent as AgentRules;
 use jdesk_core::api::{AgentChoice, ChatStartParams, FolderInspectReply, HandoverPreview};
 use jdesk_core::change::{Answer, RecordWrite};
 use jdesk_core::chat::{CancelTarget, Event, Refused};
-use jdesk_core::note::note_text;
 use jdesk_core::options::{ChosenOptions, Offer, OptionKind, SessionOptions, stored_commands};
 use jdesk_core::record::{Agent, ChatStatus, HoldReason, Patch, SegmentSource, Table};
 use jdesk_core::standing_question::{answer_prompt_id, answer_text};
+use jdesk_core::summary::summary_text;
 use jdesk_store::{ContentStore, DataFolder, ResumePoint};
 use serde_json::{Map, Value, json};
 use tokio::sync::{Mutex as AsyncMutex, mpsc, oneshot};
@@ -354,8 +354,8 @@ impl Chats {
             return Err(ChatError::FolderNotTrusted);
         }
 
-        let handover = match params.note_id.clone() {
-            Some(id) => Some(self.note_text(id).await?),
+        let handover = match params.summary_id.clone() {
+            Some(id) => Some(self.summary_text(id).await?),
             None => None,
         };
 
@@ -374,10 +374,12 @@ impl Chats {
         Ok(chat_id)
     }
 
-    async fn note_text(&self, note_id: String) -> Result<String, ChatError> {
+    async fn summary_text(&self, summary_id: String) -> Result<String, ChatError> {
         let readers = &self.services.readers;
-        let note = readers.read(move |reader| reader.note(&note_id)).await?;
-        Ok(note_text(&note.ok_or(ChatError::UnknownNote)?.raw))
+        let summary = readers
+            .read(move |reader| reader.summary(&summary_id))
+            .await?;
+        Ok(summary_text(&summary.ok_or(ChatError::UnknownSummary)?.raw))
     }
 
     /// Writes the rows of a chat and starts its task. `handover` goes to the agent in front of the first prompt.
@@ -434,9 +436,9 @@ impl Chats {
             .await
     }
 
-    /// Has the chat's agent write a note. It wakes a chat that sleeps.
-    pub async fn write_note(&self, chat_id: &str) -> Result<(), ChatError> {
-        self.ask(chat_id, |reply| Request::WriteNote { reply })
+    /// Has the chat's agent write a summary. It wakes a chat that sleeps.
+    pub async fn write_summary(&self, chat_id: &str) -> Result<(), ChatError> {
+        self.ask(chat_id, |reply| Request::WriteSummary { reply })
             .await
     }
 

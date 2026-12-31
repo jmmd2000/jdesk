@@ -24,7 +24,7 @@ pub enum Row {
     Subagent(Subagent),
     Approval(Approval),
     Question(Question),
-    Note(Note),
+    Summary(Summary),
     OutsideSession(OutsideSession),
     Usage(Usage),
     Layout(Layout),
@@ -47,7 +47,7 @@ impl Row {
             Row::Subagent(row) => row.change,
             Row::Approval(row) => row.change,
             Row::Question(row) => row.change,
-            Row::Note(row) => row.change,
+            Row::Summary(row) => row.change,
             Row::OutsideSession(row) => row.change,
             Row::Usage(row) => row.change,
             Row::Layout(row) => row.change,
@@ -69,7 +69,7 @@ impl Row {
             | Row::Segment(_)
             | Row::Turn(_)
             | Row::Subagent(_)
-            | Row::Note(_)
+            | Row::Summary(_)
             | Row::OutsideSession(_)
             | Row::Usage(_)
             | Row::Layout(_)
@@ -92,7 +92,7 @@ impl Row {
             | Row::Project(_)
             | Row::Segment(_)
             | Row::Turn(_)
-            | Row::Note(_)
+            | Row::Summary(_)
             | Row::OutsideSession(_)
             | Row::Layout(_)
             | Row::Artefact(_)
@@ -114,7 +114,7 @@ pub enum Table {
     Subagent,
     Approval,
     Question,
-    Note,
+    Summary,
     OutsideSession,
     Usage,
     Layout,
@@ -136,7 +136,7 @@ impl Table {
             Table::Subagent => "subagent",
             Table::Approval => "approval",
             Table::Question => "question",
-            Table::Note => "note",
+            Table::Summary => "summary",
             Table::OutsideSession => "outside_session",
             Table::Usage => "usage",
             Table::Layout => "layout",
@@ -415,14 +415,14 @@ pub struct Turn {
 }
 
 /// `late` is a turn the agent started with no prompt open. `answer` is one whose prompt is the answer to a question.
-/// `note` is one that writes a note on the chat.
+/// `summary` is one that writes a summary of the chat.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
 pub enum TurnKind {
     Prompt,
     Late,
     Answer,
-    Note,
+    Summary,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -613,9 +613,9 @@ pub struct Question {
     pub extra: Map<String, Value>,
 }
 
-/// What a chat's agent wrote when it was asked for a note.
+/// What a chat's agent wrote when it was asked for a summary.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
-pub struct Note {
+pub struct Summary {
     pub id: String,
     pub chat_id: String,
     /// The project of the chat. Null for a chat in a folder outside any repo.

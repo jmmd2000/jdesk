@@ -15,7 +15,7 @@ use crate::settings::Settings;
 use crate::trust::FolderRun;
 
 /// Goes up when a message or a row changes in a way that breaks an older interface.
-pub const API_VERSION: u32 = 4;
+pub const API_VERSION: u32 = 5;
 
 /// The parameters of one method, which name the method and the reply it gets.
 pub trait Method {
@@ -56,7 +56,7 @@ pub const METHODS: [&str; 43] = [
     ChatDeleteParams::NAME,
     ApprovalAnswerParams::NAME,
     QuestionAnswerParams::NAME,
-    NoteWriteParams::NAME,
+    SummaryWriteParams::NAME,
     SearchFindParams::NAME,
     OutsideRefreshParams::NAME,
     OutsideReadParams::NAME,
@@ -285,7 +285,7 @@ pub struct ChatsListReply {
     /// The change number of the snapshot the page was read from.
     pub change: i64,
     /// The chats in order. After them come every project, on the first page only, and each chat's newest segment, its newest turn with that turn's segment,
-    /// its newest note, and its approvals and questions that wait for an answer.
+    /// its newest summary, and its approvals and questions that wait for an answer.
     pub rows: Vec<Row>,
     /// Where the next page starts. Null on the last page.
     pub next: Option<String>,
@@ -806,9 +806,9 @@ pub struct ChatStartParams {
     pub text: String,
     #[ts(optional = nullable)]
     pub attachments: Option<Vec<Attachment>>,
-    /// The note that goes to the agent in front of the prompt.
+    /// The summary that goes to the agent in front of the prompt.
     #[ts(optional = nullable)]
-    pub note_id: Option<String>,
+    pub summary_id: Option<String>,
     /// Makes a repeat safe: a second start with the same ID makes no chat, and gives the first one. See `chat.prompt`.
     #[ts(optional = nullable)]
     pub prompt_id: Option<String>,
@@ -933,7 +933,7 @@ pub struct ChatPreviewHandoverParams {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 pub struct HandoverPreview {
-    /// The chat's newest note and the messages said last, with `[secret hidden]` in the place of each secret.
+    /// The chat's newest summary and the messages said last, with `[secret hidden]` in the place of each secret.
     pub text: String,
     /// How many secrets are hidden in it.
     pub hidden_count: usize,
@@ -989,16 +989,16 @@ impl Method for ChatDeleteParams {
     type Reply = Done;
 }
 
-/// Asks the chat's agent for a note on the chat. The reply comes at once, and the note is a row once the agent has written
+/// Asks the chat's agent for a summary of the chat. The reply comes at once, and the summary is a row once the agent has written
 /// it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(deny_unknown_fields)]
-pub struct NoteWriteParams {
+pub struct SummaryWriteParams {
     pub chat_id: String,
 }
 
-impl Method for NoteWriteParams {
-    const NAME: &'static str = "note.write";
+impl Method for SummaryWriteParams {
+    const NAME: &'static str = "summary.write";
     type Reply = Done;
 }
 
