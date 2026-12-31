@@ -19,11 +19,13 @@
     wantedCall?: ToolCallRow;
     /** The subagent whose lane to scroll to. */
     wantedSubagentID?: string;
+    /** The key of the thing to scroll to for a message. */
+    wantedMessageKey?: string;
     /** The first message has a project's note in front of it, and not a handover. */
     hasNote: boolean;
   }
 
-  let { chat, items, wantedCall, wantedSubagentID, hasNote }: Props = $props();
+  let { chat, items, wantedCall, wantedSubagentID, wantedMessageKey, hasNote }: Props = $props();
 
   /** The lane finds the place to scroll to in itself. */
   const wantedLaneID = $derived(wantedCall?.subagent_id ?? wantedSubagentID);
@@ -37,7 +39,7 @@
 </script>
 
 {#each items as item (item.key)}
-  <div class={item.type} data-wanted={item.key === wantedKey ? "" : undefined}>
+  <div class={item.type} data-wanted={item.key === (wantedKey ?? wantedMessageKey) ? "" : undefined}>
     {#if item.type === "segment"}
       <SegmentLine agent={item.agent} start={item.start} startedAt={item.startedAt} />
     {:else if item.type === "shortened"}
@@ -101,6 +103,18 @@
   .prompt + .lanes,
   .prompt + .runningTool {
     margin-top: 12px;
+  }
+
+  /* The message that a search led to. */
+  .reply[data-wanted] {
+    border-radius: 1px;
+    background: var(--fill);
+    box-shadow: 0 0 0 8px var(--fill);
+  }
+
+  .prompt[data-wanted] > :global(.card) {
+    border-color: var(--text-tertiary);
+    background: var(--fill);
   }
 
   .box {

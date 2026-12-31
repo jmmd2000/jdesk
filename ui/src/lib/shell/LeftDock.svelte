@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from "svelte";
   import { goto } from "$app/navigation";
   import { resolve } from "$app/paths";
   import { page } from "$app/state";
@@ -10,10 +11,12 @@
   import Logo from "$lib/components/Logo.svelte";
   import { helper } from "$lib/helper.svelte";
   import { screen } from "$lib/screen.svelte";
-  import { chatList } from "./chatList.svelte";
+  import SearchResults from "$lib/search/SearchResults.svelte";
+  import { search } from "$lib/search/search.svelte";
   import ConnectionBanner from "./ConnectionBanner.svelte";
   import DockPanels from "./DockPanels.svelte";
   import PanelView from "./PanelView.svelte";
+  import { setDockOpen } from "./layout";
   import { panelDrag } from "./panelDrag.svelte";
   import { panelLayout } from "./panelLayout.svelte";
 
@@ -21,14 +24,39 @@
 
   let findField: HTMLInputElement;
 
-  function focusFindField(event: KeyboardEvent): void {
-    if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "k") return;
-    event.preventDefault();
+  const isSearching = $derived(search.text.trim() !== "");
+
+  function handleKey(event: KeyboardEvent): void {
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
+      event.preventDefault();
+      void openFind();
+    } else if (isSearching && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
+      moveFocus(event, event.key === "ArrowDown" ? 1 : -1);
+    }
+  }
+
+  async function openFind(): Promise<void> {
+    panelLayout.change(layout => setDockOpen(layout, "left", true));
+    await tick();
+    findField.select();
+  }
+
+  function clearSearch(): void {
+    search.text = "";
     findField.focus();
+  }
+
+  /** Moves between the field and the results. */
+  function moveFocus(event: KeyboardEvent, step: 1 | -1): void {
+    const stops = [findField, ...document.querySelectorAll<HTMLElement>("[data-results] a")];
+    const current = stops.findIndex(stop => stop === document.activeElement);
+    if (current === -1) return;
+    event.preventDefault();
+    stops[Math.min(Math.max(current + step, 0), stops.length - 1)].focus();
   }
 </script>
 
-<svelte:window onkeydown={focusFindField} />
+<svelte:window onkeydown={handleKey} />
 
 <nav aria-label="Left dock" class={{ isTarget: panelDrag.lifted }} data-dock="left">
   <div class="brand">
@@ -38,19 +66,23 @@
   <div class="banner"><ConnectionBanner /></div>
   <label>
     <Icon name="search" />
-    <input type="search" placeholder="Find" aria-label="Find" bind:this={findField} bind:value={chatList.searchText} />
-    <kbd>Ctrl K</kbd>
+    <input type="search" placeholder="Find" aria-label="Find" bind:this={findField} bind:value={search.text} />
+    {#if search.text === ""}<kbd>Ctrl K</kbd>{:else}<button type="button" aria-label="Clear" onclick={clearSearch}><Icon name="close" /></button>{/if}
   </label>
-  <a href={resolve("/desk")} aria-current={page.route.id === "/desk" || page.route.id === "/" ? "page" : undefined}>
-    <Icon name="desk" />Desk
-    {#if waitingCount > 0}<Badge needsAnswer>{waitingCount}</Badge>{/if}
-  </a>
-  <a href={resolve("/artefacts")} aria-current={page.route.id === "/artefacts" ? "page" : undefined}><Icon name="picture" />Artefacts</a>
-  <a href={resolve("/archive")} aria-current={page.route.id === "/archive" ? "page" : undefined}><Icon name="archive" />Archive</a>
-  {#if screen.isPhone}
-    <PanelView panel="chats" />
-  {:else if panelLayout.isLoaded}
-    <DockPanels side="left" />
+  {#if isSearching}
+    <SearchResults />
+  {:else}
+    <a href={resolve("/desk")} aria-current={page.route.id === "/desk" || page.route.id === "/" ? "page" : undefined}>
+      <Icon name="desk" />Desk
+      {#if waitingCount > 0}<Badge needsAnswer>{waitingCount}</Badge>{/if}
+    </a>
+    <a href={resolve("/artefacts")} aria-current={page.route.id === "/artefacts" ? "page" : undefined}><Icon name="picture" />Artefacts</a>
+    <a href={resolve("/archive")} aria-current={page.route.id === "/archive" ? "page" : undefined}><Icon name="archive" />Archive</a>
+    {#if screen.isPhone}
+      <PanelView panel="chats" />
+    {:else if panelLayout.isLoaded}
+      <DockPanels side="left" />
+    {/if}
   {/if}
   {#if panelLayout.wideDock !== "left"}<div class="hills"><Hills /></div>{/if}
 </nav>
@@ -153,6 +185,31 @@
 
     &::placeholder {
       color: var(--text-tertiary);
+    }
+
+    /* The button beside the field does this. */
+    &::-webkit-search-cancel-button {
+      display: none;
+    }
+  }
+
+  label button {
+    flex: none;
+    width: 24px;
+    height: 24px;
+    margin-right: -4px;
+    border-radius: var(--radius-tiny);
+    display: grid;
+    place-items: center;
+
+    &:hover {
+      color: var(--text);
+    }
+
+    @media (width < 720px) {
+      width: 44px;
+      height: 44px;
+      margin-right: -12px;
     }
   }
 

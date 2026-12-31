@@ -126,11 +126,13 @@ const turnRow = rowBase.extend({
 });
 export type TurnRow = z.infer<typeof turnRow>;
 
+export const messageRole = z.enum(["user", "agent", "thought", "handover"]);
+
 const messageRow = rowBase.extend({
   turn_id: z.string(),
   chat_id: z.string(),
   position: z.number().int(),
-  role: z.enum(["user", "agent", "thought", "handover"]),
+  role: messageRole,
   subagent_id: z.string().nullable(),
   text: z.string(),
   attachments: z.array(attachment),

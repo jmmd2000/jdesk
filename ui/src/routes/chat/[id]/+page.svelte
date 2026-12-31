@@ -20,6 +20,13 @@
   /** A child is not in the chat list, so its way back leads to the chat that started it. */
   const parentAddress = $derived(chat?.child ? resolve("/chat/[id]", { id: chat.child.parent_chat_id }) : null);
 
+  /** The position is asked for with the message, because the message itself may not be loaded yet. */
+  const wantedMessage = $derived.by(() => {
+    const id = page.url.searchParams.get("message");
+    const position = Number(page.url.searchParams.get("position"));
+    return id !== null && Number.isInteger(position) ? { id, position } : null;
+  });
+
   $effect(() => {
     if (chat) helper.openArtefacts(chat.id);
   });
@@ -37,7 +44,7 @@
   </TopBar>
   <FilingProblem chatID={chat.id} />
   {#if chat.source !== "live" && chat.archived_at === null}<NewerCopy {chat} />{/if}
-  {#key chat.id}<ChatView {chat} wantedCallID={page.url.searchParams.get("call")} wantedSubagentID={page.url.searchParams.get("subagent")} />{/key}
+  {#key chat.id}<ChatView {chat} wantedCallID={page.url.searchParams.get("call")} wantedSubagentID={page.url.searchParams.get("subagent")} {wantedMessage} />{/key}
 {:else}
   <ChatNotFound />
 {/if}

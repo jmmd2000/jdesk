@@ -360,6 +360,7 @@ const chats: FakeChat[] = [
             prompt: "Read the page about paper boats.",
             status: "running",
             steps: [
+              { reply: `Kites fold from one sheet too. ${hostileTitle}` },
               { kind: "edit", title: hostileTitle, file: hostileFile, seconds: 1, diff: diffs.hostile },
               { kind: "fetch", title: hostileTitle },
               { approval: { kind: "fetch", title: hostileTitle, command: null, locations: [] } },

@@ -7,17 +7,21 @@ import {
   outsideReadReply,
   outsideRefreshReply,
   previewHandoverReply,
+  searchFindReply,
   startReply,
   usageGetReply,
   type AgentChoice,
   type FolderFiles,
   type FolderInspection,
+  type FoundText,
   type HandoverPreview,
   type Usage,
 } from "$lib/messages/replies";
 import type { Agent, Attachment, QuestionAnswer, SavedLayout } from "$lib/messages/rows";
 import type { PickedModel } from "$lib/chats/models";
 import type { HelperClient } from "./helperClient";
+
+const chatsPerSearch = 30;
 
 export interface NewMessage {
   text: string;
@@ -83,6 +87,11 @@ export class HelperActions {
   /** Asks the chat's agent for a note. It arrives as a row when the agent has written it. */
   async writeNote(chatID: string): Promise<void> {
     await this.client.request("note.write", { chat_id: chatID }, doneReply);
+  }
+
+  /** Looks for text in the messages of every chat, archived ones included. */
+  async findText(text: string): Promise<FoundText> {
+    return this.client.request("search.find", { text, limit: chatsPerSearch }, searchFindReply);
   }
 
   /** Archives a chat, or brings it back. */

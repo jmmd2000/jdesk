@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
   import ArchivedBox from "$lib/archive/ArchivedBox.svelte";
+  import { findLanding } from "$lib/chats/landing";
   import { buildThread } from "$lib/chats/thread";
   import Button from "$lib/components/Button.svelte";
   import Notice from "$lib/components/Notice.svelte";
@@ -16,8 +17,17 @@
   /** Within this of the end, the view follows new text. */
   const followDistance = 40;
 
-  /** `wantedCallID` is a tool call to open the chat at, in place of its end. `wantedSubagentID` is a subagent whose lane to open it at. */
-  let { chat, wantedCallID, wantedSubagentID }: { chat: ChatRow; wantedCallID: string | null; wantedSubagentID: string | null } = $props();
+  interface Props {
+    chat: ChatRow;
+    /** A tool call to open the chat at, in place of its end. */
+    wantedCallID: string | null;
+    /** A subagent whose lane to open the chat at. */
+    wantedSubagentID: string | null;
+    /** A message to open the chat at. */
+    wantedMessage: { id: string; position: number } | null;
+  }
+
+  let { chat, wantedCallID, wantedSubagentID, wantedMessage }: Props = $props();
 
   const history = $derived(helper.rows.findHistory(chat.id));
   const hasOlder = $derived(history?.before !== null);
@@ -41,7 +51,8 @@
   /** The changes tell where the call is, also when it is from before the loaded pages. The list of subagents does the same for a lane. */
   const wantedCall = $derived(wantedCallID === null ? undefined : helper.rows.findToolCall(wantedCallID));
   const wantedSubagent = $derived(rows.subagents.find(subagent => subagent.id === wantedSubagentID));
-  const wantedRow = $derived(wantedCall ?? wantedSubagent);
+  const wantedRow = $derived(wantedCall ?? wantedSubagent ?? wantedMessage);
+  const landing = $derived(wantedMessage ? findLanding(items, rows.messages, wantedMessage.id) : null);
   let shownID: string | null = null;
 
   $effect(() => {
@@ -138,7 +149,7 @@
         {#snippet footer()}<Button onclick={() => helper.openChat(chat.id)}>Retry</Button>{/snippet}
       </Notice>
     {/if}
-    <Thread {chat} {items} {wantedCall} wantedSubagentID={wantedSubagent?.id} {hasNote} />
+    <Thread {chat} {items} {wantedCall} wantedSubagentID={wantedSubagent?.id ?? landing?.laneID} wantedMessageKey={landing?.itemKey} {hasNote} />
     {#if chat.last_error}<div class="error"><Notice title="The agent didn't start">{chat.last_error}</Notice></div>{/if}
   </div>
 </div>

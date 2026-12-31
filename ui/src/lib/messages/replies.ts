@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { agent, layoutRow, sessionOptions, slashCommand, uncheckedRow } from "./rows";
+import { agent, layoutRow, messageRole, sessionOptions, slashCommand, uncheckedRow } from "./rows";
 
 // The helper's replies to requests. Every read carries the change number of the snapshot it was made from.
 
@@ -83,6 +83,32 @@ export const doneReply = z.object({});
  */
 export const previewHandoverReply = z.object({ text: z.string(), hidden_count: z.number().int().nonnegative(), preview_id: z.string() });
 export type HandoverPreview = z.infer<typeof previewHandoverReply>;
+
+/**
+ * A message that holds the text looked for.
+ * - `position`: the message's own, so the chat can be loaded as far as it.
+ * - `agent`: the one its part of the chat ran in.
+ * - `subagent_id`: the subagent whose message it is.
+ * - `snippet`: the words around the match, in pieces. The pieces that match are marked.
+ */
+const searchHit = z.object({
+  message_id: z.string(),
+  position: z.number().int(),
+  role: messageRole,
+  agent,
+  subagent_id: z.string().nullable(),
+  at: z.number(),
+  snippet: z.array(z.object({ text: z.string(), is_match: z.boolean() })),
+});
+export type SearchHit = z.infer<typeof searchHit>;
+
+/** The hits of one chat, the newest first. `count` is how many messages match, and `hits` holds the first few. */
+const searchResult = z.object({ chat_id: z.string(), count: z.number().int(), hits: z.array(searchHit) });
+export type SearchResult = z.infer<typeof searchResult>;
+
+/** The chats whose text matches, the latest activity first. `more` means there are others. */
+export const searchFindReply = z.object({ results: z.array(searchResult), more: z.boolean() });
+export type FoundText = z.infer<typeof searchFindReply>;
 
 /** The agents that could not be asked for their sessions. */
 export const outsideRefreshReply = z.object({ failed: z.array(agent) });

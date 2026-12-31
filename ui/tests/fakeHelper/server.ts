@@ -15,6 +15,7 @@ import { handOver, holdText, previewHandover } from "./handover.ts";
 import { fillNotes } from "./notes.ts";
 import { FakeOutside } from "./outside.ts";
 import { FakeRecord } from "./record.ts";
+import { findText } from "./search.ts";
 import { FakeTurns } from "./turns.ts";
 import { readUsage } from "./usage.ts";
 
@@ -155,6 +156,7 @@ const reads: Record<string, Read> = {
   "chat.previewHandover": (record, { chat_id = "" }) => previewHandover(record, chat_id),
   "artefacts.list": record => ({ change: record.change, rows: record.listArtefacts(), next: null }),
   "changes.since": (record, { change = 0, limit = 100 }) => record.changedSince(change, limit),
+  "search.find": (record, { text = "", limit = 30 }) => findText(record, text, limit),
   "usage.get": (_, { chat_id }) => readUsage(chat_id ?? null, Date.now()),
   "layout.get": record => ({ layout: record.list("layout")[0] ?? null }),
   "agents.list": () => ({ agents: agentChoices }),

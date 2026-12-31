@@ -1,7 +1,7 @@
 <script lang="ts">
   import { groupChats, type Grouping } from "$lib/chats/groups";
   import { agentNames } from "$lib/chats/labels";
-  import { listEntries, matchTitles } from "$lib/chats/listEntries";
+  import { listEntries } from "$lib/chats/listEntries";
   import { clock } from "$lib/clock.svelte";
   import Button from "$lib/components/Button.svelte";
   import Icon from "$lib/components/Icon.svelte";
@@ -19,7 +19,7 @@
   const minute = $derived(clock.minute);
   const groups = $derived.by(() => {
     const rows = helper.rows;
-    const entries = matchTitles(listEntries(rows.listChats(), rows.listUnopenedSessions()), chatList.searchText);
+    const entries = listEntries(rows.listChats(), rows.listUnopenedSessions());
     return groupChats(entries, chatList.grouping, projectID => rows.findProject(projectID), minute);
   });
   const foldedCount = $derived(groups.filter(group => chatList.foldedGroups.includes(group.key)).length);
@@ -86,7 +86,7 @@
       {/if}
     </section>
   {:else}
-    {#if helper.status === "ready"}<p>{chatList.searchText ? "No matches" : "No chats yet"}</p>{/if}
+    {#if helper.status === "ready"}<p>No chats yet</p>{/if}
   {/each}
 </Panel>
 
