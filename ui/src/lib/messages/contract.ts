@@ -42,7 +42,7 @@ type MessageMisfits = {
 
 /** What the rows have that the helper is still to send. A column that it starts to send goes from this list. */
 interface PlannedColumns {
-  chat: "source" | "child";
+  chat: "source";
   outside_session: "no such table";
 }
 

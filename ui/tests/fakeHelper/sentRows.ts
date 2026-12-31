@@ -12,7 +12,7 @@ export function asHelperRows(rows: SentRow[]): Row[] {
 }
 
 const noExtra = { extra: {} };
-const chatColumns = { parent_chat_id: null, parent_turn_id: null, trace_whole: true, queue_held_reason: null, ...noExtra } as const;
+const chatColumns = { parent_chat_id: null, parent_turn_id: null, group_id: null, trace_whole: true, queue_held_reason: null, ...noExtra } as const;
 const segmentColumns = {
   ...{ session_id: null, adapter_version: null, engine_version: null, next_line: 1, handover_pending: false, read_cursor: null, ended_at: null },
   ...noExtra,

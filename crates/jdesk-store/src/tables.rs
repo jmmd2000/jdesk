@@ -58,6 +58,7 @@ pub(crate) fn columns(table: Table) -> &'static [Column] {
             ("origin", Text),
             ("parent_chat_id", Text),
             ("parent_turn_id", Text),
+            ("group_id", Text),
             ("trace_whole", Boolean),
             ("mode", Text),
             ("model", Text),
@@ -249,6 +250,39 @@ fn read_columns(table: Table) -> &'static [ReadColumn] {
                 "agent",
                 Text,
                 "(SELECT agent FROM segment WHERE chat_id = chat.id ORDER BY position DESC LIMIT 1)",
+            ),
+            // It takes the place of the column of this name.
+            (
+                "state",
+                Text,
+                "(SELECT CASE
+                    WHEN chat.state IN ('approval', 'stopping') THEN chat.state
+                    WHEN MAX(child.state = 'approval') THEN 'approval'
+                    WHEN MAX(child.state = 'question') THEN 'question'
+                    ELSE chat.state
+                  END FROM chat AS child WHERE child.parent_chat_id = chat.id)",
+            ),
+            (
+                "child",
+                Json,
+                "CASE WHEN chat.parent_turn_id IS NOT NULL THEN (
+                   SELECT json_object(
+                     'parent_chat_id', chat.parent_chat_id,
+                     'parent_turn_id', chat.parent_turn_id,
+                     'prompt', COALESCE(
+                       (SELECT text FROM message WHERE turn_id = first.id AND role = 'user' AND subagent_id IS NULL
+                        ORDER BY position LIMIT 1),
+                       (SELECT text FROM queued_prompt WHERE chat_id = chat.id ORDER BY position LIMIT 1),
+                       ''),
+                     'status', COALESCE(first.status, iif(chat.last_error IS NULL, 'running', 'failed')),
+                     'started_at', COALESCE(first.started_at, chat.created_at),
+                     'ended_at', first.ended_at
+                   )
+                   FROM (SELECT 1) LEFT JOIN turn AS first ON first.id = (
+                     SELECT turn.id FROM turn JOIN segment ON segment.id = turn.segment_id
+                     WHERE segment.chat_id = chat.id ORDER BY segment.position, turn.position LIMIT 1
+                   )
+                 ) END",
             ),
             // An answer that waits to be sent is on the question that it is for.
             (

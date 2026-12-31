@@ -24,6 +24,18 @@ pub enum ChatError {
     FolderChanged,
     #[error("{limit} chats are working, and no more can be awake at once")]
     LiveLimit { limit: usize },
+    #[error(
+        "{count} chats need a place each, and {working} of the {limit} that can be awake at once are working"
+    )]
+    NoRoomForGroup {
+        count: usize,
+        working: usize,
+        limit: usize,
+    },
+    #[error("a prompt can be compared in two or three chats, and this names {0}")]
+    GroupSize(usize),
+    #[error("the ID of a group must be a UUID in lower case")]
+    BadGroupID,
     #[error("too little memory is free to start another agent")]
     LowMemory,
     #[error("the helper is stopping")]

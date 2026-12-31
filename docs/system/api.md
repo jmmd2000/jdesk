@@ -53,6 +53,7 @@ The first message must be `hello`. After an error to it, the helper closes the s
 | `folder.trust`         | `folder`, `agent`, `listed`                                                                              | Nothing                                                 |
 | `folder.files`         | `folder`                                                                                                 | `files`, `more`                                         |
 | `chat.start`           | `folder`, `agent`, `text`, and optional `model`, `effort`, `mode`, `attachments`, `note_id`, `prompt_id` | `chat_id`                                               |
+| `chat.compare`         | `folder`, `text`, `choices`, and optional `attachments`, `group_id`                                      | `group_id`, `chat_ids`                                  |
 | `chat.prompt`          | `chat_id`, `text`, and optional `attachments`, `prompt_id`                                               | Nothing                                                 |
 | `chat.removePrompt`    | `chat_id`, `prompt_id`                                                                                   | Nothing                                                 |
 | `chat.releaseQueue`    | `chat_id`                                                                                                | Nothing                                                 |
@@ -93,6 +94,7 @@ The first message must be `hello`. After an error to it, the helper closes the s
 A method with nothing to tell replies with `{}`. What it did comes in `changed`. A method that fails has saved nothing.
 
 - **`chat.start`** takes a folder as a full path, or one that starts with `~`. With no `mode`, the chat gets the mode in which the agent asks before it acts. The reply does not wait for the agent. A start that fails later leaves its reason in `chat.last_error`. `note_id` names a note that goes to the agent in front of the first prompt.
+- **`chat.compare`** sends one prompt to two or three `choices`, each an `agent` with an optional `model`, `effort` and `mode`. Each gets a chat of its own in the folder, and `group_id` on their rows is the same. The chats are ordinary ones otherwise. When one of them can't start, because its agent, its model or the folder's trust is missing or there is no place for all of them, none is made. `group_id` can be a UUID that the client makes, and a second `chat.compare` with it gives the first one's chats.
 - **`chat.prompt`** puts the prompt in the queue. It goes out at once when the chat is free, and it wakes a chat that sleeps. In a chat whose queue is held it only waits.
 - **`prompt_id`** makes both safe to send again when the connection is lost before the reply. It is a UUID in lower case that the client makes, and it becomes the prompt's ID. A second `chat.prompt` with it changes nothing and gets `{}`. A second `chat.start` with it gives the first one's chat. An ID that a prompt of another chat has gets `bad_params`. A prompt that failed was not saved, so its ID can be used again.
 - **`chat.releaseQueue`** sends the prompts that are held, and wakes the chat for them.
@@ -109,7 +111,7 @@ A method with nothing to tell replies with `{}`. What it did comes in `changed`.
 
 - **`approval.answer`** takes the `optionId` of one of the approval's options. **`question.answer`** takes `{ "action": "accept", "content": { ... } }` with the form's values, or `{ "action": "decline" }`. The first answer wins, from whichever client, and a later one gets `already_answered`. The answer to a question that has no request goes to the agent as a prompt and wakes a chat that sleeps, so it can fail as `chat.prompt` can.
 
-`chat.start`, `chat.prompt`, `chat.releaseQueue` and `note.write` fail with `folder_not_trusted` in a folder that would make the agent run something that has not been allowed. See [Trusted folders](auth-and-security.md#trusted-folders).
+`chat.start`, `chat.compare`, `chat.prompt`, `chat.releaseQueue` and `note.write` fail with `folder_not_trusted` in a folder that would make the agent run something that has not been allowed. See [Trusted folders](auth-and-security.md#trusted-folders).
 
 ### The waiting prompts
 

@@ -38,6 +38,7 @@ fn main() {
     print_method::<FolderTrustParams>(&config);
     print_method::<FolderFilesParams>(&config);
     print_method::<ChatStartParams>(&config);
+    print_method::<ChatCompareParams>(&config);
     print_method::<ChatPromptParams>(&config);
     print_method::<ChatRemovePromptParams>(&config);
     print_method::<ChatReleaseQueueParams>(&config);
@@ -97,6 +98,9 @@ fn main() {
     print_type::<FolderFilesReply>(&config);
     print_type::<ChatStartParams>(&config);
     print_type::<ChatStartReply>(&config);
+    print_type::<ChatCompareParams>(&config);
+    print_type::<ComparedChoice>(&config);
+    print_type::<ChatCompareReply>(&config);
     print_type::<ChatPromptParams>(&config);
     print_type::<ContentReply>(&config);
     print_type::<ChatRemovePromptParams>(&config);
@@ -131,6 +135,7 @@ fn main() {
 
     print_type::<Row>(&config);
     print_type::<Chat>(&config);
+    print_type::<ChildOrigin>(&config);
     print_type::<Project>(&config);
     print_type::<WaitingPrompt>(&config);
     print_type::<ChatStatus>(&config);

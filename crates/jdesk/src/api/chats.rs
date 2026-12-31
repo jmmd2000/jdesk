@@ -2,11 +2,11 @@
 
 use jdesk_core::api::{
     AgentsListParams, AgentsListReply, ApprovalAnswerParams, ChatArchiveParams, ChatCancelParams,
-    ChatDeleteParams, ChatHandoverParams, ChatPreviewHandoverParams, ChatPromptParams,
-    ChatReleaseQueueParams, ChatRemovePromptParams, ChatRenameParams, ChatSeenParams,
-    ChatSetOptionParams, ChatStartParams, ChatStartReply, Done, ErrorCode, FolderFilesParams,
-    FolderFilesReply, FolderInspectParams, FolderTrustParams, Method, NoteWriteParams,
-    QuestionAnswer, QuestionAnswerParams, RequestMessage,
+    ChatCompareParams, ChatDeleteParams, ChatHandoverParams, ChatPreviewHandoverParams,
+    ChatPromptParams, ChatReleaseQueueParams, ChatRemovePromptParams, ChatRenameParams,
+    ChatSeenParams, ChatSetOptionParams, ChatStartParams, ChatStartReply, Done, ErrorCode,
+    FolderFilesParams, FolderFilesReply, FolderInspectParams, FolderTrustParams, Method,
+    NoteWriteParams, QuestionAnswer, QuestionAnswerParams, RequestMessage,
 };
 use jdesk_core::change::Answer;
 use jdesk_core::chat::Refused;
@@ -54,6 +54,11 @@ pub async fn call(api: &Api, request: &RequestMessage) -> Result<Value, ApiError
             let started = chats.start(params(request)?).await;
             let chat_id = started.map_err(|error| refusal(api, &error))?;
             return result::<ChatStartParams>(api, &ChatStartReply { chat_id });
+        }
+        ChatCompareParams::NAME => {
+            let started = chats.compare(params(request)?).await;
+            let reply = started.map_err(|error| refusal(api, &error))?;
+            return result::<ChatCompareParams>(api, &reply);
         }
         ChatPromptParams::NAME => {
             let params: ChatPromptParams = params(request)?;
@@ -154,13 +159,15 @@ fn refusal(api: &Api, error: &ChatError) -> ApiError {
         ChatError::FolderMissing(_) => ErrorCode::FolderMissing,
         ChatError::FolderNotTrusted => ErrorCode::FolderNotTrusted,
         ChatError::FolderChanged => ErrorCode::FolderChanged,
-        ChatError::LiveLimit { .. } => ErrorCode::LiveLimit,
+        ChatError::LiveLimit { .. } | ChatError::NoRoomForGroup { .. } => ErrorCode::LiveLimit,
         ChatError::LowMemory => ErrorCode::LowMemory,
         ChatError::ContentMissing(_) => ErrorCode::ContentMissing,
         ChatError::OptionRefused { .. } => ErrorCode::OptionRefused,
         ChatError::UnknownNote
         | ChatError::EmptyPrompt
         | ChatError::BadPromptID
+        | ChatError::BadGroupID
+        | ChatError::GroupSize(_)
         | ChatError::PromptIDTaken
         | ChatError::TooManyAttachments(_)
         | ChatError::BadAttachment { .. }

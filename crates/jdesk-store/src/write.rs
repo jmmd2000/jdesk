@@ -19,7 +19,8 @@ pub const LARGEST_WRITE: usize = 200;
 #[derive(Debug, Clone, PartialEq)]
 pub struct Written {
     pub change: i64,
-    /// Each row the write touched, as it is now. A queued prompt shows in its chat's row.
+    /// Each row the write touched, as it is now. A queued prompt shows in its chat's row, and what a chat waits for in the
+    /// row of the chat that started it too.
     pub rows: Vec<Row>,
     /// The chats whose generation the write changed.
     pub gone: Vec<Gone>,
@@ -55,11 +56,12 @@ impl Database {
             }
             apply(&transaction, patch, change)?;
         }
-        let chats_with_new_queue = chats_of_prompts(&transaction, patches, prompts_to_drop)?;
+        let mut chats_to_send_again = chats_of_prompts(&transaction, patches, prompts_to_drop)?;
+        chats_to_send_again.extend(parents_of_chats(&transaction, patches)?);
         for prompt_id in prompts_to_drop {
             transaction.execute("DELETE FROM queued_prompt WHERE id = ?1", [prompt_id])?;
         }
-        for chat_id in &chats_with_new_queue {
+        for chat_id in &chats_to_send_again {
             transaction.execute(
                 "UPDATE chat SET change = ?2 WHERE id = ?1",
                 (chat_id, change),
@@ -75,12 +77,12 @@ impl Database {
                 .iter()
                 .any(|later| later.table == patch.table && later.id == patch.id);
             let is_read_below =
-                patch.table == Table::Chat && chats_with_new_queue.contains(&patch.id);
+                patch.table == Table::Chat && chats_to_send_again.contains(&patch.id);
             if !patched_again && !is_read_below {
                 rows.extend(read_row(&transaction, patch.table, &patch.id)?);
             }
         }
-        for chat_id in &chats_with_new_queue {
+        for chat_id in &chats_to_send_again {
             rows.extend(read_row(&transaction, Table::Chat, chat_id)?);
         }
         for row in &rows {
@@ -128,6 +130,26 @@ fn chats_of_prompts(
         chats.extend(chat_id);
     }
     Ok(chats)
+}
+
+/// The chats that started a chat whose state a write changes, because a chat waits while one that it started does.
+fn parents_of_chats(
+    connection: &Connection,
+    patches: &[Patch],
+) -> Result<BTreeSet<String>, StoreError> {
+    let mut parents = BTreeSet::new();
+    for patch in patches {
+        if patch.table != Table::Chat || !patch.fields.contains_key("state") {
+            continue;
+        }
+        let parent: Option<String> = connection
+            .prepare_cached("SELECT parent_chat_id FROM chat WHERE id = ?1")?
+            .query_row([&patch.id], |row| row.get(0))
+            .optional()?
+            .flatten();
+        parents.extend(parent);
+    }
+    Ok(parents)
 }
 
 /// Fails when the row names a content file that the store does not have.

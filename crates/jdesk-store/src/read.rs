@@ -470,6 +470,16 @@ impl Reader {
         Ok(chat_id)
     }
 
+    /// The chats that were started together, in order.
+    pub fn chats_of_group(&mut self, group_id: &str) -> Result<Vec<String>, StoreError> {
+        let ids = self
+            .connection
+            .prepare_cached("SELECT id FROM chat WHERE group_id = ?1 ORDER BY rowid")?
+            .query_map([group_id], |row| row.get(0))?
+            .collect::<Result<Vec<String>, rusqlite::Error>>()?;
+        Ok(ids)
+    }
+
     /// The approval or the question with this ID.
     pub fn agent_request(
         &mut self,
@@ -640,7 +650,9 @@ fn turns_of_rows(connection: &Connection, rows: &[Row]) -> Result<Vec<Row>, Stor
 #[cfg(test)]
 mod tests {
     use jdesk_core::options::SessionOptions;
-    use jdesk_core::record::Patch;
+    use std::collections::BTreeMap;
+
+    use jdesk_core::record::{ChatStatus, Patch, TurnStatus};
     use proptest::prelude::*;
     use serde_json::json;
 
@@ -743,6 +755,72 @@ mod tests {
         );
         assert_eq!(page.next, None);
         assert_eq!(page.change, 13);
+    }
+
+    #[test]
+    fn a_chat_tells_how_it_goes_with_what_another_chat_asked_and_the_other_waits_with_it() {
+        let started_by = json!({ "parent_chat_id": "one", "parent_turn_id": "t" });
+        let mut asked = queued_prompt("asked", "child", 1);
+        asked
+            .fields
+            .insert("text".to_string(), json!("Check the rope"));
+        let (_parent, mut database, _) = store_with(&[
+            chat("one", 1),
+            segment("s", "one", 1),
+            turn("t", "s", 1),
+            chat("child", 2),
+            patch(Table::Chat, "child", started_by),
+            segment("cs", "child", 1),
+            asked,
+        ]);
+        // The rows of a write, by ID.
+        let mut write = |patches: &[Patch]| -> BTreeMap<String, Chat> {
+            let rows = database.write(patches).unwrap().rows.into_iter();
+            let chats = rows.filter_map(|row| match row {
+                Row::Chat(chat) => Some((chat.id.clone(), chat)),
+                _ => None,
+            });
+            chats.collect()
+        };
+        let set = |id: &str, fields: Value| patch(Table::Chat, id, fields);
+
+        let chats = write(&[set("child", json!({ "state": "approval" }))]);
+        let child = chats["child"].child.as_ref().unwrap();
+        assert_eq!(
+            (child.prompt.as_str(), child.status, child.started_at),
+            ("Check the rope", TurnStatus::Running, 1)
+        );
+        assert_eq!(child.parent_turn_id, "t");
+        assert_eq!(chats["one"].state, ChatStatus::Approval);
+        assert_eq!(chats["one"].child, None);
+
+        let chats = write(&[set(
+            "child",
+            json!({ "state": "idle", "last_error": "It is not there." }),
+        )]);
+        let child = chats["child"].child.as_ref().unwrap();
+        assert_eq!(child.status, TurnStatus::Failed);
+        assert_eq!(chats["one"].state, ChatStatus::Idle);
+
+        // Only the first turn counts.
+        let mut said = message("m", "child", "first", 1);
+        said.fields.insert("role".to_string(), json!("user"));
+        let chats = write(&[
+            turn("first", "cs", 1),
+            patch(
+                Table::Turn,
+                "first",
+                json!({ "status": "ended", "ended_at": 5 }),
+            ),
+            said,
+            turn("second", "cs", 2),
+            set("child", json!({ "last_error": null })),
+        ]);
+        let child = chats["child"].child.as_ref().unwrap();
+        assert_eq!(
+            (child.prompt.as_str(), child.status, child.ended_at),
+            ("Done.", TurnStatus::Ended, Some(5))
+        );
     }
 
     #[test]

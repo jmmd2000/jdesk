@@ -24,6 +24,7 @@ export interface Methods {
   "folder.trust": { params: FolderTrustParams; result: Done };
   "folder.files": { params: FolderFilesParams; result: FolderFilesReply };
   "chat.start": { params: ChatStartParams; result: ChatStartReply };
+  "chat.compare": { params: ChatCompareParams; result: ChatCompareReply };
   "chat.prompt": { params: ChatPromptParams; result: Done };
   "chat.removePrompt": { params: ChatRemovePromptParams; result: Done };
   "chat.releaseQueue": { params: ChatReleaseQueueParams; result: Done };
@@ -361,6 +362,31 @@ export type ChatStartParams = {
 /** The chat's rows have gone out in a `changed` before this. */
 export type ChatStartReply = { chat_id: string };
 
+/**
+ * Sends one prompt to two or three agents or models, each in a chat of its own in the same folder. When one of the chats
+ * can't start, none is made.
+ */
+export type ChatCompareParams = {
+  /** The working folder: a full path, or one that starts with `~`. */
+  folder: string;
+  text: string;
+  attachments?: Array<Attachment> | null;
+  choices: Array<ComparedChoice>;
+  /** A UUID that the client makes. The same comparison sent again with it makes no chat, and gives the first ones. */
+  group_id?: string | null;
+};
+
+/** What one chat of a comparison starts with. See `chat.start`. */
+export type ComparedChoice = { agent: Agent; model?: string | null; effort?: string | null; mode?: string | null };
+
+/** The chats' rows have gone out in a `changed` before this. */
+export type ChatCompareReply = {
+  /** The `group_id` of each of the chats. */
+  group_id: string;
+  /** In the order of the choices. */
+  chat_ids: Array<string>;
+};
+
 /** Sends a prompt. It waits in the queue while a turn runs, and it wakes a chat that sleeps. */
 export type ChatPromptParams = {
   chat_id: string;
@@ -578,7 +604,7 @@ export type Row =
   | { table: "artefact_version"; row: ArtefactVersion };
 
 /**
- * `agent`, `queue` and `turn_started_at` are read from other tables with the row. The store sends the chat again
+ * `agent`, `queue`, `turn_started_at` and `child` are read from other tables with the row. The store sends the chat again
  * when they change. The store sets `activity_change`.
  */
 export type Chat = {
@@ -595,6 +621,10 @@ export type Chat = {
   /** Set for a chat that another chat started. */
   parent_chat_id: string | null;
   parent_turn_id: string | null;
+  /** How it goes with what the other chat asked. Null for a chat that no other one started. */
+  child: ChildOrigin | null;
+  /** The same for the chats that were started together with one prompt. Null for any other chat. */
+  group_id: string | null;
   /** False once any part of the chat's trace is gone. */
   trace_whole: boolean;
   mode: string | null;
@@ -605,6 +635,7 @@ export type Chat = {
   seen_change: number;
   /** Why the last start failed. */
   last_error: string | null;
+  /** A chat waits for an answer while a chat that it started does. */
   state: ChatStatus;
   /** True while the waiting prompts stay in the queue until the user sends them. */
   queue_held: boolean;
@@ -631,6 +662,18 @@ export type Chat = {
   activity_change: number;
   change: number;
   extra: { [key in string]: JsonValue };
+};
+
+/** What another chat asked of a chat that it started, and how that goes. It is about the chat's first turn only. */
+export type ChildOrigin = {
+  parent_chat_id: string;
+  /** The turn that started the chat. */
+  parent_turn_id: string;
+  prompt: string;
+  /** `running` also while the agent starts. */
+  status: TurnStatus;
+  started_at: number;
+  ended_at: number | null;
 };
 
 /** A git repo, which its chats are grouped under. */

@@ -41,7 +41,7 @@ const segmentSource = z.enum(["live", "read", "load"]);
  * - `turn_started_at`: when the running turn started.
  * - `child`: where a chat that another chat started comes from, and null for any other chat.
  *
- * A helper that knows only chats of its own leaves out `source` and `child`.
+ * A helper that knows only chats of its own leaves out `source`.
  *
  * `activity_change` puts the chats in order. A time can't, because a clock can jump back.
  * `generation` is in the table. It goes up when the chat is rebuilt or deleted, and the rows held of the chat are then out of date.
@@ -67,7 +67,7 @@ const chatRow = rowColumns.extend({
   queue_held: z.boolean(),
   activity: z.string().nullable(),
   turn_started_at: z.number().nullable(),
-  child: childOrigin.nullable().default(null),
+  child: childOrigin.nullable(),
   generation: z.number().int(),
 });
 export type ChatRow = z.infer<typeof chatRow>;

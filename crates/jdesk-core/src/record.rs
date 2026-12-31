@@ -150,7 +150,7 @@ pub struct Patch {
     pub fields: Map<String, Value>,
 }
 
-/// `agent`, `queue` and `turn_started_at` are read from other tables with the row. The store sends the chat again
+/// `agent`, `queue`, `turn_started_at` and `child` are read from other tables with the row. The store sends the chat again
 /// when they change. The store sets `activity_change`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 pub struct Chat {
@@ -167,6 +167,10 @@ pub struct Chat {
     /// Set for a chat that another chat started.
     pub parent_chat_id: Option<String>,
     pub parent_turn_id: Option<String>,
+    /// How it goes with what the other chat asked. Null for a chat that no other one started.
+    pub child: Option<ChildOrigin>,
+    /// The same for the chats that were started together with one prompt. Null for any other chat.
+    pub group_id: Option<String>,
     /// False once any part of the chat's trace is gone.
     pub trace_whole: bool,
     pub mode: Option<String>,
@@ -177,6 +181,7 @@ pub struct Chat {
     pub seen_change: i64,
     /// Why the last start failed.
     pub last_error: Option<String>,
+    /// A chat waits for an answer while a chat that it started does.
     pub state: ChatStatus,
     /// True while the waiting prompts stay in the queue until the user sends them.
     pub queue_held: bool,
@@ -199,6 +204,19 @@ pub struct Chat {
     pub activity_change: i64,
     pub change: i64,
     pub extra: Map<String, Value>,
+}
+
+/// What another chat asked of a chat that it started, and how that goes. It is about the chat's first turn only.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct ChildOrigin {
+    pub parent_chat_id: String,
+    /// The turn that started the chat.
+    pub parent_turn_id: String,
+    pub prompt: String,
+    /// `running` also while the agent starts.
+    pub status: TurnStatus,
+    pub started_at: i64,
+    pub ended_at: Option<i64>,
 }
 
 /// A git repo, which its chats are grouped under.
