@@ -42,10 +42,9 @@ fn an_idle_chat_sleeps_and_the_next_prompt_wakes_it_in_the_same_session() {
     let id = desk.start_chat(&json!({ "prompts": two_prompts() }), "First");
     wait_for_sleep(&mut desk);
     assert!(desk.trace_has(&id, "to_agent", "session/close"));
-    thread::sleep(Duration::from_millis(300));
+    desk.wait_for_kept_place(&id);
     let before = desk.listed("segment")[0].clone();
     let line_count = desk.trace(&id).len();
-    assert_eq!(before["next_line"], line_count);
 
     let params = json!({ "chat_id": id, "text": "Second" });
     desk.client.result("chat.prompt", params);

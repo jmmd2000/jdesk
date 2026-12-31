@@ -505,8 +505,7 @@ fn a_connected_client_gets_changes_a_gone_chat_and_a_heartbeat() {
     let mut client = helper.connect();
 
     let change = helper.write(&[message("m1", 1, "Hello")]);
-    let changed = client.next().unwrap();
-    assert_eq!(changed["method"], "changed");
+    let changed = client.next_with_method("changed");
     assert_eq!(changed["params"]["change"], change);
     assert_eq!(changed["params"]["rows"][0]["table"], "message");
     assert_eq!(changed["params"]["rows"][0]["row"]["text"], "Hello");
@@ -515,7 +514,7 @@ fn a_connected_client_gets_changes_a_gone_chat_and_a_heartbeat() {
     helper.write(&[json!({ "table": "chat", "id": "chat", "fields": { "generation": 1 } })]);
     let gone = client.next_with_method("gone");
     assert_eq!(gone["params"]["chat_id"], "chat");
-    assert_eq!(client.next().unwrap()["method"], "changed");
+    client.next_with_method("changed");
 
     client.next_with_method("heartbeat");
 }

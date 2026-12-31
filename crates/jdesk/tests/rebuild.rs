@@ -11,8 +11,6 @@ mod common;
 
 use std::fs;
 use std::process::Output;
-use std::thread;
-use std::time::Duration;
 
 use agent::{Desk, edits, ends, says};
 use rusqlite::Connection;
@@ -154,7 +152,7 @@ fn a_rebuilt_chat_has_the_rows_that_the_live_one_made() {
     desk.helper
         .write(&[json!({ "table": "summary", "id": "summary", "fields": summary })]);
     desk.wait_until(|desk| desk.scopes().is_empty());
-    thread::sleep(Duration::from_millis(500));
+    desk.wait_for_kept_place(&id);
 
     let own = json!({ "table": "chat", "id": id, "fields": { "title_by_user": "My lists" } });
     desk.helper.write(&[own]);
@@ -251,7 +249,7 @@ fn a_rebuilt_chat_has_its_questions_with_what_became_of_each() {
     ask(&mut desk, "Ask");
     ends_turn(&mut desk, 6);
     desk.wait_until(|desk| desk.scopes().is_empty());
-    thread::sleep(Duration::from_millis(500));
+    desk.wait_for_kept_place(&id);
 
     let live = snapshot(&desk.database());
     let questions = live.iter().filter(|row| row.starts_with("question "));
