@@ -216,6 +216,20 @@ test("a title with a script in it is shown as text and runs nothing", async ({ p
 /** The smallest PNG: one pixel. */
 const pixel = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
 
+test("the clouds stand still when the PC asks for less motion", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/new");
+  const read = () => page.locator("canvas").evaluate((canvas: HTMLCanvasElement) => canvas.toDataURL());
+  await expect.poll(async () => (await read()).length).toBeGreaterThan(2000);
+  const drawn = await read();
+  await page.mouse.move(600, 700);
+  await page.mouse.move(900, 760, { steps: 5 });
+  await page.waitForTimeout(300);
+  expect(await read()).toBe(drawn);
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await expect.poll(read).not.toBe(drawn);
+});
+
 test("a favourite model is at the top of the picker, also after a reload", async ({ page }) => {
   await page.goto(`/chat/${chatIDs.guide}`);
   const names = page.getByRole("menuitemradio");

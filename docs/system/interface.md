@@ -517,7 +517,7 @@ Scripts are off until they are allowed for that artefact. The choice covers all 
 - Inter and Geist Mono come from Fontsource packages and are built into the app. Both have the SIL Open Font License, which allows bundling.
 - Icons are drawn in `Icon.svelte`. An agent is shown by the logo of its models: Claude, GPT or Gemini. The files are in `lib/assets/agents`, and the last two come from LobeHub Icons, under the MIT licence. The logos are trademarks of their owners.
 - The app's icons are drawn from `static/icon.svg` with `pnpm --filter jdesk-ui draw:icons`.
-- `hills.png` is the dithered picture behind empty space. `pnpm --filter jdesk-ui draw:hills` draws it again. It is used as a mask, so its colour comes from the theme.
+- `lib/dither` draws the clouds behind an empty main area, as dots of 3 pixels on a canvas at 24 frames a second. They drift, and the pointer pushes them along and stirs up new ones that fade. With reduced motion set on the PC they stand still. Their colour is the theme's `--dots`.
 
 ## Content policy
 

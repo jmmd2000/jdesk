@@ -1,14 +1,13 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
-  import Hills from "$lib/components/Hills.svelte";
-  import { panelLayout } from "./panelLayout.svelte";
+  import Clouds from "$lib/dither/Clouds.svelte";
 
-  /** The main area when no chat fills it: its content, with the hills behind. */
+  /** The main area when no chat fills it: its content, with the clouds behind. */
   let { children }: { children?: Snippet } = $props();
 </script>
 
 <div class="empty">
-  <div class="hills"><Hills left={panelLayout.current.docks.left.is_open ? "var(--left-dock-width)" : "0px"} /></div>
+  <div class="clouds"><Clouds /></div>
   <div class="content">{@render children?.()}</div>
 </div>
 
@@ -20,12 +19,10 @@
     display: grid;
   }
 
-  .hills {
+  .clouds {
     position: absolute;
     inset: auto 0 0;
-    height: min(396px, 100%);
-    display: flex;
-    flex-direction: column;
+    height: 56%;
   }
 
   .content {
