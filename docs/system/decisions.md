@@ -23,6 +23,18 @@ Turned down:
 - Electron, which brings a browser of its own.
 - The browser's "install as app". It can't start the helper or sign in by itself.
 
+## A click on an alert opens a link
+
+An alert has a link, and Windows opens it with no help from jdesk. That works from the notification centre too, hours later and after a restart. The link is one of the window's own when the window is installed, and the interface's address otherwise.
+
+Turned down:
+
+- Only the interface's address. It opens a browser even while the window is open.
+- A PowerShell process that waits for the click and tells the helper. One would stay for each alert, and a click in the notification centre would do nothing once it has ended.
+- A COM server that Windows starts at a click. It needs a class of its own in the registry, and a program to install for those who use a browser.
+- A command that the page or the helper sends to the window. The page may call no command, and a closed window would hear nothing.
+- Loading the chat's address in the window. A message that is half typed would be lost.
+
 ## The window starts the Windows task
 
 A helper runs only while its WSL distro does. The task keeps the distro up after the window has closed.

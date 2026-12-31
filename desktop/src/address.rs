@@ -2,6 +2,8 @@
 
 use url::{Host, Url};
 
+use crate::place::Place;
+
 const TOKEN_LENGTH: usize = 64;
 
 /// A start address of the helper. It holds a token that signs the window in once, so it is never shown or logged.
@@ -29,8 +31,13 @@ impl StartAddress {
         (is_token && is_helper).then_some(StartAddress { url, port })
     }
 
-    pub fn url(&self) -> &Url {
-        &self.url
+    /// The address to open, which leads to `place` once it has signed the window in.
+    pub fn url_to(&self, place: Option<&Place>) -> Url {
+        let mut url = self.url.clone();
+        if let Some(place) = place {
+            url.query_pairs_mut().append_pair("to", place.path());
+        }
+        url
     }
 
     pub fn port(&self) -> u16 {
@@ -55,7 +62,10 @@ mod tests {
         let printed = format!("http://127.0.0.1:4820/start?token={token}\n");
         let address = StartAddress::read(&printed).unwrap();
         assert_eq!(address.port(), 4820);
-        assert_eq!(address.url().as_str(), printed.trim());
+        assert_eq!(address.url_to(None).as_str(), printed.trim());
+        let place = Place::read("jdesk://open/chat/a-1");
+        let query = format!("token={token}&to=%2Fchat%2Fa-1");
+        assert_eq!(address.url_to(place.as_ref()).query(), Some(query.as_str()));
         assert!(!format!("{address:?}").contains(&token));
     }
 

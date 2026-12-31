@@ -33,15 +33,19 @@ pub fn destination(url: &Url, helper_port: Option<u16>) -> Destination {
             Destination::Window
         };
     }
-    let is_helper = url.scheme() == "http"
-        && url.host_str() == Some("127.0.0.1")
-        && url.port().is_some()
-        && url.port() == helper_port;
-    if is_helper {
+    if is_interface(url, helper_port) {
         Destination::Window
     } else {
         Destination::Browser
     }
+}
+
+/// Whether this is a page of the helper that the window is signed in to.
+pub fn is_interface(url: &Url, helper_port: Option<u16>) -> bool {
+    url.scheme() == "http"
+        && url.host_str() == Some("127.0.0.1")
+        && url.port().is_some()
+        && url.port() == helper_port
 }
 
 #[cfg(test)]
