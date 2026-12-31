@@ -77,3 +77,24 @@ test("the MCP panel tells of the servers of the open chat and leads to the list 
   await expect(page.getByRole("region", { name: "MCP servers" })).toBeInViewport();
   expect(problems).toEqual([]);
 });
+
+test("the summary of a project says what an update takes before it starts", async ({ page }) => {
+  await page.goto("/new");
+  await page.getByRole("button", { name: /^Folder/ }).click();
+  await page.keyboard.type("~/lighthouse");
+  await page.keyboard.press("Enter");
+  const card = page.getByRole("region", { name: "Summary of lighthouse" });
+  await expect(card.getByText("2 chats with newer turns")).toBeVisible();
+  await card.getByRole("button", { name: "Update" }).click();
+  await expect(card.getByText("Sums up 2 chats first. Takes 3 turns")).toBeVisible();
+  await expectNoSidewaysScroll(page);
+  await card.getByRole("button", { name: "Cancel" }).click();
+  await card.getByRole("button", { name: "Update" }).click();
+  await card.getByRole("button", { name: "Update" }).click();
+  await expect(card.getByText("Writing")).toBeVisible();
+  await expect(card.getByText("Writing")).toBeHidden();
+  await expect(card.getByText("2 chats with newer turns")).toBeHidden();
+  await card.getByRole("link").first().click();
+  await expect(page).toHaveURL(/\/chat\//);
+  expect(problems).toEqual([]);
+});

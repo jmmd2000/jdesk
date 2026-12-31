@@ -37,6 +37,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("migrations/0025_summary.sql"),
     include_str!("migrations/0026_servers.sql"),
     include_str!("migrations/0027_summary_model.sql"),
+    include_str!("migrations/0028_project_summary.sql"),
 ];
 
 /// A single value the helper keeps about itself, in the `meta` table.
@@ -384,7 +385,12 @@ mod tests {
         let database = Database::open(&folder).unwrap();
         database.check().unwrap();
         let mut reader = Reader::open(&folder).unwrap();
-        let summary = reader.summary("t-note").unwrap().unwrap();
+        let listed = reader.chats(None, 10, None).unwrap().rows;
+        let summary = listed.into_iter().find_map(|row| match row {
+            Row::Summary(summary) => Some(summary),
+            _ => None,
+        });
+        let summary = summary.unwrap();
         assert_eq!(summary.raw, "Twelve jars.");
         assert_eq!(
             (summary.model, summary.last_turn_id.as_deref()),

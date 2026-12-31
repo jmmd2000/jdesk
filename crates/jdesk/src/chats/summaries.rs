@@ -1,4 +1,4 @@
-//! Has chats summed up, one after the other, on a task of its own.
+//! Has chats and projects summed up, one after the other, on a task of its own.
 //!
 //! A summary is made from the chat's record, so the chat itself is left alone and need not be awake.
 
@@ -6,12 +6,19 @@ use std::collections::{BTreeMap, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use jdesk_core::api::{ChatToSumUp, FailedSummary, HelperEvent, SummaryWorkReply};
+use jdesk_core::api::{
+    ChatToSumUp, FailedSummary, HelperEvent, ProjectSummaryReply, ProjectUpdateCostReply,
+    SummaryWorkReply,
+};
+use jdesk_core::project_summary::{
+    ProjectSummary, SummedUpChat, done_prompts, read_done, sections,
+};
 use jdesk_core::record::Table;
 use jdesk_core::settings::{ChosenModel, SummarySettings};
 use jdesk_core::summary::{
     LONGEST_PART, chat_parts, join_prompt, part_prompt, read_reply, whole_prompt,
 };
+use jdesk_store::ProjectChat;
 use serde_json::json;
 use tokio::time::Instant;
 
@@ -33,9 +40,23 @@ pub struct Summaries(Mutex<Work>);
 #[derive(Default)]
 struct Work {
     /// The first is the one that is written now.
-    asked: VecDeque<ChatToSumUp>,
-    /// Why the last summary of a chat was not written.
-    failed: BTreeMap<String, String>,
+    asked: VecDeque<Asked>,
+    /// Why the last summary was not written, or not made of every chat.
+    failed: BTreeMap<Job, String>,
+    /// The chats' summaries that each project's own was last made from by itself, whatever came of it.
+    tried: BTreeMap<String, Vec<String>>,
+}
+
+/// What a summary is written of, by its ID.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+enum Job {
+    Chat(String),
+    Project(String),
+}
+
+struct Asked {
+    job: Job,
+    at: i64,
 }
 
 impl Summaries {
@@ -43,15 +64,26 @@ impl Summaries {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// The chats that are summed up, and the ones that were not.
     pub fn work(&self) -> SummaryWorkReply {
         let work = self.lock();
-        let failed = |(chat_id, reason): (&String, &String)| FailedSummary {
-            chat_id: chat_id.clone(),
-            reason: reason.clone(),
-        };
+        let chats = work.asked.iter().filter_map(|asked| match &asked.job {
+            Job::Chat(chat_id) => Some(ChatToSumUp {
+                chat_id: chat_id.clone(),
+                asked_at: asked.at,
+            }),
+            Job::Project(_) => None,
+        });
+        let failed = work.failed.iter().filter_map(|(job, reason)| match job {
+            Job::Chat(chat_id) => Some(FailedSummary {
+                chat_id: chat_id.clone(),
+                reason: reason.clone(),
+            }),
+            Job::Project(_) => None,
+        });
         SummaryWorkReply {
-            chats: work.asked.iter().cloned().collect(),
-            failed: work.failed.iter().map(failed).collect(),
+            chats: chats.collect(),
+            failed: failed.collect(),
         }
     }
 }
@@ -71,7 +103,7 @@ pub async fn ask(services: &Arc<Services>, chat_id: &str) -> Result<(), ChatErro
     if chat_parts(&input.entries, LONGEST_PART).is_empty() {
         return Err(ChatError::NothingSaid);
     }
-    add(services, chat_id);
+    add(services, vec![Job::Chat(chat_id.to_string())]);
     Ok(())
 }
 
@@ -85,7 +117,7 @@ pub fn after_sleep(services: &Arc<Services>, chat_id: &str) {
     let chat_id = chat_id.to_string();
     tokio::spawn(async move {
         match has_new_turn(&services, &chat_id).await {
-            Ok(true) => add(&services, &chat_id),
+            Ok(true) => add(&services, vec![Job::Chat(chat_id)]),
             Ok(false) => {}
             Err(error) => {
                 let log = &services.log;
@@ -117,21 +149,23 @@ async fn settings(services: &Services) -> Result<SummarySettings, HelperError> {
     Ok(settings.summaries)
 }
 
-fn add(services: &Arc<Services>, chat_id: &str) {
-    let is_first = {
+/// Adds the jobs in this order. One that waits already is not added again.
+fn add(services: &Arc<Services>, jobs: Vec<Job>) {
+    let is_running = {
         let mut work = services.summaries.lock();
-        if work.asked.iter().any(|asked| asked.chat_id == chat_id) {
-            return;
+        let is_running = !work.asked.is_empty();
+        for job in jobs {
+            if work.asked.iter().any(|asked| asked.job == job) {
+                continue;
+            }
+            work.failed.remove(&job);
+            let at = clock::now_milliseconds();
+            work.asked.push_back(Asked { job, at });
         }
-        work.failed.remove(chat_id);
-        work.asked.push_back(ChatToSumUp {
-            chat_id: chat_id.to_string(),
-            asked_at: clock::now_milliseconds(),
-        });
-        work.asked.len() == 1
+        is_running
     };
     services.writer.tell(HelperEvent::SummaryWorkChanged);
-    if is_first {
+    if !is_running {
         tokio::spawn(work_through(Arc::clone(services)));
     }
 }
@@ -139,11 +173,17 @@ fn add(services: &Arc<Services>, chat_id: &str) {
 /// Writes the summaries that are asked for until none is left.
 async fn work_through(services: Arc<Services>) {
     loop {
-        let next = services.summaries.lock().asked.front().cloned();
-        let Some(ChatToSumUp { chat_id, .. }) = next else {
+        let next = {
+            let work = services.summaries.lock();
+            work.asked.front().map(|asked| asked.job.clone())
+        };
+        let Some(job) = next else {
             return;
         };
-        let result = sum_up(&services, &chat_id).await;
+        let result = match &job {
+            Job::Chat(chat_id) => sum_up(&services, chat_id).await,
+            Job::Project(project_id) => sum_up_project(&services, project_id).await,
+        };
         if services.places.is_closed() {
             return;
         }
@@ -152,7 +192,7 @@ async fn work_through(services: Arc<Services>) {
             if let Err(error) = result {
                 let log = &services.log;
                 log.warn(&format!("a summary was not written: {error}"));
-                work.failed.insert(chat_id, error.to_string());
+                work.failed.insert(job, error.to_string());
             }
             work.asked.pop_front();
             work.asked.is_empty()
@@ -229,6 +269,218 @@ async fn write_summary(
             ask(join_prompt(&summaries)).await
         }
     }
+}
+
+/// The project's summary, with how many chats have turns that it doesn't cover. With the automatic summaries on, it is made
+/// again when a chat has another summary by now. That is tried once for the same summaries.
+pub async fn of_project(
+    services: &Arc<Services>,
+    project_id: &str,
+) -> Result<ProjectSummaryReply, HelperError> {
+    let id = project_id.to_string();
+    let read = services.readers.read(move |reader| {
+        Ok((
+            reader.project_summary(&id)?,
+            reader.project_chats(&id)?,
+            reader.settings()?.summaries,
+        ))
+    });
+    let (summary, chats, settings) = read.await?;
+    let used: Vec<&str> = summary
+        .iter()
+        .flat_map(|summary| &summary.chats)
+        .map(|chat| chat.summary_id.as_str())
+        .collect();
+    let is_covered = |chat: &&ProjectChat| {
+        let of_chat = chat.summary.as_ref();
+        !chat.has_new_turn && of_chat.is_some_and(|summary| used.contains(&summary.id.as_str()))
+    };
+    let uncovered = chats.iter().filter(|chat| !is_covered(chat)).count();
+
+    let newest: Vec<String> = chats
+        .iter()
+        .filter_map(|chat| Some(chat.summary.as_ref()?.id.clone()))
+        .collect();
+    let has_news = newest.iter().any(|id| !used.contains(&id.as_str()));
+    if settings.is_on && settings.is_automatic && has_news {
+        let is_new_try = {
+            let mut work = services.summaries.lock();
+            let tried = work.tried.insert(project_id.to_string(), newest.clone());
+            tried != Some(newest)
+        };
+        if is_new_try {
+            add(services, vec![Job::Project(project_id.to_string())]);
+        }
+    }
+
+    let work = services.summaries.lock();
+    let job = Job::Project(project_id.to_string());
+    let asked = work.asked.iter().find(|asked| asked.job == job);
+    Ok(ProjectSummaryReply {
+        summary,
+        uncovered_chats: u32::try_from(uncovered).unwrap_or(u32::MAX),
+        asked_at: asked.map(|asked| asked.at),
+        problem: work.failed.get(&job).cloned(),
+    })
+}
+
+/// Counts the chats that an update sums up first, and the prompts that it sends for them and for the project.
+pub async fn cost_of_update(
+    services: &Services,
+    project_id: &str,
+) -> Result<ProjectUpdateCostReply, HelperError> {
+    let id = project_id.to_string();
+    let read = services.readers.read(move |reader| {
+        let mut cost = ProjectUpdateCostReply { chats: 0, turns: 0 };
+        let mut summaries = 0;
+        for chat in reader.project_chats(&id)? {
+            let mut has_summary = chat.summary.is_some();
+            if chat.has_new_turn
+                && let Some(input) = reader.summary_input(&chat.id)?
+            {
+                let parts = chat_parts(&input.entries, LONGEST_PART).len();
+                let prompts = if parts > 1 { parts + 1 } else { parts };
+                if prompts > 0 {
+                    cost.chats += 1;
+                    cost.turns += u32::try_from(prompts).unwrap_or(u32::MAX);
+                    has_summary = true;
+                }
+            }
+            summaries += u32::from(has_summary);
+        }
+        // What was done in one chat alone is not shortened.
+        cost.turns += u32::from(summaries > 1);
+        Ok(cost)
+    });
+    read.await
+}
+
+pub async fn update_project(services: &Arc<Services>, project_id: &str) -> Result<(), ChatError> {
+    let settings = settings(services).await?;
+    if !settings.is_on {
+        return Err(ChatError::SummariesOff);
+    }
+    services.agent(settings.model.agent)?;
+    let chats = project_chats(services, project_id).await?;
+    if chats.is_empty() {
+        return Err(ChatError::NothingSaid);
+    }
+    let new = chats.into_iter().filter(|chat| chat.has_new_turn);
+    let mut jobs: Vec<Job> = new.map(|chat| Job::Chat(chat.id)).collect();
+    jobs.push(Job::Project(project_id.to_string()));
+    add(services, jobs);
+    Ok(())
+}
+
+async fn project_chats(
+    services: &Services,
+    project_id: &str,
+) -> Result<Vec<ProjectChat>, HelperError> {
+    let id = project_id.to_string();
+    let readers = &services.readers;
+    readers.read(move |reader| reader.project_chats(&id)).await
+}
+
+/// The title of one of these chats.
+pub fn title_of(chats: &[ProjectChat], chat_id: &str) -> String {
+    let chat = chats.iter().find(|chat| chat.id == chat_id);
+    let title = chat.and_then(|chat| chat.title.clone());
+    title.unwrap_or_else(|| "New chat".to_string())
+}
+
+/// Makes the summary of a project from those of its chats. It never reads the project's old one.
+async fn sum_up_project(services: &Arc<Services>, project_id: &str) -> Result<(), ChatError> {
+    // A chat that is deleted meanwhile must not stay in it, so it is then made again without that chat.
+    while !make_project_summary(services, project_id).await? {}
+
+    let chats = project_chats(services, project_id).await?;
+    let work = services.summaries.lock();
+    let failed = chats
+        .iter()
+        .filter(|chat| chat.has_new_turn)
+        .find_map(|chat| Some((chat, work.failed.get(&Job::Chat(chat.id.clone()))?)));
+    match failed {
+        Some((chat, reason)) => Err(ChatError::ChatNotSummedUp {
+            title: title_of(&chats, &chat.id),
+            reason: reason.clone(),
+        }),
+        None => Ok(()),
+    }
+}
+
+/// Gives false when a chat was deleted before the summary was saved.
+async fn make_project_summary(
+    services: &Arc<Services>,
+    project_id: &str,
+) -> Result<bool, ChatError> {
+    let settings = settings(services).await?;
+    if !settings.is_on {
+        return Err(ChatError::SummariesOff);
+    }
+    let mut writer = settings.model;
+    let chats = project_chats(services, project_id).await?;
+    let mut done = Vec::new();
+    let mut parts = Vec::new();
+    for chat in &chats {
+        let Some(summary) = &chat.summary else {
+            continue;
+        };
+        let read = sections(&summary.raw);
+        if !read.done.is_empty() {
+            done.push((title_of(&chats, &chat.id), read.done));
+        }
+        parts.push(SummedUpChat {
+            chat_id: chat.id.clone(),
+            summary_id: summary.id.clone(),
+            decided: read.decided,
+            left: read.left,
+        });
+    }
+    if parts.is_empty() {
+        return Err(ChatError::NothingSaid);
+    }
+    let done = match done.as_slice() {
+        [] => String::new(),
+        [(_, only)] => {
+            // It stays as the model of that chat's summary wrote it.
+            let summary = chats.iter().find_map(|chat| chat.summary.as_ref());
+            if let Some(summary) = summary.filter(|_| parts.len() == 1) {
+                writer = ChosenModel {
+                    agent: summary.agent,
+                    model: summary.model.clone(),
+                };
+            }
+            only.clone()
+        }
+        _ => {
+            done.reverse();
+            shorten(services, &writer, &done).await?
+        }
+    };
+    let summary = ProjectSummary {
+        id: random::uuid()?,
+        project_id: project_id.to_string(),
+        done,
+        chats: parts,
+        agent: writer.agent,
+        model: writer.model,
+        written_at: clock::now_milliseconds(),
+    };
+    Ok(services.writer.save_project_summary(summary).await?)
+}
+
+async fn shorten(
+    services: &Arc<Services>,
+    model: &ChosenModel,
+    done: &[(String, String)],
+) -> Result<String, ChatError> {
+    let place = take_place(services).await?;
+    let mut lists = Vec::new();
+    for prompt in done_prompts(done, LONGEST_PART) {
+        let reply = text_writer::write(services, &place, model, &prompt).await?;
+        lists.push(read_done(&reply).ok_or(ChatError::NoSummary)?);
+    }
+    Ok(lists.join("\n"))
 }
 
 /// Waits for a place. An idle chat goes to sleep for it, as for a chat that wakes.

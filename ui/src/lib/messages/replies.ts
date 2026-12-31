@@ -215,6 +215,33 @@ export const summaryWorkReply = z.object({
 });
 export type SummaryWork = z.infer<typeof summaryWorkReply>;
 
+/**
+ * The summary of a project, made from the newest summary of each of its chats. `decided` and `left` are the chats' own words, and are empty
+ * for a chat with none.
+ */
+const projectSummary = z.object({
+  id: z.string(),
+  project_id: z.string(),
+  done: z.string(),
+  chats: z.array(z.object({ chat_id: z.string(), summary_id: z.string(), decided: z.string(), left: z.string() })),
+  agent,
+  model: z.string().nullable(),
+  written_at: z.number(),
+});
+
+/** `uncovered_chats` counts the chats with turns that the summary doesn't cover. `asked_at` is set while a new one is made. */
+export const projectSummaryReply = z.object({
+  summary: projectSummary.nullable(),
+  uncovered_chats: z.number().int(),
+  asked_at: z.number().nullable(),
+  problem: z.string().nullable(),
+});
+export type ProjectSummaryState = z.infer<typeof projectSummaryReply>;
+
+/** What an update takes: the chats that are summed up first, and the turns of the summary model. */
+export const projectUpdateCostReply = z.object({ chats: z.number().int(), turns: z.number().int() });
+export type UpdateCost = z.infer<typeof projectUpdateCostReply>;
+
 /** A limit that counts now. `variable` names the environment variable that sets it, whatever the settings say. */
 const limit = z.object({ value: z.number(), variable: z.string().nullable() });
 export type Limit = z.infer<typeof limit>;

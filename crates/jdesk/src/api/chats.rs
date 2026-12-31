@@ -7,7 +7,8 @@ use jdesk_core::api::{
     ChatSeenParams, ChatSetOptionParams, ChatStartParams, ChatStartReply, Done, ErrorCode,
     FolderFilesParams, FolderFilesReply, FolderInspectParams, FolderTrustParams, Method,
     OutsideForkParams, OutsideReadParams, OutsideReadReply, OutsideRefreshParams,
-    OutsideRefreshReply, QuestionAnswer, QuestionAnswerParams, RequestMessage, SummaryWriteParams,
+    OutsideRefreshReply, ProjectUpdateSummaryParams, QuestionAnswer, QuestionAnswerParams,
+    RequestMessage, SummaryWriteParams,
 };
 use jdesk_core::change::Answer;
 use jdesk_core::chat::Refused;
@@ -140,6 +141,10 @@ pub async fn call(api: &Api, request: &RequestMessage) -> Result<Value, ApiError
             };
             chats.answer(Table::Question, params.id, answer).await
         }
+        ProjectUpdateSummaryParams::NAME => {
+            let ProjectUpdateSummaryParams { project_id } = params(request)?;
+            chats.update_project_summary(&project_id).await
+        }
         SummaryWriteParams::NAME => {
             let SummaryWriteParams { chat_id } = params(request)?;
             chats.write_summary(&chat_id).await
@@ -178,7 +183,9 @@ fn refusal(api: &Api, error: &ChatError) -> ApiError {
         ChatError::LowMemory => ErrorCode::LowMemory,
         ChatError::ContentMissing(_) => ErrorCode::ContentMissing,
         ChatError::OptionRefused { .. } => ErrorCode::OptionRefused,
-        ChatError::AgentFailed(_) | ChatError::NoSummary => ErrorCode::AgentFailed,
+        ChatError::AgentFailed(_) | ChatError::NoSummary | ChatError::ChatNotSummedUp { .. } => {
+            ErrorCode::AgentFailed
+        }
         ChatError::Own
         | ChatError::UnknownSummary
         | ChatError::EmptyPrompt

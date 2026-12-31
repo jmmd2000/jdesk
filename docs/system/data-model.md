@@ -43,7 +43,7 @@ A message, tool call, approval, question or subagent also names its chat, so a p
 
 In `segment`, `position` counts within the chat. In `turn` it counts within the segment.
 
-`content`, `backup_file`, `deleted_chat`, `deleted_session`, `folder_trust`, `quota`, `account`, `offer`, `settings` and `meta` have none of these, and no client gets their rows. `layout` has an ID and a change number only, and `summary` has no `extra`.
+`content`, `backup_file`, `deleted_chat`, `deleted_session`, `folder_trust`, `quota`, `account`, `offer`, `settings`, `project_summary` and `meta` have none of these, and no client gets their rows. `layout` has an ID and a change number only, and `summary` has no `extra`.
 
 Times are UTC milliseconds. A yes or no is stored as 1 or 0. Lists and objects are stored as JSON text.
 
@@ -74,6 +74,7 @@ A chat, a segment, a project, an artefact and a version get a random UUID.
 | `approval`         | Permission the agent asked for                                                                                                 |
 | `question`         | Question the agent asked. It has the columns of `approval`                                                                     |
 | `summary`          | Summary of a chat                                                                                                              |
+| `project_summary`  | Project with a summary                                                                                                         |
 | `outside_session`  | Session that an agent lists and jdesk did not start. See [Chats from outside](flows/outside-chats.md)                          |
 | `usage`            | Turn's context size, tokens and cost                                                                                           |
 | `queued_prompt`    | Prompt that waits to be sent. The row goes when it is sent or taken out of the queue. A client reads the queue in `chat.queue` |
@@ -107,6 +108,8 @@ Some fields of a row are read from other tables with it: `chat.agent`, `chat.sou
 `tool_call.diffs` has the changes the agent sent. They count only when `status` is `completed`. An agent sends the text before and after, and `RecordWriter` makes a unified diff of the two. The agent may send a part of a file. The line numbers are then right when it also gives the place of that part, and count from 1 when it does not.
 
 `summary.raw` is what the model wrote, with secrets hidden. `agent` and `model` say who wrote it. `last_turn_id` is the newest turn that had ended by then, and stays in the helper. A rebuild of the chat leaves its summaries alone.
+
+`project_summary.chats` is a JSON list with what each chat's summary says under Decided and Left, and the IDs of the chat and of that summary.
 
 `segment.handover_text` is a text that goes to a new session before its first prompt, when the user has seen it. It stays in the helper, and goes from the row once it has been sent.
 
@@ -261,3 +264,4 @@ A page is cut at a position or at a change number, never between two rows that s
 | `0025_summary.sql`            | Renames `note` to `summary`, also in `turn.kind` and in the saved layout                 |
 | `0026_servers.sql`            | `segment.servers`                                                                        |
 | `0027_summary_model.sql`      | `summary.model`, `summary.parts`, `summary.last_turn_id` and `chat.auto_summary_turn_id` |
+| `0028_project_summary.sql`    | `project_summary`                                                                        |

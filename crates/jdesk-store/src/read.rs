@@ -6,7 +6,7 @@ use std::time::Duration;
 use jdesk_core::api::{ChangesSinceReply, ChatHistoryReply, ChatRowsReply, ChatsListReply};
 use jdesk_core::handover::{Past, Said};
 use jdesk_core::mcp_use::StoredCall;
-use jdesk_core::record::{Agent, Chat, Layout, QueuedPrompt, Role, Row, Segment, Summary, Table};
+use jdesk_core::record::{Agent, Chat, Layout, QueuedPrompt, Role, Row, Segment, Table};
 use jdesk_core::recorder::NextPositions;
 use jdesk_core::summary::Entry;
 use rusqlite::{Connection, OpenFlags, OptionalExtension};
@@ -310,14 +310,6 @@ impl Reader {
             change: change_number(&snapshot)?,
             rows,
         }))
-    }
-
-    pub fn summary(&mut self, id: &str) -> Result<Option<Summary>, StoreError> {
-        let row = read_rows(&self.connection, Table::Summary, "WHERE id = ?1", [id])?.pop();
-        Ok(match row {
-            Some(Row::Summary(summary)) => Some(summary),
-            _ => None,
-        })
     }
 
     /// What a summary of the chat is made from. `None` when there is no such chat.
@@ -725,7 +717,10 @@ fn state_of_chat(connection: &Connection, chat_id: &str) -> Result<Vec<Row>, Sto
 }
 
 /// The chat's newest turn that has ended, without the turns that wrote a summary.
-fn last_ended_turn(connection: &Connection, chat_id: &str) -> Result<Option<String>, StoreError> {
+pub(crate) fn last_ended_turn(
+    connection: &Connection,
+    chat_id: &str,
+) -> Result<Option<String>, StoreError> {
     let turn_id = connection
         .prepare_cached(
             "SELECT turn.id FROM turn JOIN segment ON segment.id = turn.segment_id
@@ -739,7 +734,10 @@ fn last_ended_turn(connection: &Connection, chat_id: &str) -> Result<Option<Stri
 }
 
 /// The chat's newest summary. Empty when it has none.
-fn newest_summary(connection: &Connection, chat_id: &str) -> Result<Vec<Row>, StoreError> {
+pub(crate) fn newest_summary(
+    connection: &Connection,
+    chat_id: &str,
+) -> Result<Vec<Row>, StoreError> {
     let newest = "WHERE chat_id = ?1 ORDER BY change DESC LIMIT 1";
     read_rows(connection, Table::Summary, newest, [chat_id])
 }

@@ -84,6 +84,12 @@ impl Database {
                 "UPDATE outside_session SET chat_id = NULL, hidden = 1, change = ?2 WHERE chat_id = ?1",
                 (&id, change),
             )?;
+            // It has what was said in the chat. A new one can be made from the others.
+            transaction.execute(
+                "DELETE FROM project_summary WHERE EXISTS (
+                   SELECT 1 FROM json_each(project_summary.chats) WHERE value ->> 'chat_id' = ?1)",
+                [&id],
+            )?;
             for (table, rows) in CHAT_TABLES {
                 transaction.execute(&format!("DELETE FROM {table} WHERE {rows}"), [&id])?;
             }

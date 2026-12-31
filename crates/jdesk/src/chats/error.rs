@@ -49,6 +49,8 @@ pub enum ChatError {
     SummariesOff,
     #[error("nothing was said in the chat yet")]
     NothingSaid,
+    #[error("the chat \"{title}\" was not summed up: {reason}")]
+    ChatNotSummedUp { title: String, reason: String },
     #[error("the model wrote nothing")]
     NoSummary,
     #[error("the prompt has no text and no attachment")]

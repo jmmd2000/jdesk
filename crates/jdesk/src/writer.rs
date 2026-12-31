@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 use jdesk_core::api::{Changed, HelperEvent, HelperMessage};
 use jdesk_core::change::RecordWrite;
 use jdesk_core::options::Offer;
+use jdesk_core::project_summary::ProjectSummary;
 use jdesk_core::quota::MeterNews;
 use jdesk_core::record::{Agent, Patch};
 use jdesk_core::settings::Settings;
@@ -65,6 +66,10 @@ enum Command {
     SaveSettings {
         settings: Settings,
         reply: oneshot::Sender<Result<(), StoreError>>,
+    },
+    SaveProjectSummary {
+        summary: ProjectSummary,
+        reply: oneshot::Sender<Result<bool, StoreError>>,
     },
     Project {
         repo: Repo,
@@ -217,6 +222,14 @@ impl Writer {
         self.send(Command::SaveSettings { settings, reply })?;
         saved.await.map_err(|_| HelperError::WriterStopped)??;
         Ok(())
+    }
+
+    /// Puts the summary in place of the project's old one. Gives false when a chat that it was made from is gone.
+    pub async fn save_project_summary(&self, summary: ProjectSummary) -> Result<bool, HelperError> {
+        let (reply, saved) = oneshot::channel();
+        self.send(Command::SaveProjectSummary { summary, reply })?;
+        let is_saved = saved.await.map_err(|_| HelperError::WriterStopped)??;
+        Ok(is_saved)
     }
 
     /// The ID of the repo's project, which is made when the repo is new.
@@ -402,6 +415,9 @@ impl Work {
             }
             Command::SaveSettings { settings, reply } => {
                 let _ = reply.send(self.database.save_settings(&settings));
+            }
+            Command::SaveProjectSummary { summary, reply } => {
+                let _ = reply.send(self.database.save_project_summary(&summary));
             }
             Command::Project {
                 repo,

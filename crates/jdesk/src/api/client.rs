@@ -10,9 +10,10 @@ use jdesk_core::api::{
     ChatHistoryReply, ChatServersParams, ChatServersReply, ChatSubagentsParams, ChatsListParams,
     Done, ErrorBody, ErrorCode, ErrorData, ErrorMessage, HelloParams, HelloReply, HelperEvent,
     HelperMessage, LayoutGetParams, LayoutGetReply, LayoutSetParams, METHODS, Method,
-    OutsideFollowParams, Protocol, ReplyMessage, RequestID, RequestMessage, SearchFindParams,
-    ServersListParams, ServersRemoveParams, ServersSaveParams, SettingsGetParams,
-    SettingsSetParams, SummaryWorkParams, UsageGetParams, UsageGetReply,
+    OutsideFollowParams, ProjectSummaryParams, ProjectUpdateCostParams, Protocol, ReplyMessage,
+    RequestID, RequestMessage, SearchFindParams, ServersListParams, ServersRemoveParams,
+    ServersSaveParams, SettingsGetParams, SettingsSetParams, SummaryWorkParams, UsageGetParams,
+    UsageGetReply,
 };
 use jdesk_core::record::{Layout, Patch, Table};
 use jdesk_store::ListPlace;
@@ -293,6 +294,18 @@ async fn call(
         SummaryWorkParams::NAME => {
             let SummaryWorkParams {} = params(request)?;
             result::<SummaryWorkParams>(api, &api.chats.summary_work())
+        }
+        ProjectSummaryParams::NAME => {
+            let ProjectSummaryParams { project_id } = params(request)?;
+            let reply = api.chats.project_summary(&project_id).await;
+            let reply = reply.map_err(|error| failed(api, &error))?;
+            result::<ProjectSummaryParams>(api, &reply)
+        }
+        ProjectUpdateCostParams::NAME => {
+            let ProjectUpdateCostParams { project_id } = params(request)?;
+            let reply = api.chats.project_update_cost(&project_id).await;
+            let reply = reply.map_err(|error| failed(api, &error))?;
+            result::<ProjectUpdateCostParams>(api, &reply)
         }
         SearchFindParams::NAME => {
             let SearchFindParams { text, limit } = params(request)?;

@@ -10,6 +10,7 @@ use crate::attachment::Attachment;
 use crate::mcp_server::McpServer;
 use crate::mcp_use::ChatServer;
 use crate::options::{OptionKind, SessionOptions, SlashCommand};
+use crate::project_summary::ProjectSummary;
 use crate::quota::QuotaMeter;
 use crate::record::{Agent, Layout, PanelLayout, Role, Row};
 use crate::settings::Settings;
@@ -25,7 +26,7 @@ pub trait Method {
 }
 
 /// Every method that the helper answers. One that is not in the list is an unknown one.
-pub const METHODS: [&str; 45] = [
+pub const METHODS: [&str; 48] = [
     HelloParams::NAME,
     ChatsListParams::NAME,
     ChatHistoryParams::NAME,
@@ -59,6 +60,9 @@ pub const METHODS: [&str; 45] = [
     QuestionAnswerParams::NAME,
     SummaryWriteParams::NAME,
     SummaryWorkParams::NAME,
+    ProjectSummaryParams::NAME,
+    ProjectUpdateCostParams::NAME,
+    ProjectUpdateSummaryParams::NAME,
     ChatServersParams::NAME,
     SearchFindParams::NAME,
     OutsideRefreshParams::NAME,
@@ -214,7 +218,7 @@ pub enum HelperEvent {
     QuotaChanged,
     /// `servers.list` or `settings.get` has something new to give.
     SettingsChanged,
-    /// `summary.work` has something new to give.
+    /// `summary.work` or `project.summary` has something new to give.
     SummaryWorkChanged,
     /// Sent every five seconds.
     Heartbeat,
@@ -832,7 +836,7 @@ pub struct ChatStartParams {
     pub text: String,
     #[ts(optional = nullable)]
     pub attachments: Option<Vec<Attachment>>,
-    /// The summary that goes to the agent in front of the prompt.
+    /// The summary of a project that goes to the agent in front of the prompt.
     #[ts(optional = nullable)]
     pub summary_id: Option<String>,
     /// Makes a repeat safe: a second start with the same ID makes no chat, and gives the first one. See `chat.prompt`.
@@ -1056,6 +1060,63 @@ pub struct FailedSummary {
 impl Method for SummaryWorkParams {
     const NAME: &'static str = "summary.work";
     type Reply = SummaryWorkReply;
+}
+
+/// Asks for the summary of a project. With the automatic summaries on, one that is old is made again in the background.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct ProjectSummaryParams {
+    pub project_id: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+pub struct ProjectSummaryReply {
+    /// Null until there is one.
+    pub summary: Option<ProjectSummary>,
+    /// How many chats of the project have turns that the summary doesn't cover.
+    pub uncovered_chats: u32,
+    /// When a new one was asked for, while it is not written yet.
+    pub asked_at: Option<i64>,
+    /// What went wrong the last time, since the helper started.
+    pub problem: Option<String>,
+}
+
+impl Method for ProjectSummaryParams {
+    const NAME: &'static str = "project.summary";
+    type Reply = ProjectSummaryReply;
+}
+
+/// Asks what `project.updateSummary` would take. Nothing is sent to a model.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct ProjectUpdateCostParams {
+    pub project_id: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+pub struct ProjectUpdateCostReply {
+    /// The chats that are summed up first.
+    pub chats: u32,
+    /// The turns of the summary model, for those chats and for the project.
+    pub turns: u32,
+}
+
+impl Method for ProjectUpdateCostParams {
+    const NAME: &'static str = "project.updateCost";
+    type Reply = ProjectUpdateCostReply;
+}
+
+/// Sums up each chat of the project with a turn since its last summary, and then makes the project's summary again. The
+/// reply comes at once.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct ProjectUpdateSummaryParams {
+    pub project_id: String,
+}
+
+impl Method for ProjectUpdateSummaryParams {
+    const NAME: &'static str = "project.updateSummary";
+    type Reply = Done;
 }
 
 /// Records that the user has seen the chat up to a change number. A lower number than before changes nothing.

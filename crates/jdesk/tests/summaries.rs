@@ -11,6 +11,7 @@ mod common;
 
 use std::fs;
 use std::path::Path;
+use std::process::Command;
 use std::thread;
 use std::time::Duration;
 
@@ -242,13 +243,117 @@ fn with_automatic_on_a_chat_is_summed_up_once_when_it_goes_to_sleep() {
     desk.close();
 }
 
+/// Makes a repo and a chat in it, and gives the IDs of the chat and of its project.
+fn chat_in_repo(desk: &mut Desk, name: &str, text: &str) -> (String, String) {
+    let folder = desk.folder(name, &script());
+    let mut make_repo = Command::new("git");
+    make_repo.args(["init", "--quiet"]).arg(&folder);
+    assert!(make_repo.status().unwrap().success());
+    let params = json!({ "folder": folder, "agent": "claude", "text": text });
+    let started = desk.client.result("chat.start", params);
+    let id = started["chat_id"].as_str().unwrap().to_string();
+    let chat = desk.wait_for_state(&id, "idle");
+    (id, chat["project_id"].as_str().unwrap().to_string())
+}
+
+fn of_project(desk: &mut Desk, project: &str) -> Value {
+    let params = json!({ "project_id": project });
+    desk.client.result("project.summary", params)
+}
+
+fn update_project(desk: &mut Desk, project: &str) -> Value {
+    let params = json!({ "project_id": project });
+    desk.client.result("project.updateSummary", params);
+    desk.wait_until(|desk| of_project(desk, project)["asked_at"].is_null());
+    of_project(desk, project)
+}
+
+fn cost(desk: &mut Desk, project: &str) -> Value {
+    let params = json!({ "project_id": project });
+    desk.client.result("project.updateCost", params)
+}
+
+const PLAN: &str = "## Done\nTwelve jars.\n## Decided\n- One shelf. JAR_TOKEN=abc\n## Left\nNone.";
+
 #[test]
-fn a_new_chat_sends_the_summary_in_front_of_its_first_prompt() {
+fn a_projects_summary_keeps_what_each_chat_decided_and_shortens_only_what_was_done() {
     let home = tempfile::tempdir().unwrap();
-    let mut desk = open(home.path(), &json!([says(SUMMARY), ends()]), Vec::new());
-    let id = desk.start_chat(&script(), "Label");
-    desk.wait_for_state(&id, "idle");
-    let summary = write_summary(&mut desk, &id);
+    let mut desk = open(home.path(), &json!([says(PLAN), ends()]), Vec::new());
+    let (first, project) = chat_in_repo(&mut desk, "jars", "Count");
+    let nothing =
+        json!({ "summary": null, "uncovered_chats": 1, "asked_at": null, "problem": null });
+    assert_eq!(of_project(&mut desk, &project), nothing);
+    assert_eq!(cost(&mut desk, &project), json!({ "chats": 1, "turns": 1 }));
+
+    // What was done in one chat alone needs no prompt of its own.
+    let one = update_project(&mut desk, &project);
+    assert_eq!(asked(home.path()).len(), 1);
+    assert_eq!(one["summary"]["done"], "Twelve jars.");
+    assert_eq!(one["uncovered_chats"], 0);
+    assert_eq!(cost(&mut desk, &project), json!({ "chats": 0, "turns": 0 }));
+
+    let (second, _) = chat_in_repo(&mut desk, "jars", "Label");
+    assert_eq!(of_project(&mut desk, &project)["uncovered_chats"], 1);
+    assert_eq!(cost(&mut desk, &project), json!({ "chats": 1, "turns": 2 }));
+    let both = update_project(&mut desk, &project)["summary"].clone();
+    let chats = both["chats"].as_array().unwrap();
+    let of_each: Vec<[&Value; 3]> = chats
+        .iter()
+        .map(|chat| [&chat["chat_id"], &chat["decided"], &chat["left"]])
+        .collect();
+    let decided = json!("- One shelf. JAR_TOKEN=[secret hidden]");
+    assert_eq!(
+        of_each,
+        [
+            [&json!(second), &decided, &json!("")],
+            [&json!(first), &decided, &json!("")]
+        ]
+    );
+    let prompt = asked_text(home.path(), 2);
+    assert_eq!(prompt.matches("Twelve jars.").count(), 2);
+    assert!(!prompt.contains("One shelf"));
+
+    // It has the words of a chat, so it goes with the chat.
+    desk.client
+        .result("chat.delete", json!({ "chat_id": first }));
+    let left = of_project(&mut desk, &project);
+    assert_eq!(
+        [&left["summary"], &left["uncovered_chats"]],
+        [&Value::Null, &json!(1)]
+    );
+    desk.close();
+}
+
+#[test]
+fn a_project_is_summed_up_by_itself_only_with_automatic_on_and_once_for_the_same_summaries() {
+    let home = tempfile::tempdir().unwrap();
+    let mut desk = open(home.path(), &json!([says(PLAN), ends()]), Vec::new());
+    let (first, project) = chat_in_repo(&mut desk, "jars", "Count");
+    let (second, _) = chat_in_repo(&mut desk, "jars", "Label");
+    write_summary(&mut desk, &first);
+    write_summary(&mut desk, &second);
+    assert!(of_project(&mut desk, &project)["asked_at"].is_null());
+    assert_eq!(asked(home.path()).len(), 2);
+
+    let fails = json!({ "other_prompts": [{ "end": { "stopReason": "refusal" } }] });
+    fs::write(home.path().join("fake-agent.json"), fails.to_string()).unwrap();
+    set(&mut desk, json!({ "is_automatic": true }));
+    assert!(of_project(&mut desk, &project)["asked_at"].is_number());
+    desk.wait_until(|desk| of_project(desk, &project)["asked_at"].is_null());
+    let failed = of_project(&mut desk, &project);
+    assert!(failed["problem"].as_str().unwrap().contains("refusal"));
+    assert_eq!(asked(home.path()).len(), 3);
+    desk.close();
+}
+
+#[test]
+fn a_new_chat_sends_the_projects_summary_in_front_of_its_first_prompt() {
+    let home = tempfile::tempdir().unwrap();
+    let mut desk = open(home.path(), &json!([says(PLAN), ends()]), Vec::new());
+    let (id, project) = chat_in_repo(&mut desk, "jars", "Label");
+    desk.client
+        .result("chat.rename", json!({ "chat_id": id, "title": "Jars" }));
+    let summary = update_project(&mut desk, &project)["summary"].clone();
 
     // The agent does not start, and the helper stops before the prompt goes out.
     let folder = desk.folder("later", &json!({ "exit_at_start": 3 }));
@@ -269,9 +374,13 @@ fn a_new_chat_sends_the_summary_in_front_of_its_first_prompt() {
     desk.wait_until(|desk| desk.statuses(&later) == ["ended"]);
 
     let messages = desk.messages(&later);
-    assert!(messages[0].starts_with("handover: ") && messages[0].contains(HIDDEN_SUMMARY));
+    let sent = "## Done\nTwelve jars.\n\n## Decided\nFrom \"Jars\":\n- One shelf. JAR_TOKEN=[secret hidden]\n\n(End";
+    assert!(
+        messages[0].starts_with("handover: ") && messages[0].contains(sent),
+        "{}",
+        messages[0]
+    );
     assert_eq!(messages[1..], ["user: Label", "agent: Labelled."]);
-    assert!(desk.trace_has(&later, "to_agent", "JAR_TOKEN=[secret hidden]"));
     assert_eq!(desk.rows(&later, "segment")[0]["handover_pending"], false);
     // It is sent once.
     prompt(&mut desk, &later, "Label");

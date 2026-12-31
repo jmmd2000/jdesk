@@ -269,7 +269,7 @@ sequenceDiagram
 
 `readSummary` splits a summary into Done, Decided and Left. A summary is shown whole when a heading is missing or comes twice, or when there is text before the first one, so nothing in it is left out. A heading can be `## Done`, `**Done**` or `Done:`, alone on its line.
 
-A new chat in a project shows the project's newest summary over the message box, from whichever chat wrote it. It goes out with the first message, unless it is removed. It is then in the thread, folded under "Summary". The helper hides the secrets in a summary when it saves it.
+A new chat in a project shows the project's summary over the message box. Decided and Left have a link to the chat that each text is from. The card says how many chats have newer turns. "Update" says first how many chats it sums up and how many turns that takes, and starts after a second click. It starts at once when it takes none. The summary goes out with the first message, unless it is removed. It is then in the thread, folded under "Summary". The helper hides the secrets in a summary when it saves it.
 
 ## MCP servers of a chat
 

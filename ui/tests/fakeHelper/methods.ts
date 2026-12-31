@@ -33,6 +33,9 @@ type PartMethod =
   | "chat.delete"
   | "summary.write"
   | "summary.work"
+  | "project.summary"
+  | "project.updateCost"
+  | "project.updateSummary"
   | "search.find"
   | "chat.subagents"
   | "chat.previewHandover"
@@ -107,8 +110,7 @@ function startChat(record: FakeRecord, turns: FakeTurns, params: ParamsOf<"chat.
       ...{ model: params.model ?? first.model, effort: params.effort ?? first.effort, mode: params.mode ?? first.mode },
     },
   });
-  const summary = record.list("summary").find(row => row.id === params.summary_id);
-  if (summary) holdText(id, summary.raw);
+  if (params.summary_id) holdText(id, "## Done\nThe lists are sorted by date.");
   turns.submit(id, { promptID, text, attachments });
   return id;
 }
@@ -237,6 +239,12 @@ function partMethods(record: FakeRecord, turns: FakeTurns, news: News): Handlers
       return done;
     },
     "summary.work": () => summaries.work,
+    "project.summary": ({ project_id: projectID }) => summaries.ofProject(projectID),
+    "project.updateCost": ({ project_id: projectID }) => summaries.costOf(projectID),
+    "project.updateSummary": ({ project_id: projectID }) => {
+      summaries.updateProject(projectID);
+      return done;
+    },
     "outside.refresh": () => outside.refresh(),
     "outside.read": ({ id }) => outside.read(id),
     "outside.follow": ({ chat_id: chatID }) => {

@@ -116,7 +116,20 @@ With "Automatic" on in the settings, a chat is summed up when it goes to sleep, 
 
 An older version had the chat's agent write the summary, in a turn of the kind `summary`. Such turns stay in the thread, and a rebuild makes them again.
 
-A new chat can start with a summary, from any chat of the project. It goes to the agent in front of the first prompt, and has a message with the role `handover`. `segment.handover_text` keeps it until then.
+### The summary of a project
+
+A project has one summary, made from the newest summary of each of its chats. It is always made from those, and never from its own earlier text.
+
+- **Decided and Left** stay in the words of each chat's summary, with the chat they are from.
+- **Done** is shortened by the summary model. With one chat there is nothing to shorten, and no prompt is sent.
+- A chat's summary without the three headings goes under Done as a whole.
+- A chat that a turn of another chat started is left out, because its work is in the other one.
+
+`project.updateSummary` first sums up each chat with a turn since its last summary. With "Automatic" on, `project.summary` has the project's summary made again when a chat has another summary by now. It tries that once for the same summaries.
+
+`project_summary` holds one row for each project, and a new summary replaces it. Deleting a chat deletes the summary that has its words. The next one is made without that chat.
+
+A new chat can start with the summary of its project. It goes to the agent in front of the first prompt, and has a message with the role `handover`. `segment.handover_text` keeps it until then.
 
 ## Requests
 

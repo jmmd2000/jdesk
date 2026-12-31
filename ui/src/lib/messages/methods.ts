@@ -22,6 +22,8 @@ import {
   serversListReply,
   settingsGetReply,
   setupGetReply,
+  projectSummaryReply,
+  projectUpdateCostReply,
   summaryWorkReply,
   usageGetReply,
 } from "./replies";
@@ -73,6 +75,9 @@ export const replySchemas = {
   "question.answer": doneReply,
   "summary.write": doneReply,
   "summary.work": summaryWorkReply,
+  "project.summary": projectSummaryReply,
+  "project.updateCost": projectUpdateCostReply,
+  "project.updateSummary": doneReply,
   "chat.servers": chatServersReply,
   "servers.list": serversListReply,
   "servers.save": doneReply,

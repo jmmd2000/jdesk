@@ -1,5 +1,5 @@
 import { chatIDs } from "./chats.ts";
-import type { SummaryWorkReply } from "../../src/lib/generated/api.ts";
+import type { ProjectSummary, ProjectSummaryReply, ProjectUpdateCostReply, SummaryWorkReply } from "../../src/lib/generated/api.ts";
 import type { FakeRecord } from "./record.ts";
 
 // Made-up summaries, with and without the sections a summary is asked for.
@@ -47,6 +47,9 @@ export class FakeSummaries {
   private readonly record: FakeRecord;
   private readonly tellWork: () => void;
   private readonly asked: SummaryWorkReply["chats"] = [];
+  /** When the summary of a project was asked for, and when it was made. */
+  private readonly making = new Map<string, number>();
+  private readonly made = new Map<string, number>();
   private count = 0;
 
   constructor(record: FakeRecord, tellWork: () => void) {
@@ -56,6 +59,38 @@ export class FakeSummaries {
 
   get work(): SummaryWorkReply {
     return { chats: this.asked, failed: [] };
+  }
+
+  /** Every project has the same text. One chat with newer turns is left until the first update. */
+  ofProject(projectID: string): ProjectSummaryReply {
+    const chats = this.record.list("chat").filter(chat => chat.project_id === projectID && !chat.child);
+    const made = this.made.get(projectID);
+    const [first, second] = chats;
+    const summary: ProjectSummary | null = first
+      ? {
+          ...{ id: `${projectID}-${made ?? 0}`, project_id: projectID, agent: "claude", model: "haiku", written_at: made ?? Date.now() - 3 * 60 * minute },
+          done: "- The lists are sorted by date\n- The tests run in half the time",
+          chats: [
+            { chat_id: first.id, summary_id: "one", decided: "- Three tries, then stop\n- The key stays out of the repo", left: "A test for a lost connection." },
+            ...(second ? [{ chat_id: second.id, summary_id: "two", decided: "One file for each month.", left: "" }] : []),
+          ],
+        }
+      : null;
+    return { summary, uncovered_chats: made === undefined ? 2 : 0, asked_at: this.making.get(projectID) ?? null, problem: null };
+  }
+
+  costOf(projectID: string): ProjectUpdateCostReply {
+    return this.made.has(projectID) ? { chats: 0, turns: 1 } : { chats: 2, turns: 3 };
+  }
+
+  updateProject(projectID: string): void {
+    this.making.set(projectID, Date.now());
+    this.tellWork();
+    setTimeout(() => {
+      this.making.delete(projectID);
+      this.made.set(projectID, Date.now());
+      this.tellWork();
+    }, writingTime);
   }
 
   write(chatID: string): void {

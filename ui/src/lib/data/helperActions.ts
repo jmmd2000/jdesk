@@ -1,4 +1,19 @@
-import type { AgentChoice, AgentSetup, ChatServer, FolderFiles, FolderInspection, FoundText, HandoverPreview, McpServer, SavedSettings, Settings, SummaryWork, Usage } from "$lib/messages/replies";
+import type {
+  AgentChoice,
+  AgentSetup,
+  ChatServer,
+  FolderFiles,
+  FolderInspection,
+  FoundText,
+  HandoverPreview,
+  McpServer,
+  ProjectSummaryState,
+  SavedSettings,
+  Settings,
+  SummaryWork,
+  UpdateCost,
+  Usage,
+} from "$lib/messages/replies";
 import type { Agent, Attachment, QuestionAnswer, SavedLayout } from "$lib/messages/rows";
 import type { PickedModel } from "$lib/chats/models";
 import type { HelperClient } from "./helperClient";
@@ -22,7 +37,7 @@ interface NewChat extends SentMessage {
   model: string | null;
   effort: string | null;
   mode: string | null;
-  /** The summary to send with the first message, or null for none. */
+  /** The summary of a project to send with the first message, or null for none. */
   summary_id: string | null;
 }
 
@@ -112,6 +127,20 @@ export class HelperActions {
 
   async readSummaryWork(): Promise<SummaryWork> {
     return this.client.request("summary.work", {});
+  }
+
+  async readProjectSummary(projectID: string): Promise<ProjectSummaryState> {
+    return this.client.request("project.summary", { project_id: projectID });
+  }
+
+  /** What an update of the project's summary would take. Nothing is sent. */
+  async readUpdateCost(projectID: string): Promise<UpdateCost> {
+    return this.client.request("project.updateCost", { project_id: projectID });
+  }
+
+  /** Sums up the chats of a project that have a new turn, and then the project, in the background. */
+  async updateProjectSummary(projectID: string): Promise<void> {
+    await this.client.request("project.updateSummary", { project_id: projectID });
   }
 
   /** Looks for text in the messages of every chat, archived ones included. */

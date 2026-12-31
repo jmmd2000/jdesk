@@ -32,7 +32,11 @@ test("a chat gets a summary, which the next chat in the project starts with", as
 
   await page.reload();
   await page.getByRole("button", { name: "New chat" }).click();
-  await expect(page.getByRole("region", { name: "Latest summary in cellar" })).toContainText("The top shelf.");
+  const card = page.getByRole("region", { name: "Summary of cellar" });
+  await expect(card.getByText("1 chat with newer turns")).toBeVisible();
+  await card.getByRole("button", { name: "Update" }).click();
+  await expect(card).toContainText("The top shelf.");
+  await expect(card.getByRole("link")).toHaveCount(2);
   await page.getByLabel("Message").fill("Count the jars.");
   await page.getByRole("button", { name: "Send" }).click();
   await expect(page.locator(".prompt")).toHaveText("Count the jars.");

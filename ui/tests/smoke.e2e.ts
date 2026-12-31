@@ -309,8 +309,8 @@ test("a new chat sends the summary it shows, and none once it was removed", asyn
     await page.getByRole("button", { name: /^Folder/ }).click();
     await page.keyboard.type("~/paper-boats");
     await page.keyboard.press("Enter");
-    const card = page.getByRole("region", { name: "Latest summary in paper-boats" });
-    await expect(card).toContainText("The names in both lists agree");
+    const card = page.getByRole("region", { name: "Summary of paper-boats" });
+    await expect(card).toContainText("Three tries, then stop");
     await expectNoSidewaysScroll(page);
     if (isRemoved) await card.getByRole("button", { name: "Remove the summary" }).click();
     await page.getByLabel("Message").fill("Fold a boat.");

@@ -180,6 +180,7 @@ An agent that works beside the chats, such as one that is asked for its models o
 | `mcp_use`              | The MCP servers of a chat, with what its agent tells of them and its calls                    |
 | `trust`                | Reads the hooks and servers in a settings file                                                |
 | `summary`              | The text of a chat as a summary model gets it, and what the model is asked                    |
+| `project_summary`      | The parts of a summary, and how those of the chats make the one of their project              |
 | `handover`             | The text that tells a new session what was said before it                                     |
 | `secrets`              | Hides secrets in a handover, a summary, the search and the lines of an agent                  |
 | `replay`               | Runs a trace through the rules again, for a rebuild                                           |

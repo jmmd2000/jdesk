@@ -39,6 +39,9 @@ export interface Methods {
   "question.answer": { params: QuestionAnswerParams; result: Done };
   "summary.write": { params: SummaryWriteParams; result: Done };
   "summary.work": { params: SummaryWorkParams; result: SummaryWorkReply };
+  "project.summary": { params: ProjectSummaryParams; result: ProjectSummaryReply };
+  "project.updateCost": { params: ProjectUpdateCostParams; result: ProjectUpdateCostReply };
+  "project.updateSummary": { params: ProjectUpdateSummaryParams; result: Done };
   "outside.refresh": { params: OutsideRefreshParams; result: OutsideRefreshReply };
   "outside.read": { params: OutsideReadParams; result: OutsideReadReply };
   "outside.follow": { params: OutsideFollowParams; result: Done };
@@ -370,7 +373,7 @@ export type ChatStartParams = {
   mode?: string | null;
   text: string;
   attachments?: Array<Attachment> | null;
-  /** The summary that goes to the agent in front of the prompt. */
+  /** The summary of a project that goes to the agent in front of the prompt. */
   summary_id?: string | null;
   /** Makes a repeat safe: a second start with the same ID makes no chat, and gives the first one. See `chat.prompt`. */
   prompt_id?: string | null;
@@ -484,6 +487,58 @@ export type SummaryWriteParams = { chat_id: string };
 
 /** Asks which summaries are being written. */
 export type SummaryWorkParams = Record<symbol, never>;
+
+/** Asks for the summary of a project. With the automatic summaries on, one that is old is made again in the background. */
+export type ProjectSummaryParams = { project_id: string };
+
+export type ProjectSummaryReply = {
+  /** Null until there is one. */
+  summary: ProjectSummary | null;
+  /** How many chats of the project have turns that the summary doesn't cover. */
+  uncovered_chats: number;
+  /** When a new one was asked for, while it is not written yet. */
+  asked_at: number | null;
+  /** What went wrong the last time, since the helper started. */
+  problem: string | null;
+};
+
+export type ProjectSummary = {
+  /** Another one each time the summary is made. */
+  id: string;
+  project_id: string;
+  done: string;
+  /** The chats that it was made from, the latest activity first. */
+  chats: Array<SummedUpChat>;
+  agent: Agent;
+  /** Null for the agent's own default. */
+  model: string | null;
+  written_at: number;
+};
+
+/** What the summary of one chat adds to that of its project, in its own words. */
+export type SummedUpChat = {
+  chat_id: string;
+  summary_id: string;
+  /** Empty when nothing was decided, like `left`. */
+  decided: string;
+  left: string;
+};
+
+/** Asks what `project.updateSummary` would take. Nothing is sent to a model. */
+export type ProjectUpdateCostParams = { project_id: string };
+
+export type ProjectUpdateCostReply = {
+  /** The chats that are summed up first. */
+  chats: number;
+  /** The turns of the summary model, for those chats and for the project. */
+  turns: number;
+};
+
+/**
+ * Sums up each chat of the project with a turn since its last summary, and then makes the project's summary again. The
+ * reply comes at once.
+ */
+export type ProjectUpdateSummaryParams = { project_id: string };
 
 export type SummaryWorkReply = {
   /** The one that is written now and the ones that wait for it, in order. */

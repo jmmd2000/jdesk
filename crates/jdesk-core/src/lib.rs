@@ -18,6 +18,7 @@ pub mod options;
 pub mod outside;
 pub mod own_server;
 pub mod project;
+pub mod project_summary;
 pub mod quota;
 pub mod record;
 pub mod recorder;
