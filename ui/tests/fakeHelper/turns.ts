@@ -1,6 +1,7 @@
 import type { ApprovalRow, Attachment, MessageRow, QuestionAnswer, QuestionRow, ToolCallRow, TurnRow } from "../../src/lib/messages/rows.ts";
 import { approvalOptions } from "./agents.ts";
 import { ApiError } from "./apiError.ts";
+import { findRequests, type ApprovalRequest } from "./approvalRequests.ts";
 import { baitChatID } from "./chats.ts";
 import { takeText } from "./handover.ts";
 import { saveNote, writtenNote } from "./notes.ts";
@@ -104,7 +105,8 @@ export class FakeTurns {
     // Another window answers this chat's approval just before the one that asks.
     const isLate = approval.chat_id === baitChatID;
     this.record.save({ table: "approval", row: { ...approval, answered_at: Date.now(), answer: isLate ? "allow-once" : optionID } });
-    this.carryOn(approval, "That is done, and nothing else needed changing.");
+    const isWaiting = this.record.list("approval").some(row => row.turn_id === approval.turn_id && row.answered_at === null);
+    if (!isWaiting) this.carryOn(approval, "That is done, and nothing else needed changing.");
     if (isLate) throw new ApiError("already_answered");
   }
 
@@ -157,7 +159,8 @@ export class FakeTurns {
 
   private play(chatID: string, turnID: string, text: string): void {
     if (text.startsWith("/")) return this.type(chatID, `The command \`${text.split(" ")[0]}\` is done.`, () => this.closeTurn(chatID, { status: "ended" }));
-    if (text.includes("command")) return this.type(chatID, "I need to run one command for that.", () => this.askApproval(chatID, turnID));
+    const requests = findRequests(text);
+    if (requests.length > 0) return this.type(chatID, "I need to run that first.", () => requests.forEach(request => this.askApproval(chatID, turnID, request)));
     if (text.includes("choose")) return this.type(chatID, "There are two calendars.", () => this.askQuestion(chatID, turnID));
     if (text.includes("wait")) return this.type(chatID, "I'll watch the tide until you stop me.", () => this.startCall(chatID, turnID, "watch-tide --station 4"));
     if (text.includes("fail")) return this.type(chatID, "Starting now.", () => this.closeTurn(chatID, { status: "failed", error: "The agent's plan limit was reached. It resets at 19:00." }));
@@ -177,15 +180,14 @@ export class FakeTurns {
     return id;
   }
 
-  private askApproval(chatID: string, turnID: string): void {
-    const command = "npm run trim-lamp -- --wick 3";
+  private askApproval(chatID: string, turnID: string, { command, options }: ApprovalRequest): void {
     const toolCallID = this.startCall(chatID, turnID, command);
     const { agent } = this.record.findChat(chatID);
     this.record.save({
       table: "approval",
       row: {
         ...{ id: this.newID("approval"), turn_id: turnID, chat_id: chatID, position: this.record.nextPosition(chatID), tool_call_id: toolCallID, subagent_title: null },
-        ...{ kind: "execute", title: command, command, locations: [], options: approvalOptions[agent ?? "claude"], asked_at: Date.now(), answered_at: null, answer: null },
+        ...{ kind: "execute", title: command, command, locations: [], options: options ?? approvalOptions[agent ?? "claude"], asked_at: Date.now(), answered_at: null, answer: null },
       },
     });
     this.record.updateChat(chatID, { state: "approval" });

@@ -40,16 +40,17 @@
       color: var(--text-tertiary);
     }
 
-    &:hover:enabled {
+    &:hover:not(:disabled, [aria-disabled="true"]) {
       border-color: var(--text-tertiary);
     }
 
-    &:active:enabled {
+    &:active:not(:disabled, [aria-disabled="true"]) {
       transform: translateY(1px);
       box-shadow: none;
     }
 
-    &:disabled {
+    &:is(:disabled, [aria-disabled="true"]) {
+      cursor: default;
       opacity: 0.5;
     }
 
@@ -62,7 +63,7 @@
         color: inherit;
       }
 
-      &:hover:enabled {
+      &:hover:not(:disabled, [aria-disabled="true"]) {
         border-color: transparent;
       }
     }
@@ -73,7 +74,7 @@
       background: none;
       color: var(--text-secondary);
 
-      &:hover:enabled {
+      &:hover:not(:disabled, [aria-disabled="true"]) {
         background: var(--fill);
         color: var(--text);
       }

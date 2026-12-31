@@ -284,7 +284,8 @@ sequenceDiagram
 ## Approvals and questions
 
 - An approval has a button for each option the agent sent. A plain yes or no is "Allow" or "Deny" when it is the only one of its kind. Any other option keeps the agent's words, because they say how far it reaches.
-- Y and N answer the oldest approval in the chat, unless a message is being written. A key does nothing for half a second after the card appears.
+- Y and N answer the oldest approval in the chat, unless a message is being written.
+- A card takes no answer, by key or by button, for half a second after it appears, moves, changes or becomes the one that the keys answer. A click also has to start on the card after that time.
 - Characters that draw nothing or turn the text around them are written out, such as `\u202e`.
 - `readForm` reads a question's JSON schema into fields, and `checkAnswer` checks what was filled in before it is sent. A schema with something the form can't hold shows only Decline.
 - The first answer wins. A window that was too late shows "in another window" beside the answer that counted, and keeps that line after the turn.
@@ -486,6 +487,7 @@ Vite is told never to put a small file inside the stylesheet, because the policy
 | Word in the message | The turn                 |
 | ------------------- | ------------------------ |
 | `command`           | Asks for approval        |
+| `two commands`      | Asks for two at once     |
 | `choose`            | Asks a question          |
 | `wait`              | Runs until it is stopped |
 | `fail`              | Ends badly               |

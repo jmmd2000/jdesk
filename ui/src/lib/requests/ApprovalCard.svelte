@@ -5,11 +5,9 @@
   import { helper } from "$lib/helper.svelte";
   import type { ApprovalRow, ChatRow } from "$lib/messages/rows";
   import AnsweredLine from "./AnsweredLine.svelte";
+  import { AnswerGuard } from "./answerGuard.svelte";
   import { Answering } from "./answering.svelte";
   import RequestCard from "./RequestCard.svelte";
-
-  /** A key pressed this soon was meant for something else. */
-  const keyDelay = 500;
 
   /** `hasKeys` is for the one approval that Y and N answer. */
   let { approval, chat, isOnDesk = false, hasKeys = false }: { approval: ApprovalRow; chat: ChatRow; isOnDesk?: boolean; hasKeys?: boolean } = $props();
@@ -17,13 +15,22 @@
   // A card belongs to one request for as long as it exists.
   // svelte-ignore state_referenced_locally
   const answering = new Answering(approval.id);
-  const shownAt = Date.now();
+  const guard = new AnswerGuard();
+  /** These two stay the same while other rows change, so the pause starts again only when it has to. */
+  const row = $derived(approval);
+  const isFirst = $derived(hasKeys);
   /** A child's request shows in its parent too. */
   const asker = $derived(helper.rows.findChat(approval.chat_id) ?? chat);
   const sentence = $derived(approvalSentence(approval, asker.agent ? agentNames[asker.agent] : "The agent", asker.id === chat.id ? undefined : asker));
   const buttons = $derived(answerButtons(approval.options));
   const wanted = $derived(showUnseen(approval.command ?? approval.title));
   const place = $derived(approval.locations.length > 0 ? approval.locations.map(showUnseen).join("\n") : `In ${shortenPath(asker.folder)}`);
+
+  $effect(() => {
+    void row;
+    void isFirst;
+    guard.restart();
+  });
 
   function answer(optionID: string): void {
     void answering.send(() => helper.actions.answerApproval(approval.id, optionID));
@@ -35,9 +42,9 @@
 
   function handleKey(event: KeyboardEvent): void {
     if (!hasKeys || approval.answered_at !== null || event.repeat || event.ctrlKey || event.altKey || event.metaKey) return;
-    if (isTyping(event.target) || Date.now() - shownAt < keyDelay) return;
+    if (isTyping(event.target)) return;
     const button = buttons.find(candidate => candidate.key === event.key.toUpperCase());
-    if (!button) return;
+    if (!button || !guard.allowsKey()) return;
     event.preventDefault();
     answer(button.optionID);
   }
@@ -54,13 +61,19 @@
 <svelte:window onkeydown={handleKey} />
 
 {#if approval.answered_at === null}
-  <div class={{ isOnDesk }} tabindex="-1" {@attach takeKeyboard}>
+  <div class={{ isOnDesk }} tabindex="-1" {@attach guard.watch} {@attach takeKeyboard}>
     <RequestCard {chat} {sentence} askedAt={approval.asked_at} {isOnDesk} problem={answering.problem}>
       <pre>{wanted}</pre>
       <p>{place}</p>
       {#snippet footer()}
         {#each buttons as button (button.optionID)}
-          <Button variant={button.isPrimary ? "primary" : "plain"} data-key={button.key} disabled={answering.isSending} onclick={() => answer(button.optionID)}>
+          <Button
+            variant={button.isPrimary ? "primary" : "plain"}
+            data-key={button.key}
+            disabled={answering.isSending}
+            aria-disabled={!guard.isReady}
+            onclick={event => guard.allowsClick(event) && answer(button.optionID)}
+          >
             <span>{button.label}</span>{#if hasKeys && button.key}<kbd>{button.key}</kbd>{/if}
           </Button>
         {/each}

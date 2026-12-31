@@ -92,7 +92,7 @@
 
   /* An open request stands clear of what is above it. */
   .approval:has(> :global(div > section)),
-  .question:has(> :global(section)) {
+  .question:has(> :global(div > section)) {
     margin-top: 12px;
   }
 

@@ -4,7 +4,7 @@ import { alertPath, reportPath } from "./fakeHelper/artefacts";
 import { chatIDs, hostileDescription, hostileTitle } from "./fakeHelper/chats";
 import { hostileLine } from "./fakeHelper/diffs";
 import { hostileFile } from "./fakeHelper/files";
-import { expectNoSidewaysScroll, watchProblems } from "./page";
+import { askHelper, expectNoSidewaysScroll, watchProblems } from "./page";
 
 /** What went wrong in the page. */
 let problems: string[];
@@ -354,18 +354,7 @@ test("a file name and a command description with a script in them are shown as t
 /** Puts the panels where they are at the start. The fake helper keeps the layout from one test to the next. */
 async function resetLayout(page: Page): Promise<void> {
   await page.goto("/desk");
-  await page.evaluate(
-    layout =>
-      new Promise<void>(resolve => {
-        const socket = new WebSocket("/api");
-        socket.onopen = () => socket.send(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "layout.set", params: { layout } }));
-        socket.onmessage = () => {
-          socket.close();
-          resolve();
-        };
-      }),
-    firstLayout
-  );
+  await askHelper(page, "layout.set", { layout: firstLayout });
 }
 
 /** The names of the panels in a dock, in order. */
