@@ -7,7 +7,7 @@ tags: [ai_made, jdesk, docs]
 
 jdesk has two halves: a helper and an interface.
 
-- The **helper** is a Rust program. It runs as a user service in WSL. It will start the agents, keep the record and serve the interface.
+- The **helper** is a Rust program. It runs as a user service in WSL. It keeps the record, serves the interface and answers its API. It will start the agents.
 - The **interface** is a SvelteKit app built to static files. It draws everything and knows nothing about any agent's own formats.
 
 ## Crates
@@ -23,13 +23,13 @@ flowchart TD
 
 An arrow means "may use". Nothing points back up.
 
-| Crate         | Kind    | Holds                                              | Rule                                                         |
-| ------------- | ------- | -------------------------------------------------- | ------------------------------------------------------------ |
-| `jdesk-core`  | library | Chat logic and the types of the record             | No async code, no files, no network and no clock of its own  |
-| `jdesk-store` | library | The database, content files, traces and backups    | Plain blocking calls. Uses `jdesk-core` for the record types |
-| `jdesk`       | program | Start-up, the agents, the API and the command line | The only crate with an async runtime                         |
+| Crate         | Kind    | Holds                                               | Rule                                                         |
+| ------------- | ------- | --------------------------------------------------- | ------------------------------------------------------------ |
+| `jdesk-core`  | library | The types of the record and the API, and chat logic | No async code, no files, no network and no clock of its own  |
+| `jdesk-store` | library | The database, content files, traces and backups     | Plain blocking calls. Uses `jdesk-core` for the record types |
+| `jdesk`       | program | Start-up, the agents, the API and the command line  | The only crate with an async runtime                         |
 
-`jdesk-core` is still empty. The arrows above are the rule each later change follows.
+`jdesk-core` holds types only. The chat logic is not there yet.
 
 ## What the helper does at start
 
@@ -42,15 +42,33 @@ flowchart TD
   crashed -- yes --> check[Check the whole database]
   crashed -- no --> shell
   check --> shell[Read the login shell's environment]
-  shell --> socket[Open the status socket]
-  socket --> ready[Ready]
+  shell --> socket[Open the local socket and the port]
+  socket --> threads[Start the writer thread and the API]
+  threads --> ready[Ready]
 ```
 
 Each step stops the helper with a clear message when it fails, except the login shell: if the shell does not answer in 20 seconds, the helper uses the last environment it read.
 
 Once ready, the helper wakes every hour. It makes a backup if none was made today, and checks the whole database if a week has passed since the last check. A failure in either is logged and shown by `jdesk status`, and the helper keeps running.
 
+The helper stops with an error if the writer thread or the API ends by itself. systemd then starts it again.
+
 On SIGTERM or SIGINT the helper clears its "running" mark and stops. A start that finds the mark still set knows the last run crashed.
+
+## Threads
+
+```mermaid
+flowchart LR
+  client[Client task, one per browser tab] -- read --> readers[Up to four read-only connections]
+  upkeep[Hourly timer] -- "backup, check" --> writer[Writer thread]
+  writer -- "changed, gone" --> client
+  readers --> database[(jdesk.sqlite)]
+  writer --> database
+```
+
+One thread owns the only connection that writes. It takes one command at a time, so each write has its own change number, and every client is told of the writes in that order. A backup and the weekly check run there too, and a write waits until they end.
+
+Reads run on blocking threads, at most four at a time. The rest of the helper runs on one async thread.
 
 ## Modules
 
@@ -61,18 +79,33 @@ On SIGTERM or SIGINT the helper clears its "running" mark and stops. A start tha
 | `lock`            | The lock that keeps one helper to a data folder                                                 |
 | `log`             | The helper's log file, with a size limit                                                        |
 | `crash`           | Writes a record of each panic                                                                   |
-| `serve`           | Start-up, the hourly upkeep and the clean stop                                                  |
-| `control`         | The local socket and its two messages                                                           |
+| `serve`           | Start-up and the clean stop                                                                     |
+| `upkeep`          | The daily backup and the weekly check                                                           |
+| `writer`          | The writer thread, and the messages it sends to every client                                    |
+| `readers`         | The read-only connections                                                                       |
+| `api`             | The HTTP server: header checks, sign-in, health, the interface's files and the WebSocket        |
+| `control`         | The local socket's messages, and how a command sends one                                        |
+| `control_server`  | The helper's answers on the local socket                                                        |
+| `scope`           | Tells whether a process runs inside a chat's scope                                              |
+| `private_file`    | Writes a file only its owner can read                                                           |
 | `status`          | What `jdesk status` reports, and its warnings                                                   |
 | `backup_access`   | Reads who can open a backup folder on a Windows drive                                           |
 | `hold`            | Passes a WSL session's variables to the service, starts it and keeps the session open           |
 | `install`         | `jdesk install` and `jdesk uninstall`, with the record of what was changed                      |
 
+| Module in `jdesk-core` | Job                                                    |
+| ---------------------- | ------------------------------------------------------ |
+| `record`               | The rows of the record, and the patch that changes one |
+| `api`                  | The messages of the API                                |
+
 | Module in `jdesk-store` | Job                                                                  |
 | ----------------------- | -------------------------------------------------------------------- |
 | `folders`               | The data folder, its tier and the wipe guard                         |
-| `database`              | Opening the database, migrations, the full check and table sizes     |
+| `database`              | Opening the database, migrations, and the full check                 |
 | `backup`                | The copy before a migration, the daily copy and which copies to keep |
+| `tables`                | The columns of each record table                                     |
+| `write`                 | One write: patches in, changed rows out                              |
+| `read`                  | The read-only connection: pages of rows, and table sizes             |
 | `sizes`                 | Folder sizes and free space                                          |
 
 ## What starts the helper
@@ -111,6 +144,8 @@ The daily copies kept are the three newest and one weekly copy. The weekly copy 
 ## Interface
 
 `ui/` is a pnpm workspace package. It is a single-page app: `src/routes/+layout.ts` turns server rendering off, and the static adapter writes a fallback page for every path. The helper has no Node server, so nothing renders on a server.
+
+`ui/src/lib/generated/api.ts` is made from the Rust types. See [API](api.md#types).
 
 ## Lints
 

@@ -1,0 +1,64 @@
+---
+title: Auth and security
+tags: [ai_made, jdesk, docs]
+---
+
+# Auth and security
+
+jdesk has one user. A browser signs in with a start address from the command line, and a cookie keeps it signed in. [Connecting](flows/connecting.md) shows the steps.
+
+## Threats
+
+| Threat                                            | Guard                                                                            |
+| ------------------------------------------------- | -------------------------------------------------------------------------------- |
+| A page on the internet or on another local port   | `Host`, `Origin` and fetch-site checks, and a cookie that other sites can't send |
+| Another machine                                   | The port is open on `127.0.0.1` only                                             |
+| A name that points at `127.0.0.1`                 | `Host` must be `127.0.0.1` with the port. `localhost` is refused too             |
+| Text from an agent that holds a script            | The content policy                                                               |
+| An agent that asks for a start address by mistake | The helper refuses a caller inside a chat's scope                                |
+| A copy of the data folder                         | The folder is private to its owner, and holds only hashes of the tokens          |
+
+These guards don't stop a program that runs as the same user and means to get in. It can read the data folder and the browser's own files.
+
+## Tokens
+
+| Token   | Lasts                     | Kept as                                                          |
+| ------- | ------------------------- | ---------------------------------------------------------------- |
+| Start   | One use, within 5 minutes | A SHA-256 hash in memory. It ends when the helper stops          |
+| Session | A year from the sign-in   | A SHA-256 hash in `sessions.json`, which only the owner can read |
+
+Each is 32 random bytes, written as 64 hexadecimal digits. A second browser gets a session of its own. To sign every browser out, stop the helper, delete `sessions.json` and start it again.
+
+## Cookie
+
+The cookie is `jdesk_<port>`, with `HttpOnly`, `SameSite=Strict` and `Path=/`. It has no `Secure`, because the address is plain HTTP on the same machine.
+
+A browser sends a cookie for `127.0.0.1` to every port on it. The port in the name keeps the daily and development copies apart. It also means another web server on `127.0.0.1` that the same browser opens is sent the cookie.
+
+## Header checks
+
+These run on every request, before anything else. A request that fails one gets 403.
+
+| Header           | Rule                                                                                    |
+| ---------------- | --------------------------------------------------------------------------------------- |
+| `Host`           | Must be `127.0.0.1:<port>`                                                              |
+| `Origin`         | Must be `http://127.0.0.1:<port>` when it is there. The WebSocket and any write need it |
+| `Sec-Fetch-Site` | Must be `same-origin` or `none` when it is there                                        |
+
+## Content policy
+
+The page goes out with a `Content-Security-Policy` header:
+
+- Scripts, connections, images, fonts and everything else come from the helper only.
+- Styles may be inline. Svelte's transitions and `style` attributes need it.
+- The page can't be put in a frame, and it can't send a form.
+
+SvelteKit's start script is written in the page, so the policy allows it by its hash. The helper works the hash out from the built page each time it sends it.
+
+The interface's files and `/health` need no cookie. They hold nothing private.
+
+## Start addresses and chat scopes
+
+`jdesk open` talks to the helper over `helper.sock`. The helper asks the kernel which process is calling and reads that process's control group. It refuses when the group is inside a scope named `jdesk-<instance>-<chat>-<number>.scope`, or when it can't read the group. No agent runs in jdesk yet, so nothing makes such a scope today.
+
+The socket also takes made-up rows for the tests. Only a test instance accepts them.

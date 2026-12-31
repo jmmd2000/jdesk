@@ -2,17 +2,18 @@
 
 jdesk is a desktop app for chatting with Claude Code, Codex and Antigravity from one window. Each agent runs through the Agent Client Protocol (ACP), signed in with its own subscription. It is built for one person on Windows with WSL.
 
-The build has just started. The helper starts with Windows and looks after its own database, and it runs no agents yet.
+The build has just started. The helper starts with Windows, looks after its own database and serves an API, and it runs no agents yet.
 
 ## Features
 
+- **Private address:** the interface opens only on this PC, after a sign-in with a one-time address from `jdesk open`.
 - **Backups:** the helper copies its database once a day and before every change to its layout.
 - **Starts at sign-in:** a Windows task starts WSL and the helper, with no terminal open.
 - **Status:** `jdesk status` prints sizes, free space, the last backup and anything that needs attention.
 
 ## Stack
 
-- Helper: Rust, a Cargo workspace under `crates/`.
+- Helper: Rust with Axum and SQLite, a Cargo workspace under `crates/`.
 - Interface: SvelteKit with the static adapter, Svelte 5, TypeScript and vanilla CSS, under `ui/`.
 - Packages: pnpm for the interface and the repo's tools.
 - Hooks: Husky with lint-staged, rustfmt, Clippy, Prettier and ESLint.
@@ -39,6 +40,14 @@ make install BACKUP='D:\jdesk backup'
 
 `make uninstall` reverses it and keeps the data. [Operations](docs/system/operations.md#installing) lists every change to the PC.
 
+## Opening
+
+Print a start address, then open it in a browser on the same PC:
+
+```bash
+JDESK_INSTANCE=daily jdesk open
+```
+
 ## Commands
 
 Run these from the repo root. `make <name>` runs the same command. `make install` and `make uninstall` have no `pnpm` form.
@@ -49,6 +58,7 @@ Run these from the repo root. `make <name>` runs the same command. `make install
 | `pnpm lint`             | Runs Clippy and ESLint                                                   |
 | `pnpm format`           | Formats every file with rustfmt and Prettier, and applies ESLint's fixes |
 | `pnpm format:check`     | Checks the formatting and runs ESLint, and changes nothing               |
+| `pnpm types`            | Writes the interface's API types from the Rust types                     |
 | `pnpm typecheck`        | Checks the Rust and TypeScript types                                     |
 | `pnpm test:unit`        | Runs the unit tests                                                      |
 | `pnpm test:integration` | Runs the tests that start the helper as a process                        |

@@ -20,8 +20,10 @@ pnpm install
 The helper needs `JDESK_INSTANCE`. See [Config](config.md).
 
 ```bash
-JDESK_INSTANCE=dev cargo run -p jdesk -- serve
+JDESK_INSTANCE=dev JDESK_INTERFACE="$PWD/ui/build" cargo run -p jdesk -- serve
 ```
+
+`pnpm build` makes `ui/build`. A new build shows after a reload of the page, with no restart of the helper.
 
 In a second terminal:
 
@@ -29,7 +31,15 @@ In a second terminal:
 JDESK_INSTANCE=dev cargo run -p jdesk -- status
 ```
 
-`status` prints the size of the database and its tables, the backups and the logs, the free space, the last backup and check, the programs found on the login shell's `PATH`, and any warnings. It needs a running helper.
+To sign a browser in, print a start address and open it:
+
+```bash
+JDESK_INSTANCE=dev cargo run -p jdesk -- open
+```
+
+It works once, within 5 minutes. The installed copy's command is `JDESK_INSTANCE=daily jdesk open`.
+
+`status` prints the address, the size of the database and its tables, the backups and the logs, the free space, the last backup and check, the programs found on the login shell's `PATH`, and any warnings. It needs a running helper.
 
 When the backup folder is on a Windows drive, `status` also reads the folder's permissions and warns if another account can open it.
 
@@ -49,17 +59,18 @@ The WSL setting takes effect when WSL next starts: after `wsl --shutdown` in Pow
 
 ### Changes to the PC
 
-| Change                                                                                                    | How `make uninstall` reverses it                                                        |
-| --------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
-| The program at `~/.local/bin/jdesk`, with the one it replaced beside it as `jdesk.previous`               | Deletes both                                                                            |
-| The unit `~/.config/systemd/user/jdesk.service`                                                           | Stops the service and deletes the unit                                                  |
-| `JDESK_BACKUP` in `~/.config/jdesk/service.env`                                                           | Removes that line, and the file if nothing else is in it                                |
-| Linger, which lets the user's services run with no terminal open                                          | Turns it off, if the install turned it on                                               |
-| The Windows task `jdesk helper`, with its script and log in `%LOCALAPPDATA%\jdesk`                        | Stops and removes the task and those files                                              |
-| `vmIdleTimeout=-1` under `[wsl2]` in the Windows user's `.wslconfig`, which turns off WSL's idle shutdown | Takes the edit back and keeps later edits. Does nothing if the key was already negative |
-| `.wslconfig.before-jdesk`, a copy from before the edit                                                    | Deletes it, unless `.wslconfig` has other edits since                                   |
-| The backup folder, which only the owner's Windows account can open                                        | Leaves it, with the backups                                                             |
-| The installer's record and scripts in `~/.local/lib/jdesk`                                                | Deletes them last                                                                       |
+| Change                                                                                                      | How `make uninstall` reverses it                                                        |
+| ----------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
+| The program at `~/.local/bin/jdesk`, with the one it replaced beside it as `jdesk.previous`                 | Deletes both                                                                            |
+| The interface in `~/.local/lib/jdesk/interface`, with the one it replaced beside it as `interface.previous` | Deletes both                                                                            |
+| The unit `~/.config/systemd/user/jdesk.service`                                                             | Stops the service and deletes the unit                                                  |
+| `JDESK_BACKUP` in `~/.config/jdesk/service.env`                                                             | Removes that line, and the file if nothing else is in it                                |
+| Linger, which lets the user's services run with no terminal open                                            | Turns it off, if the install turned it on                                               |
+| The Windows task `jdesk helper`, with its script and log in `%LOCALAPPDATA%\jdesk`                          | Stops and removes the task and those files                                              |
+| `vmIdleTimeout=-1` under `[wsl2]` in the Windows user's `.wslconfig`, which turns off WSL's idle shutdown   | Takes the edit back and keeps later edits. Does nothing if the key was already negative |
+| `.wslconfig.before-jdesk`, a copy from before the edit                                                      | Deletes it, unless `.wslconfig` has other edits since                                   |
+| The backup folder, which only the owner's Windows account can open                                          | Leaves it, with the backups                                                             |
+| The installer's record and scripts in `~/.local/lib/jdesk`                                                  | Deletes them last                                                                       |
 
 The data in `~/.local/share/jdesk` stays after an uninstall.
 
@@ -67,13 +78,16 @@ An install or uninstall that stops half way can be run again.
 
 ### Going back
 
-If the new helper does not answer within 60 seconds, the install fails and prints the command that puts the previous program back:
+If the new helper does not answer within 60 seconds, the install fails and prints the command that puts the previous program and its interface back:
 
 ```bash
-mv ~/.local/bin/jdesk.previous ~/.local/bin/jdesk && systemctl --user restart jdesk.service
+mv ~/.local/bin/jdesk.previous ~/.local/bin/jdesk \
+  && rm -r ~/.local/lib/jdesk/interface \
+  && mv ~/.local/lib/jdesk/interface.previous ~/.local/lib/jdesk/interface \
+  && systemctl --user restart jdesk.service
 ```
 
-A retry after a failed start keeps that same previous program. If the previous program says the database is from a newer version, stop the service and replace `jdesk.sqlite` with the newest file in `backups/before-change/`.
+A retry after a failed start keeps that same previous program and interface. If the previous program says the database is from a newer version, stop the service and replace `jdesk.sqlite` with the newest file in `backups/before-change/`.
 
 ### Stopping and starting
 
@@ -91,17 +105,18 @@ The task starts WSL again 10 seconds after `wsl --shutdown`. Stop the task first
 
 Run these from the repo root. `make <name>` runs the same command. `make install` and `make uninstall` have no `pnpm` form.
 
-| Command                 | What it runs                                                           |
-| ----------------------- | ---------------------------------------------------------------------- |
-| `pnpm build`            | `cargo build --release` for the workspace, then the interface's build  |
-| `pnpm lint`             | Clippy with warnings as errors, then ESLint                            |
-| `pnpm format`           | rustfmt, then Prettier, then ESLint's fixes                            |
-| `pnpm format:check`     | The same three, changing nothing                                       |
-| `pnpm typecheck`        | `cargo check` for the workspace, then `svelte-check` for the interface |
-| `pnpm test:unit`        | The tests beside the code                                              |
-| `pnpm test:integration` | The tests that run the helper as a process                             |
-| `pnpm test`             | Both tiers                                                             |
-| `pnpm deadcode`         | knip, which lists unused files, exports and packages                   |
+| Command                 | What it runs                                                                  |
+| ----------------------- | ----------------------------------------------------------------------------- |
+| `pnpm build`            | `cargo build --release` for the workspace, then the interface's build         |
+| `pnpm lint`             | Clippy with warnings as errors, then ESLint                                   |
+| `pnpm format`           | rustfmt, then Prettier, then ESLint's fixes                                   |
+| `pnpm format:check`     | The same three, changing nothing                                              |
+| `pnpm types`            | Writes the interface's API types from the Rust types                          |
+| `pnpm typecheck`        | `cargo check`, a check that the API types are up to date, then `svelte-check` |
+| `pnpm test:unit`        | The tests beside the code                                                     |
+| `pnpm test:integration` | The tests that run the helper as a process                                    |
+| `pnpm test`             | Both tiers                                                                    |
+| `pnpm deadcode`         | knip, which lists unused files, exports and packages                          |
 
 ## Commit hooks
 
@@ -132,8 +147,8 @@ With no list set, the check prints a line and lets the commit through.
 
 Two tiers exist.
 
-- **Unit tests** sit beside the code and run in the commit hook. The backup keep rule also has a property test, which checks the rule against made-up sets of dates.
-- **Integration tests** are in `crates/jdesk/tests`. Each starts `jdesk serve` as a process on a data folder in a temporary place, then stops it. They stay out of the commit hook.
+- **Unit tests** sit beside the code and run in the commit hook. The backup keep rule and the three paged reads also have property tests, which check them against made-up dates and rows.
+- **Integration tests** are in `crates/jdesk/tests`. Each starts `jdesk serve` as a process on a data folder in a temporary place and on any free port, then stops it. The API tests write their rows through `helper.sock`, which only a test instance allows. They stay out of the commit hook.
 
 The installer's tests run it in a scratch home folder. Their `PATH` holds only fake versions of `systemctl`, `loginctl`, `wslpath` and `powershell.exe`, which record how they were called. They run the daily instance, so their data folder is named `jdesk` inside a temporary folder. The PowerShell scripts themselves have no tests.
 

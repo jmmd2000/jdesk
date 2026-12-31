@@ -41,6 +41,24 @@ The helper is a local service for one user, so the record is a SQLite file.
 
 Turned down: Postgres, which would be one more service to start and keep running on the PC.
 
+## Axum for the web server
+
+Axum has the WebSocket, comes from the makers of the async runtime the helper already uses, and works with `tower-http`, which serves the interface's files.
+
+Turned down: a WebSocket crate alone. The helper also serves files, a sign-in and a health route.
+
+## The API's types come from Rust
+
+`ts-rs` turns each Rust type into the TypeScript type that `serde` would send, with its comments.
+
+Turned down: a JSON Schema from Rust and TypeScript from that. It is two steps and two tools for the same types.
+
+## Patches name fields as text
+
+A patch is a table, an ID and a map of fields. The writer refuses a field the table does not have, and reads each row back into its Rust type before it keeps the write.
+
+Turned down: a patch type for each table with every field optional. It would list each column a third time, and a field that can be null would need two layers of "maybe".
+
 ## A Windows task starts the helper
 
 The task starts WSL at sign-in and keeps it running. `jdesk hold`, inside that session, starts the service.

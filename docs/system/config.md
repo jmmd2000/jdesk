@@ -7,13 +7,15 @@ tags: [ai_made, jdesk, docs]
 
 The helper reads its settings from the environment once, when it starts. A missing or wrong value stops it with a message that names the variable. `.env.example` lists them all.
 
-| Variable         | Needed                | Meaning                                                                     |
-| ---------------- | --------------------- | --------------------------------------------------------------------------- |
-| `JDESK_INSTANCE` | Always                | Which copy this is: `daily`, `dev` or `test`                                |
-| `JDESK_DATA`     | For the test instance | The data folder, as an absolute path of 95 characters or fewer              |
-| `JDESK_BACKUP`   | No                    | Where the daily backup goes. With none set, it stays inside the data folder |
-| `SHELL`          | No                    | The login shell to read the environment from. `/bin/sh` when it is not set  |
-| `HOME`           | For the defaults      | Used to find the default data folder                                        |
+| Variable          | Needed                | Meaning                                                                                                                                                          |
+| ----------------- | --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `JDESK_INSTANCE`  | Always                | Which copy this is: `daily`, `dev` or `test`                                                                                                                     |
+| `JDESK_DATA`      | For the test instance | The data folder, as an absolute path of 95 characters or fewer                                                                                                   |
+| `JDESK_BACKUP`    | No                    | Where the daily backup goes. With none set, it stays inside the data folder                                                                                      |
+| `JDESK_PORT`      | No                    | The port on `127.0.0.1`. See the table of instances for the defaults                                                                                             |
+| `JDESK_INTERFACE` | No                    | The folder of the built interface, as an absolute path. The daily instance uses `~/.local/lib/jdesk/interface`. The others serve no interface when it is not set |
+| `SHELL`           | No                    | The login shell to read the environment from. `/bin/sh` when it is not set                                                                                       |
+| `HOME`            | For the defaults      | Used to find the default folders                                                                                                                                 |
 
 ## Settings of the installed copy
 
@@ -28,13 +30,15 @@ After a change to `service.env`, run `systemctl --user restart jdesk.service`.
 
 ## Instances and data folders
 
-Each instance has its own data folder and its own lock, so two can run side by side.
+Each instance has its own data folder, port and lock, so two can run side by side.
 
-| Instance | Default data folder        | The folder's name must        |
-| -------- | -------------------------- | ----------------------------- |
-| `daily`  | `~/.local/share/jdesk`     | Be `jdesk`                    |
-| `dev`    | `~/.local/share/jdesk_dev` | End in `_dev`                 |
-| `test`   | None. Set `JDESK_DATA`     | End in `_test` or `_test_e2e` |
+| Instance | Default data folder        | The folder's name must        | Default port |
+| -------- | -------------------------- | ----------------------------- | ------------ |
+| `daily`  | `~/.local/share/jdesk`     | Be `jdesk`                    | 4820         |
+| `dev`    | `~/.local/share/jdesk_dev` | End in `_dev`                 | 4821         |
+| `test`   | None. Set `JDESK_DATA`     | End in `_test` or `_test_e2e` | Any free one |
+
+`JDESK_PORT=0` also takes any free port, for the test instance only. The log and `jdesk status` show the port in use. A browser is signed in to one port, so a new `JDESK_PORT` needs a new sign-in.
 
 The helper refuses a folder whose name does not fit its instance. That stops a test run or a development build from opening the daily data. Only a folder whose name ends in `_dev`, `_test` or `_test_e2e` can be wiped.
 
@@ -52,5 +56,6 @@ Only its owner can read the folder.
 | `logs/helper.log`        | The helper's log, and `helper.log.1` before it. 5 MB each at most      |
 | `crashes/`               | One small JSON file for each crash                                     |
 | `environment.json`       | The login shell's last good environment. It can hold secrets           |
+| `sessions.json`          | A hash of each signed-in browser's token                               |
 | `helper.lock`            | The lock that stops a second helper on the same folder                 |
-| `helper.sock`            | The socket `jdesk status` talks to                                     |
+| `helper.sock`            | The socket `jdesk status` and `jdesk open` talk to                     |
