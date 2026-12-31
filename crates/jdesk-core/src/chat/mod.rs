@@ -16,6 +16,7 @@ use serde_json::Value;
 use crate::change::{Answer, Change, NewRequest, PromptEnd, RequestKind, ToolKey, Write};
 use crate::line::LinePlace;
 use crate::record::{CancelStep, ChatStatus, HoldReason, TurnKind, TurnStatus};
+use crate::standing_question::is_answer_prompt;
 
 pub use rules::step;
 
@@ -59,7 +60,11 @@ pub struct ChatState {
     pub turn: Option<TurnState>,
     /// The approvals and questions that wait for an answer, by row ID.
     pub open_requests: BTreeMap<String, OpenRequest>,
-    /// The IDs of the prompts that wait to be sent, in order.
+    /// The questions that wait for an answer and have no request, by row ID. They outlive their turn and the agent's
+    /// process, and they don't keep the chat awake.
+    pub standing_questions: BTreeSet<String>,
+    /// The IDs of the prompts that wait to be sent, in order. The answers to standing questions come first, and are
+    /// never held.
     pub queue: Vec<String>,
     /// Set when prompts were waiting as a turn ended badly or the agent stopped. They then wait for the user.
     pub queue_held: Option<HoldReason>,
@@ -84,7 +89,11 @@ impl ChatState {
             process: 0,
             turn: None,
             open_requests: BTreeMap::new(),
-            queue_held: (!queue.is_empty()).then_some(HoldReason::AgentStopped),
+            standing_questions: BTreeSet::new(),
+            queue_held: queue
+                .iter()
+                .any(|id| !is_answer_prompt(id))
+                .then_some(HoldReason::AgentStopped),
             queue,
             handover: None,
             scope_busy: false,
@@ -123,7 +132,7 @@ impl ChatState {
             ChatStatus::Stopping
         } else if asks(RequestKind::Approval) {
             ChatStatus::Approval
-        } else if asks(RequestKind::Question) {
+        } else if asks(RequestKind::Question) || !self.standing_questions.is_empty() {
             ChatStatus::Question
         } else if self.is_working() {
             ChatStatus::Working
@@ -235,7 +244,8 @@ pub enum Event {
         text: String,
     },
 
-    /// Comes after the prompt is saved as a queued prompt with this ID.
+    /// Comes after the prompt is saved as a queued prompt with this ID. For the answer to a standing question, the queued
+    /// prompt is saved before `RequestAnswered` instead.
     PromptSubmitted {
         prompt_id: String,
     },
@@ -255,7 +265,7 @@ pub enum Event {
 pub enum CancelTarget {
     /// The open turn, by its ID.
     Turn(String),
-    /// The commands and subagents that still run with no turn open.
+    /// The commands and subagents that still run with no turn open, and the questions that stand.
     BackgroundWork,
 }
 

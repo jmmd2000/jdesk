@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use jdesk_core::api::Gone;
 use jdesk_core::change::RecordWrite;
-use jdesk_core::record::{Chat, Patch, Row, Segment, SegmentSource, Table};
+use jdesk_core::record::{Chat, Patch, Question, Row, Segment, SegmentSource, Table};
 use jdesk_core::replay::Recorded;
 use serde_json::{Map, Value, json};
 
@@ -39,6 +39,9 @@ pub struct RebuildSource {
     pub segments: Vec<Segment>,
     /// The messages that the user sent, by ID. The trace has their text only in the form that the agent got.
     prompts: HashMap<String, Row>,
+    /// What became of each question that stood, by its ID. The user can answer one while the chat sleeps, and the trace
+    /// then says nothing of it.
+    standing_questions: HashMap<String, Question>,
 }
 
 /// The new rows of a chat, in a database file of their own. The file goes when this is dropped.
@@ -86,10 +89,19 @@ impl Reader {
                 _ => None,
             })
             .collect();
+        let standing = "WHERE chat_id = ?1 AND request_id IS NULL";
+        let standing_questions = read_rows(&snapshot, Table::Question, standing, [chat_id])?
+            .into_iter()
+            .filter_map(|row| match row {
+                Row::Question(question) => Some((question.id.clone(), question)),
+                _ => None,
+            })
+            .collect();
         Ok(Some(RebuildSource {
             chat,
             segments,
             prompts,
+            standing_questions,
         }))
     }
 }
@@ -125,7 +137,22 @@ impl RebuildSource {
             }
             writer.apply(&mut database, kept, at)?;
         }
+        self.keep_answers(&mut database)?;
         Ok(rebuilt)
+    }
+
+    fn keep_answers(&self, database: &mut Database) -> Result<(), StoreError> {
+        let standing = "WHERE request_id IS NULL";
+        for row in read_rows(&database.connection, Table::Question, standing, [])? {
+            let Row::Question(question) = row else {
+                continue;
+            };
+            if let Some(kept) = self.standing_questions.get(&question.id) {
+                let fields = json!({ "answer": kept.answer, "answered_at": kept.answered_at });
+                database.write(&[patch(Table::Question, &question.id, fields)])?;
+            }
+        }
+        Ok(())
     }
 
     /// The chat and its segments, with only what other rows need of them.

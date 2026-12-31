@@ -1,7 +1,7 @@
 // Generated from the Rust types by `pnpm types`. Do not edit.
 /* eslint-disable max-lines -- it has every type of the API */
 
-export const API_VERSION = 3;
+export const API_VERSION = 4;
 
 /** Each method's parameters and the `result` of its reply. */
 export interface Methods {
@@ -647,8 +647,8 @@ export type Turn = {
   extra: { [key in string]: JsonValue };
 };
 
-/** `late` is a turn the agent started with no prompt open. */
-export type TurnKind = "prompt" | "late";
+/** `late` is a turn the agent started with no prompt open. `answer` is one whose prompt is the answer to a question. */
+export type TurnKind = "prompt" | "late" | "answer";
 
 export type TurnStatus = "running" | "ended" | "cancelled" | "cut_short" | "failed";
 
@@ -794,8 +794,11 @@ export type Question = {
   position: number;
   /** The tool call that asked. */
   tool_call_id: string | null;
-  /** The JSON-RPC ID the answer goes back to. */
-  request_id: JsonValue;
+  /**
+   * The JSON-RPC ID the answer goes back to. Null for a question whose answer goes to the agent as a prompt. Such a
+   * question can stay open after its turn.
+   */
+  request_id: JsonValue | null;
   /** Set when a subagent asked. */
   subagent_id: string | null;
   subagent_title: string | null;

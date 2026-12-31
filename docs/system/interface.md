@@ -142,7 +142,7 @@ Each message is checked with its schema. A message or a row that fails is report
 - A turn that writes a [note](#notes) shows only that it runs, what it asks and whether it failed.
 - An artefact that the turn made or changed has a line at the end of the turn, at the last version of that turn.
 - An approval or a question that waits is a card at the end of its turn. The call it is for is not drawn beside it.
-- Once answered, it is one line. When the turn ends, the line of an approval that was allowed goes, because its call is with the others. A denied one stays.
+- Once answered, it is one line. The message that an answer was sent as is not drawn beside it. When the turn ends, the line of an approval that was allowed goes, because its call is with the others. A denied one stays.
 
 A prompt is a filled bubble on the right. What the agent says is plain text on the left, and what it did is quiet lines between its texts.
 

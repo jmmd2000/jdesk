@@ -241,12 +241,13 @@ fn read_columns(table: Table) -> &'static [ReadColumn] {
                 Text,
                 "(SELECT agent FROM segment WHERE chat_id = chat.id ORDER BY position DESC LIMIT 1)",
             ),
+            // An answer that waits to be sent is on the question that it is for.
             (
                 "queue",
                 Json,
                 "(SELECT json_group_array(
                     json_object('id', id, 'text', text, 'attachments', json(attachments)) ORDER BY position
-                  ) FROM queued_prompt WHERE chat_id = chat.id)",
+                  ) FROM queued_prompt WHERE chat_id = chat.id AND id NOT LIKE '%-answer')",
             ),
             (
                 "turn_started_at",

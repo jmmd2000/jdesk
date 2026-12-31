@@ -11,6 +11,7 @@ use crate::line::LinePlace;
 use crate::options::{ChosenOptions, SessionOptions, SlashCommand};
 use crate::quota::MeterNews;
 use crate::record::{CancelStep, Patch, Role, Table, TurnKind, TurnStatus};
+use crate::standing_question::StandingQuestion;
 
 /// The changes that one step makes to the record, with what they have in common.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -62,6 +63,8 @@ pub enum Change {
     /// The call still ran when its turn was cancelled.
     ToolCallCancelled(ToolKey),
     RequestOpened(Box<NewRequest>),
+    /// The agent asks something that has no request. See `standing_question`.
+    QuestionStands(StandingQuestion),
     RequestAnswered {
         row_id: String,
         kind: RequestKind,

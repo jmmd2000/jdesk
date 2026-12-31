@@ -6,9 +6,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use jdesk_core::agent::Agent;
-use jdesk_core::change::{Change, RecordWrite};
+use jdesk_core::change::{Answer, Change, RecordWrite};
 use jdesk_core::chat::{
-    ChatState, Clocks, Effect, Event, Limits, Phase, Report, StartOptions, step,
+    ChatState, Clocks, Effect, Event, Limits, Phase, Refused, Report, StartOptions, step,
 };
 use jdesk_core::handover::{LONGEST_HANDOVER, handover_text};
 use jdesk_core::line::LinePlace;
@@ -39,6 +39,8 @@ const LONG_RUNNING: Duration = Duration::from_secs(15 * 60);
 const OPTION_LIMIT: Duration = Duration::from_secs(10);
 /// How many of an agent's events may wait. More hold the agent up until the chat has caught up.
 const EVENT_ROOM: usize = 256;
+/// The place in the queue of a prompt that goes before every one that the user typed. Theirs count from 1.
+const BEFORE_QUEUE: i64 = 0;
 
 pub type Reply = oneshot::Sender<Result<(), ChatError>>;
 
@@ -58,6 +60,13 @@ pub enum Request {
     SetOption {
         option: OptionKind,
         value: String,
+        reply: Reply,
+    },
+    /// Answer a question that has no request, with a prompt that carries the answer.
+    AnswerWithPrompt {
+        question_id: String,
+        answer: Answer,
+        prompt: Prompt,
         reply: Reply,
     },
     /// Make the chat's rows again from its trace.
@@ -137,7 +146,10 @@ impl ChatTask {
         ChatTask {
             services,
             id: resume.chat.id.clone(),
-            state: ChatState::asleep(queue.collect()),
+            state: ChatState {
+                standing_questions: resume.standing_questions.iter().cloned().collect(),
+                ..ChatState::asleep(queue.collect())
+            },
             recorder: recorder(&resume),
             next_queue_position: resume.next_queue_position,
             prompts: resume
@@ -261,11 +273,23 @@ impl ChatTask {
                 };
                 self.set_option(new).await;
             }
+            Request::AnswerWithPrompt {
+                question_id,
+                answer,
+                prompt,
+                reply,
+            } => {
+                let done = self.answer_with_prompt(question_id, answer, prompt).await;
+                let _ = reply.send(done);
+            }
             Request::Rebuild { reply } => {
                 let _ = reply.send(self.rebuild().await);
             }
             Request::Hold { reply, release } => {
-                let is_held = self.rest().await;
+                let is_held = match self.state.standing_questions.is_empty() {
+                    true => self.rest().await,
+                    false => Err(ChatError::Working),
+                };
                 if is_held.is_err() {
                     let _ = reply.send(is_held);
                 } else if reply.send(is_held).is_ok() {
@@ -298,18 +322,40 @@ impl ChatTask {
             self.wake().await?;
         }
         let prompt_id = prompt.id.clone();
+        self.save_prompt(self.next_queue_position, prompt).await?;
+        self.next_queue_position += 1;
+        self.step(Event::PromptSubmitted { prompt_id }).await
+    }
+
+    /// The prompt goes out before the ones that wait. It wakes the chat, also when the queue is held.
+    async fn answer_with_prompt(
+        &mut self,
+        question_id: String,
+        answer: Answer,
+        prompt: Prompt,
+    ) -> Result<(), ChatError> {
+        if !self.state.standing_questions.contains(&question_id) {
+            return Err(Refused::RequestNotOpen.into());
+        }
+        self.check_can_run().await?;
+        self.wake().await?;
+        self.save_prompt(BEFORE_QUEUE, prompt).await?;
+        let row_id = question_id;
+        self.step(Event::RequestAnswered { row_id, answer }).await
+    }
+
+    async fn save_prompt(&mut self, position: i64, prompt: Prompt) -> Result<(), ChatError> {
         let fields = json!({
             "chat_id": self.id,
-            "position": self.next_queue_position,
+            "position": position,
             "text": prompt.text,
             "attachments": prompt.attachments,
             "created_at": clock::now_milliseconds(),
         });
-        self.write_row(Table::QueuedPrompt, &prompt_id, fields)
+        self.write_row(Table::QueuedPrompt, &prompt.id, fields)
             .await?;
-        self.next_queue_position += 1;
-        self.prompts.insert(prompt_id.clone(), prompt);
-        self.step(Event::PromptSubmitted { prompt_id }).await
+        self.prompts.insert(prompt.id.clone(), prompt);
+        Ok(())
     }
 
     async fn release_queue(&mut self) -> Result<(), ChatError> {

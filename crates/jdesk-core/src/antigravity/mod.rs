@@ -1,5 +1,6 @@
 //! Antigravity, which speaks ACP by itself.
 
+mod questions;
 mod quota_text;
 mod subagents;
 #[cfg(test)]
@@ -15,6 +16,7 @@ use crate::line::{RawLine, SentRequests};
 use crate::quota::MeterNews;
 use crate::record::Agent as AgentKind;
 use crate::trust::RunKind;
+use questions::Questions;
 use quota_text::read_quota_text;
 use subagents::Subagents;
 
@@ -26,12 +28,13 @@ const ASK_FIRST_MODE: &str = "default";
 /// through as well, and nothing says that `plan` asks.
 const OFFERED_MODES: [&str; 1] = [ASK_FIRST_MODE];
 
-/// The agent of one chat. It remembers the chat's subagents, so each chat needs its own.
+/// The agent of one chat. It remembers the chat's subagents and questions, so each chat needs its own.
 #[derive(Debug)]
 pub struct AntigravityAgent {
     /// Does everything that Antigravity does by the standard.
     standard: StandardAgent,
     subagents: Mutex<Subagents>,
+    questions: Mutex<Questions>,
 }
 
 /// The program, which speaks ACP without an adapter.
@@ -56,6 +59,7 @@ impl AntigravityAgent {
                 trust_files: Vec::new(),
             },
             subagents: Mutex::default(),
+            questions: Mutex::default(),
         }
     }
 }
@@ -112,10 +116,15 @@ impl Agent for AntigravityAgent {
     }
 
     fn translate(&self, line: &RawLine, sent: &SentRequests) -> Translated {
-        self.subagents
+        let translated = self
+            .subagents
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .translate(line, sent)
+            .translate(line, sent);
+        self.questions
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .place(translated, line, sent)
     }
 
     /// Antigravity starts no turn by itself. A prompt's turn stays open until its background commands have ended.

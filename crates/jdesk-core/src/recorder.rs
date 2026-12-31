@@ -13,6 +13,7 @@ use crate::change::{
 };
 use crate::line::LinePlace;
 use crate::record::{Patch, Role, Table, TurnKind};
+use crate::standing_question::StandingQuestion;
 
 /// The longest line of `chat.activity`, in bytes.
 const LONGEST_ACTIVITY: usize = 200;
@@ -206,6 +207,7 @@ impl Recorder {
                 }
             }
             Change::RequestOpened(request) => self.request_opened(context, request, writes),
+            Change::QuestionStands(question) => self.question_stands(context, question, writes),
             Change::RequestAnswered {
                 row_id,
                 kind,
@@ -251,7 +253,7 @@ impl Recorder {
                 "started_at": context.at,
             }),
         ));
-        if kind == TurnKind::Prompt {
+        if kind != TurnKind::Late {
             if let Some(text) = self.handover.take() {
                 self.handover_message(turn_id, &text, writes);
             }
@@ -627,6 +629,29 @@ impl Recorder {
         self.next.thread += 1;
         let table = request.kind.table();
         writes.push(row(table, &line.row_id(table), Value::Object(fields)));
+    }
+
+    /// The question stands for the call that asked it, so that call gets no row.
+    fn question_stands(
+        &mut self,
+        context: &Context,
+        question: &StandingQuestion,
+        writes: &mut Vec<RecordWrite>,
+    ) {
+        let Some((turn_id, line)) = context.turn_and_line() else {
+            return;
+        };
+        self.finish_message(&question.session_id, writes);
+        let fields = json!({
+            "turn_id": turn_id,
+            "chat_id": self.chat_id,
+            "position": self.take_position(),
+            "message": question.message,
+            "options": question.form,
+            "asked_at": context.at,
+            "extra": { "toolCallId": question.agent_tool_id },
+        });
+        writes.push(row(Table::Question, &line.row_id(Table::Question), fields));
     }
 
     // Rows

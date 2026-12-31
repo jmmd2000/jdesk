@@ -13,7 +13,7 @@ use crate::record::{Agent, Layout, PanelLayout, Row};
 use crate::trust::FolderRun;
 
 /// Goes up when a message or a row changes in a way that breaks an older interface.
-pub const API_VERSION: u32 = 3;
+pub const API_VERSION: u32 = 4;
 
 /// The parameters of one method, which name the method and the reply it gets.
 pub trait Method {

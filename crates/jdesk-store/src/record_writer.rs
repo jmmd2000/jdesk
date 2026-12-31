@@ -9,7 +9,7 @@ use base64::engine::general_purpose::STANDARD;
 use jdesk_core::api::Stream;
 use jdesk_core::attachment::{Attachment, image_type};
 use jdesk_core::change::{Image, RecordWrite, WholeDiff};
-use jdesk_core::record::{ChatStatus, FileDiff, HoldReason, Patch, Row, Table};
+use jdesk_core::record::{FileDiff, HoldReason, Patch, Row, Table};
 use rusqlite::OptionalExtension;
 use serde_json::{Map, Value, json};
 
@@ -346,7 +346,8 @@ impl RecordWriter {
             ),
             (
                 Table::Question,
-                "SELECT id FROM question WHERE answered_at IS NULL AND (?1 IS NULL OR chat_id = ?1)",
+                "SELECT id FROM question WHERE answered_at IS NULL AND request_id IS NOT NULL
+                 AND (?1 IS NULL OR chat_id = ?1)",
                 json!({ "answer": "cancelled", "answered_at": at }),
             ),
             (
@@ -375,21 +376,26 @@ impl RecordWriter {
     }
 }
 
-/// The patches that make each chat's row say that its agent has stopped.
+/// The patches that make each chat's row say that its agent has stopped. A question that stands still waits.
+/// The answer to one is never held.
 fn asleep_patches(database: &Database) -> Result<Vec<Patch>, StoreError> {
     let chats = database
         .connection
         .prepare(
             "SELECT id, queue_held_reason, EXISTS (
-               SELECT 1 FROM queued_prompt WHERE chat_id = chat.id
-             ) AS has_queue
-             FROM chat WHERE state != 'idle' OR (has_queue AND NOT queue_held)",
+               SELECT 1 FROM queued_prompt WHERE chat_id = chat.id AND id NOT LIKE '%-answer'
+             ) AS has_queue, CASE WHEN EXISTS (
+               SELECT 1 FROM question WHERE chat_id = chat.id AND answered_at IS NULL AND request_id IS NULL
+             ) THEN 'question' ELSE 'idle' END AS state_asleep
+             FROM chat WHERE state != state_asleep OR (has_queue AND NOT queue_held)",
         )?
-        .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
-        .collect::<Result<Vec<(String, Option<String>, bool)>, rusqlite::Error>>()?;
+        .query_map([], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+        })?
+        .collect::<Result<Vec<(String, Option<String>, bool, String)>, rusqlite::Error>>()?;
     let mut patches = Vec::new();
-    for (id, reason, has_queue) in chats {
-        let mut fields = Map::from_iter([("state".to_string(), json!(ChatStatus::Idle))]);
+    for (id, reason, has_queue, state) in chats {
+        let mut fields = Map::from_iter([("state".to_string(), json!(state))]);
         if has_queue {
             let reason = reason.map_or(json!(HoldReason::AgentStopped), Value::from);
             fields.insert("queue_held".to_string(), json!(true));
@@ -436,7 +442,7 @@ mod tests {
         WallTime, step,
     };
     use jdesk_core::line::{LinePlace, RawLine, SentRequests};
-    use jdesk_core::record::{Agent, Message, ToolCall, TurnStatus};
+    use jdesk_core::record::{Agent, ChatStatus, Message, ToolCall, TurnStatus};
     use jdesk_core::recorder::Recorder;
     use proptest::prelude::*;
 

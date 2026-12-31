@@ -7,6 +7,7 @@ use crate::change::{
 };
 use crate::options::{ChosenOptions, SessionOptions};
 use crate::record::{ChatStatus, HoldReason, Role, Table};
+use crate::standing_question::{StandingQuestion, answer_prompt_id};
 
 const LIMITS: Limits = Limits {
     stall: Duration::from_secs(300),
@@ -1177,6 +1178,149 @@ fn any_change() -> impl Strategy<Value = Change> {
 }
 
 /// An event with a place for the process number, which is filled in from the state it meets.
+fn standing_question() -> Change {
+    Change::QuestionStands(StandingQuestion {
+        session_id: "session".to_string(),
+        agent_tool_id: "call".to_string(),
+        message: "Which bed first?".to_string(),
+        form: json!({}),
+    })
+}
+
+fn filled() -> Answer {
+    Answer::Filled {
+        values: serde_json::Map::from_iter([("question_0".to_string(), json!("North"))]),
+    }
+}
+
+/// The ID of the row that `standing_question` gets on `line()`.
+fn question_id() -> String {
+    line().row_id(Table::Question)
+}
+
+fn question_answered(answer: Answer) -> Event {
+    let row_id = question_id();
+    Event::RequestAnswered { row_id, answer }
+}
+
+fn with_question(mut state: ChatState) -> ChatState {
+    state.standing_questions.insert(question_id());
+    state
+}
+
+fn closes_question(answer: Answer) -> Change {
+    Change::RequestAnswered {
+        row_id: question_id(),
+        kind: RequestKind::Question,
+        answer,
+    }
+}
+
+fn sent_turns(step: &Step) -> Vec<String> {
+    let turns = step.effects.iter().filter_map(|effect| match effect {
+        Effect::SendPrompt { turn_id, .. } => Some(turn_id.clone()),
+        _ => None,
+    });
+    turns.collect()
+}
+
+#[test]
+fn a_question_stands_after_its_turn_and_through_a_sleep() {
+    let asked = take(&running(), update(standing_question()), 1);
+    assert_eq!(
+        actions(&asked),
+        [Effect::Alert(Alert::AnswerNeeded(RequestKind::Question))]
+    );
+    let ended = take(&asked.state, prompt_ended(Some("end_turn"), None), 2);
+    assert_eq!(ended.state.phase, Phase::Idle);
+    assert_eq!(ended.state.report().status, ChatStatus::Question);
+    assert!(!ended.state.is_working());
+    let asleep = take(&ended.state, Event::SleepAsked, 3).state;
+    assert_eq!(asleep.report().status, ChatStatus::Question);
+
+    // The agent of a turn that is cut short takes no question with it either.
+    let exited = Event::AgentExited {
+        process: PROCESS,
+        code: None,
+    };
+    let cut_short = take(&asked.state, exited, 2).state;
+    assert_eq!(cut_short.standing_questions, asleep.standing_questions);
+}
+
+#[test]
+fn an_answer_goes_out_first_and_a_held_queue_stays_held() {
+    let state = with_question(with_queue(idle(), true));
+    let step = take(&state, question_answered(filled()), 1);
+    let answer_id = answer_prompt_id(&question_id());
+    assert_eq!(sent_turns(&step), [answer_id.as_str()]);
+    assert_eq!(
+        changes(&step),
+        [
+            closes_question(filled()),
+            Change::TurnOpened(TurnKind::Answer)
+        ]
+    );
+    let ended = take(&step.state, prompt_ended(Some("end_turn"), None), 2);
+    assert_eq!(sent_turns(&ended), Vec::<String>::new());
+    assert_eq!(ended.state.queue, ["next", "after"]);
+    assert_eq!(ended.state.queue_held, Some(HoldReason::TurnFailed));
+}
+
+#[test]
+fn an_answer_given_while_the_turn_runs_waits_for_its_end() {
+    let state = with_question(with_queue(running(), false));
+    let step = take(&state, question_answered(filled()), 1);
+    assert_eq!(sent_turns(&step), Vec::<String>::new());
+    assert_eq!(step.state.report().status, ChatStatus::Working);
+    let ended = take(&step.state, prompt_ended(None, Some("Plan limit")), 2);
+    assert_eq!(sent_turns(&ended), [answer_prompt_id(&question_id())]);
+    assert_eq!(ended.state.queue_held, Some(HoldReason::TurnFailed));
+}
+
+#[test]
+fn a_prompt_a_decline_or_a_cancel_closes_a_question_and_sends_nothing_for_it() {
+    let submitted = Event::PromptSubmitted {
+        prompt_id: "typed".to_string(),
+    };
+    let step = take(&with_question(idle()), submitted, 1);
+    assert_eq!(sent_turns(&step), ["typed"]);
+    assert_eq!(changes(&step)[0], closes_question(Answer::Cancelled));
+    assert!(step.state.standing_questions.is_empty());
+
+    let asleep = ChatState {
+        standing_questions: BTreeSet::from([question_id()]),
+        ..ChatState::asleep(Vec::new())
+    };
+    for state in [with_question(idle()), asleep] {
+        for event in [
+            question_answered(Answer::Declined),
+            cancel_background_work(),
+        ] {
+            let step = take(&state, event, 1);
+            assert_eq!(changes(&step), [closes_question(Answer::Cancelled)]);
+            assert_eq!(actions(&step), []);
+            assert_eq!(step.state.report().status, ChatStatus::Idle);
+        }
+    }
+    assert_eq!(
+        refused(&with_question(idle()), question_answered(chosen())),
+        Refused::AnswerDoesNotFit
+    );
+}
+
+#[test]
+fn a_cancel_of_the_turn_that_asked_takes_the_answer_back() {
+    let mut state = with_question(running());
+    state.queue = vec![answer_prompt_id("other"), "typed".to_string()];
+    let stopping = take(&state, cancel_turn("turn"), 1).state;
+    let step = take(&stopping, prompt_ended(Some("cancelled"), None), 2);
+    assert_eq!(sent_turns(&step), Vec::<String>::new());
+    assert_eq!(step.state.queue, ["typed"]);
+    assert!(changes(&step).contains(&closes_question(Answer::Cancelled)));
+    let prompt_id = answer_prompt_id("other");
+    assert!(changes(&step).contains(&Change::PromptRemoved { prompt_id }));
+}
+
 fn any_event() -> impl Strategy<Value = Event> {
     let process = 0u32;
     prop_oneof![
@@ -1203,6 +1347,16 @@ fn any_event() -> impl Strategy<Value = Event> {
         1 => Just(Event::QueueReleased),
         1 => Just(Event::PromptRemoved { prompt_id: String::new() }),
         2 => prop_oneof![Just(cancel_background_work()), Just(cancel_turn(""))],
+        3 => (0i64..4).prop_map(move |number| Event::Update {
+            process,
+            line: LinePlace { number, ..line() },
+            changes: vec![standing_question()],
+        }),
+        3 => ((0i64..4), any::<bool>()).prop_map(|(number, is_filled)| {
+            let row_id = LinePlace { number, ..line() }.row_id(Table::Question);
+            let answer = if is_filled { filled() } else { Answer::Declined };
+            Event::RequestAnswered { row_id, answer }
+        }),
         2 => (0i64..4).prop_map(|number| answered(&LinePlace { number, ..line() }.row_id(Table::Approval))),
     ]
 }
@@ -1266,9 +1420,12 @@ proptest! {
                 prop_assert!(!after.is_working());
                 prop_assert!(after.tools_left_running.is_empty());
             }
-            prop_assert!(after.queue_held.is_none() || !after.queue.is_empty());
+            let has_typed = after.queue.iter().any(|id| !is_answer_prompt(id));
+            prop_assert!(after.queue_held.is_none() || has_typed);
+            prop_assert!(after.queue.is_sorted_by_key(|id| !is_answer_prompt(id)));
             if after.phase == Phase::Idle {
                 prop_assert!(after.queue.is_empty() || after.queue_held.is_some());
+                prop_assert!(!after.queue.first().is_some_and(|id| is_answer_prompt(id)));
             }
 
             let reported = step.effects.iter().any(|effect| matches!(effect, Effect::Report(_)));
