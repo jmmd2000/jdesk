@@ -1,0 +1,5 @@
+{
+  "*": "prettier --write --ignore-unknown",
+  "*.{js,mjs,ts,svelte}": "eslint --fix",
+  "*.rs": "rustfmt --edition 2024"
+}
