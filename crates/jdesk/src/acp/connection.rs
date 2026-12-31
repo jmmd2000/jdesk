@@ -35,6 +35,10 @@ impl Connection {
         self.process_id
     }
 
+    pub fn session_id(&self) -> &str {
+        &self.session_id
+    }
+
     /// Sends a prompt. The reply comes at the end of the turn, as an event.
     pub fn send_prompt(&self, content: Vec<Value>) -> Result<(), Error> {
         let params = json!({

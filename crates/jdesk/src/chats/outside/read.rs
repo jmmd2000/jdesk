@@ -460,7 +460,7 @@ async fn save_history(
             "last_activity_at": at,
         });
     }
-    let segment_fields = json!({
+    let mut segment_fields = json!({
         "chat_id": chat_id,
         "position": chat.map_or(1, |chat| chat.segment.position + 1),
         "agent": session.agent,
@@ -472,6 +472,10 @@ async fn save_history(
         "next_line": reader.next_line(),
         "started_at": at,
     });
+    if let Some(chat) = chat.filter(|_| place == Place::After) {
+        // It is the same session, so its agent still knows what it was told.
+        segment_fields["introduction"] = json!(chat.segment.introduction);
+    }
     let read_at = history.updated_at.unwrap_or(session.updated_at);
     let mut seen = json!({
         "chat_id": chat_id,

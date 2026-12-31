@@ -12,6 +12,7 @@ use jdesk_core::chat::{
     ChatState, Clocks, Effect, Event, Limits, Phase, Refused, Report, StartOptions, step,
 };
 use jdesk_core::handover::{LONGEST_HANDOVER, Reason, handover_text};
+use jdesk_core::introduction::introduction;
 use jdesk_core::line::LinePlace;
 use jdesk_core::mcp_use::StartedServer;
 use jdesk_core::options::OptionKind;
@@ -24,6 +25,7 @@ use tokio::sync::{mpsc, oneshot};
 
 use super::error::ChatError;
 use super::handover::{self, NewAgent};
+use super::introducing::{Introducing, hash_of};
 use super::outside;
 use super::plan_check;
 use super::prompt::Prompt;
@@ -156,6 +158,7 @@ struct Awake {
     start: ResumePoint,
     /// Where the agent may put files for the user to look at.
     artefacts: PathBuf,
+    introducing: Introducing,
     /// The MCP servers that the agent lacks. They stay the same until the chat sleeps.
     servers: Vec<Value>,
     /// Every MCP server that it starts with.
@@ -233,6 +236,7 @@ impl ChatTask {
             FromAgent::Event(event) => self.step_or_log(event).await,
             FromAgent::Heard(event, at) => {
                 self.note_quota(&event).await;
+                self.note_introduction(&event).await;
                 if names_tool_call(&event)
                     && let Some(scope) = self.awake.as_mut().and_then(|awake| awake.scope.as_mut())
                 {
@@ -260,11 +264,15 @@ impl ChatTask {
             FromAgent::Opened {
                 process,
                 connection,
+                is_new,
             } => {
                 let is_newest = process == self.state.process;
                 if let Some(awake) = self.awake.as_mut().filter(|_| is_newest) {
                     awake.scope = connection.process_id().and_then(ScopeWatch::of_process);
                     awake.connection = Some(connection);
+                    if is_new {
+                        awake.introducing.note_new_session();
+                    }
                     for new in std::mem::take(&mut awake.options_to_send) {
                         self.set_option(new).await;
                     }
@@ -288,6 +296,24 @@ impl ChatTask {
         let now = clock::now_milliseconds();
         if let Err(error) = self.services.writer.record(vec![write], now).await {
             self.log_failure("save the figures of a plan", &error);
+        }
+    }
+
+    /// Saves that the session has the introduction, once the agent has taken the prompt that it went with.
+    async fn note_introduction(&mut self, event: &Event) {
+        let Some(awake) = &mut self.awake else {
+            return;
+        };
+        let Some(connection) = &awake.connection else {
+            return;
+        };
+        if !awake.introducing.hear(event, connection.session_id()) {
+            return;
+        }
+        let segment_id = awake.start.segment.id.clone();
+        let fields = json!({ "introduction": hash_of(awake.introducing.text()) });
+        if let Err(error) = self.write_row(Table::Segment, &segment_id, fields).await {
+            self.log_failure("save that an agent was told about jdesk", &error);
         }
     }
 
@@ -905,6 +931,8 @@ impl ChatTask {
         let mut options = start_options(&resume.chat, agent.as_ref());
         options.is_shared = self.shared().await?.is_some();
         self.recorder = recorder(&resume);
+        let known = resume.segment.introduction.as_deref();
+        let introducing = Introducing::new(introduction(&artefacts), known);
         self.awake = Some(Awake {
             agent,
             lines: Arc::new(LineLog::new(resume.segment.id.clone(), trace, secrets)),
@@ -912,6 +940,7 @@ impl ChatTask {
             quota_reply: QuotaReply::default(),
             start: resume,
             artefacts,
+            introducing,
             servers,
             started,
             connection: None,
@@ -942,6 +971,8 @@ impl ChatTask {
             environment,
             folder: awake.start.chat.folder.clone().into(),
             artefacts: awake.artefacts.clone(),
+            introduction: awake.introducing.text().to_string(),
+            introduction_hash: hash_of(awake.introducing.text()),
             servers: awake.servers.clone(),
             started: awake.started.clone(),
             home: services.environment.home(),
@@ -1209,6 +1240,9 @@ impl ChatTask {
         };
         if let Some(scope) = &mut awake.scope {
             scope.note_turn();
+        }
+        if let Some(text) = awake.introducing.block_for(&prompt.text) {
+            content.insert(0, json!({ "type": "text", "text": text }));
         }
         awake
             .quota_reply

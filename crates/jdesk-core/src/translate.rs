@@ -10,6 +10,7 @@ use crate::change::{
     Change, Image, MessagePiece, NewRequest, PromptEnd, RequestKind, SubagentChange,
     ToolCallChange, UsageChange, WholeDiff,
 };
+use crate::introduction::without_introduction;
 use crate::line::{RawLine, SentRequests};
 use crate::options::{ChosenOptions, chosen_options, session_options, slash_commands};
 use crate::quota::read_meters;
@@ -101,7 +102,7 @@ fn read_update(mut params: Fields) -> Vec<Change> {
     let kind = take_text(&mut fields, "sessionUpdate").unwrap_or_else(|| "unnamed".to_string());
 
     match kind.as_str() {
-        "user_message_chunk" => vec![read_message(session_id, Role::User, fields)],
+        "user_message_chunk" => read_prompt_piece(read_message(session_id, Role::User, fields)),
         "agent_message_chunk" => vec![read_message(session_id, Role::Agent, fields)],
         "agent_thought_chunk" => vec![read_message(session_id, Role::Thought, fields)],
         "tool_call" | "tool_call_update" if has_text(&fields, "toolCallId") => {
@@ -176,6 +177,18 @@ fn read_title(fields: &mut Fields) -> Option<Change> {
         }
         _ => take_text(fields, "title").map(|title| Change::Title(Some(title))),
     }
+}
+
+/// Leaves out what the helper put in front of the user's own words.
+fn read_prompt_piece(change: Change) -> Vec<Change> {
+    let Change::Message(mut piece) = change else {
+        return vec![change];
+    };
+    let Some(text) = without_introduction(&piece.text) else {
+        return Vec::new();
+    };
+    piece.text = text.to_string();
+    vec![Change::Message(piece)]
 }
 
 fn read_message(session_id: String, role: Role, mut fields: Fields) -> Change {

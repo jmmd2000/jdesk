@@ -267,7 +267,7 @@ Some of what the helper reads belongs to the adapters and not to ACP, so a new v
 
 ## The introduction
 
-An agent knows nothing of jdesk by itself, and Claude Code takes the session for one with nobody there. So each request that opens a chat's session adds a short text to the agent's own instructions. `introduction` in `crates/jdesk-core/src/introduction.rs` has it. It says that the user is there, what the interface can draw, and where to put a file for the user to look at. It goes out again when a chat wakes. A session that only [writes a text](#writing-a-text) gets none.
+An agent knows nothing of jdesk by itself, and Claude Code takes the session for one with nobody there. So each request that opens a chat's session adds a short text to the agent's own instructions. `introduction` in `crates/jdesk-core/src/introduction.rs` has it. It says that the user is there, what the interface can draw, and that artefacts are files in a folder of the chat. A session that only [writes a text](#writing-a-text) gets none.
 
 | Agent            | Where the text goes                                                    |
 | ---------------- | ---------------------------------------------------------------------- |
@@ -275,3 +275,12 @@ An agent knows nothing of jdesk by itself, and Claude Code takes the session for
 | Antigravity      | `_meta.antigravity.systemPrompt.append`. It passes over the other form |
 
 A session that belongs to no chat gets none. No file of an agent is changed.
+
+**An older session.** Claude and Codex keep the instructions that a session was first opened with, and pass over the ones that come when it is opened again. So a session from outside, or one that was opened with an earlier text, gets the present text once as a text block in front of the next prompt.
+
+- `segment.introduction` holds a hash of the text that the session has. A new session has it from the start. In any other, the block goes out when the hash is not that of the present text.
+- The hash is saved once the agent has taken the prompt: it said or did something, or the turn ended with no error and no cancel. After a prompt that failed before that, the next one has the block again.
+- A prompt that starts with `/` goes without it, because an agent looks for a command only at the start of the first block. The prompt after it has the block.
+- A copy of a session has what the session was told. So has the next part of a chat that stays in the same session.
+
+The block is a `<system-reminder>` that starts with a fixed line about jdesk. Claude Code and its adapter hide such a block. Codex gives it back in a history, so `without_introduction` takes it out of every prompt that is read. The message of the prompt never has it. The trace does. `Introducing` in `crates/jdesk/src/chats/introducing.rs` decides when it goes.

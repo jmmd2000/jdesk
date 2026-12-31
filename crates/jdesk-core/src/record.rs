@@ -321,6 +321,10 @@ pub struct Segment {
     #[serde(default, skip_serializing)]
     #[ts(skip)]
     pub servers: Option<Vec<StartedServer>>,
+    /// The hash of the introduction that the session has been given. The helper's own.
+    #[serde(default, skip_serializing)]
+    #[ts(skip)]
+    pub introduction: Option<String>,
     pub read_cursor: Option<String>,
     /// True when a read did not reach the chat's first message.
     pub read_short: bool,

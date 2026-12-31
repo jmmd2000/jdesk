@@ -99,8 +99,19 @@ impl Home {
         self.write(&[session]);
     }
 
-    /// The texts of the session, in order.
+    /// The texts of the session, in order, without what jdesk told the agent of itself.
     fn texts(&self, id: &str) -> Vec<String> {
+        let mut texts = self.all_texts(id);
+        texts.retain(|text| !is_introduction(text));
+        texts
+    }
+
+    fn times_told(&self, id: &str) -> usize {
+        let texts = self.all_texts(id);
+        texts.iter().filter(|text| is_introduction(text)).count()
+    }
+
+    fn all_texts(&self, id: &str) -> Vec<String> {
         let session = self.session(id);
         let updates = session["updates"].as_array().unwrap().iter();
         let text = |update: &Value| update["content"]["text"].as_str().map(str::to_string);
@@ -152,6 +163,10 @@ impl Home {
         ]);
         Desk::open_with(settings)
     }
+}
+
+fn is_introduction(text: &str) -> bool {
+    text.starts_with("<system-reminder>")
 }
 
 fn read_older(desk: &mut Desk, is_on: bool) {
@@ -499,6 +514,34 @@ fn a_prompt_goes_into_the_same_session_once_no_other_program_has_it_open() {
     assert_eq!(texts(&mut desk), all);
     assert_eq!(sources(&mut desk, &id).len(), 2);
     desk.close();
+}
+
+#[test]
+fn a_session_from_outside_is_told_of_jdesk_once_and_no_chat_shows_it() {
+    let home = Home::new();
+    home.write(&[session("claude", "Pond", &home.folder(), 3)]);
+    let mut desk = home.open();
+    refresh(&mut desk);
+    let id = open_chat_of(&mut desk, "Pond");
+    send(&mut desk, &id, "And the middle?");
+    wait_for_answer(&mut desk, &id, "Three metres.");
+    assert_eq!(home.times_told("Pond"), 1);
+
+    // The turn of the other program makes a new part of the chat, in the same session.
+    home.add_turn("Pond", "10", "From the terminal.");
+    send(&mut desk, &id, "And the banks?");
+    wait_for_answer(&mut desk, &id, "Steep ones.");
+    assert_eq!(home.times_told("Pond"), 1);
+    let said = desk.messages(&id);
+    assert_eq!(said.len(), 8, "{said:?}");
+    desk.close();
+
+    // Another copy of jdesk has only the history to go by.
+    let mut other = home.open();
+    refresh(&mut other);
+    let id = open_chat_of(&mut other, "Pond");
+    assert_eq!(other.messages(&id), said);
+    other.close();
 }
 
 #[test]
