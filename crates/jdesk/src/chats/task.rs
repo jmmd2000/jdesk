@@ -22,6 +22,7 @@ use tokio::sync::{mpsc, oneshot};
 
 use super::Services;
 use super::error::ChatError;
+use super::plan_check;
 use super::prompt::Prompt;
 use super::quota_reply::QuotaReply;
 use super::rebuild;
@@ -185,8 +186,12 @@ impl ChatTask {
                     scope.note_tool_call();
                 }
                 self.last_line = event.line().cloned();
+                let has_ended = matches!(event, Event::TurnEnded { .. });
                 let done = self.step_at(event, at).await;
                 self.log_refusal(done);
+                if let Some(awake) = self.awake.as_ref().filter(|_| has_ended) {
+                    plan_check::after_turn(&self.services, awake.agent.kind());
+                }
             }
             FromAgent::NewSegment { process, id } => {
                 if process == self.state.process {

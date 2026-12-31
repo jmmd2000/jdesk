@@ -59,19 +59,19 @@ The helper refuses a folder whose name does not fit its instance. That stops a t
 
 Only its owner can read the folder.
 
-| Path                     | What it is                                                                              |
-| ------------------------ | --------------------------------------------------------------------------------------- |
-| `jdesk.sqlite`           | The database                                                                            |
-| `content/`               | Large content, in files named by their hash                                             |
-| `artefacts/`             | The files that agents make to be looked at, in a folder for each chat                   |
-| `spool/`                 | Long messages still being written, and content files half written                       |
-| `empty/`                 | The working folder of a session that belongs to no chat. It is made again for each      |
-| `trace/`                 | The raw lines of each chat                                                              |
-| `backups/before-change/` | A copy of the database from before each migration and each rebuild. The last three stay |
-| `backups/daily/`         | The daily copies, when `JDESK_BACKUP` is not set                                        |
-| `logs/helper.log`        | The helper's log, and `helper.log.1` before it. 5 MB each at most                       |
-| `crashes/`               | One small JSON file for each crash                                                      |
-| `environment.json`       | The login shell's last good environment. It can hold secrets                            |
-| `sessions.json`          | Hashes of each signed-in browser's cookie and page secret                               |
-| `helper.lock`            | The lock that stops a second helper on the same folder                                  |
-| `helper.sock`            | The socket `jdesk status` and `jdesk open` talk to                                      |
+| Path                     | What it is                                                                                          |
+| ------------------------ | --------------------------------------------------------------------------------------------------- |
+| `jdesk.sqlite`           | The database                                                                                        |
+| `content/`               | Large content, in files named by their hash                                                         |
+| `artefacts/`             | The files that agents make to be looked at, in a folder for each chat                               |
+| `spool/`                 | Long messages still being written, and content files half written                                   |
+| `empty/`                 | The working folders of the sessions that belong to no chat. Each is made again for its next session |
+| `trace/`                 | The raw lines of each chat                                                                          |
+| `backups/before-change/` | A copy of the database from before each migration and each rebuild. The last three stay             |
+| `backups/daily/`         | The daily copies, when `JDESK_BACKUP` is not set                                                    |
+| `logs/helper.log`        | The helper's log, and `helper.log.1` before it. 5 MB each at most                                   |
+| `crashes/`               | One small JSON file for each crash                                                                  |
+| `environment.json`       | The login shell's last good environment. It can hold secrets                                        |
+| `sessions.json`          | Hashes of each signed-in browser's cookie and page secret                                           |
+| `helper.lock`            | The lock that stops a second helper on the same folder                                              |
+| `helper.sock`            | The socket `jdesk status` and `jdesk open` talk to                                                  |

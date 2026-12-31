@@ -421,7 +421,7 @@ A phone uses the same layout. The column has the panels of the left dock, then t
 
 ## Usage
 
-The panel asks for `usage.get` when it opens, when another chat is opened, and when a turn starts, waits or ends in any chat.
+The panel asks for `usage.get` when it opens, when another chat is opened, and when a turn starts, waits or ends in any chat. It asks again when the helper sends `quota_changed`.
 
 - Each agent's windows are shown as the vendor reports them, with the percent used and when each resets. From 80% a window is amber.
 - A window is named by its length, such as "5 hours". When an agent has two of one length, the vendor's own labels are used.

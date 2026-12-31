@@ -18,16 +18,35 @@ impl Database {
         meters: &[MeterNews],
         at: i64,
     ) -> Result<(), StoreError> {
-        let transaction = self.connection.transaction()?;
-        let agent: String = transaction.query_row(
+        let agent: String = self.connection.query_row(
             "SELECT agent FROM segment WHERE id = ?1",
             [segment_id],
             |row| row.get(0),
         )?;
+        self.replace_meters(&agent, meters, at)
+    }
+
+    /// Takes the figures that an agent gave outside any chat, in the same way.
+    pub fn save_plan_meters(
+        &mut self,
+        agent: Agent,
+        meters: &[MeterNews],
+        at: i64,
+    ) -> Result<(), StoreError> {
+        self.replace_meters(agent.name(), meters, at)
+    }
+
+    fn replace_meters(
+        &mut self,
+        agent: &str,
+        meters: &[MeterNews],
+        at: i64,
+    ) -> Result<(), StoreError> {
+        let transaction = self.connection.transaction()?;
         for meter in meters {
             transaction.execute(
                 "DELETE FROM quota WHERE agent = ?1 AND pool = ?2",
-                [&agent, &meter.pool],
+                [agent, &meter.pool],
             )?;
         }
         for meter in meters {
@@ -36,7 +55,7 @@ impl Database {
                  (agent, pool, meter, label, window, used_percent, resets_at, state, seen_at)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
                 (
-                    &agent,
+                    agent,
                     &meter.pool,
                     &meter.meter,
                     &meter.label,
@@ -80,6 +99,15 @@ impl Reader {
             .query_map([], read_meter)?
             .collect::<Result<Vec<QuotaMeter>, rusqlite::Error>>()?;
         Ok(meters)
+    }
+
+    /// When the agent last gave a figure of its plan. `None` when it never has.
+    pub fn quota_seen_at(&self, agent: Agent) -> Result<Option<i64>, StoreError> {
+        let seen_at = self
+            .connection
+            .prepare_cached("SELECT MAX(seen_at) FROM quota WHERE agent = ?1")?
+            .query_row([agent.name()], |row| row.get(0))?;
+        Ok(seen_at)
     }
 
     /// The name of the plan that the agent's account is on. `None` until the agent has told of one.

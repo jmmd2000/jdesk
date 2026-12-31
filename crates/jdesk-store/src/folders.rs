@@ -129,8 +129,10 @@ impl DataFolder {
     }
 
     /// Makes a folder with nothing in it, for a session that belongs to no chat, and gives its path.
-    pub fn open_empty_folder(&self) -> Result<PathBuf, StoreError> {
-        let folder = self.root.join("empty");
+    pub fn open_empty_folder(&self, name: &str) -> Result<PathBuf, StoreError> {
+        let parent = self.root.join("empty");
+        create_private_folder(&parent)?;
+        let folder = parent.join(name);
         if folder.exists() {
             fs::remove_dir_all(&folder).map_err(StoreError::io("delete", &folder))?;
         }

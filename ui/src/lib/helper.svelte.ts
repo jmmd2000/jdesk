@@ -33,6 +33,11 @@ export const helper = {
     watchStatus();
     return client.agentsVersion;
   },
+  /** The same for the figures of the plans. */
+  get plansVersion() {
+    watchStatus();
+    return client.plansVersion;
+  },
   offers(feature: Feature): boolean {
     watchStatus();
     return client.offers(feature);

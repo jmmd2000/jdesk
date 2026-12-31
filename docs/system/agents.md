@@ -162,7 +162,16 @@ A mode is offered only when it is known to ask before a write outside the chat's
 
 ### Quota
 
-Antigravity tells of its plan only when it gets the prompt `/usage`, which costs no tokens. The helper never sends it. When the user does, `quota_from_text` reads the limits out of the reply. A limit there is what remains, and a meter holds what is used. Text with no limit that can be read gives nothing, so that the last known figures can stay.
+Antigravity tells of its plan only when it gets the prompt `/usage`, which costs no tokens. `quota_command` names it. The helper sends it in a session of its own that belongs to no chat, in an empty folder, and closes the session again. It does so:
+
+- after a turn of Antigravity, when the figures are over 5 minutes old
+- when a client asks `usage.get`, and there are no figures or they are over 15 minutes old
+
+The session takes a place among the chats that are awake. With no free place nothing is sent. Only one agent is asked at a time, and one that gives no answer is not asked again before the same time has passed. The old figures stay then.
+
+An agent with no `quota_command` is never asked. When the user sends the command in a chat, that reply is read too.
+
+`quota_from_text` reads the limits out of the reply. A limit there is what remains, and a meter holds what is used. Text with no limit that can be read gives nothing, so that the last known figures can stay.
 
 ### Subagents
 

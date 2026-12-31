@@ -179,6 +179,8 @@ pub enum HelperEvent {
     Behind,
     /// `agents.list` has something new to give.
     AgentsChanged,
+    /// The figures of a plan in `usage.get` are new.
+    QuotaChanged,
     /// Sent every five seconds.
     Heartbeat,
 }

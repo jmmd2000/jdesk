@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 use jdesk_core::api::{Changed, HelperEvent, HelperMessage};
 use jdesk_core::change::RecordWrite;
 use jdesk_core::options::Offer;
+use jdesk_core::quota::MeterNews;
 use jdesk_core::record::{Agent, Patch};
 use jdesk_store::{
     Applied, ContentStore, Database, FoundFile, NewIDs, RebuiltChat, RecordWriter, Repo,
@@ -48,6 +49,11 @@ enum Command {
     SaveOffer {
         agent: Agent,
         offer: Offer,
+        reply: oneshot::Sender<Result<(), StoreError>>,
+    },
+    SaveMeters {
+        agent: Agent,
+        meters: Vec<MeterNews>,
         reply: oneshot::Sender<Result<(), StoreError>>,
     },
     Project {
@@ -157,6 +163,22 @@ impl Writer {
         self.send(Command::SaveOffer {
             agent,
             offer,
+            reply,
+        })?;
+        saved.await.map_err(|_| HelperError::WriterStopped)??;
+        Ok(())
+    }
+
+    /// Keeps the figures of a plan that an agent gave outside any chat, and tells every client that they are new.
+    pub async fn save_meters(
+        &self,
+        agent: Agent,
+        meters: Vec<MeterNews>,
+    ) -> Result<(), HelperError> {
+        let (reply, saved) = oneshot::channel();
+        self.send(Command::SaveMeters {
+            agent,
+            meters,
             reply,
         })?;
         saved.await.map_err(|_| HelperError::WriterStopped)??;
@@ -297,6 +319,18 @@ impl Work {
                 let saved = self.database.save_offer(agent, &offer, at);
                 if saved.is_ok() {
                     self.send(HelperEvent::AgentsChanged);
+                }
+                let _ = reply.send(saved);
+            }
+            Command::SaveMeters {
+                agent,
+                meters,
+                reply,
+            } => {
+                let at = clock::now_milliseconds();
+                let saved = self.database.save_plan_meters(agent, &meters, at);
+                if saved.is_ok() {
+                    self.send(HelperEvent::QuotaChanged);
                 }
                 let _ = reply.send(saved);
             }

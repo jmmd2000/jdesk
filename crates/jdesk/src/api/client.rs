@@ -294,6 +294,7 @@ async fn chat_history(api: &Api, params: ChatHistoryParams) -> Result<ChatHistor
 }
 
 async fn usage(api: &Api, params: UsageGetParams) -> Result<UsageGetReply, ApiError> {
+    api.chats.refresh_plans();
     let quota = api.readers.read(|reader| reader.quota()).await;
     let quota = quota.map_err(|error| failed(api, &error))?;
     let Some(chat_id) = params.chat_id else {

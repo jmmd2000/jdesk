@@ -2,9 +2,11 @@
 //! the API asks of them.
 
 mod agents;
+mod beside;
 mod error;
 mod offers;
 mod places;
+mod plan_check;
 mod prompt;
 mod quota_reply;
 mod rebuild;
@@ -31,6 +33,7 @@ use tokio::time::MissedTickBehavior;
 
 use self::offers::Asked;
 use self::places::Places;
+use self::plan_check::PlanChecks;
 use self::task::{ChatTask, Reply, Request};
 use crate::acp::SideStart;
 use crate::clock;
@@ -95,6 +98,7 @@ pub struct Services {
     places: Arc<Places>,
     trust: Trust,
     asked: Asked,
+    plan_checks: PlanChecks,
     /// How many agents have been started beside the chats. Each scope needs a name of its own.
     side_agents: AtomicU32,
 }
@@ -167,6 +171,7 @@ impl Chats {
                 places::free_memory,
             )),
             asked: Asked::default(),
+            plan_checks: PlanChecks::default(),
             side_agents: AtomicU32::new(0),
         };
         Chats {
@@ -388,6 +393,12 @@ impl Chats {
             reply,
         })
         .await
+    }
+
+    /// Call it when a client asks for the figures of the plans. An agent that tells them only when it is asked, and whose
+    /// figures are old, is asked in the background. `quota_changed` tells every client once it has answered.
+    pub fn refresh_plans(&self) {
+        plan_check::when_asked(&self.services);
     }
 
     /// Every agent, with what its last session offered. One that has offered nothing yet is asked in the background, and

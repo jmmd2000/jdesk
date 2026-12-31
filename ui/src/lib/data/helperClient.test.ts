@@ -210,13 +210,16 @@ describe("a gap in the messages", () => {
   });
 });
 
-test("the list of agents counts as new when the helper says so, and after a gap that may have held that", async () => {
+test("the agents and the plans count as new when the helper says so, and after a gap that may have held that", async () => {
   const socket = await connectWithChat();
-  const first = client.agentsVersion;
+  const versions = () => [client.agentsVersion, client.plansVersion];
+  expect(versions()).toEqual([1, 1]);
   await socket.say({ method: "agents_changed" });
-  expect(client.agentsVersion).toBe(first + 1);
+  expect(versions()).toEqual([2, 1]);
+  await socket.say({ method: "quota_changed" });
+  expect(versions()).toEqual([2, 2]);
   await socket.say({ method: "behind" });
-  expect(client.agentsVersion).toBe(first + 2);
+  expect(versions()).toEqual([3, 3]);
 });
 
 describe("a chat with a new generation", () => {

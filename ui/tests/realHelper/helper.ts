@@ -116,6 +116,11 @@ export class RealHelper {
     return writeFolder(this.home, name, script);
   }
 
+  /** What an agent does in a folder with no script of its own. */
+  writeUsualScript(script: Script): void {
+    writeFolder(this.parent, "home", script);
+  }
+
   readLog(): string {
     try {
       return readFileSync(path.join(this.data, "logs/helper.log"), "utf8");

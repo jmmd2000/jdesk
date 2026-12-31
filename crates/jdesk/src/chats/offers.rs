@@ -8,11 +8,11 @@ use std::time::Duration;
 use jdesk_core::agent::Agent as AgentRules;
 use jdesk_core::options::{Offer, chosen_options, session_options, slash_commands};
 use jdesk_core::record::Agent;
-use serde_json::{Value, json};
 
 use super::Services;
-use crate::acp::{AgentError, SideAgent};
-use crate::error::HelperError;
+use super::beside::SideSession;
+use super::places::SidePlace;
+use crate::acp::AgentError;
 
 /// How long the slash commands may take after the session is open. An agent may have none.
 const COMMANDS_LIMIT: Duration = Duration::from_secs(2);
@@ -62,7 +62,7 @@ async fn ask_one(services: &Services, kind: Agent) {
     let Some(place) = services.places.take_free(&format!("offer-{}", kind.name())) else {
         return;
     };
-    let answer = read_offer(services, agent, &place.name).await;
+    let answer = read_offer(services, agent, &place).await;
     drop(place);
     if services.places.is_closed() {
         return;
@@ -85,47 +85,27 @@ async fn ask_one(services: &Services, kind: Agent) {
     }
 }
 
-/// Opens a session in an empty folder, sends no prompt and closes it again.
+/// Opens a session, sends no prompt and closes it again.
 async fn read_offer(
     services: &Services,
     agent: Arc<dyn AgentRules>,
-    name: &str,
+    place: &SidePlace,
 ) -> Result<Offer, AgentError> {
-    let folder = services
-        .data
-        .open_empty_folder()
-        .map_err(HelperError::Store)?;
-    let is_safe = services.trust.allows(Arc::clone(&agent), &folder).await?;
-    if !is_safe {
-        return Err(AgentError::NotTrusted(folder));
-    }
-    let start = services.side_start(Arc::clone(&agent), name, folder.clone());
-    let side = SideAgent::start(start).await?;
-    let params = json!({ "cwd": folder, "mcpServers": [] });
-    let opened = side.ask("session/new", params, "to open a session").await;
-    let commands = match &opened {
-        Ok(_) => {
-            side.wait_for_update("available_commands_update", COMMANDS_LIMIT)
-                .await
-        }
-        Err(_) => None,
-    };
-    let session_id = opened
-        .as_ref()
-        .ok()
-        .and_then(|session| session["sessionId"].as_str());
-    let ended = side.end(session_id).await;
-    let session: Value = opened?;
-    ended?;
+    let session = SideSession::open(services, Arc::clone(&agent), place).await?;
+    let commands = session
+        .agent
+        .wait_for_update("available_commands_update", COMMANDS_LIMIT)
+        .await;
+    let config = session.opened["configOptions"].clone();
+    session.end().await?;
 
-    let config = &session["configOptions"];
-    let mut options = session_options(config);
+    let mut options = session_options(&config);
     options.modes.retain(|mode| agent.offers_mode(&mode.value));
     Ok(Offer {
         options,
         commands: commands
             .map(|update| slash_commands(&update["availableCommands"]))
             .unwrap_or_default(),
-        chosen: chosen_options(config),
+        chosen: chosen_options(&config),
     })
 }

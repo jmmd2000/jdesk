@@ -115,6 +115,15 @@ test("the Usage panel has the plan and what the chat used", async ({ page, helpe
   await expect(panel).toContainText("25%");
 });
 
+test("the limits of Antigravity's plan show without anybody asking for them", async ({ page, helper }) => {
+  const limits = "### Quota\n- **Made-up Models**\n  - Weekly Limit Remaining: 71% (resets 2030-01-07 00:42 GMT)";
+  helper.writeUsualScript({ prompts: { "/usage": [says(limits), ends()] } });
+  await page.reload();
+  const plan = page.getByRole("region", { name: "Usage" }).getByRole("region", { name: "Antigravity" });
+  await expect(plan).toContainText("29%");
+  await expect(page.getByText("No chats yet").first()).toBeVisible();
+});
+
 test("the parts that the helper doesn't have are hidden, and their addresses say so", async ({ page, helper }) => {
   const folder = helper.makeFolder("cellar", { prompts: { "Count the jars.": [says("Forty."), ends()] } });
   await startChat(page, folder, "Count the jars.");

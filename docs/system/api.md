@@ -138,7 +138,7 @@ A folder is a full path, or one that starts with `~`.
 
 ### Usage figures
 
-`usage.get` gives the newest figure of each meter of each plan, and what one chat has used. `context_used` and `context_size` are of the chat's newest turn that has them. `tokens` adds up every turn, by agent. `input` counts what was read for the first time, also what was then written to the cache. `cached` counts what came from the cache.
+`usage.get` gives the newest figure of each meter of each plan, and what one chat has used. An agent that tells of its plan only when it is asked is asked in the background when its figures are old, and `quota_changed` follows. See [Agents](agents.md#quota-1). `context_used` and `context_size` are of the chat's newest turn that has them. `tokens` adds up every turn, by agent. `input` counts what was read for the first time, also what was then written to the cache. `cached` counts what came from the cache.
 
 ### Messages from the helper
 
@@ -149,6 +149,7 @@ A folder is a full path, or one that starts with `~`.
 | `gone`           | `chat_id`, `generation`, `change` | The chat was rebuilt or deleted. See [A new generation](#a-new-generation). The `changed` of the write comes next |
 | `behind`         | None                              | The client missed messages. It asks for `changes.since` the last number it had before this                        |
 | `agents_changed` | None                              | `agents.list` has something new to give                                                                           |
+| `quota_changed`  | None                              | The figures of a plan in `usage.get` are new                                                                      |
 | `heartbeat`      | None                              | Sent every 5 seconds                                                                                              |
 
 A client may be 256 messages behind before it gets `behind`.
