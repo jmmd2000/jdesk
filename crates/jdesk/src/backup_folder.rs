@@ -82,17 +82,24 @@ pub fn prepare(text: &str, place: &Place<'_>) -> Result<PathBuf, FolderRefusal> 
 }
 
 fn make(folder: &Path, scripts: &Scripts) -> Result<(), FolderRefusal> {
+    if !windows::has_windows_drives() {
+        return make_in_linux(folder);
+    }
     let windows_path = windows::windows_path(folder)?;
     if !windows::is_on_a_drive(&windows_path) {
-        let mut builder = DirBuilder::new();
-        let made = builder.recursive(true).mode(0o700).create(folder);
-        return made.map_err(|error| FolderRefusal::NotMade(error.to_string()));
+        return make_in_linux(folder);
     }
     // A drive ends with a backslash, and a folder on it does not.
     if windows_path.ends_with('\\') {
         return Err(FolderRefusal::WholeDrive);
     }
     let made = scripts.create_backup_folder(&windows_path);
+    made.map_err(|error| FolderRefusal::NotMade(error.to_string()))
+}
+
+fn make_in_linux(folder: &Path) -> Result<(), FolderRefusal> {
+    let mut builder = DirBuilder::new();
+    let made = builder.recursive(true).mode(0o700).create(folder);
     made.map_err(|error| FolderRefusal::NotMade(error.to_string()))
 }
 

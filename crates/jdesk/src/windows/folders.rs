@@ -88,6 +88,11 @@ pub fn holds_only_backups(folder: &Path) -> Result<bool, HelperError> {
     Ok(true)
 }
 
+/// Whether a folder of this Linux can be on a Windows drive. WSL brings the program that tells, and other Linuxes lack it.
+pub fn has_windows_drives() -> bool {
+    command::is_installed("wslpath")
+}
+
 pub fn windows_path(path: &Path) -> Result<String, HelperError> {
     command::run("wslpath", &["-w", &path.display().to_string()])
 }
