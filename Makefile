@@ -1,4 +1,4 @@
-.PHONY: build lint format format\:check typecheck test\:unit test\:integration test deadcode
+.PHONY: build lint format format\:check typecheck test\:unit test\:integration test deadcode install uninstall
 
 build lint format typecheck test deadcode:
 	pnpm $@
@@ -11,3 +11,11 @@ test\:unit:
 
 test\:integration:
 	pnpm test:integration
+
+# BACKUP is a folder on a Windows drive: make install BACKUP='D:\jdesk backup'
+install:
+	pnpm build
+	cargo run --release --locked -p jdesk -- install $(if $(BACKUP),--backup "$$BACKUP")
+
+uninstall:
+	cargo run --release --locked -p jdesk -- uninstall

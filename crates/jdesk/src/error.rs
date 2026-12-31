@@ -37,6 +37,17 @@ pub enum HelperError {
     #[error("`{command}` failed: {reason}")]
     Command { command: String, reason: String },
 
+    #[error("{path:?} can't be the backup folder: {reason}")]
+    BackupFolder { path: String, reason: String },
+
+    #[error(
+        "the helper did not answer within {seconds} seconds. Its messages: journalctl --user -u jdesk.service -n 50\n{way_back}"
+    )]
+    DidNotStart { seconds: u64, way_back: String },
+
+    #[error("make install has left no record on this PC, so there is nothing to undo")]
+    NotInstalled,
+
     #[error("could not start the runtime: {0}")]
     Runtime(#[source] io::Error),
 }

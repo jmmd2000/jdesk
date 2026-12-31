@@ -10,6 +10,7 @@ mod environment;
 mod environment_file;
 mod error;
 mod hold;
+mod install;
 mod lock;
 mod log;
 mod serve;
@@ -17,6 +18,7 @@ mod status;
 
 use std::path::Path;
 use std::process::ExitCode;
+use std::time::Duration;
 
 use clap::{Parser, Subcommand};
 
@@ -42,6 +44,17 @@ enum Command {
     Status,
     /// Starts the helper and keeps this WSL session open. The Windows start task runs it
     Hold,
+    /// Installs this program as the daily copy. Use `make install`
+    Install {
+        /// A folder on a Windows drive for the daily backup, such as 'D:\jdesk backup'
+        #[arg(long)]
+        backup: Option<String>,
+        /// How many seconds the helper may take to answer
+        #[arg(long, default_value_t = 60)]
+        wait: u64,
+    },
+    /// Reverses what the installer changed, and keeps the data. Use `make uninstall`
+    Uninstall,
 }
 
 fn main() -> ExitCode {
@@ -50,6 +63,10 @@ fn main() -> ExitCode {
         Command::Serve => serve(),
         Command::Status => status(),
         Command::Hold => hold::hold(),
+        Command::Install { backup, wait } => {
+            install::install(backup.as_deref(), Duration::from_secs(wait))
+        }
+        Command::Uninstall => install::uninstall(),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
