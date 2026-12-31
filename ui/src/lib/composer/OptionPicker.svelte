@@ -6,7 +6,7 @@
   interface Props {
     /** What is picked, such as "Mode". */
     label: string;
-    options: Option[];
+    options: (Option & { note?: string })[];
     chosen: string | null;
     /** Follows the name on the button, for a name that says too little by itself. A phone has no room for it. */
     suffix?: string;
@@ -17,7 +17,7 @@
   let { label, options, chosen, suffix = "", choose }: Props = $props();
 
   const name = $derived(options.find(option => option.value === chosen)?.name ?? chosen);
-  const items = $derived(options.map((option): MenuItem => ({ type: "choice", label: option.name, isChosen: option.value === chosen, choose: () => choose(option.value) })));
+  const items = $derived(options.map((option): MenuItem => ({ type: "choice", label: option.name, note: option.note, isChosen: option.value === chosen, choose: () => choose(option.value) })));
 </script>
 
 {#if options.length > 0}

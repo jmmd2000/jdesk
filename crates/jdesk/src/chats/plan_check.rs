@@ -1,16 +1,17 @@
-//! Asks an agent how much of its plan is used, for an agent that tells it only when it is asked.
+//! Asks an agent how much of its plan is used. An agent may also tell it by itself, as a turn runs in jdesk. What is used
+//! outside jdesk is only known by asking.
 //!
-//! What is sent is always the agent's own `quota_command`. For an agent with no such command it would be a prompt that
-//! costs tokens, so that one is never asked.
+//! What is sent is the request `quota/status` or the agent's own `quota_command`. Neither costs tokens. An agent with
+//! neither is never asked, because the text of a command would be a prompt to it.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use jdesk_core::agent::{Agent as AgentRules, Translated};
 use jdesk_core::line::{LinePlace, RawLine, SentRequests};
-use jdesk_core::quota::MeterNews;
+use jdesk_core::quota::{MeterNews, read_meters};
 use jdesk_core::record::Agent;
 use serde_json::json;
 
@@ -24,8 +25,10 @@ use crate::error::HelperError;
 
 /// How old the figures may be when a turn of the agent ends.
 const OLDEST_AFTER_TURN: Duration = Duration::from_secs(5 * 60);
-/// How old they may be when a client asks for them.
-const OLDEST_WHEN_ASKED: Duration = Duration::from_secs(15 * 60);
+/// How old they may be when a client asks for them. An open Usage panel asks once a minute.
+const OLDEST_WHEN_ASKED: Duration = Duration::from_secs(45);
+/// How long an agent is left alone after an answer that was no use.
+const AFTER_FAILURE: Duration = Duration::from_secs(15 * 60);
 
 /// What has been asked since the helper started.
 #[derive(Default)]
@@ -36,10 +39,10 @@ pub struct PlanChecks {
 
 #[derive(Default)]
 struct Tries {
-    /// When each agent was last asked. One that fails to answer is not asked again at once.
-    asked_at: BTreeMap<&'static str, Instant>,
-    /// The agents whose last answer was no use.
-    failed: BTreeSet<&'static str>,
+    /// When each agent last gave an answer that was no use. One that answered well since is not in it.
+    failed_at: BTreeMap<&'static str, Instant>,
+    /// The session that each `quota_command` was sent in. It is used again, because an agent keeps every session.
+    sessions: BTreeMap<&'static str, String>,
 }
 
 impl PlanChecks {
@@ -47,10 +50,10 @@ impl PlanChecks {
         self.tries.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn is_due(&self, agent: Agent, oldest: Duration) -> bool {
+    fn has_just_failed(&self, agent: Agent) -> bool {
         let tries = self.tries();
-        let asked_at = tries.asked_at.get(agent.name());
-        asked_at.is_none_or(|asked_at| asked_at.elapsed() >= oldest)
+        let failed_at = tries.failed_at.get(agent.name());
+        failed_at.is_some_and(|failed_at| failed_at.elapsed() < AFTER_FAILURE)
     }
 }
 
@@ -64,14 +67,14 @@ pub fn when_asked(services: &Arc<Services>) {
     check(services, Agent::ALL.to_vec(), OLDEST_WHEN_ASKED);
 }
 
-/// Asks those of the agents that have a command for it and whose figures are older than `oldest`, on a task of its own.
+/// Asks those of the agents that can be asked and whose figures are older than `oldest`, on a task of its own.
 /// Only one is asked at a time.
 fn check(services: &Arc<Services>, agents: Vec<Agent>, oldest: Duration) {
     let agents: Vec<Arc<dyn AgentRules>> = agents
         .into_iter()
-        .filter(|kind| services.plan_checks.is_due(*kind, oldest))
+        .filter(|kind| !services.plan_checks.has_just_failed(*kind))
         .filter_map(|kind| services.agent(kind).ok())
-        .filter(|agent| agent.quota_command().is_some())
+        .filter(|agent| agent.answers_quota_status() || agent.quota_command().is_some())
         .collect();
     if agents.is_empty() || services.plan_checks.is_asking.swap(true, Ordering::Relaxed) {
         return;
@@ -106,9 +109,7 @@ async fn check_one(
     let Some(place) = services.places.take_free(&format!("plan-{}", kind.name())) else {
         return Ok(());
     };
-    let now = Instant::now();
     let checks = &services.plan_checks;
-    checks.tries().asked_at.insert(kind.name(), now);
     let answer = ask(services, agent, &place).await;
     drop(place);
     if services.places.is_closed() {
@@ -116,11 +117,12 @@ async fn check_one(
     }
     match answer {
         Ok(meters) => {
-            checks.tries().failed.remove(kind.name());
+            checks.tries().failed_at.remove(kind.name());
             services.writer.save_meters(kind, meters).await
         }
         Err(error) => {
-            if checks.tries().failed.insert(kind.name()) {
+            let earlier = checks.tries().failed_at.insert(kind.name(), Instant::now());
+            if earlier.is_none() {
                 let log = &services.log;
                 log.warn(&format!(
                     "{} did not tell how much of its plan is used: {error}",
@@ -148,10 +150,32 @@ async fn ask(
         what: what.to_string(),
         reason: reason.to_string(),
     };
+    if agent.answers_quota_status() {
+        let meta = agent.bare_session();
+        let session = SideSession::open(services, agent, place, None, meta).await?;
+        let status = session.agent.ask("quota/status", json!({}), what).await;
+        session.end().await?;
+        let meters = read_meters(&status?);
+        if meters.is_empty() {
+            return Err(refused("its reply names no limit"));
+        }
+        return Ok(meters);
+    }
     let command = agent
         .quota_command()
         .ok_or_else(|| refused("it has no command for that"))?;
-    let session = SideSession::open(services, Arc::clone(&agent), place).await?;
+    let name = agent.kind().name();
+    let earlier = services.plan_checks.tries().sessions.get(name).cloned();
+    let open = SideSession::open(
+        services,
+        Arc::clone(&agent),
+        place,
+        earlier.as_deref(),
+        None,
+    );
+    let session = open.await?;
+    let id = session.id.clone();
+    services.plan_checks.tries().sessions.insert(name, id);
     let params = json!({
         "sessionId": session.id,
         "prompt": [{ "type": "text", "text": command }],

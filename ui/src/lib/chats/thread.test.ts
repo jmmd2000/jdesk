@@ -145,6 +145,20 @@ describe("a turn", () => {
     expect(items[1]).toMatchObject({ lanes: [{ id: "helper", work: { steps: [{ key: "x" }], answer: "inner" } }] });
   });
 
+  test("what a subagent does after its turn has ended is in its lane too", () => {
+    const late = { subagent_id: "helper" };
+    const parts = {
+      segments: [segment("only", 1, "claude")],
+      turns: [turn("one", "only"), turn("two", "only", { kind: "late" })],
+      messages: [message("a", "one", 1), message("answer", "two", 4, late), message("b", "two", 5)],
+      toolCalls: [toolCall("x", "one", 2, late), toolCall("y", "two", 3, late)],
+      subagents: [subagent("helper")],
+    };
+    const items = buildThread(rows(parts), true).filter(item => item.type !== "segment");
+    expect(items.map(item => item.type)).toEqual(["reply", "lanes", "reply"]);
+    expect(items[1]).toMatchObject({ lanes: [{ work: { answer: "answer", toolCalls: [{ id: "x" }, { id: "y" }] } }] });
+  });
+
   test("a subagent that is done doesn't stand for the work of a turn that still runs", () => {
     const parts = { segments, turns: [turn("one", "only", { status: "running" })], messages: [message("a", "one", 1)] };
     expect(outline(rows({ ...parts, subagents: [subagent("helper")] }), true)).toEqual(["reply a", "lanes one-lanes", "working one-end"]);

@@ -52,6 +52,38 @@ fn codex_signs_in_before_its_session_opens_and_never_in_a_browser() {
     desk.close();
 }
 
+#[test]
+fn codex_plans_in_the_mode_that_asks_first() {
+    let mut desk = Desk::open();
+    let id = desk.start_chat_with("codex", &json!({ "prompts": two_prompts() }), "First");
+    desk.wait_for_state(&id, "idle");
+    let set_mode = |desk: &mut Desk, mode: &str| {
+        let params = json!({ "chat_id": id, "option": "mode", "value": mode });
+        let answer = desk.client.ask("chat.setOption", params);
+        assert_eq!(answer["result"], json!({}));
+        assert_eq!(desk.chat(&id)["mode"], mode);
+        let sent = desk.trace(&id);
+        let last_two = sent
+            .iter()
+            .filter(|line| line.contains("session/set_"))
+            .rev()
+            .take(2);
+        last_two.cloned().collect::<Vec<_>>()
+    };
+    let [option, mode] = &set_mode(&mut desk, "plan")[..] else {
+        panic!("two requests were not sent");
+    };
+    assert!(mode.contains("read-only"));
+    assert!(option.contains("collaboration_mode") && option.contains("plan"));
+
+    let [option, mode] = &set_mode(&mut desk, "free")[..] else {
+        panic!("two requests were not sent");
+    };
+    assert!(mode.contains("free"));
+    assert!(option.contains("collaboration_mode") && option.contains("default"));
+    desk.close();
+}
+
 /// Antigravity gives no error of its own for a session that is gone, so any error counts as one.
 #[test]
 fn an_agent_that_crashes_as_it_wakes_keeps_its_session() {

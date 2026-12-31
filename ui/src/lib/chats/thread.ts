@@ -153,7 +153,8 @@ function workInOrder(messages: MessageRow[], toolCalls: ToolCallRow[], placed: {
 
 function turnItems(loaded: LoadedTurn, rows: ChatRows, { isStopping, keptIDs }: ThreadOptions): ThreadItem[] {
   const { id, turn, messages, toolCalls, approvals, questions } = loaded;
-  const lanes = turnLanes(id, { ...rows, messages, toolCalls });
+  // A subagent can outlive its turn. What it does then is in a later one.
+  const lanes = turnLanes(id, rows);
   // A call that was denied didn't run. Its approval says so.
   const deniedIDs = new Set(approvals.filter(approval => approvalOutcome(approval).isDenied).map(approval => approval.tool_call_id));
   // A call that started a subagent is drawn by its lane.
