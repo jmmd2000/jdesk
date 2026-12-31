@@ -29,6 +29,10 @@ const CHECK_EVERY_MILLISECONDS: i64 = 7 * DAY_MILLISECONDS;
 
 /// Runs the helper until it is told to stop with SIGTERM or SIGINT.
 pub async fn serve(config: Config) -> Result<(), HelperError> {
+    // Listened for from the first moment, so a stop during start-up is also a clean one.
+    let mut terminate = signal(SignalKind::terminate()).map_err(HelperError::Runtime)?;
+    let mut interrupt = signal(SignalKind::interrupt()).map_err(HelperError::Runtime)?;
+
     let folder = DataFolder::open(&config.data)?;
     let log = Log::open(&folder.logs(), LOG_LIMIT_BYTES)?;
     crash::record_panics_in(folder.crashes());
@@ -82,8 +86,6 @@ pub async fn serve(config: Config) -> Result<(), HelperError> {
         folder.root().display()
     ));
 
-    let mut terminate = signal(SignalKind::terminate()).map_err(HelperError::Runtime)?;
-    let mut interrupt = signal(SignalKind::interrupt()).map_err(HelperError::Runtime)?;
     let mut upkeep = tokio::time::interval(UPKEEP_EVERY);
     loop {
         tokio::select! {
