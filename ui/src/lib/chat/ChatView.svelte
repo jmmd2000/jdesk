@@ -14,7 +14,8 @@
   /** Within this of the end, the view follows new text. */
   const followDistance = 40;
 
-  let { chat }: { chat: ChatRow } = $props();
+  /** `wantedCallID` is a tool call to open the chat at, in place of its end. */
+  let { chat, wantedCallID = null }: { chat: ChatRow; wantedCallID?: string | null } = $props();
 
   const history = $derived(helper.rows.findHistory(chat.id));
   const hasOlder = $derived(history?.before !== null);
@@ -31,6 +32,14 @@
   let toldChange = 0;
 
   $effect(() => helper.openChat(chat.id));
+
+  /** The changes tell where the call is, also when it is from before the loaded pages. */
+  const wantedCall = $derived(wantedCallID === null ? undefined : helper.rows.findToolCall(wantedCallID));
+  let shownCallID: string | null = null;
+
+  $effect(() => {
+    if (wantedCallID !== null) helper.openChanges(chat.id);
+  });
 
   // A turn that runs changes several times a second, so the chat is marked as seen when the turn ends or waits.
   $effect(() => {
@@ -90,6 +99,26 @@
       loadOlderNearTop();
     });
   });
+  $effect(() => {
+    if (!wantedCall || wantedCall.id === shownCallID || history?.status !== "ready") return;
+    shownCallID = wantedCall.id;
+    void showCall(wantedCall.position);
+  });
+
+  /** Loads older pages until the wanted call is among them, then scrolls to it. */
+  async function showCall(position: number): Promise<void> {
+    let before = helper.rows.findHistory(chat.id)?.before ?? null;
+    while (before !== null && position < before) {
+      await helper.loadOlder(chat.id);
+      const next = helper.rows.findHistory(chat.id)?.before ?? null;
+      // The page didn't load, so the chat stays where it is.
+      if (next === before) return;
+      before = next;
+    }
+    await tick();
+    isFollowing = false;
+    scroller?.querySelector("[data-wanted]")?.scrollIntoView({ block: "center" });
+  }
 </script>
 
 <svelte:document bind:visibilityState={visibility} />
@@ -101,7 +130,7 @@
         {#snippet footer()}<Button onclick={() => helper.openChat(chat.id)}>Retry</Button>{/snippet}
       </Notice>
     {/if}
-    <Thread {chat} {items} />
+    <Thread {chat} {items} {wantedCall} />
     {#if chat.last_error}<div class="error"><Notice title="The agent didn't start">{chat.last_error}</Notice></div>{/if}
   </div>
 </div>

@@ -5,7 +5,10 @@
   export type MenuItem =
     | { type: "heading"; label: string; agent?: Agent; note?: string }
     | { type: "line" }
+    /** One of a group. */
     | { type: "choice"; label: string; isChosen: boolean; note?: string; isDisabled?: boolean; choose: () => void }
+    /** On or off by itself. */
+    | { type: "toggle"; label: string; isOn: boolean; toggle: () => void }
     | { type: "action"; label: string; icon: IconName; isDisabled: boolean; run: () => void };
 </script>
 
@@ -19,11 +22,13 @@
     side?: "below" | "above";
     /** A wide menu is for groups of choices, each under its own heading. */
     isWide?: boolean;
+    /** The menu lines up with the end of the element it is put in, for one near the right edge. */
+    isAtEnd?: boolean;
     close: () => void;
   }
 
   /** Arrow keys move, Escape closes. The menu sits under or over the element it is put in, which needs a position. */
-  let { label, items, side = "below", isWide = false, close }: Props = $props();
+  let { label, items, side = "below", isWide = false, isAtEnd = false, close }: Props = $props();
 
   function focusChosen(menu: HTMLElement): void {
     const chosen = menu.querySelector<HTMLElement>("[aria-checked=true]:enabled");
@@ -50,7 +55,7 @@
   }
 </script>
 
-<div class={["menu", side, { wide: isWide }]} role="menu" aria-label={label} tabindex="-1" onkeydown={handleKey} {@attach focusChosen}>
+<div class={["menu", side, { wide: isWide, atEnd: isAtEnd }]} role="menu" aria-label={label} tabindex="-1" onkeydown={handleKey} {@attach focusChosen}>
   {#each items as item, index (index)}
     {#if item.type === "heading"}
       <h3>
@@ -63,6 +68,12 @@
         <span class="check"
           >{#if item.isChosen}<Icon name="check" />{/if}</span
         >{item.label}{#if item.note}<small>{item.note}</small>{/if}
+      </button>
+    {:else if item.type === "toggle"}
+      <button type="button" role="menuitemcheckbox" aria-checked={item.isOn} onclick={() => handleClick(item.toggle)}>
+        <span class="check"
+          >{#if item.isOn}<Icon name="check" />{/if}</span
+        >{item.label}
       </button>
     {:else}
       <button type="button" role="menuitem" disabled={item.isDisabled} onclick={() => handleClick(item.run)}><Icon name={item.icon} />{item.label}</button>
@@ -92,6 +103,11 @@
 
     &.above {
       bottom: calc(100% + 4px);
+    }
+
+    &.atEnd {
+      left: auto;
+      right: 0;
     }
   }
 

@@ -1,14 +1,14 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
   import Hills from "$lib/components/Hills.svelte";
-  import { docks } from "./docks.svelte";
+  import { panelLayout } from "./panelLayout.svelte";
 
   /** The main area when no chat fills it: its content, with the hills behind. */
   let { children }: { children?: Snippet } = $props();
 </script>
 
 <div class="empty">
-  <div class="hills"><Hills left={docks.left.isOpen ? "var(--left-dock-width)" : "0px"} /></div>
+  <div class="hills"><Hills left={panelLayout.current.docks.left.is_open ? "var(--left-dock-width)" : "0px"} /></div>
   <div class="content">{@render children?.()}</div>
 </div>
 

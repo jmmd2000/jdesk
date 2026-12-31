@@ -34,7 +34,7 @@
   }
 </script>
 
-<Panel title="Chats">
+<Panel panel="chats" canShrink>
   {#snippet controls()}
     <Picker label="Group by {groupingNames[chatList.grouping]}" menuLabel="Chat groups" items={menuItems}>{groupingNames[chatList.grouping]}</Picker>
   {/snippet}

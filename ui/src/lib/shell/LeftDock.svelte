@@ -9,9 +9,13 @@
   import Icon from "$lib/components/Icon.svelte";
   import Logo from "$lib/components/Logo.svelte";
   import { helper } from "$lib/helper.svelte";
+  import { screen } from "$lib/screen.svelte";
   import { chatList } from "./chatList.svelte";
   import ConnectionBanner from "./ConnectionBanner.svelte";
-  import { docks } from "./docks.svelte";
+  import DockPanels from "./DockPanels.svelte";
+  import PanelView from "./PanelView.svelte";
+  import { panelDrag } from "./panelDrag.svelte";
+  import { panelLayout } from "./panelLayout.svelte";
 
   const waitingCount = $derived(waitingChats(helper.rows.listChats()).length);
 
@@ -26,7 +30,7 @@
 
 <svelte:window onkeydown={focusFindField} />
 
-<nav aria-label="Left dock">
+<nav aria-label="Left dock" class={{ isTarget: panelDrag.lifted }} data-dock="left">
   <div class="brand">
     <Logo /><b>jdesk</b>
     <Button isSquare aria-label="New chat" onclick={() => goto(resolve("/new"))}><Icon name="plus" /></Button>
@@ -41,7 +45,11 @@
     <Icon name="desk" />Desk
     {#if waitingCount > 0}<Badge needsAnswer>{waitingCount}</Badge>{/if}
   </a>
-  {#each docks.left.panels as Panel (Panel)}<Panel />{/each}
+  {#if screen.isPhone}
+    <PanelView panel="chats" />
+  {:else if panelLayout.isLoaded}
+    <DockPanels side="left" />
+  {/if}
   <div class="hills"><Hills /></div>
 </nav>
 
@@ -53,12 +61,17 @@
     flex-direction: column;
     border-right: 1px solid var(--border);
     background: var(--background-subtle);
+    overflow: hidden auto;
+    transition: background-color 160ms var(--ease);
+
+    &.isTarget {
+      background: color-mix(in oklch, var(--accent) 5%, var(--background-subtle));
+    }
 
     @media (width < 720px) {
       width: auto;
       border-right: 0;
       background: var(--background);
-      overflow: hidden auto;
     }
   }
 

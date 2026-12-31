@@ -1,35 +1,74 @@
 <script lang="ts">
+  import type { Snippet } from "svelte";
   import { resolve } from "$app/paths";
   import { pageTitle, waitingChats } from "$lib/chats/waiting";
   import Button from "$lib/components/Button.svelte";
   import Icon, { type IconName } from "$lib/components/Icon.svelte";
+  import type { MenuItem } from "$lib/components/Menu.svelte";
+  import Picker from "$lib/components/Picker.svelte";
   import { helper } from "$lib/helper.svelte";
+  import { screen } from "$lib/screen.svelte";
   import ConnectionBanner from "./ConnectionBanner.svelte";
-  import { docks, type DockSide } from "./docks.svelte";
+  import PanelSheet from "./PanelSheet.svelte";
+  import { hidePanel, isDockShown, panelIDs, panelTitles, setDockOpen, showPanel, shownPanels, type DockSide } from "./layout";
+  import { panelLayout } from "./panelLayout.svelte";
 
-  /** `hasBack` shows the way back to the chat list on a phone. */
-  let { title, place, hasBack = true }: { title: string; place?: string; hasBack?: boolean } = $props();
+  interface Props {
+    title: string;
+    place?: string;
+    /** Whether a phone gets the way back. */
+    hasBack?: boolean;
+    /** Where the way back leads. */
+    back?: { address: string; label: string };
+    controls?: Snippet;
+  }
+
+  let { title, place, hasBack = true, back = { address: resolve("/"), label: "Chats" }, controls }: Props = $props();
 
   const toggles: { side: DockSide; label: string; icon: IconName }[] = [
     { side: "left", label: "Left dock", icon: "leftDock" },
     { side: "bottom", label: "Bottom dock", icon: "bottomDock" },
     { side: "right", label: "Right dock", icon: "rightDock" },
   ];
+
+  const layout = $derived(panelLayout.current);
+
+  const panelItems: MenuItem[] = $derived(
+    panelIDs.map(panel => {
+      const isOn = !layout.hidden.includes(panel);
+      return { type: "toggle", label: panelTitles[panel], isOn, toggle: () => panelLayout.change(current => (isOn ? hidePanel(current, panel) : showPanel(current, panel))) };
+    })
+  );
 </script>
 
 <svelte:head><title>{pageTitle(title, waitingChats(helper.rows.listChats()).length)}</title></svelte:head>
 
 <header>
-  {#if hasBack}<a class="back" href={resolve("/")} aria-label="Chats"><Icon name="left" /></a>{/if}
+  <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- the address is resolved where it is made -->
+  {#if hasBack}<a class="back" href={back.address} aria-label={back.label}><Icon name="left" /></a>{/if}
   <div class="names">
     <h1>{title}</h1>
     {#if place}<span>{place}</span>{/if}
   </div>
-  <div class="toggles">
-    {#each toggles as { side, label, icon } (side)}
-      <Button variant="quiet" isSquare aria-label={label} aria-pressed={docks[side].isOpen} onclick={() => (docks[side].isOpen = !docks[side].isOpen)}><Icon name={icon} /></Button>
-    {/each}
-  </div>
+  {#if screen.isPhone}
+    <PanelSheet />
+  {:else}
+    {@render controls?.()}
+    <div data-panels><Picker label="Panels" menuLabel="Panels" items={panelItems} size="medium" isAtEnd>Panels</Picker></div>
+    <div class="toggles">
+      {#each toggles as { side, label, icon } (side)}
+        {@const isShown = isDockShown(layout, side)}
+        <Button
+          variant="quiet"
+          isSquare
+          aria-label={label}
+          aria-pressed={isShown}
+          disabled={side !== "left" && shownPanels(layout, side).length === 0}
+          onclick={() => panelLayout.change(current => setDockOpen(current, side, !isShown))}><Icon name={icon} /></Button
+        >
+      {/each}
+    </div>
+  {/if}
 </header>
 <ConnectionBanner />
 
@@ -80,15 +119,15 @@
     }
   }
 
+  /* The place is cut before the title is. */
   span {
-    flex: none;
-    max-width: 50%;
+    flex: 0 10000 auto;
+    min-width: 64px;
     font-size: 13px;
     color: var(--text-tertiary);
 
     @media (width < 720px) {
       display: block;
-      max-width: none;
     }
   }
 
@@ -109,9 +148,5 @@
   .toggles {
     display: flex;
     gap: 8px;
-
-    @media (width < 720px) {
-      display: none;
-    }
   }
 </style>

@@ -14,10 +14,15 @@
   --primary: light-dark(oklch(0.24 0.012 270), oklch(0.93 0.004 270));
   --on-primary: light-dark(oklch(0.985 0.002 270), oklch(0.18 0.006 270));
   --warning: light-dark(oklch(0.66 0.15 62), oklch(0.78 0.14 72));
+  --added: light-dark(oklch(0.4 0.1 155), oklch(0.84 0.11 155));
+  --added-background: light-dark(oklch(0.965 0.03 155), oklch(0.27 0.045 155));
+  --removed: light-dark(oklch(0.48 0.15 25), oklch(0.82 0.09 25));
+  --removed-background: light-dark(oklch(0.965 0.022 25), oklch(0.27 0.045 25));
   --hills: light-dark(oklch(0.8 0.008 270), oklch(0.36 0.01 270));
 
   --shadow-small: 0 1px 2px light-dark(oklch(0.2 0.01 270 / 0.05), oklch(0 0 0 / 0.3));
   --shadow-medium: 0 1px 2px light-dark(oklch(0.2 0.01 270 / 0.04), oklch(0 0 0 / 0.3)), 0 6px 16px light-dark(oklch(0.2 0.01 270 / 0.06), oklch(0 0 0 / 0.25));
+  --shadow-large: 0 2px 4px light-dark(oklch(0.2 0.01 270 / 0.06), oklch(0 0 0 / 0.3)), 0 16px 32px light-dark(oklch(0.2 0.01 270 / 0.16), oklch(0 0 0 / 0.4));
 
   --radius-tiny: 5px;
   --radius-small: 6px;

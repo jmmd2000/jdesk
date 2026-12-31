@@ -5,6 +5,11 @@
     right: "m6 4 4 4-4 4",
     left: "m10 4-4 4 4 4",
     up: "M8 12.5v-9M4 7.5l4-4 4 4",
+    arrowDown: "M8 3.5v9M4 8.5l4 4 4-4",
+    arrowLeft: "M12.5 8h-9M7.5 4l-4 4 4 4",
+    arrowRight: "M3.5 8h9M8.5 4l4 4-4 4",
+    grip: "M6 4h.01M10 4h.01M6 8h.01M10 8h.01M6 12h.01M10 12h.01",
+    hide: "M2.5 8s2-4 5.5-4 5.5 4 5.5 4-2 4-5.5 4-5.5-4-5.5-4ZM3 13 13 3",
     stop: "M5 4h6a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1Z",
     down: "m4 6 4 4 4-4",
     check: "m3.5 8.5 3 3 6-7",
@@ -30,7 +35,7 @@
   let { name, size = 16 }: { name: IconName; size?: number } = $props();
 </script>
 
-<svg viewBox="0 0 16 16" width={size} height={size} aria-hidden="true"><path d={paths[name]} /></svg>
+<svg viewBox="0 0 16 16" width={size} height={size} aria-hidden="true" class={name}><path d={paths[name]} /></svg>
 
 <style>
   svg {
@@ -40,5 +45,10 @@
     stroke-width: 1.5;
     stroke-linecap: round;
     stroke-linejoin: round;
+  }
+
+  /* Its dots are lines with no length, as wide as the stroke. */
+  .grip {
+    stroke-width: 2;
   }
 </style>

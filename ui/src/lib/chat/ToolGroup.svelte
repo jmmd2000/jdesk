@@ -4,14 +4,15 @@
   import type { ToolCallRow } from "$lib/messages/rows";
   import ToolRow from "./ToolRow.svelte";
 
-  let { toolCalls, subagentCount }: { toolCalls: ToolCallRow[]; subagentCount: number } = $props();
+  /** `wantedCallID` is the call that a link led to. The group is open then, and the call stands out. */
+  let { toolCalls, subagentCount, wantedCallID }: { toolCalls: ToolCallRow[]; subagentCount: number; wantedCallID?: string } = $props();
 
-  let isOpen = $state(false);
+  let isOpen = $derived(wantedCallID !== undefined);
 
   const phrases = $derived(summariseToolCalls(toolCalls, subagentCount));
 </script>
 
-<div>
+<div class={{ isWanted: wantedCallID !== undefined }}>
   <button type="button" aria-expanded={isOpen} onclick={() => (isOpen = !isOpen)}>
     <Icon name="terminal" />
     <span class="summary"
@@ -24,7 +25,7 @@
   </button>
   {#if isOpen && toolCalls.length > 0}
     <ul>
-      {#each toolCalls as toolCall (toolCall.id)}<li><ToolRow {toolCall} /></li>{/each}
+      {#each toolCalls as toolCall (toolCall.id)}<li class={{ isWanted: toolCall.id === wantedCallID }}><ToolRow {toolCall} /></li>{/each}
     </ul>
   {/if}
 </div>
@@ -88,5 +89,13 @@
   ul {
     padding: 4px 0;
     border-top: 1px solid var(--border);
+  }
+
+  div.isWanted {
+    border-color: var(--border-strong);
+  }
+
+  li.isWanted {
+    background: var(--fill);
   }
 </style>

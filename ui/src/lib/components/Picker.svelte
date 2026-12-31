@@ -11,11 +11,12 @@
     side?: "below" | "above";
     size?: "small" | "medium";
     isWide?: boolean;
+    isAtEnd?: boolean;
     children: Snippet;
   }
 
   /** A button that shows the current choice and opens a menu of the others. */
-  let { label, menuLabel, items, side, size = "small", isWide, children }: Props = $props();
+  let { label, menuLabel, items, side, size = "small", isWide, isAtEnd, children }: Props = $props();
 
   let isOpen = $state(false);
   let button: HTMLButtonElement;
@@ -37,7 +38,7 @@
   <button type="button" aria-haspopup="menu" aria-expanded={isOpen} aria-label={label} bind:this={button} onclick={() => (isOpen = !isOpen)}>
     {@render children()}<Icon name="down" size={14} />
   </button>
-  {#if isOpen}<Menu label={menuLabel} {items} {side} {isWide} {close} />{/if}
+  {#if isOpen}<Menu label={menuLabel} {items} {side} {isWide} {isAtEnd} {close} />{/if}
 </div>
 
 <style>

@@ -7,13 +7,17 @@
   import { onMount } from "svelte";
   import { page } from "$app/state";
   import { helper } from "$lib/helper.svelte";
+  import { screen } from "$lib/screen.svelte";
   import { waitingChats } from "$lib/chats/waiting";
   import { showAppBadge } from "$lib/shell/appBadge";
   import Dock from "$lib/shell/Dock.svelte";
-  import { docks } from "$lib/shell/docks.svelte";
   import EmptyMain from "$lib/shell/EmptyMain.svelte";
   import LeftDock from "$lib/shell/LeftDock.svelte";
+  import LiftedPanel from "$lib/shell/LiftedPanel.svelte";
   import NotConnected from "$lib/shell/NotConnected.svelte";
+  import { isDockShown, type DockSide } from "$lib/shell/layout";
+  import { panelDrag } from "$lib/shell/panelDrag.svelte";
+  import { panelLayout } from "$lib/shell/panelLayout.svelte";
   import TopBar from "$lib/shell/TopBar.svelte";
 
   let { children } = $props();
@@ -27,6 +31,11 @@
 
   $effect(() => showAppBadge(waitingCount));
 
+  /** While a panel is being moved, every dock is open to take it. */
+  function isShown(side: DockSide): boolean {
+    return panelDrag.lifted !== null || isDockShown(panelLayout.current, side);
+  }
+
   onMount(() => {
     helper.start();
     return () => helper.stop();
@@ -34,7 +43,7 @@
 </script>
 
 <div class={["shell", { isListOnPhone }]}>
-  <div class={["left", { isClosed: !docks.left.isOpen }]}><LeftDock /></div>
+  <div class={["left", { isClosed: !isShown("left") }]}><LeftDock /></div>
   <main>
     {#if isBlocked}
       <TopBar title="Not connected" hasBack={false} />
@@ -43,16 +52,19 @@
       {@render children()}
     {/if}
   </main>
-  {#if docks.bottom.isOpen}<div class="bottom"><Dock side="bottom" /></div>{/if}
-  {#if docks.right.isOpen}<div class="right"><Dock side="right" /></div>{/if}
+  {#if !screen.isPhone && panelLayout.isLoaded}
+    {#if isShown("bottom")}<div class="bottom"><Dock side="bottom" /></div>{/if}
+    {#if isShown("right")}<div class="right"><Dock side="right" /></div>{/if}
+  {/if}
 </div>
+<LiftedPanel />
 
 <style>
   .shell {
     height: 100dvh;
     display: grid;
     grid-template-columns: auto minmax(0, 1fr) auto;
-    grid-template-rows: minmax(0, 1fr) auto;
+    grid-template-rows: minmax(0, 1fr) auto auto;
 
     @media (width < 720px) {
       grid-template-columns: minmax(0, 1fr);
@@ -68,6 +80,11 @@
 
   .right {
     grid-column: 3;
+
+    @media (width < 1100px) {
+      grid-column: 2;
+      grid-row: 3;
+    }
   }
 
   main,

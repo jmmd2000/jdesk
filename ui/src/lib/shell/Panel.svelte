@@ -1,27 +1,78 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
+  import Icon from "$lib/components/Icon.svelte";
+  import { screen } from "$lib/screen.svelte";
+  import PanelHandle from "./PanelHandle.svelte";
+  import { panelTitles, setFolded, type PanelID } from "./layout";
+  import { panelDrag } from "./panelDrag.svelte";
+  import { panelLayout } from "./panelLayout.svelte";
 
-  let { title, controls, children }: { title: string; controls?: Snippet; children: Snippet } = $props();
+  interface Props {
+    panel: PanelID;
+    /** A short fact beside the title, such as a count. */
+    note?: string | number;
+    /** The panel gives up height when its dock is full, and scrolls by itself. */
+    canShrink?: boolean;
+    controls?: Snippet;
+    children: Snippet;
+  }
+
+  let { panel, note, canShrink = false, controls, children }: Props = $props();
+
+  const title = $derived(panelTitles[panel]);
+  /** The chat list is a phone's first screen, so it stays open there. */
+  const isFixed = $derived(screen.isPhone && panel === "chats");
+  const isFolded = $derived(!isFixed && panelLayout.current.folded.includes(panel));
+  const isLifted = $derived(panelDrag.lifted?.panel === panel);
 </script>
 
-<section aria-label={title}>
-  <header>
+<section aria-label={title} data-panel={panel} class={{ canShrink, isFixed, isFolded, isLifted, hasLanded: panelLayout.landed === panel }}>
+  <header {@attach panelDrag.handle(panel)}>
     <h2>{title}</h2>
-    {@render controls?.()}
+    {#if note !== undefined}<span class="note">{note}</span>{/if}
+    <span class="controls">{@render controls?.()}</span>
+    {#if !isFixed}
+      <PanelHandle {panel} />
+      <button type="button" class="fold" aria-expanded={!isFolded} aria-label={title} onclick={() => panelLayout.change(layout => setFolded(layout, panel, !isFolded))}>
+        <Icon name="down" size={14} />
+      </button>
+    {/if}
   </header>
-  <div class="body">{@render children()}</div>
+  {#if !isFolded}<div class="body">{@render children()}</div>{/if}
 </section>
 
 <style>
   section {
+    flex: none;
     display: flex;
     flex-direction: column;
     min-width: 0;
-    min-height: 0;
     border-top: 1px solid var(--border);
 
-    @media (width < 720px) {
+    &.canShrink {
+      flex: 0 1 auto;
+      min-height: 160px;
+    }
+
+    &.canShrink.isFolded {
+      flex: none;
+      min-height: 0;
+    }
+
+    &.isFixed {
       border-top: 0;
+    }
+
+    &.hasLanded {
+      animation: land 220ms var(--ease);
+    }
+
+    &.isLifted {
+      opacity: 0.4;
+
+      & .body {
+        visibility: hidden;
+      }
     }
   }
 
@@ -32,11 +83,18 @@
     display: flex;
     align-items: center;
     gap: 2px;
+    cursor: grab;
+    user-select: none;
 
     @media (width < 720px) {
       height: 44px;
-      padding: 0 16px;
+      padding: 0 2px 0 16px;
+      cursor: default;
     }
+  }
+
+  .isFixed header {
+    padding-right: 16px;
   }
 
   h2 {
@@ -45,9 +103,59 @@
     font-weight: 500;
     color: var(--text-secondary);
     white-space: nowrap;
+  }
 
+  .note {
+    min-width: 0;
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    color: var(--text-tertiary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  h2,
+  .note {
     @media (width < 720px) {
       font-size: 13px;
+    }
+  }
+
+  .controls {
+    flex: 1;
+    display: flex;
+    align-items: center;
+  }
+
+  .fold {
+    flex: none;
+    width: 24px;
+    height: 24px;
+    border-radius: var(--radius-tiny);
+    display: grid;
+    place-items: center;
+    color: var(--text-tertiary);
+    transition:
+      background-color 120ms var(--ease),
+      color 120ms var(--ease);
+
+    & :global(svg) {
+      transition: transform 160ms var(--ease);
+    }
+
+    &[aria-expanded="false"] :global(svg) {
+      transform: rotate(-90deg);
+    }
+
+    &:hover {
+      background: var(--fill);
+      color: var(--text);
+    }
+
+    @media (width < 720px) {
+      width: 44px;
+      height: 44px;
     }
   }
 
@@ -61,6 +169,13 @@
       flex: none;
       padding: 0 8px 12px;
       overflow: visible;
+    }
+  }
+
+  @keyframes land {
+    from {
+      opacity: 0;
+      transform: translateY(4px);
     }
   }
 </style>

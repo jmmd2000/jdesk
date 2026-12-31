@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { ThreadItem } from "$lib/chats/thread";
   import Notice from "$lib/components/Notice.svelte";
-  import type { ChatRow } from "$lib/messages/rows";
+  import type { ChatRow, ToolCallRow } from "$lib/messages/rows";
   import ApprovalCard from "$lib/requests/ApprovalCard.svelte";
   import QuestionCard from "$lib/requests/QuestionCard.svelte";
   import Fold from "./Fold.svelte";
@@ -12,7 +12,10 @@
   import ToolRow from "./ToolRow.svelte";
   import TurnStatus from "./TurnStatus.svelte";
 
-  let { chat, items }: { chat: ChatRow; items: ThreadItem[] } = $props();
+  let { chat, items, wantedCall }: { chat: ChatRow; items: ThreadItem[]; wantedCall?: ToolCallRow } = $props();
+
+  /** The item to scroll to. A subagent's call is not drawn, so it is found with the calls of its turn. */
+  const wantedKey = $derived(wantedCall && [wantedCall.id, `${wantedCall.turn_id}-tools`].find(key => items.some(item => item.key === key)));
 
   /** With several approvals open, the keys answer the oldest. */
   const approvalWithKeys = $derived(items.find(item => item.type === "approval" && item.approval.answered_at === null)?.key);
@@ -21,7 +24,7 @@
 </script>
 
 {#each items as item (item.key)}
-  <div class={item.type}>
+  <div class={item.type} data-wanted={item.key === wantedKey ? "" : undefined}>
     {#if item.type === "segment"}
       <SegmentLine agent={item.agent} isContinued={item.isContinued} startedAt={item.startedAt} />
     {:else if item.type === "prompt"}
@@ -34,7 +37,7 @@
     {:else if item.type === "thoughts"}
       <Fold label="Thinking" texts={item.thoughts} />
     {:else if item.type === "tools"}
-      <ToolGroup toolCalls={item.toolCalls} subagentCount={item.subagentCount} />
+      <ToolGroup toolCalls={item.toolCalls} subagentCount={item.subagentCount} wantedCallID={item.key === wantedKey ? wantedCall?.id : undefined} />
     {:else if item.type === "runningTool"}
       <div class="box"><ToolRow toolCall={item.toolCall} /></div>
     {:else if item.type === "approval"}

@@ -6,12 +6,14 @@
     variant?: "plain" | "primary" | "quiet";
     /** As wide as it is high, for a button that holds one icon. */
     isSquare?: boolean;
+    /** For a button in the header of a panel. */
+    isSmall?: boolean;
   }
 
-  let { variant = "plain", isSquare = false, children, ...attributes }: Props = $props();
+  let { variant = "plain", isSquare = false, isSmall = false, children, ...attributes }: Props = $props();
 </script>
 
-<button type="button" class={[variant, { square: isSquare }]} {...attributes}>{@render children?.()}</button>
+<button type="button" class={[variant, { square: isSquare, small: isSmall }]} {...attributes}>{@render children?.()}</button>
 
 <style>
   button {
@@ -83,6 +85,12 @@
       justify-content: center;
     }
 
+    &.small {
+      height: 24px;
+      padding: 0 8px;
+      font-size: 12px;
+    }
+
     @media (width < 720px) {
       height: 44px;
       padding: 0 14px;
@@ -91,6 +99,12 @@
 
       &.square {
         width: 44px;
+      }
+
+      &.small {
+        height: 36px;
+        padding: 0 12px;
+        font-size: 13px;
       }
     }
   }
