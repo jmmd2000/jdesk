@@ -406,23 +406,21 @@ fn a_call_with_arguments_that_can_not_be_read_stays_a_tool_call() {
 // What Antigravity offers
 
 #[test]
-fn offers_only_modes_that_ask() {
-    let modes = ["default", "accept-edits", "auto", "plan", "made-up"];
-    let options = json!([{
-        "id": "mode",
-        "category": "mode",
-        "currentValue": "default",
-        "options": modes.map(|value| json!({ "value": value })),
-    }]);
-    let mut thread = Thread::prompted(agent());
-    thread.update(
-        MAIN,
-        json!({ "sessionUpdate": "config_option_update", "configOptions": options }),
-    );
-    let segment = &thread.rows(Table::Segment)[0].fields;
-    let default = json!([{ "value": "default", "name": "default" }]);
-    assert_eq!(segment["options"]["modes"], default);
-    assert_eq!(agent().ask_first_mode(), "default");
+fn a_list_of_modes_from_an_older_version_is_completed() {
+    let mode = |value: &str| OptionChoice {
+        value: value.to_string(),
+        name: value.to_string(),
+    };
+    let mut modes = vec![mode("default")];
+    agent().complete_modes(&mut modes);
+    let values: Vec<_> = modes.iter().map(|mode| mode.value.as_str()).collect();
+    assert_eq!(values, ["default", "accept-edits", "auto", "plan"]);
+    assert!(values.iter().all(|value| agent().offers_mode(value)));
+    assert!(!agent().offers_mode("made-up"));
+
+    let mut none = Vec::new();
+    agent().complete_modes(&mut none);
+    assert_eq!(none, []);
 }
 
 #[test]

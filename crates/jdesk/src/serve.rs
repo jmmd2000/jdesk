@@ -149,7 +149,7 @@ pub async fn serve(config: Config) -> Result<(), HelperError> {
         stall: config.stall,
     }));
     chats.end_agents_left_running().await;
-    if let Err(error) = chats.mark_stored_commands().await {
+    if let Err(error) = chats.refresh_stored_offers().await {
         log.warn(&format!("could not go over the stored commands: {error}"));
     }
     let artefacts = ArtefactWatch::start(&folder, &readers, writer.clone(), log.clone()).await?;

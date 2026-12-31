@@ -36,7 +36,7 @@ pub use database::{Database, MetaKey};
 pub use error::StoreError;
 pub use folders::{DataFolder, Tier};
 pub use projects::Repo;
-pub use read::{ListPlace, OpenRequest, Reader, ResumePoint, TableSize};
+pub use read::{ListPlace, OpenRequest, Reader, ResumePoint, StoredOffer, TableSize};
 pub use rebuild::{RebuildSource, RebuiltChat};
 pub use record_writer::{Applied, RecordWriter};
 pub use sizes::{folder_bytes, free_bytes};

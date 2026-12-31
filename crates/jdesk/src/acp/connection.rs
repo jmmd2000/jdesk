@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use agent_client_protocol::v1::ConnectionTo;
 use agent_client_protocol::{Agent, Error, UntypedMessage};
+use jdesk_core::agent::ModeSetting;
 use jdesk_core::change::{Answer, RequestKind};
 use jdesk_core::options::{OptionKind, option_id};
 use serde_json::{Value, json};
@@ -45,23 +46,37 @@ impl Connection {
         Ok(())
     }
 
-    /// Sends a new model, effort level or mode at once, so what is sent after it comes under it.
+    /// Sends a new mode at once, so what is sent after it comes under it. The future gives the agent's last reply.
+    pub fn send_mode(
+        &self,
+        setting: ModeSetting<'_>,
+    ) -> Result<impl Future<Output = Result<Value, Error>> + use<>, Error> {
+        let mut answers = Vec::new();
+        for (method, params) in mode_requests(&self.session_id, setting) {
+            let request = UntypedMessage::new(method, params)?;
+            answers.push(self.client.send_request(request).block_task());
+        }
+        Ok(async move {
+            let mut reply = Value::Null;
+            for answer in answers {
+                reply = answer.await?;
+            }
+            Ok(reply)
+        })
+    }
+
+    /// Sends a new model or effort level at once, so what is sent after it comes under it.
     /// The future gives the agent's reply. It is `None` for an option that the session does not have.
     pub fn send_option(
         &self,
         option: OptionKind,
         value: &str,
     ) -> Result<Option<impl Future<Output = Result<Value, Error>> + use<>>, Error> {
-        let request = if option == OptionKind::Mode {
-            let params = json!({ "sessionId": self.session_id, "modeId": value });
-            UntypedMessage::new("session/set_mode", params)?
-        } else {
-            let Some(id) = self.option_ids.get(&option) else {
-                return Ok(None);
-            };
-            let params = json!({ "sessionId": self.session_id, "configId": id, "value": value });
-            UntypedMessage::new("session/set_config_option", params)?
+        let Some(id) = self.option_ids.get(&option) else {
+            return Ok(None);
         };
+        let params = json!({ "sessionId": self.session_id, "configId": id, "value": value });
+        let request = UntypedMessage::new("session/set_config_option", params)?;
         Ok(Some(self.client.send_request(request).block_task()))
     }
 
@@ -94,6 +109,20 @@ pub(super) fn option_ids(config: &Value) -> HashMap<OptionKind, String> {
         .into_iter()
         .filter_map(|option| Some((option, option_id(config, option)?)))
         .collect()
+}
+
+/// The requests that put a session in a mode, each with its method. The mode itself goes first.
+pub(super) fn mode_requests(
+    session_id: &str,
+    setting: ModeSetting<'_>,
+) -> Vec<(&'static str, Value)> {
+    let mode = json!({ "sessionId": session_id, "modeId": setting.mode });
+    let mut requests = vec![("session/set_mode", mode)];
+    if let Some((id, value)) = setting.option {
+        let option = json!({ "sessionId": session_id, "configId": id, "value": value });
+        requests.push(("session/set_config_option", option));
+    }
+    requests
 }
 
 /// Sends a request and waits for the reply.

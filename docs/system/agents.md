@@ -69,7 +69,19 @@ The name of the plan is kept in the `account` table and shown in `agents.list`. 
 
 ## Modes
 
-A chat can run only in a mode that the agent's `offers_mode` allows. The other modes are left out of the segment's `options`. A chat whose saved mode is not offered starts in the mode that asks first.
+A chat keeps its mode by the agent's own ID. The interface gives the modes of every agent the same names and the same order, in `modes.ts`:
+
+| Shared name  | Claude Code         | Codex                                       | Antigravity    |
+| ------------ | ------------------- | ------------------------------------------- | -------------- |
+| Ask first    | `default`           | `read-only`                                 | `default`      |
+| Accept edits | `acceptEdits`       | `workspace-write`                           | `accept-edits` |
+| Auto         | `auto`              | `agent`                                     | `auto`         |
+| Full access  | `bypassPermissions` | `agent-full-access`                         | None           |
+| Plan         | `plan`              | `plan`, which jdesk makes from two settings | `plan`         |
+
+- A new chat starts in the mode that asks first. So does a chat whose saved mode is not one that `offers_mode` knows, and a chat that was handed over.
+- `complete_modes` adds a mode that a session does not list as one. The helper also runs it over the stored lists when it starts, so a chat that sleeps offers every mode.
+- Codex plans with an option of its own, `collaboration_mode`. The mode `plan` is that option together with `read-only`, and `mode_setting` gives both requests. Any other mode turns planning off again.
 
 ## The user's own skills
 
@@ -170,14 +182,7 @@ Codex has no `/usage` command over ACP. The text would go to the model as a prom
 
 ### Modes
 
-A mode is offered only when it is known to ask before a write outside the chat's folder. That leaves `default`.
-
-| Mode           | Offered | Reason                                                           |
-| -------------- | ------- | ---------------------------------------------------------------- |
-| `default`      | Yes     | It asks before edits and commands                                |
-| `accept-edits` | No      | It also writes outside the folder with no question               |
-| `auto`         | No      | It lets edits through, and it is not known to stop at the folder |
-| `plan`         | No      | It is not known to ask                                           |
+`accept-edits` says that it covers the workspace. It also writes outside it with no question, and so does `auto`. The picker says so for both. Antigravity has no mode that never asks.
 
 ### Quota
 

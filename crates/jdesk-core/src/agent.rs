@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 use crate::change::{Change, NewRequest, PromptEnd};
 use crate::chat::Event;
 use crate::line::{RawLine, SentRequests};
+use crate::options::OptionChoice;
 use crate::quota::MeterNews;
 use crate::record::Agent as AgentKind;
 use crate::translate::translate_standard;
@@ -49,6 +50,12 @@ pub trait Agent: Send + Sync {
 
     /// Whether a chat may run in this mode of the agent.
     fn offers_mode(&self, mode: &str) -> bool;
+
+    /// Leaves the modes that a chat may run in, and adds the ones that the session does not list as modes.
+    fn complete_modes(&self, modes: &mut Vec<OptionChoice>);
+
+    /// What puts a session in a mode.
+    fn mode_setting<'a>(&'a self, mode: &'a str) -> ModeSetting<'a>;
 
     /// What one line from the agent says. `sent` tells which request a reply belongs to.
     /// It must see each line once, in order, because a line may lean on an earlier one.
@@ -103,6 +110,15 @@ pub struct Account {
     pub plan: Option<String>,
 }
 
+/// What is sent to put a session in a mode.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ModeSetting<'a> {
+    /// The agent's own ID of the mode.
+    pub mode: &'a str,
+    /// The ID and the value of a config option that belongs to the mode.
+    pub option: Option<(&'static str, &'static str)>,
+}
+
 /// What a line from an agent says.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Translated {
@@ -138,7 +154,7 @@ pub fn read_line(
         Translated::Update(mut changes) => {
             for change in &mut changes {
                 if let Change::Options(options) = change {
-                    options.modes.retain(|mode| agent.offers_mode(&mode.value));
+                    agent.complete_modes(&mut options.modes);
                 }
             }
             events.push(Event::Update {
@@ -267,6 +283,12 @@ impl Agent for StandardAgent {
 
     fn offers_mode(&self, _mode: &str) -> bool {
         true
+    }
+
+    fn complete_modes(&self, _modes: &mut Vec<OptionChoice>) {}
+
+    fn mode_setting<'a>(&'a self, mode: &'a str) -> ModeSetting<'a> {
+        ModeSetting { mode, option: None }
     }
 
     fn translate(&self, line: &RawLine, sent: &SentRequests) -> Translated {

@@ -25,7 +25,7 @@ use tokio::task::JoinHandle;
 use tokio::time::{sleep, timeout};
 
 use super::answers::Answers;
-use super::connection::{Connection, ask, option_ids};
+use super::connection::{Connection, ask, mode_requests, option_ids};
 use super::greeting::{AgentError, error_value, greet, refused};
 use super::line_log::LineLog;
 use super::process::{self, AgentProcess, ExitWatch, LineReader};
@@ -470,12 +470,15 @@ impl Start {
         session: &Value,
     ) -> Result<Value, AgentError> {
         let mode = &self.options.mode;
-        let params = json!({ "sessionId": session_id, "modeId": mode });
-        ask(client, "session/set_mode", params)
-            .await
-            .map_err(self.refused(format!("the mode {mode}")))?;
-
         let mut config = session["configOptions"].clone();
+        for (method, params) in mode_requests(session_id, self.agent.mode_setting(mode)) {
+            let reply = ask(client, method, params)
+                .await
+                .map_err(self.refused(format!("the mode {mode}")))?;
+            if reply["configOptions"].is_array() {
+                config = reply["configOptions"].clone();
+            }
+        }
         for (option, value) in [
             (OptionKind::Model, &self.options.model),
             (OptionKind::Effort, &self.options.effort),

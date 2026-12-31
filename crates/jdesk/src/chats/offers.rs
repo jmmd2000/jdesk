@@ -100,7 +100,7 @@ async fn read_offer(
     session.end().await?;
 
     let mut options = session_options(&config);
-    options.modes.retain(|mode| agent.offers_mode(&mode.value));
+    agent.complete_modes(&mut options.modes);
     Ok(Offer {
         options,
         commands: commands

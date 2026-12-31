@@ -313,3 +313,58 @@ fn a_new_process_forgets_the_commands_of_the_last_one() {
 fn codex_names_no_command_that_tells_of_its_plan() {
     assert_eq!(agent().quota_command(), None);
 }
+
+// Plan mode
+
+/// The options of a session, with what is chosen for planning and for the permission mode.
+fn options(planning: &str, mode: &str) -> Value {
+    let choices = |values: &[&str]| {
+        values
+            .iter()
+            .map(|value| json!({ "value": value }))
+            .collect::<Vec<_>>()
+    };
+    json!({ "sessionUpdate": "config_option_update", "configOptions": [
+        { "id": "mode", "category": "mode", "currentValue": mode, "options": choices(&["read-only", "agent"]) },
+        { "id": "collaboration_mode", "category": "collaboration_mode", "currentValue": planning,
+          "options": choices(&["default", "plan"]) },
+    ] })
+}
+
+#[test]
+fn planning_is_a_mode_until_the_session_stops_planning() {
+    let mut thread = Thread::prompted(agent());
+    let mode = |thread: &Thread| thread.rows(Table::Chat)[0].fields["mode"].clone();
+    let changes_to =
+        |mode: &str| json!({ "sessionUpdate": "current_mode_update", "currentModeId": mode });
+
+    thread.update(MAIN, options("default", "agent"));
+    assert_eq!(mode(&thread), "agent");
+    let modes = &thread.rows(Table::Segment)[0].fields["options"]["modes"];
+    assert_eq!(modes[2]["value"], "plan");
+
+    thread.update(MAIN, options("plan", "read-only"));
+    assert_eq!(mode(&thread), "plan");
+    thread.update(MAIN, changes_to("read-only"));
+    assert_eq!(mode(&thread), "plan");
+
+    thread.update(MAIN, options("default", "read-only"));
+    assert_eq!(mode(&thread), "read-only");
+    thread.update(MAIN, changes_to("agent"));
+    assert_eq!(mode(&thread), "agent");
+}
+
+#[test]
+fn planning_asks_first_and_any_other_mode_ends_it() {
+    let agent = agent();
+    let plan = agent.mode_setting("plan");
+    assert_eq!(
+        (plan.mode, plan.option),
+        ("read-only", Some(("collaboration_mode", "plan")))
+    );
+    let auto = agent.mode_setting("agent");
+    assert_eq!(
+        (auto.mode, auto.option),
+        ("agent", Some(("collaboration_mode", "default")))
+    );
+}

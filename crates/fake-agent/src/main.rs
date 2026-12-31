@@ -189,6 +189,11 @@ impl Agent {
             ));
         }
         options.push(option("mode", "mode", &["free", "default", "plan"]));
+        options.push(option(
+            "collaboration_mode",
+            "collaboration_mode",
+            &["default", "plan"],
+        ));
         json!({ "configOptions": options })
     }
 

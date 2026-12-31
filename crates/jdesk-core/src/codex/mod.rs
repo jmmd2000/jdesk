@@ -1,6 +1,7 @@
 //! Codex, through the adapter `codex-acp`.
 
 mod calls;
+mod plan_mode;
 #[cfg(test)]
 mod tests;
 
@@ -12,12 +13,16 @@ use std::time::Duration;
 use serde_json::{Value, json};
 
 use crate::adapter::{Adapter, with_cursors};
-use crate::agent::{Account, Agent, AgentCommand, SignIn, SignInCall, StandardAgent, Translated};
+use crate::agent::{
+    Account, Agent, AgentCommand, ModeSetting, SignIn, SignInCall, StandardAgent, Translated,
+};
 use crate::line::{RawLine, SentRequests};
+use crate::options::OptionChoice;
 use crate::quota::MeterNews;
 use crate::record::Agent as AgentKind;
 use crate::trust::{RunKind, runs_in_toml};
 use calls::Calls;
+use plan_mode::PlanMode;
 
 /// The agent of one chat. It remembers the chat's subagents and running commands, so each chat needs its own.
 #[derive(Debug)]
@@ -25,6 +30,7 @@ pub struct CodexAgent {
     /// Does everything that Codex does by the standard.
     standard: StandardAgent,
     calls: Mutex<Calls>,
+    plan_mode: Mutex<PlanMode>,
 }
 
 /// The adapter's packages.
@@ -56,6 +62,7 @@ impl CodexAgent {
                 trust_files: vec![".codex/config.toml"],
             },
             calls: Mutex::default(),
+            plan_mode: Mutex::default(),
         }
     }
 }
@@ -112,11 +119,24 @@ impl Agent for CodexAgent {
         self.standard.offers_mode(mode)
     }
 
+    fn complete_modes(&self, modes: &mut Vec<OptionChoice>) {
+        plan_mode::add_to(modes);
+    }
+
+    fn mode_setting<'a>(&'a self, mode: &'a str) -> ModeSetting<'a> {
+        plan_mode::setting(mode, self.ask_first_mode())
+    }
+
     fn translate(&self, line: &RawLine, sent: &SentRequests) -> Translated {
-        self.calls
+        let translated = self
+            .calls
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .translate(line, sent)
+            .translate(line, sent);
+        self.plan_mode
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .place(line, translated)
     }
 
     /// Codex starts no turn by itself. The end of a background command is an update to its old tool call.

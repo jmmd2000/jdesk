@@ -11,8 +11,11 @@ use std::sync::{Mutex, PoisonError};
 
 use serde_json::{Value, json};
 
-use crate::agent::{Account, Agent, AgentCommand, SignIn, SignInCall, StandardAgent, Translated};
+use crate::agent::{
+    Account, Agent, AgentCommand, ModeSetting, SignIn, SignInCall, StandardAgent, Translated,
+};
 use crate::line::{RawLine, SentRequests};
+use crate::options::OptionChoice;
 use crate::quota::MeterNews;
 use crate::record::Agent as AgentKind;
 use crate::trust::RunKind;
@@ -22,11 +25,13 @@ use subagents::Subagents;
 
 const ASK_FIRST_MODE: &str = "default";
 
-/// The modes known to ask before a write outside the chat's folder.
-///
-/// `accept-edits` says that it covers the workspace, and it also writes outside it with no question. `auto` lets edits
-/// through as well, and nothing says that `plan` asks.
-const OFFERED_MODES: [&str; 1] = [ASK_FIRST_MODE];
+/// The modes and their names. `accept-edits` and `auto` also write outside the workspace with no question.
+const MODES: [(&str, &str); 4] = [
+    (ASK_FIRST_MODE, "Default"),
+    ("accept-edits", "Accept edits"),
+    ("auto", "Auto"),
+    ("plan", "Plan"),
+];
 
 /// The agent of one chat. It remembers the chat's subagents and questions, so each chat needs its own.
 #[derive(Debug)]
@@ -112,7 +117,25 @@ impl Agent for AntigravityAgent {
     }
 
     fn offers_mode(&self, mode: &str) -> bool {
-        OFFERED_MODES.contains(&mode)
+        MODES.iter().any(|(value, _)| *value == mode)
+    }
+
+    /// A list that was stored by an older version of jdesk has only the first of them.
+    fn complete_modes(&self, modes: &mut Vec<OptionChoice>) {
+        if modes.is_empty() {
+            return;
+        }
+        *modes = MODES
+            .iter()
+            .map(|(value, name)| OptionChoice {
+                value: (*value).to_string(),
+                name: (*name).to_string(),
+            })
+            .collect();
+    }
+
+    fn mode_setting<'a>(&'a self, mode: &'a str) -> ModeSetting<'a> {
+        self.standard.mode_setting(mode)
     }
 
     fn translate(&self, line: &RawLine, sent: &SentRequests) -> Translated {
