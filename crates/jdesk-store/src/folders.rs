@@ -67,6 +67,7 @@ impl DataFolder {
             folder.backups(),
             folder.logs(),
             folder.crashes(),
+            folder.traces(),
         ] {
             create_private_folder(&path)?;
         }
@@ -97,6 +98,11 @@ impl DataFolder {
         self.root.join("crashes")
     }
 
+    /// The raw lines of each chat, in a folder for each chat.
+    pub fn traces(&self) -> PathBuf {
+        self.root.join("trace")
+    }
+
     /// Deletes the folder and everything in it. Refuses the daily folder.
     pub fn wipe(self) -> Result<(), StoreError> {
         if self.tier == Tier::Daily {
@@ -106,7 +112,7 @@ impl DataFolder {
     }
 }
 
-fn create_private_folder(path: &Path) -> Result<(), StoreError> {
+pub(crate) fn create_private_folder(path: &Path) -> Result<(), StoreError> {
     fs::DirBuilder::new()
         .recursive(true)
         .mode(0o700)

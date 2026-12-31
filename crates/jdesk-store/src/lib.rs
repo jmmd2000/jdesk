@@ -9,6 +9,7 @@ mod sizes;
 mod tables;
 #[cfg(test)]
 mod testing;
+mod trace;
 mod write;
 
 pub use backup::run_daily_backup;
@@ -18,4 +19,5 @@ pub use folders::{DataFolder, Tier};
 pub use read::{Reader, ResumePoint, TableSize};
 pub use sizes::{folder_bytes, free_bytes};
 pub use time::Date;
+pub use trace::{Direction, StoredLine, Trace, TraceFiles, TraceLine, mark_trace_lost};
 pub use write::{LARGEST_WRITE, Written};

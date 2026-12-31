@@ -31,6 +31,14 @@ pub enum StoreError {
     #[error("a row does not fit its type: {0}")]
     BadRow(#[source] serde_json::Error),
 
+    #[error("line {line} of the trace {path} can't be read: {source}")]
+    BadTrace {
+        path: PathBuf,
+        line: usize,
+        #[source]
+        source: serde_json::Error,
+    },
+
     #[error("database: {0}")]
     Database(#[from] rusqlite::Error),
 
