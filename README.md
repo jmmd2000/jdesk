@@ -7,6 +7,7 @@ The build has just started. The helper starts with Windows and looks after its o
 ## Features
 
 - **Chats:** messages, a queue while the agent works, approvals, questions and a way to stop a turn.
+- **Message box:** one picker for every agent's models, effort levels, slash commands, images, files and `@` file names.
 - **Desk:** every chat in one table, with the ones that wait for an answer first.
 - **Backups:** the helper copies its database once a day and before every change to its layout.
 - **Starts at sign-in:** a Windows task starts WSL and the helper, with no terminal open.

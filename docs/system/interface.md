@@ -5,27 +5,27 @@ tags: [ai_made, jdesk, docs]
 
 # Interface
 
-The interface is a single-page app in `ui/`. It is built to static files, talks to the helper over one WebSocket and keeps nothing between visits. A manifest lets the browser install it as an app. There is no service worker, so a new build is never served stale.
+The interface is a single-page app in `ui/`. It is built to static files, talks to the helper over one WebSocket, with a route beside it for the bytes of attached files, and keeps nothing between visits. A manifest lets the browser install it as an app. There is no service worker, so a new build is never served stale.
 
 The helper's side of the API is not built yet. Until it is, the interface runs against a [fake helper](#fake-helper).
 
 ## Folders
 
-| Folder in `ui/src` | Holds                                                                                     | Rule                       |
-| ------------------ | ----------------------------------------------------------------------------------------- | -------------------------- |
-| `lib/messages`     | A Zod schema for each message and row the helper sends                                    | The only place they are    |
-| `lib/data`         | The connection, the row store and what keeps them in step                                 | No Svelte                  |
-| `lib/chats`        | Groups, the thread, the queue, approvals, question forms, times, and the Markdown cleaner | Plain functions, no Svelte |
-| `lib/components`   | Buttons, badges, icons, menus and notices                                                 | Know nothing about chats   |
-| `lib/shell`        | The docks, the top bar, the chat list panel and the not-connected screen                  |                            |
-| `lib/chat`         | The chat view and what it draws                                                           |                            |
-| `lib/composer`     | The message box, the messages that wait and the mode picker                               |                            |
-| `lib/requests`     | The cards for an approval and a question                                                  |                            |
-| `lib/newChat`      | The new chat screen and its folder picker                                                 |                            |
-| `lib/trust`        | The question about a folder that would run something                                      |                            |
-| `lib/desk`         | The Desk                                                                                  |                            |
-| `lib/styles`       | Colours, sizes and base styles                                                            |                            |
-| `routes`           | `/` and `/desk` for the Desk, `/new` for a new chat, and `/chat/[id]` for a chat          |                            |
+| Folder in `ui/src` | Holds                                                                                                                       | Rule                       |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------- | -------------------------- |
+| `lib/messages`     | A Zod schema for each message and row the helper sends                                                                      | The only place they are    |
+| `lib/data`         | The connection, the row store and what keeps them in step                                                                   | No Svelte                  |
+| `lib/chats`        | Groups, the thread, the queue, models, suggestions, attachments, approvals, question forms, times, and the Markdown cleaner | Plain functions, no Svelte |
+| `lib/components`   | Buttons, badges, icons, menus, notices and the chip of an attached file                                                     | Know nothing about chats   |
+| `lib/shell`        | The docks, the top bar, the chat list panel and the not-connected screen                                                    |                            |
+| `lib/chat`         | The chat view and what it draws                                                                                             |                            |
+| `lib/composer`     | The message box, its pickers and lists, and the messages that wait                                                          |                            |
+| `lib/requests`     | The cards for an approval and a question                                                                                    |                            |
+| `lib/newChat`      | The new chat screen and its folder picker                                                                                   |                            |
+| `lib/trust`        | The question about a folder that would run something                                                                        |                            |
+| `lib/desk`         | The Desk                                                                                                                    |                            |
+| `lib/styles`       | Colours, sizes and base styles                                                                                              |                            |
+| `routes`           | `/` and `/desk` for the Desk, `/new` for a new chat, and `/chat/[id]` for a chat                                            |                            |
 
 ```mermaid
 flowchart LR
@@ -93,7 +93,7 @@ A chat opens at its end and stays there while it grows. Scrolling near the top l
 
 ## Messages
 
-Enter sends and Shift+Enter starts a new line. On a touch screen Enter starts a new line. The text of a message box is kept while another screen is open, and lost with the page.
+Enter sends and Shift+Enter starts a new line. On a touch screen Enter starts a new line. The text and the files of a message box are kept while another screen is open, and lost with the page.
 
 The helper holds the queue. A message sent while a turn runs waits there and shows over the box.
 
@@ -110,6 +110,51 @@ stateDiagram-v2
 
 Stop asks the helper to cancel the turn. The chat shows "Stopping" until the turn has ended, then "Cancelled".
 
+## Pickers
+
+The message box has one picker each for the model, the effort and the mode. What they list comes from the `options` of the chat's newest segment. The helper gives each agent's options the same names, such as `efforts` for what Codex calls `reasoning_effort`.
+
+- The model picker lists every model under the agent that runs it. The other agents' models come from `agents.list`, which holds what each agent offered in its last session.
+- Picking a model of the chat's own agent changes the model. Picking one that another agent runs says that the chat would continue there, and changes nothing.
+- In a new chat the picked model decides the agent. An agent that has not listed its models yet offers "Default model".
+- An agent that offers no effort levels or no modes gets no picker for them.
+
+## Commands and file names
+
+`findTypedWord` reads the word at the cursor. A `/` at the start of the message lists the agent's commands, and an `@` after a space lists the files in the chat's folder.
+
+- The arrow keys move, Enter and Tab pick, and Escape closes the list until the next letter.
+- A picked command stays in the box, so more can be typed after it. It is sent as the text of a message, such as `/review 12`. Enter sends a command that is typed in full.
+- The files are read each time an `@` is typed and filtered in the interface. A picked file is written as `@src/queue.ts`, or `@"docs/night log.md"` when the path has a space.
+- A path with a control character, such as a line break, is not listed. It could pass for a line of the message.
+- Names and descriptions are drawn as text, with unseen characters written out.
+
+## Attachments
+
+Files are added with the button, by paste, or by dropping them anywhere in the window. Each one is checked and given to the helper at once. The message then names them by hash.
+
+```mermaid
+sequenceDiagram
+  participant Interface
+  participant Helper
+  Note over Interface: checkFile reads the bytes
+  Interface->>Helper: POST /content, with the bytes
+  Helper-->>Interface: the hash
+  Interface->>Helper: GET /content/hash, to show an image
+  Interface->>Helper: chat.prompt, with each file's hash, name, type and size
+```
+
+| Kind                       | Limit   |
+| -------------------------- | ------- |
+| PNG, JPEG, GIF and WebP    | 5 MB    |
+| Text in UTF-8              | 256 KB  |
+| Anything else, or no bytes | Refused |
+
+- The kind is read from the bytes. The file's name and the type the browser gives are not used.
+- An image is shown from `/content`, before and after sending, because the content policy allows pictures from the app's own address only.
+- A paste that holds text as well as a picture pastes the text.
+- A message can hold files and no text.
+
 ## Approvals and questions
 
 - An approval has a button for each option the agent sent. A plain yes or no is "Allow" or "Deny" when it is the only one of its kind. Any other option keeps the agent's words, because they say how far it reaches.
@@ -120,7 +165,7 @@ Stop asks the helper to cancel the turn. The chat shows "Stopping" until the tur
 
 ## New chat
 
-A new chat takes the folder and the agent of the newest chat until others are picked. The first message starts it.
+A new chat takes the folder and the agent of the newest chat until another folder or model is picked. The first message starts it.
 
 ```mermaid
 sequenceDiagram
@@ -175,6 +220,8 @@ The build works with a policy that allows the app's own files only. The page tha
 
 The policy also needs `manifest-src 'self'`.
 
+A content file needs a policy of its own that allows nothing, and `nosniff`. Only an image is served with its own type.
+
 Vite is told never to put a small file inside the stylesheet, because the policy blocks `data:` addresses.
 
 ## Fake helper
@@ -189,10 +236,12 @@ Vite is told never to put a small file inside the stylesheet, because the policy
 | `fail`              | Ends badly               |
 | None of these       | Replies and ends         |
 
+A slash command, or a message with files, gets a reply that names them. Sonnet 5.6 is offered by two agents. The chat with a script for a title also has a command and a file with one.
+
 A new chat in `~/orchard` with Claude Code asks for trust first. In the chat "Fog bell" another window always answers first. The fake helper is a test tool and is not part of the build.
 
 ```bash
 pnpm fake-helper
 ```
 
-In a second terminal, `pnpm dev` starts the interface on port 48601 and passes `/api` on to it.
+In a second terminal, `pnpm dev` starts the interface on port 48601 and passes `/api` and `/content` on to it.
