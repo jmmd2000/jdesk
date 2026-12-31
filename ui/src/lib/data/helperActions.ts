@@ -5,6 +5,7 @@ import type {
   ChatServers,
   FolderFiles,
   FolderInspection,
+  FoundServer,
   FoundText,
   HandoverPreview,
   McpServer,
@@ -102,6 +103,17 @@ export class HelperActions {
 
   async removeServer(serverID: string): Promise<void> {
     await this.client.request("servers.remove", { server_id: serverID });
+  }
+
+  /** The servers in the agents' own configs. */
+  async findServers(): Promise<FoundServer[]> {
+    const reply = await this.client.request("servers.found", {});
+    return reply.servers;
+  }
+
+  /** Switches a server that `agent` has on or off for every agent. */
+  async shareServer(server: string, agent: Agent, isOn: boolean): Promise<void> {
+    await this.client.request("servers.share", { server, agent, is_on: isOn });
   }
 
   async listServerImages(): Promise<ServerImage[]> {

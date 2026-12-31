@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { expect } from "@playwright/test";
 import { expectIdle, test } from "./page";
@@ -78,6 +78,32 @@ test("a server is added once and handed to a chat, and its token never comes bac
   await page.getByRole("button", { name: "Remove", exact: true }).click();
   await page.getByRole("button", { name: "Remove", exact: true }).click();
   await expect(page.getByRole("region", { name: "MCP servers" }).getByText("None")).toBeVisible();
+});
+
+test("a server in Claude's config is handed to Codex once it is switched on, and the page has no key of it", async ({ page, helper }) => {
+  const headers = { Authorization: `Bearer ${token}` };
+  writeFileSync(path.join(helper.home, ".claude.json"), JSON.stringify({ mcpServers: { ferries: { type: "http", url: "https://ferries.example/mcp", headers } } }));
+  helper.makeFolder("notes", { prompts: { Hello: [says("Hello."), ends()] } });
+  const received: string[] = [];
+  page.on("websocket", socket => socket.on("framereceived", ({ payload }) => received.push(String(payload))));
+  await page.reload();
+  await page.getByRole("link", { name: "Settings" }).click();
+  await page.getByRole("switch", { name: "Use ferries in every agent" }).click();
+  await expect(page.getByRole("switch", { name: "Use ferries in every agent" })).toBeChecked();
+
+  await page.goto("/new");
+  await page.getByRole("button", { name: /^Folder/ }).click();
+  await page.keyboard.type("~/notes");
+  await page.keyboard.press("Enter");
+  await page.getByRole("button", { name: /^Model/ }).click();
+  await page.getByRole("menuitemradio", { name: "LARGE" }).nth(1).click();
+  await page.getByLabel("Message").fill("Hello");
+  await page.getByRole("button", { name: "Send" }).click();
+  await expect(page.getByText("Hello.", { exact: true })).toBeVisible();
+  expect(readFileSync(path.join(helper.home, "servers.txt"), "utf8")).toContain(`Bearer ${token}`);
+  expect(received.join()).toContain("ferries");
+  expect(received.join()).not.toContain(token);
+  expect(received.join()).not.toContain("ferries.example");
 });
 
 test("the bars of a server follow a turn that runs, and its image comes from the helper", async ({ page, helper }) => {

@@ -95,7 +95,8 @@ test("a server gets an image of the user's own, also one from an agent's config,
   await expect(servers.getByRole("alert")).toHaveText("Not a PNG, JPEG, WebP or GIF image.");
   await choose("weather.png", drawTideChart([31, 78, 95]));
   // One in the row and one beside the buttons.
-  const images = servers.locator("img");
+  // The marks of the agents are images too.
+  const images = servers.locator('img[src^="/content/"]');
   await expect(images).toHaveCount(2);
   await expect(servers.getByRole("alert")).toHaveCount(0);
   const size = () => images.first().evaluate((image: HTMLImageElement) => image.decode().then(() => [image.naturalWidth, image.naturalHeight]));
@@ -107,6 +108,22 @@ test("a server gets an image of the user's own, also one from an agent's config,
   await servers.getByRole("button", { name: "Image of weather" }).click();
   await servers.getByRole("button", { name: "Use the mark" }).click();
   await expect(images).toHaveCount(0);
+  expect(problems).toEqual([]);
+});
+
+test("a server of an agent is switched on for every agent, and one with its name then has no switch", async ({ page }) => {
+  await openSettings(page);
+  const servers = page.getByRole("region", { name: "MCP servers" });
+  const row = (agent: string) => servers.getByRole("listitem").filter({ hasText: "signals" }).filter({ hasText: agent });
+  await row("Codex").getByRole("switch").click();
+  await expect(row("Codex").getByRole("switch")).toBeChecked();
+  await expect(row("Claude Code").getByRole("switch")).toHaveCount(0);
+  await row("Codex").getByRole("switch").click();
+  await expect(row("Claude Code").getByRole("switch")).not.toBeChecked();
+  await expect(servers.getByRole("listitem").filter({ hasText: "ship-log" }).getByRole("switch")).toHaveCount(0);
+  // One row, although Antigravity has it too.
+  await expect(servers.getByRole("listitem").filter({ hasText: "lanterns" })).toHaveCount(1);
+  await expectNoSidewaysScroll(page);
   expect(problems).toEqual([]);
 });
 
