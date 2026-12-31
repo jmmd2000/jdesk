@@ -1,6 +1,6 @@
 <script lang="ts">
   import { placeLanes, type LanePlace } from "$lib/chats/laneMap";
-  import { laneStatus, type Lane, type LaneSpan } from "$lib/chats/lanes";
+  import { laneStatus, type Lane } from "$lib/chats/lanes";
   import type { ChatRow, TurnRow } from "$lib/messages/rows";
   import LaneCard from "./LaneCard.svelte";
   import LaneDetail from "./LaneDetail.svelte";
@@ -12,17 +12,16 @@
     /** What the main agent wrote last. */
     reply: string;
     lanes: Lane[];
-    span: LaneSpan;
     /** A link led to this lane, so it is open. */
     wantedLaneID?: string;
     wantedCallID?: string;
   }
 
   /** The lanes of a turn as cards, each joined to the one that started it. */
-  let { chat, turn, reply, lanes, span, wantedLaneID, wantedCallID }: Props = $props();
+  let { chat, turn, reply, lanes, wantedLaneID, wantedCallID }: Props = $props();
 
-  const cardHeight = 96;
-  const rowHeight = 112;
+  const cardHeight = 84;
+  const rowHeight = 100;
   const smallestCard = 208;
   const largestCard = 280;
 
@@ -66,7 +65,7 @@
         style:top="{row * rowHeight}px"
         onclick={() => (openID = lane.id === openID ? null : lane.id)}
       >
-        <LaneCard {lane} {span} />
+        <LaneCard {lane} />
       </button>
     {/each}
   </div>

@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::{Mutex, PoisonError};
 
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::adapter::{Adapter, with_cursors};
 use crate::agent::{
@@ -100,6 +100,16 @@ impl Agent for ClaudeAgent {
 
     fn quota_command(&self) -> Option<&str> {
         self.standard.quota_command()
+    }
+
+    fn answers_quota_status(&self) -> bool {
+        true
+    }
+
+    fn bare_session(&self) -> Option<Value> {
+        // No hook runs and no MCP server starts.
+        let options = json!({ "settingSources": [], "strictMcpConfig": true });
+        Some(json!({ "claudeCode": { "options": options } }))
     }
 
     fn quota_from_text(&self, text: &str) -> Option<Vec<MeterNews>> {

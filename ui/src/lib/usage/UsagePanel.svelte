@@ -7,6 +7,7 @@
   import { helper } from "$lib/helper.svelte";
   import Panel from "$lib/shell/Panel.svelte";
   import { openChat } from "$lib/shell/openChat.svelte";
+  import { panelLayout } from "$lib/shell/panelLayout.svelte";
   import ChatUsage from "./ChatUsage.svelte";
   import Meter from "./Meter.svelte";
   import { listPlans, oldestReport, vendorPages } from "./plans";
@@ -28,9 +29,12 @@
       .join()
   );
 
+  // What is used outside jdesk is only known by asking, so it asks again each minute while someone can see it.
   $effect(() => {
     void busyChats;
-    if (helper.plansVersion > 0) void usageFigures.load(chatID);
+    void clock.minute;
+    const isInView = !panelLayout.isFolded("usage") && document.visibilityState === "visible";
+    if (helper.plansVersion > 0 && isInView) void usageFigures.load(chatID);
   });
 </script>
 

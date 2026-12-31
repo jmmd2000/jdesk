@@ -157,7 +157,7 @@ The user's own list. See [MCP servers](mcp-servers.md) for what an agent gets of
 
 ### Usage figures
 
-`usage.get` gives the newest figure of each meter of each plan, and what one chat has used. An agent that tells of its plan only when it is asked is asked in the background when its figures are old, and `quota_changed` follows. See [Agents](agents.md#quota-1). `context_used` and `context_size` are of the chat's newest turn that has them. `tokens` adds up every turn, by agent. `input` counts what was read for the first time, also what was then written to the cache. `cached` counts what came from the cache.
+`usage.get` gives the newest figure of each meter of each plan, and what one chat has used. An agent whose figures are old is asked for them in the background, and `quota_changed` follows. See [Agents](agents.md#quota-1). `context_used` and `context_size` are of the chat's newest turn that has them. `tokens` adds up every turn, by agent. `input` counts what was read for the first time, also what was then written to the cache. `cached` counts what came from the cache.
 
 ### Search
 

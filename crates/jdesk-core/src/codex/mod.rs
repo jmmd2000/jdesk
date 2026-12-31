@@ -112,6 +112,14 @@ impl Agent for CodexAgent {
         None
     }
 
+    fn answers_quota_status(&self) -> bool {
+        true
+    }
+
+    fn bare_session(&self) -> Option<Value> {
+        None
+    }
+
     fn quota_from_text(&self, text: &str) -> Option<Vec<MeterNews>> {
         self.standard.quota_from_text(text)
     }

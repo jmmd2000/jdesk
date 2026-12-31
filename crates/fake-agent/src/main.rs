@@ -1,9 +1,9 @@
 //! An agent for tests. It speaks ACP on its standard input and output, and does what a script file says.
 //!
 //! The script is `fake-agent.json` in the working folder. With none there, it is the one in the folder that
-//! `FAKE_AGENT_HOME` names. With none there either, the agent knows no prompt. That folder also gets two files:
-//! `prompts.txt`, with a line for each prompt that comes, and `servers.txt`, with a line of JSON for each session that is
-//! opened: the MCP servers that came with it.
+//! `FAKE_AGENT_HOME` names. With none there either, the agent knows no prompt. That folder also gets three files:
+//! `prompts.txt`, with a line for each prompt that comes, `sessions.txt`, with one for each session that is opened, and
+//! `servers.txt`, with the working folder and the MCP servers that came with each session, as a line of JSON.
 
 mod script;
 
@@ -100,8 +100,12 @@ impl Agent {
             std::process::exit(code);
         }
         if matches!(method, "session/new" | "session/resume") {
-            add_line("servers.txt", &params["mcpServers"].to_string());
-            self.heard(|heard| heard.servers = params["mcpServers"].clone());
+            let session_id = params["sessionId"].as_str().unwrap_or_default();
+            add_line("sessions.txt", format!("{method} {session_id}").trim());
+            let servers = &params["mcpServers"];
+            let given = json!({ "folder": params["cwd"], "servers": servers });
+            add_line("servers.txt", &given.to_string());
+            self.heard(|heard| heard.servers = servers.clone());
         }
         match method {
             "initialize" => reply(
@@ -156,6 +160,10 @@ impl Agent {
                 reply(id, &json!({}));
             }
             "session/close" => reply(id, &json!({})),
+            "quota/status" => match &self.script.quota {
+                Some(quota) => reply(id, quota),
+                None => refuse(id, METHOD_NOT_FOUND, "Method not found"),
+            },
             "session/cancel" => self.heard(|heard| heard.is_cancelled = true),
             "session/prompt" => self.start_prompt(id.clone(), params),
             _ => refuse(id, METHOD_NOT_FOUND, "Method not found"),

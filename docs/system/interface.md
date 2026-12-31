@@ -272,7 +272,7 @@ A new chat in a project shows the project's newest note over the message box, fr
 
 ## Subagents
 
-A lane holds the work of one subagent. Closed, it has the subagent's title, model, state and time, and one line: what it does now, or the first line of its answer. With several lanes in a turn, a bar in each shows when it worked. Open, it has the prompt, the work in the order it came, and the answer. A subagent without a title is named by the first line of its prompt. The call that started it, which has the same `agent_tool_id`, is not drawn beside it.
+A lane holds the work of one subagent. Closed, it has the subagent's title, model, state and time, and one line: what it does now, or the first line of its answer. Open, it has the prompt, the work in the order it came, and the answer. A subagent without a title is named by the first line of its prompt. The call that started it, which has the same `agent_tool_id`, is not drawn beside it.
 
 | Agent       | What it reports                        | What the lane holds                  |
 | ----------- | -------------------------------------- | ------------------------------------ |
@@ -442,7 +442,7 @@ A phone uses the same layout. The column has the panels of the left dock, then t
 
 ## Usage
 
-The panel asks for `usage.get` when it opens, when another chat is opened, and when a turn starts, waits or ends in any chat. It asks again when the helper sends `quota_changed`.
+The panel asks for `usage.get` when it opens, when another chat is opened, and when a turn starts, waits or ends in any chat. While it is open and the page is in view, it also asks once a minute. It asks again when the helper sends `quota_changed`.
 
 The open chat comes first, then each agent's plan. The mark on a plan's bar is how much of its time has passed. A bar that is past its mark runs out before it resets, at the rate so far.
 

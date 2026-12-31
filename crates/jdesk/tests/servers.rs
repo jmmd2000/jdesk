@@ -48,11 +48,27 @@ fn open(home: &Path) -> Desk {
     Desk::open_with(vec![("HOME", home.clone()), ("FAKE_AGENT_HOME", home)])
 }
 
-/// The servers that came with each session, oldest first.
-fn handed(home: &Path) -> Vec<Vec<Value>> {
+/// What came with each session that was opened, as the fake agent wrote it down, oldest first.
+fn sessions(home: &Path) -> Vec<Value> {
     let text = fs::read_to_string(home.join("servers.txt")).unwrap_or_default();
+    // The last line may be half written.
     text.lines()
-        .map(|line| serde_json::from_str(line).unwrap())
+        .filter_map(|line| serde_json::from_str(line).ok())
+        .collect()
+}
+
+/// Whether a session belongs to no chat. Its folder is then one of the helper's own empty ones.
+fn is_beside(session: &Value) -> bool {
+    session["folder"].as_str().unwrap().contains("/empty/")
+}
+
+/// The servers that came with each session of a chat, oldest first.
+fn handed(home: &Path) -> Vec<Vec<Value>> {
+    let of_chats = sessions(home)
+        .into_iter()
+        .filter(|session| !is_beside(session));
+    of_chats
+        .map(|session| session["servers"].as_array().unwrap().clone())
         .collect()
 }
 
@@ -182,6 +198,22 @@ fn a_server_in_the_folder_of_the_chat_is_not_handed_over_again() {
     let id = started["chat_id"].as_str().unwrap().to_string();
     desk.wait_until(|desk| desk.statuses(&id) == ["ended"]);
     assert_eq!(handed(home.path())[0], Vec::<Value>::new());
+    desk.close();
+}
+
+#[test]
+fn a_session_that_belongs_to_no_chat_gets_no_server() {
+    let home = tempfile::tempdir().unwrap();
+    let mut desk = open(home.path());
+    save(&mut desk, &command_server("two", "tides"));
+    // The first list has every agent asked what it offers.
+    desk.client.result("agents.list", json!({}));
+    desk.wait_until(|_| sessions(home.path()).len() >= 3);
+    for session in sessions(home.path()) {
+        assert!(is_beside(&session));
+        assert_eq!(session["servers"], json!([]));
+    }
+    desk.wait_until(|desk| desk.times_logged("what it offers") == 3);
     desk.close();
 }
 

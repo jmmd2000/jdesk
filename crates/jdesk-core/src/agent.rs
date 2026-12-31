@@ -43,6 +43,12 @@ pub trait Agent: Send + Sync {
     /// `None` when the agent has no such command, or tells of the plan by itself.
     fn quota_command(&self) -> Option<&str>;
 
+    /// Whether the agent tells how much of the plan is used in the reply to `quota/status`.
+    fn answers_quota_status(&self) -> bool;
+
+    /// The `_meta` of a session that is only opened to ask about the plan, so it starts without the user's own set-up.
+    fn bare_session(&self) -> Option<Value>;
+
     /// The meters of the plan in what the quota command printed. `None` when the text tells of none.
     fn quota_from_text(&self, text: &str) -> Option<Vec<MeterNews>>;
 
@@ -279,6 +285,14 @@ impl Agent for StandardAgent {
     }
 
     fn quota_command(&self) -> Option<&str> {
+        None
+    }
+
+    fn answers_quota_status(&self) -> bool {
+        false
+    }
+
+    fn bare_session(&self) -> Option<Value> {
         None
     }
 
