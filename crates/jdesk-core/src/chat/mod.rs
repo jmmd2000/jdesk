@@ -67,6 +67,8 @@ pub struct ChatState {
     pub scope_busy: bool,
     /// The tool calls that were still running when their turn ended.
     pub tools_left_running: BTreeSet<ToolKey>,
+    /// The session IDs of the subagents that have a row.
+    pub subagents: BTreeSet<String>,
     pub last_tick: Option<Clocks>,
 }
 
@@ -82,6 +84,7 @@ impl ChatState {
             queue,
             scope_busy: false,
             tools_left_running: BTreeSet::new(),
+            subagents: BTreeSet::new(),
             last_tick: None,
         }
     }

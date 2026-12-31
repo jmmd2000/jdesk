@@ -174,6 +174,7 @@ impl Chat<'_> {
 
         self.state.open_requests.clear();
         self.state.tools_left_running.clear();
+        self.state.subagents.clear();
         self.state.scope_busy = false;
         self.state.last_tick = None;
         self.state.phase = Phase::Asleep;
@@ -260,8 +261,13 @@ impl Chat<'_> {
 
         let mut changes = changes;
         for change in &changes {
-            if let Change::ToolCall(tool_call) = change {
-                self.follow_tool_call(tool_call);
+            match change {
+                Change::ToolCall(tool_call) => self.follow_tool_call(tool_call),
+                Change::Subagent(subagent) if self.state.turn.is_some() => {
+                    let session_id = subagent.agent_session_id.clone();
+                    self.state.subagents.insert(session_id);
+                }
+                _ => {}
             }
         }
         changes.extend(self.note_news());
@@ -275,6 +281,10 @@ impl Chat<'_> {
             Change::Message(_) => true,
             Change::ToolCall(tool_call) => {
                 tool_call.starts_call && !self.state.tools_left_running.contains(&tool_call.key())
+            }
+            Change::Subagent(subagent) => {
+                let session_id = &subagent.agent_session_id;
+                subagent.is_running() && !self.state.subagents.contains(session_id)
             }
             _ => false,
         }

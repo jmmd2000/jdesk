@@ -4,7 +4,9 @@ use proptest::prelude::*;
 use serde_json::json;
 
 use super::*;
-use crate::change::{MessagePiece, ToolCallChange, ToolKey, TurnClose, UsageChange};
+use crate::change::{
+    MessagePiece, SubagentChange, ToolCallChange, ToolKey, TurnClose, UsageChange,
+};
 use crate::record::{Role, Table};
 
 const LIMITS: Limits = Limits {
@@ -95,6 +97,14 @@ fn with_tool(mut state: ChatState, id: &str) -> ChatState {
     };
     turn(&mut state).tools_running.insert(key(id), run);
     state
+}
+
+fn subagent(state: Option<&str>) -> Change {
+    Change::Subagent(SubagentChange {
+        agent_session_id: "child".to_string(),
+        state: state.map(str::to_string),
+        ..SubagentChange::default()
+    })
 }
 
 fn key(id: &str) -> ToolKey {
@@ -272,6 +282,7 @@ fn assert_cleaned_up(step: &Step) {
     assert_eq!(step.state.turn, None);
     assert!(step.state.open_requests.is_empty());
     assert!(step.state.tools_left_running.is_empty());
+    assert!(step.state.subagents.is_empty());
     assert!(!step.state.scope_busy);
     assert_eq!(step.state.last_tick, None);
     assert!(changes(step).contains(&Change::CutShort));
@@ -546,7 +557,13 @@ fn an_end_with_the_same_id_in_another_session_is_another_tool_call() {
 
 #[test]
 fn update_while_idle_that_opens_a_late_turn() {
-    for change in [message(), tool("new", true, Some("pending"))] {
+    for change in [
+        message(),
+        tool("new", true, Some("pending")),
+        // Its messages follow, and they need its row.
+        subagent(Some("running")),
+        subagent(None),
+    ] {
         let step = take(&idle(), update(change.clone()), 1);
         let turn = step.state.turn.as_ref().unwrap();
         assert_eq!(turn.id, line().row_id(Table::Turn));
@@ -554,6 +571,16 @@ fn update_while_idle_that_opens_a_late_turn() {
         assert_eq!(step.state.phase, Phase::Running);
         assert_eq!(changes(&step), [Change::TurnOpened(TurnKind::Late), change]);
     }
+}
+
+#[test]
+fn news_while_idle_of_a_subagent_that_has_a_row_or_has_ended() {
+    let during_turn = take(&running(), update(subagent(Some("running"))), 1);
+    let ended = take(&during_turn.state, prompt_ended(Some("end_turn"), None), 2);
+    let step = take(&ended.state, update(subagent(Some("running"))), 3);
+    assert_eq!(step.state.phase, Phase::Idle);
+    let step = take(&idle(), update(subagent(Some("idle"))), 1);
+    assert_eq!(step.state.phase, Phase::Idle);
 }
 
 #[test]
@@ -1069,6 +1096,7 @@ fn any_change() -> impl Strategy<Value = Change> {
     prop_oneof![
         Just(message()),
         Just(Change::Usage(UsageChange::default())),
+        any_status().prop_map(subagent),
         (any::<bool>(), any::<bool>(), any_status()).prop_map(|(first, starts, status)| tool(
             if first { "a" } else { "b" },
             starts,

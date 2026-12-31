@@ -146,6 +146,13 @@ pub struct SubagentChange {
     pub extra: Map<String, Value>,
 }
 
+impl SubagentChange {
+    /// A subagent whose state is not given has just been announced.
+    pub fn is_running(&self) -> bool {
+        matches!(self.state.as_deref(), Some("running") | None)
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize)]
 pub struct UsageChange {
     pub session_id: String,
