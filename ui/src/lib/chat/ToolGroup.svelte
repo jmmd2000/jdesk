@@ -5,11 +5,11 @@
   import ToolRow from "./ToolRow.svelte";
 
   /** `wantedCallID` is the call that a link led to. The group is open then, and the call stands out. */
-  let { toolCalls, subagentCount, wantedCallID }: { toolCalls: ToolCallRow[]; subagentCount: number; wantedCallID?: string } = $props();
+  let { toolCalls, wantedCallID }: { toolCalls: ToolCallRow[]; wantedCallID?: string } = $props();
 
   let isOpen = $derived(wantedCallID !== undefined);
 
-  const phrases = $derived(summariseToolCalls(toolCalls, subagentCount));
+  const phrases = $derived(summariseToolCalls(toolCalls));
 </script>
 
 <div class={{ isWanted: wantedCallID !== undefined }}>

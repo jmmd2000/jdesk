@@ -28,7 +28,9 @@
 
   /** The lane finds the place to scroll to in itself. */
   const wantedLaneID = $derived(wantedCall?.subagent_id ?? wantedSubagentID);
-  const wantedKey = $derived(wantedCall && !wantedLaneID ? [wantedCall.id, `${wantedCall.turn_id}-tools`].find(key => items.some(item => item.key === key)) : undefined);
+  const wantedKey = $derived(
+    wantedCall && !wantedLaneID ? items.find(item => item.key === wantedCall.id || (item.type === "tools" && item.toolCalls.some(call => call.id === wantedCall.id)))?.key : undefined
+  );
   const firstHandover = $derived(items.find(item => item.type === "handover")?.key);
 
   /** With several approvals open, the keys answer the oldest. */
@@ -46,7 +48,7 @@
     {:else if item.type === "prompt" || item.type === "handover" || item.type === "reply" || item.type === "thoughts"}
       <MessageView {item} handoverLabel={hasNote && item.key === firstHandover ? "Note" : "Handover"} />
     {:else if item.type === "tools"}
-      <ToolGroup toolCalls={item.toolCalls} subagentCount={item.subagentCount} wantedCallID={item.key === wantedKey ? wantedCall?.id : undefined} />
+      <ToolGroup toolCalls={item.toolCalls} wantedCallID={item.key === wantedKey ? wantedCall?.id : undefined} />
     {:else if item.type === "lanes"}
       <LaneList {chat} lanes={item.lanes} comparisons={item.comparisons} {wantedLaneID} wantedCallID={wantedCall?.id} />
     {:else if item.type === "artefact"}
@@ -75,6 +77,7 @@
 
   .shortened,
   .reply,
+  .thoughts,
   .ending,
   .working {
     margin-top: 12px;

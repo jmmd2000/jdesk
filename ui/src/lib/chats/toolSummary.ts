@@ -22,13 +22,12 @@ const kinds: { kind: string; describe: (toolCalls: ToolCallRow[]) => string }[] 
 ];
 
 /** What a turn's tool calls did, one phrase for each kind, such as "Read 3 files" and "ran 1 command". */
-export function summariseToolCalls(toolCalls: ToolCallRow[], subagentCount: number): string[] {
+export function summariseToolCalls(toolCalls: ToolCallRow[]): string[] {
   const phrases = kinds.flatMap(({ kind, describe }) => {
     const calls = toolCalls.filter(toolCall => toolCall.kind === kind);
     return calls.length === 0 ? [] : [describe(calls)];
   });
   const others = toolCalls.filter(toolCall => !kinds.some(({ kind }) => kind === toolCall.kind));
   if (others.length > 0) phrases.push(`used ${count(others.length, "other tool")}`);
-  if (subagentCount > 0) phrases.push(`used ${count(subagentCount, "subagent")}`);
   return phrases.map((phrase, index) => (index === 0 ? phrase[0].toUpperCase() + phrase.slice(1) : phrase));
 }

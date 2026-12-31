@@ -136,12 +136,11 @@ Each message is checked with its schema. A message or a row that fails is report
 `buildThread` turns a chat's rows into the list the chat view draws.
 
 - A line marks where the chat starts, where another agent takes over and where jdesk continues a [chat from outside](#chats-from-outside). After a handover it shows before the first message to the new agent.
-- Thoughts are folded under the reply that follows them.
-- A turn's finished tool calls are one line that opens to the calls. A call that is still running has its own row with a clock.
+- A turn is drawn in the order it happened. The finished tool calls between two texts are one line that opens to the calls, and the thoughts between them are one fold in front of it. A call that is still running has its own row with a clock.
 - A turn that is running with no call in progress ends with "Working" and its time. One that failed, was cancelled or was cut short says so.
-- What a subagent wrote and did is in its [lane](#subagents), under the tool calls.
+- What a subagent wrote and did is in its [lane](#subagents), where the call that started it was.
 - A turn that writes a [note](#notes) shows only that it runs, what it asks and whether it failed.
-- An artefact that the turn made or changed has a line after the tool calls, at the last version of that turn.
+- An artefact that the turn made or changed has a line at the end of the turn, at the last version of that turn.
 - An approval or a question that waits is a card at the end of its turn. The call it is for is not drawn beside it.
 - Once answered, it is one line. When the turn ends, the line of an approval that was allowed goes, because its call is with the others. A denied one stays.
 

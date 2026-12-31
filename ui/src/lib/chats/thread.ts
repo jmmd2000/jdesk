@@ -19,7 +19,7 @@ export type ThreadItem =
   /** The history of the segment above starts part-way. */
   | { type: "shortened"; key: string }
   | MessageItem
-  | { type: "tools"; key: string; toolCalls: ToolCallRow[]; subagentCount: number }
+  | { type: "tools"; key: string; toolCalls: ToolCallRow[] }
   /** The subagents and child chats of the turn. `comparisons` are the children that share a prompt. */
   | { type: "lanes"; key: string; lanes: Lane[]; comparisons: ChildChat[][] }
   /** An artefact that the turn made or changed, at the last version it left. */
@@ -116,9 +116,43 @@ function noteTurnItems(loaded: LoadedTurn, turn: TurnRow, { isStopping, keptIDs 
   return items;
 }
 
+/** Where an answered request belongs. A child's own positions say nothing about its parent's turn, so what a child asked goes last. */
+function requestPosition(item: ThreadItem, turnID: string): number {
+  const row = item.type === "approval" ? item.approval : item.type === "question" ? item.question : undefined;
+  return row?.turn_id === turnID ? row.position : Infinity;
+}
+
+/**
+ * What the turn did, in the order it did it. The calls between two texts are one group, with the thoughts between them in front.
+ * `placed` are things that are already drawn as one item, each with its position.
+ */
+function workInOrder(messages: MessageRow[], toolCalls: ToolCallRow[], placed: { position: number; item: ThreadItem }[]): ThreadItem[] {
+  const rows = [...messages.map(message => ({ position: message.position, message })), ...toolCalls.map(toolCall => ({ position: toolCall.position, toolCall })), ...placed].sort(
+    (first, second) => first.position - second.position
+  );
+  const items: ThreadItem[] = [];
+  let thoughts: MessageRow[] = [];
+  let calls: ToolCallRow[] = [];
+  const endRun = () => {
+    items.push(...messageItems(thoughts));
+    if (calls.length > 0) items.push({ type: "tools", key: `${calls[0].id}-tools`, toolCalls: calls });
+    thoughts = [];
+    calls = [];
+  };
+  for (const row of rows) {
+    if ("toolCall" in row) calls.push(row.toolCall);
+    else if ("message" in row && row.message.role === "thought") thoughts.push(row.message);
+    else {
+      endRun();
+      items.push(...("message" in row ? messageItems([row.message]) : [row.item]));
+    }
+  }
+  endRun();
+  return items;
+}
+
 function turnItems(loaded: LoadedTurn, rows: ChatRows, { isStopping, keptIDs }: ThreadOptions): ThreadItem[] {
   const { id, turn, messages, toolCalls, approvals } = loaded;
-  const items: ThreadItem[] = messageItems(messages.filter(message => message.subagent_id === null));
   const lanes = turnLanes(id, { ...rows, messages, toolCalls });
   // A call that was denied didn't run. Its approval says so.
   const deniedIDs = new Set(approvals.filter(approval => approvalOutcome(approval).isDenied).map(approval => approval.tool_call_id));
@@ -134,10 +168,18 @@ function turnItems(loaded: LoadedTurn, rows: ChatRows, { isStopping, keptIDs }: 
   const running = unfinished.filter(toolCall => !waitingIDs.has(toolCall.id));
   const requests = requestItems(loaded, keptIDs);
   const openRequests = requests.filter(item => !isAnswered(item));
-  if (finished.length > 0) items.push({ type: "tools", key: `${id}-tools`, toolCalls: finished, subagentCount: lanes.length });
-  if (lanes.length > 0) items.push({ type: "lanes", key: `${id}-lanes`, lanes, comparisons: groupByPrompt(lanes.flatMap(lane => (lane.type === "child" ? lane.chat : []))) });
+  const placed = requests.filter(isAnswered).map(item => ({ position: requestPosition(item, id), item }));
+  if (lanes.length > 0) {
+    const starts = toolCalls.filter(toolCall => startingIDs.has(toolCall.agent_tool_id)).map(toolCall => toolCall.position);
+    const comparisons = groupByPrompt(lanes.flatMap(lane => (lane.type === "child" ? lane.chat : [])));
+    placed.push({ position: Math.min(...starts, Infinity), item: { type: "lanes", key: `${id}-lanes`, lanes, comparisons } });
+  }
+  const items = workInOrder(
+    messages.filter(message => message.subagent_id === null),
+    finished,
+    placed
+  );
   items.push(...artefactItems(id, rows.artefacts));
-  items.push(...requests.filter(isAnswered));
   for (const toolCall of running) items.push({ type: "runningTool", key: toolCall.id, toolCall });
   items.push(...openRequests);
 

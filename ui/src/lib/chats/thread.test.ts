@@ -103,11 +103,12 @@ test("an artefact has one line in each turn that changed it, at the last version
 describe("a turn", () => {
   const segments = [segment("only", 1, "codex")];
 
-  test("thoughts go under the reply that follows them, and thoughts with no reply yet stand alone", () => {
+  test("thoughts come before the reply that follows them, each run as one", () => {
     const messages = [message("t1", "one", 1, { role: "thought" }), message("t2", "one", 2, { role: "thought" }), message("a", "one", 3), message("t3", "one", 4, { role: "thought" })];
     const items = buildThread(rows({ segments, turns: [turn("one", "only")], messages }), true);
     expect(items).toEqual([
-      { type: "reply", key: "a", text: "a", thoughts: ["t1", "t2"] },
+      { type: "thoughts", key: "t1", thoughts: ["t1", "t2"] },
+      { type: "reply", key: "a", text: "a" },
       { type: "thoughts", key: "t3", thoughts: ["t3"] },
     ]);
   });
@@ -116,17 +117,26 @@ describe("a turn", () => {
     const toolCalls = [toolCall("done", "one", 1), toolCall("open", "one", 2, { ended_at: null })];
     const live = rows({ segments, turns: [turn("one", "only", { status: "running" })], toolCalls });
     const cut = rows({ segments, turns: [turn("one", "only", { status: "cut_short" })], toolCalls });
-    expect(outline(live, true)).toEqual(["tools one-tools", "runningTool open"]);
-    expect(outline(cut, true)).toEqual(["tools one-tools", "ending one-end"]);
+    expect(outline(live, true)).toEqual(["tools done-tools", "runningTool open"]);
+    expect(outline(cut, true)).toEqual(["tools done-tools", "ending one-end"]);
+  });
+
+  test("a turn is drawn in the order it happened, with the calls between two texts as one group", () => {
+    const messages = [message("t1", "one", 1, { role: "thought" }), message("t2", "one", 3, { role: "thought" }), message("a", "one", 5), message("b", "one", 8)];
+    const toolCalls = [toolCall("x", "one", 2), toolCall("y", "one", 4), toolCall("z", "one", 6), toolCall("refused", "one", 7)];
+    const approvals = [approval("denied", 7, { answered_at: 1, answer: "no", tool_call_id: "refused" })];
+    const items = buildThread(rows({ segments, turns: [turn("one", "only")], messages, toolCalls, approvals }), true);
+    expect(items.map(item => item.key)).toEqual(["t1", "x-tools", "a", "z-tools", "denied", "b"]);
+    expect(items[1]).toMatchObject({ toolCalls: [{ id: "x" }, { id: "y" }] });
   });
 
   test("a subagent's messages and calls are in its lane, and so is the call that started it", () => {
     const messages = [message("a", "one", 1), message("inner", "one", 3, { subagent_id: "helper" })];
     const toolCalls = [toolCall("start", "one", 2), toolCall("x", "one", 4, { subagent_id: "helper" }), toolCall("y", "one", 5)];
     const items = buildThread(rows({ segments, turns: [turn("one", "only")], messages, toolCalls, subagents: [subagent("helper", { agent_tool_id: "agent-start" })] }), true);
-    expect(items.map(item => item.key)).toEqual(["a", "one-tools", "one-lanes"]);
-    expect(items[1]).toMatchObject({ toolCalls: [{ id: "y" }], subagentCount: 1 });
-    expect(items[2]).toMatchObject({ lanes: [{ id: "helper", entries: [{ key: "inner" }, { key: "x" }] }] });
+    expect(items.map(item => item.key)).toEqual(["a", "one-lanes", "y-tools"]);
+    expect(items[2]).toMatchObject({ toolCalls: [{ id: "y" }] });
+    expect(items[1]).toMatchObject({ lanes: [{ id: "helper", entries: [{ key: "inner" }, { key: "x" }] }] });
   });
 
   test("a subagent that is done doesn't stand for the work of a turn that still runs", () => {

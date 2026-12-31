@@ -5,18 +5,19 @@ export type MessageItem =
   | { type: "prompt"; key: string; text: string; attachments: Attachment[] }
   /** Text that was sent in front of the first message of a segment. */
   | { type: "handover"; key: string; text: string }
-  | { type: "reply"; key: string; text: string; thoughts: string[] }
-  /** Thinking with no reply after it yet. */
+  | { type: "reply"; key: string; text: string }
+  /** Thoughts with nothing between them. */
   | { type: "thoughts"; key: string; thoughts: string[] };
 
-/** Prompts and replies in order, with each run of thoughts under the reply that follows it. */
+/** Messages in order, with each run of thoughts as one item. */
 export function messageItems(messages: MessageRow[]): MessageItem[] {
   const items: MessageItem[] = [];
-  let thoughts: MessageRow[] = [];
   for (const message of messages) {
+    const last = items.at(-1);
     switch (message.role) {
       case "thought":
-        thoughts.push(message);
+        if (last?.type === "thoughts") last.thoughts.push(message.text);
+        else items.push({ type: "thoughts", key: message.id, thoughts: [message.text] });
         break;
       case "user":
         items.push({ type: "prompt", key: message.id, text: message.text, attachments: message.attachments });
@@ -25,11 +26,9 @@ export function messageItems(messages: MessageRow[]): MessageItem[] {
         items.push({ type: "handover", key: message.id, text: message.text });
         break;
       case "agent":
-        items.push({ type: "reply", key: message.id, text: message.text, thoughts: thoughts.map(thought => thought.text) });
-        thoughts = [];
+        items.push({ type: "reply", key: message.id, text: message.text });
         break;
     }
   }
-  if (thoughts.length > 0) items.push({ type: "thoughts", key: thoughts[0].id, thoughts: thoughts.map(thought => thought.text) });
   return items;
 }

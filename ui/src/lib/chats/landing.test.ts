@@ -19,11 +19,11 @@ const items = messageItems(messages.filter(({ id }) => id !== "inside" && id !==
 test("a message lands on itself, in its subagent's lane, or on the nearest one before it that is drawn", () => {
   expect(findLanding(items, messages, "reply")).toEqual({ itemKey: "reply" });
   expect(findLanding(items, messages, "inside")).toEqual({ laneID: "explorer" });
-  expect(findLanding(items, messages, "thought")).toEqual({ itemKey: "prompt" });
+  expect(findLanding(items, messages, "thought")).toEqual({ itemKey: "thought" });
   expect(findLanding(items, messages, "note")).toEqual({ itemKey: "reply" });
 });
 
 test("a message with nothing drawn before it lands at the top, and one that is not loaded lands nowhere", () => {
-  expect(findLanding(items.slice(1), messages, "prompt")).toEqual({ itemKey: "reply" });
+  expect(findLanding(items.slice(1), messages, "prompt")).toEqual({ itemKey: "thought" });
   expect(findLanding(items, messages.slice(1), "prompt")).toBeNull();
 });

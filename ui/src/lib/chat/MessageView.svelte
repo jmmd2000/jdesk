@@ -14,7 +14,6 @@
   <Fold label={handoverLabel} texts={[item.text]} />
 {:else if item.type === "reply"}
   <Markdown text={item.text} />
-  {#if item.thoughts.length > 0}<Fold label="Thinking" texts={item.thoughts} />{/if}
 {:else}
   <Fold label="Thinking" texts={item.thoughts} />
 {/if}
