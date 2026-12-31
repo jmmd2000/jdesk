@@ -2,12 +2,14 @@
 
 mod clock;
 mod config;
+mod control;
 mod crash;
 mod environment;
 mod error;
 mod lock;
 mod log;
 mod serve;
+mod status;
 
 use std::process::ExitCode;
 
@@ -31,12 +33,15 @@ struct Cli {
 enum Command {
     /// Runs the helper until it is stopped
     Serve,
+    /// Prints the running helper's sizes, free space, last backup and last check
+    Status,
 }
 
 fn main() -> ExitCode {
     let cli = Cli::parse();
     let result = match cli.command {
         Command::Serve => serve(),
+        Command::Status => status(),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -54,4 +59,15 @@ fn serve() -> Result<(), HelperError> {
         .build()
         .map_err(HelperError::Runtime)?;
     runtime.block_on(serve::serve(config))
+}
+
+fn status() -> Result<(), HelperError> {
+    let config = Config::read(|name| std::env::var(name).ok())?;
+    match control::ask(&config.data, &control::Request::Status)? {
+        control::Reply::Status(status) => {
+            println!("{}", status.report(clock::now_milliseconds()));
+            Ok(())
+        }
+        control::Reply::Failed(reason) => Err(HelperError::Refused(reason)),
+    }
 }

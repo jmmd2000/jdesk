@@ -5,15 +5,19 @@ use std::time::Duration;
 
 use jdesk_store::{DataFolder, Database, MetaKey, run_daily_backup};
 use time::OffsetDateTime;
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::net::{UnixListener, UnixStream};
 use tokio::signal::unix::{SignalKind, signal};
 
 use crate::clock;
 use crate::config::Config;
+use crate::control::{self, Reply, Request};
 use crate::crash;
 use crate::environment::{self, Source};
 use crate::error::HelperError;
 use crate::lock::InstanceLock;
 use crate::log::Log;
+use crate::status::{Program, Status};
 
 const LOG_LIMIT_BYTES: u64 = 5 * 1024 * 1024;
 const SHELL_LIMIT: Duration = Duration::from_secs(20);
@@ -48,11 +52,17 @@ pub async fn serve(config: Config) -> Result<(), HelperError> {
         Source::LastGood => log.warn("the login shell did not answer, so its last good environment is in use"),
         Source::Own => log.warn("the login shell did not answer and no earlier environment is kept, so agents may not be found"),
     }
-    for program in PROGRAMS {
-        match login_environment.find_program(program) {
-            Some(path) => log.info(&format!("found {program} at {}", path.display())),
-            None => log.warn(&format!("{program} is not on the login shell's PATH")),
+    let mut programs = Vec::new();
+    for name in PROGRAMS {
+        let path = login_environment.find_program(name);
+        match &path {
+            Some(path) => log.info(&format!("found {name} at {}", path.display())),
+            None => log.warn(&format!("{name} is not on the login shell's PATH")),
         }
+        programs.push(Program {
+            name: name.to_string(),
+            path: path.map(|path| path.display().to_string()),
+        });
     }
 
     let backup_folder = config
@@ -68,15 +78,34 @@ pub async fn serve(config: Config) -> Result<(), HelperError> {
     let mut terminate = signal(SignalKind::terminate()).map_err(HelperError::Runtime)?;
     let mut interrupt = signal(SignalKind::interrupt()).map_err(HelperError::Runtime)?;
     let mut upkeep = tokio::time::interval(UPKEEP_EVERY);
+    let socket = folder.root().join(control::SOCKET_NAME);
+    // A socket file left by a run that was killed. The lock above proves no other helper is using it.
+    if socket.exists() {
+        std::fs::remove_file(&socket).map_err(HelperError::io("delete", &socket))?;
+    }
+    let listener = UnixListener::bind(&socket).map_err(HelperError::io("listen on", &socket))?;
     loop {
         tokio::select! {
             _ = terminate.recv() => break,
             _ = interrupt.recv() => break,
             _ = upkeep.tick() => run_upkeep(&database, &folder, &backup_folder, &log),
+            connection = listener.accept() => {
+                if let Ok((stream, _)) = connection {
+                    let reply = match Status::gather(&database, &folder, &backup_folder, programs.clone()) {
+                        Ok(status) => Reply::Status(Box::new(status)),
+                        Err(error) => Reply::Failed(error.to_string()),
+                    };
+                    if let Err(error) = answer(stream, reply).await {
+                        log.warn(&format!("a status request failed: {error}"));
+                    }
+                }
+            }
         }
     }
 
     database.clear_meta(MetaKey::RunningSince)?;
+    // Best effort: a socket file left behind is removed at the next start.
+    let _ = std::fs::remove_file(&socket);
     log.info("stopped");
     Ok(())
 }
@@ -86,9 +115,11 @@ pub async fn serve(config: Config) -> Result<(), HelperError> {
 fn run_upkeep(database: &Database, folder: &DataFolder, backup_folder: &Path, log: &Log) {
     if let Err(error) = back_up_once_a_day(database, folder, backup_folder, log) {
         log.error(&format!("the daily backup failed: {error}"));
+        record_failure(database, MetaKey::LastBackupFailedAt, log);
     }
     if let Err(error) = check_once_a_week(database, log) {
         log.error(&format!("the weekly check failed: {error}"));
+        record_failure(database, MetaKey::LastCheckFailedAt, log);
     }
 }
 
@@ -110,6 +141,7 @@ fn back_up_once_a_day(
 
     let copy = run_daily_backup(database, folder, backup_folder, today)?;
     database.set_meta_time(MetaKey::LastBackupAt, now)?;
+    database.clear_meta(MetaKey::LastBackupFailedAt)?;
     log.info(&format!("backed up to {}", copy.display()));
     Ok(())
 }
@@ -128,5 +160,34 @@ fn check_once_a_week(database: &Database, log: &Log) -> Result<(), HelperError> 
 fn check_database(database: &Database) -> Result<(), HelperError> {
     database.check()?;
     database.set_meta_time(MetaKey::LastCheckAt, clock::now_milliseconds())?;
+    database.clear_meta(MetaKey::LastCheckFailedAt)?;
     Ok(())
+}
+
+/// Stores the time of a failure for `jdesk status` to show.
+fn record_failure(database: &Database, key: MetaKey, log: &Log) {
+    if let Err(error) = database.set_meta_time(key, clock::now_milliseconds()) {
+        log.error(&format!("could not record the failure: {error}"));
+    }
+}
+
+/// Reads one request line from a `jdesk` command and writes the reply.
+async fn answer(stream: UnixStream, reply: Reply) -> Result<(), HelperError> {
+    let (reader, mut writer) = stream.into_split();
+    let mut line = String::new();
+    BufReader::new(reader)
+        .read_line(&mut line)
+        .await
+        .map_err(HelperError::Runtime)?;
+    let reply = match serde_json::from_str::<Request>(&line) {
+        Ok(Request::Status) => reply,
+        Err(error) => Reply::Failed(format!("the request was not understood: {error}")),
+    };
+
+    let mut text = serde_json::to_string(&reply).map_err(HelperError::Protocol)?;
+    text.push('\n');
+    writer
+        .write_all(text.as_bytes())
+        .await
+        .map_err(HelperError::Runtime)
 }

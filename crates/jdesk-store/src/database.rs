@@ -16,6 +16,10 @@ pub enum MetaKey {
     LastCheckAt,
     /// When the last daily backup was made.
     LastBackupAt,
+    /// When a full check last failed. It is cleared when one passes.
+    LastCheckFailedAt,
+    /// When a daily backup last failed. It is cleared when one works.
+    LastBackupFailedAt,
 }
 
 impl MetaKey {
@@ -24,6 +28,8 @@ impl MetaKey {
             MetaKey::RunningSince => "running_since",
             MetaKey::LastCheckAt => "last_check_at",
             MetaKey::LastBackupAt => "last_backup_at",
+            MetaKey::LastCheckFailedAt => "last_check_failed_at",
+            MetaKey::LastBackupFailedAt => "last_backup_failed_at",
         }
     }
 }

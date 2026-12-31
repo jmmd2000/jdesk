@@ -11,6 +11,7 @@ workspace = true
 
 [dependencies]
 rusqlite = { version = "=0.44.0", features = ["backup", "bundled"] }
+rustix = { version = "=1.1.7", features = ["fs"] }
 thiserror = "=2.0.27"
 time = "=0.3.55"
 

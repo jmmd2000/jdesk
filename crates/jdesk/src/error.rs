@@ -25,6 +25,15 @@ pub enum HelperError {
         source: io::Error,
     },
 
+    #[error("no jdesk is running on {0}")]
+    NotRunning(PathBuf),
+
+    #[error("the helper and this command disagree about a message: {0}")]
+    Protocol(#[source] serde_json::Error),
+
+    #[error("the helper could not answer: {0}")]
+    Refused(String),
+
     #[error("could not start the runtime: {0}")]
     Runtime(#[source] io::Error),
 }

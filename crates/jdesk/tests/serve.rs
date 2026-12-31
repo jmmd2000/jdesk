@@ -103,3 +103,32 @@ fn stops_with_a_clear_error_when_a_setting_is_missing() {
     assert!(!output.status.success());
     assert!(String::from_utf8_lossy(&output.stderr).contains("JDESK_INSTANCE is not set"));
 }
+
+#[test]
+fn status_reports_the_running_helper_and_fails_when_none_runs() {
+    let parent = tempfile::tempdir().unwrap();
+    let data = parent.path().join("jdesk_test");
+    let status = || {
+        Command::new(env!("CARGO_BIN_EXE_jdesk"))
+            .arg("status")
+            .env_clear()
+            .env("JDESK_INSTANCE", "test")
+            .env("JDESK_DATA", &data)
+            .output()
+            .unwrap()
+    };
+
+    let helper = start(&data);
+    wait_for_log(&data, "backed up to");
+    let running = status();
+    assert!(stop(helper, "-TERM").success());
+
+    assert!(running.status.success());
+    let report = String::from_utf8_lossy(&running.stdout).into_owned();
+    assert!(report.contains("meta"), "the report was: {report}");
+    assert!(report.contains("Backups are inside the data folder"));
+
+    let stopped = status();
+    assert!(!stopped.status.success());
+    assert!(String::from_utf8_lossy(&stopped.stderr).contains("no jdesk is running"));
+}
