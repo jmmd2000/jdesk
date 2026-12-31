@@ -19,6 +19,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
 use tokio::sync::broadcast::Receiver;
 use tokio::sync::broadcast::error::{RecvError, TryRecvError};
+use tokio::task::JoinSet;
 use tokio::time::{Instant, interval_at};
 
 use super::Api;
@@ -28,6 +29,8 @@ use super::sign_in::Session;
 use crate::error::HelperError;
 
 const HEARTBEAT_EVERY: Duration = Duration::from_secs(5);
+/// How many requests of one client run at the same time. One more waits.
+const MOST_REQUESTS: usize = 32;
 const LARGEST_PAGE: u32 = 200;
 pub(super) const USUAL_PAGE: u32 = 50;
 
@@ -46,36 +49,51 @@ impl ApiError {
 }
 
 /// Serves the client until either side closes the socket. `sessions` are the ones its cookies belong to.
+///
+/// Each request runs on a task of its own, so a slow one holds up no other, no event and no heartbeat.
 pub async fn talk(mut socket: WebSocket, api: Arc<Api>, sessions: Vec<Session>) {
     let Some(mut events) = greet(&mut socket, &api, &sessions).await else {
         return;
     };
+    let sessions = Arc::new(sessions);
+    let mut requests = JoinSet::new();
     let mut heartbeat = interval_at(Instant::now() + HEARTBEAT_EVERY, HEARTBEAT_EVERY);
     loop {
+        let has_room = requests.len() < MOST_REQUESTS;
         let text = tokio::select! {
-            received = socket.recv() => match received {
+            received = socket.recv(), if has_room => match received {
                 Some(Ok(Message::Text(text))) => {
-                    let reply = answer(&api, &sessions, &text).await;
-                    // What the request changed goes first, so the client has the rows that the reply is about.
-                    if send_waiting(&mut socket, &mut events).await.is_err() {
-                        return;
-                    }
-                    reply
+                    let (api, sessions) = (Arc::clone(&api), Arc::clone(&sessions));
+                    requests.spawn(async move { answer(&api, &sessions, &text).await });
+                    continue;
                 }
-                Some(Ok(Message::Close(_)) | Err(_)) | None => return,
+                Some(Ok(Message::Close(_)) | Err(_)) | None => break,
                 Some(Ok(Message::Binary(_) | Message::Ping(_) | Message::Pong(_))) => continue,
             },
+            Some(answered) = requests.join_next() => {
+                // What the request changed goes first, so the client has the rows that the reply is about.
+                if send_waiting(&mut socket, &mut events).await.is_err() {
+                    break;
+                }
+                match answered {
+                    Ok(reply) => reply,
+                    // It has panicked. A client that waits for the reply learns of it when the socket closes.
+                    Err(_) => break,
+                }
+            }
             event = events.recv() => match event {
                 Ok(message) => to_text(message.as_ref()),
                 Err(RecvError::Lagged(_)) => to_text(&HelperMessage::new(HelperEvent::Behind)),
-                Err(RecvError::Closed) => return,
+                Err(RecvError::Closed) => break,
             },
             _ = heartbeat.tick() => to_text(&HelperMessage::new(HelperEvent::Heartbeat)),
         };
         if socket.send(Message::text(text)).await.is_err() {
-            return;
+            break;
         }
     }
+    // What the client asked for stands when it goes.
+    requests.detach_all();
 }
 
 /// Sends the events that are there now, without waiting for another.

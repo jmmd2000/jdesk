@@ -18,6 +18,9 @@ pub struct Script {
     pub forgets_sessions: bool,
     #[serde(default)]
     pub refuses_mode: bool,
+    /// Never answers a new model or effort level.
+    #[serde(default)]
+    pub ignores_options: bool,
     /// The slash commands, which are sent once a session is open.
     pub commands: Option<Value>,
     /// Goes on after its input is closed.

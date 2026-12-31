@@ -65,7 +65,7 @@ The first message must be `hello`. After an error to it, the helper closes the s
 - **`run_id`** is new each time the helper starts. A client that sees a different one drops every row it holds and loads again. An older database may have been restored while the helper was stopped, and its change numbers then stand for other rows.
 - **`limit`** is from 1 to 200. It is 50 when left out, and 200 for `changes.since`.
 - **`next`** goes back as `after` for the next page, and `before` goes back as `before`. Each is null on the last page.
-- **Order.** The `changed` of what a request wrote comes before the reply to it.
+- **Order.** The `changed` of what a request wrote comes before the reply to it. The requests of one client run side by side, 32 at most, so a later one can be answered first. A client that needs one request to come after another waits for the reply to the first.
 
 `chats.list` gives the chats that are not archived, the latest activity first. After them in `rows` come every project, on the first page only, and what each chat's state is read from: its newest segment, its newest turn with that turn's segment, and its open approvals and questions.
 

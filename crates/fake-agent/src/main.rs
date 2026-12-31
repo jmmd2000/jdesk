@@ -112,6 +112,7 @@ impl Agent {
                 reply(id, &self.options());
                 self.send_commands(&params["sessionId"]);
             }
+            "session/set_config_option" if self.script.ignores_options => {}
             "session/set_config_option" => {
                 let option = params["configId"].as_str().unwrap_or_default();
                 let value = &params["value"];

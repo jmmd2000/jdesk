@@ -18,6 +18,7 @@ use std::time::{Duration, Instant, SystemTime};
 use agent::{Desk, ends, says, with_program};
 use serde_json::{Value, json};
 use time::OffsetDateTime;
+use tungstenite::Message;
 
 /// A helper that puts a chat to sleep after two seconds.
 fn sleepy_desk() -> Desk {
@@ -421,6 +422,35 @@ fn an_option_goes_to_a_chat_that_is_awake_and_waits_for_one_that_sleeps() {
     assert!(desk.trace_has(&id, "to_agent", "\"value\":\"tiny\""));
     assert_eq!(desk.chat(&id)["mode"], "plan");
     assert_eq!(desk.listed("segment")[0]["options"]["efforts"], json!([]));
+    desk.close();
+}
+
+#[test]
+fn an_agent_that_does_not_answer_holds_up_no_other_request_of_the_client() {
+    let mut desk = Desk::open();
+    let script = json!({ "ignores_options": true, "prompts": two_prompts() });
+    let id = desk.start_chat(&script, "First");
+    desk.wait_for_state(&id, "idle");
+
+    let params = json!({ "chat_id": id, "option": "model", "value": "large" });
+    let slow =
+        json!({ "jsonrpc": "2.0", "id": "slow", "method": "chat.setOption", "params": params });
+    let socket = &mut desk.client.socket;
+    socket.send(Message::text(slow.to_string())).unwrap();
+    let params = json!({ "chat_id": id, "text": "Second" });
+    desk.client.result("chat.prompt", params);
+    let mut methods = Vec::new();
+    let reply = loop {
+        let message = desk.client.next().unwrap();
+        if message["id"] == "slow" {
+            break message;
+        }
+        methods.push(message["method"].as_str().unwrap().to_string());
+    };
+    assert_eq!(reply["error"]["data"]["code"], "option_refused");
+    for method in ["changed", "stream", "heartbeat"] {
+        assert!(methods.iter().any(|one| one == method), "no {method}");
+    }
     desk.close();
 }
 
