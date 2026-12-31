@@ -8,6 +8,9 @@ use jdesk_store::Tier;
 /// Where the installer puts the interface for the daily instance, from the home folder.
 pub const INSTALLED_INTERFACE: &str = ".local/lib/jdesk/interface";
 
+/// Where the installer puts the adapters for the daily instance, from the home folder.
+pub const INSTALLED_ADAPTERS: &str = ".local/lib/jdesk/adapters";
+
 /// Which copy of jdesk this is. Each has its own data folder and lock.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Instance {
@@ -29,6 +32,8 @@ pub struct Config {
     pub artefact_port: u16,
     /// The folder of the built interface. With none, the helper serves the API alone.
     pub interface: Option<PathBuf>,
+    /// The folder whose `node_modules` holds the adapters of Claude and Codex. With none, neither can start.
+    pub adapters: Option<PathBuf>,
     /// The login shell whose environment the agents are started with.
     pub shell: PathBuf,
     /// How many chats may have an agent running at once.
@@ -111,6 +116,12 @@ impl Config {
             (None, Instance::Dev | Instance::Test) => None,
         };
 
+        let adapters = match (variable("JDESK_ADAPTERS"), instance) {
+            (Some(path), _) => Some(absolute_path("JDESK_ADAPTERS", path)?),
+            (None, Instance::Daily) => Some(home(&variable)?.join(INSTALLED_ADAPTERS)),
+            (None, Instance::Dev | Instance::Test) => None,
+        };
+
         let shell = match variable("SHELL") {
             Some(path) => absolute_path("SHELL", path)?,
             None => PathBuf::from("/bin/sh"),
@@ -144,6 +155,7 @@ impl Config {
             port,
             artefact_port,
             interface,
+            adapters,
             shell,
             live_limit,
             idle,

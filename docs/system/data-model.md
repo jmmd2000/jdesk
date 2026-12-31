@@ -41,7 +41,7 @@ A message, tool call, approval, question or subagent also names its chat, so a p
 
 In `segment`, `position` counts within the chat. In `turn` it counts within the segment.
 
-`content`, `backup_file`, `folder_trust`, `quota` and `meta` have none of these, and no client gets their rows. `layout` has an ID and a change number only.
+`content`, `backup_file`, `folder_trust`, `quota`, `account` and `meta` have none of these, and no client gets their rows. `layout` has an ID and a change number only.
 
 Times are UTC milliseconds. A yes or no is stored as 1 or 0. Lists and objects are stored as JSON text.
 
@@ -75,6 +75,7 @@ A chat, a segment, a project, an artefact and a version get a random UUID.
 | `artefact`         | File that an agent made to be looked at. See [Artefacts](artefacts.md)                                                         |
 | `artefact_version` | Content that such a file has had                                                                                               |
 | `layout`           | Layout of the interface's panels. There is one                                                                                 |
+| `account`          | Agent, with the name of the plan its account is on                                                                             |
 | `quota`            | Meter of an agent's plan, with its newest figure                                                                               |
 | `folder_trust`     | Folder and agent, with a hash of what the user allowed it to run                                                               |
 | `content`          | Content file, with its size, when it was first seen and when a client last uploaded it                                         |
@@ -210,3 +211,4 @@ A page is cut at a position or at a change number, never between two rows that s
 | `0014_diffs.sql`              | Clears `tool_call.diffs`, which have a new shape                                        |
 | `0015_artefact.sql`           | `artefact` and `artefact_version`                                                       |
 | `0016_order.sql`              | `chat.activity_change`                                                                  |
+| `0017_account.sql`            | `account`                                                                               |

@@ -348,7 +348,7 @@ fn the_agents_list_has_what_each_agent_offered_last() {
         .collect();
     assert_eq!(kinds, ["claude", "codex", "antigravity"]);
     let nothing_yet = json!({
-        "agent": "claude", "is_available": true, "commands": [], "model": null, "effort": null, "mode": "default",
+        "agent": "claude", "is_available": true, "plan": null, "commands": [], "model": null, "effort": null, "mode": "default",
         "options": { "models": [], "efforts": [], "modes": [] },
     });
     assert_eq!(before["agents"][0], nothing_yet);

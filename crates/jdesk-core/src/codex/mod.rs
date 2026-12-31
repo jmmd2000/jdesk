@@ -11,13 +11,12 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
-use crate::adapter::{adapter_command, reads_sessions, with_cursors};
-use crate::agent::{
-    Account, Agent, AgentCommand, SessionSettings, SignIn, SignInCall, StandardAgent, Translated,
-};
+use crate::adapter::{Adapter, with_cursors};
+use crate::agent::{Account, Agent, AgentCommand, SignIn, SignInCall, StandardAgent, Translated};
 use crate::line::{RawLine, SentRequests};
 use crate::quota::MeterNews;
 use crate::record::Agent as AgentKind;
+use crate::trust::{RunKind, runs_in_toml};
 use calls::Calls;
 
 /// The agent of one chat. It remembers the chat's subagents and running commands, so each chat needs its own.
@@ -28,20 +27,28 @@ pub struct CodexAgent {
     calls: Mutex<Calls>,
 }
 
+/// The adapter's packages.
+pub const ADAPTER: Adapter = Adapter {
+    package: "@agentclientprotocol/codex-acp",
+    engine: "@openai/codex",
+};
+
+/// The command that starts the adapter. `adapters` is the folder whose `node_modules` holds it.
+pub fn command(adapters: &Path) -> AgentCommand {
+    // Codex reads `AGENTS.md` by itself. The setting is for this process only and leaves the user's file alone.
+    let config = json!({ "project_doc_fallback_filenames": ["CLAUDE.md"] });
+    let environment = BTreeMap::from([("CODEX_CONFIG".to_string(), config.to_string())]);
+    ADAPTER.command(adapters, environment)
+}
+
 impl CodexAgent {
-    /// `adapters` is the folder whose `node_modules` holds the adapter.
-    pub fn new(adapters: &Path) -> CodexAgent {
-        // Codex reads `AGENTS.md` by itself. The setting is for this process only and leaves the user's file alone.
-        let config = json!({ "project_doc_fallback_filenames": ["CLAUDE.md"] });
-        let environment = BTreeMap::from([
-            ("CODEX_CONFIG".to_string(), config.to_string()),
-            ("NO_BROWSER".to_string(), "1".to_string()),
-        ]);
+    pub fn new(command: AgentCommand) -> CodexAgent {
         CodexAgent {
             standard: StandardAgent {
                 kind: AgentKind::Codex,
-                command: adapter_command(adapters, "codex-acp", environment),
-                // The file can name MCP servers.
+                command,
+                sign_in_command: "codex login",
+                // The file can name MCP servers and commands.
                 trust_files: vec![".codex/config.toml"],
             },
             calls: Mutex::default(),
@@ -67,14 +74,17 @@ impl Agent for CodexAgent {
         self.standard.sign_in(status)
     }
 
-    /// With a stored sign-in that works, the reply takes about two seconds. With one that has expired, the adapter
-    /// starts a new sign-in and gives no reply until the user has finished it.
+    /// This method uses the stored sign-in when it still works. When it does not, the adapter would ask the client to
+    /// show a page, and it fails at once because jdesk does not offer that. The method `chat-gpt` would open a browser.
     fn sign_in_call(&self) -> Option<SignInCall> {
         Some(SignInCall {
-            method_id: "chat-gpt",
+            method_id: "chat-gpt-device-code",
             time_limit: Duration::from_secs(15),
-            without_reply: SignIn::Needed,
         })
+    }
+
+    fn sign_in_command(&self) -> &str {
+        self.standard.sign_in_command()
     }
 
     fn account(&self, line: &RawLine) -> Option<Account> {
@@ -94,8 +104,8 @@ impl Agent for CodexAgent {
         "read-only"
     }
 
-    fn settings(&self, config_options: &Value) -> SessionSettings {
-        SessionSettings::find(config_options, "id", ["model", "reasoning_effort", "mode"])
+    fn offers_mode(&self, mode: &str) -> bool {
+        self.standard.offers_mode(mode)
     }
 
     fn translate(&self, line: &RawLine, sent: &SentRequests) -> Translated {
@@ -119,11 +129,11 @@ impl Agent for CodexAgent {
         self.standard.session_is_gone(error)
     }
 
-    fn reads_outside_chats(&self, initialized: &Value) -> bool {
-        reads_sessions(initialized)
-    }
-
     fn trust_files(&self) -> &[&'static str] {
         self.standard.trust_files()
+    }
+
+    fn folder_runs(&self, text: &str) -> Option<Vec<(RunKind, String)>> {
+        runs_in_toml(text)
     }
 }

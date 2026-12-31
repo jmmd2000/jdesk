@@ -5,6 +5,7 @@ mod agents;
 mod error;
 mod places;
 mod prompt;
+mod quota_reply;
 mod task;
 
 use std::collections::HashMap;
@@ -38,7 +39,7 @@ use crate::scope::Scopes;
 use crate::trust::{Inspection, Trust};
 use crate::writer::Writer;
 
-pub use self::agents::Agents;
+pub use self::agents::{Agents, InstalledAdapter};
 pub use self::error::ChatError;
 pub use self::places::AwakeChat;
 pub use self::prompt::NewPrompt;
@@ -88,6 +89,13 @@ pub struct Services {
     stall: Duration,
     places: Places,
     trust: Trust,
+}
+
+impl Services {
+    fn agent(&self, kind: Agent) -> Result<Arc<dyn AgentRules>, ChatError> {
+        let agent = self.agents.find(kind, &self.environment);
+        agent.ok_or(ChatError::AgentUnavailable(kind))
+    }
 }
 
 type Tasks = Arc<Mutex<HashMap<String, mpsc::Sender<Request>>>>;
@@ -165,11 +173,6 @@ impl Chats {
         Ok(expanded.components().collect())
     }
 
-    fn agent(&self, kind: Agent) -> Result<Arc<dyn AgentRules>, ChatError> {
-        let agent = self.services.agents.find(kind);
-        agent.ok_or(ChatError::AgentUnavailable(kind))
-    }
-
     /// Lists what the folder would make the agent run without asking.
     pub async fn inspect_folder(
         &self,
@@ -177,7 +180,7 @@ impl Chats {
         agent: Agent,
     ) -> Result<FolderInspectReply, ChatError> {
         let folder = self.folder(folder)?;
-        let agent = self.agent(agent)?;
+        let agent = self.services.agent(agent)?;
         let Inspection { runs, listed } = self.services.trust.inspect(agent, &folder).await?;
         Ok(FolderInspectReply {
             folder: folder.display().to_string(),
@@ -194,7 +197,7 @@ impl Chats {
         listed: &str,
     ) -> Result<(), ChatError> {
         let folder = self.folder(folder)?;
-        let agent = self.agent(agent)?;
+        let agent = self.services.agent(agent)?;
         if !self.services.trust.allow(agent, &folder, listed).await? {
             return Err(ChatError::FolderChanged);
         }
@@ -209,7 +212,7 @@ impl Chats {
         };
         let prompt = prompt.check(&self.services.contents).await?;
         let folder = self.folder(&params.folder)?;
-        let agent = self.agent(params.agent)?;
+        let agent = self.services.agent(params.agent)?;
         if !self.services.trust.allows(agent, &folder).await? {
             return Err(ChatError::FolderNotTrusted);
         }
@@ -296,15 +299,16 @@ impl Chats {
     pub async fn agents(&self) -> Result<Vec<AgentChoice>, HelperError> {
         let mut choices = Vec::new();
         for kind in Agent::ALL {
-            let last = self
+            let (last, plan) = self
                 .services
                 .readers
-                .read(move |reader| reader.last_session(kind))
+                .read(move |reader| Ok((reader.last_session(kind)?, reader.plan(kind)?)))
                 .await?;
-            let agent = self.services.agents.find(kind);
+            let agent = self.services.agent(kind).ok();
             let mut choice = AgentChoice {
                 agent: kind,
                 is_available: agent.is_some(),
+                plan,
                 options: SessionOptions::default(),
                 commands: Vec::new(),
                 model: None,
@@ -598,7 +602,10 @@ mod tests {
             contents,
             environment,
             session_file: parent.join("none"),
-            agents: Agents { fake: None },
+            agents: Agents {
+                adapters: None,
+                fake: None,
+            },
             scopes: Scopes::new(Instance::Test, data.root()),
             data,
             live_limit: 1,

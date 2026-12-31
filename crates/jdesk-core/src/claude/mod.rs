@@ -10,13 +10,12 @@ use std::sync::{Mutex, PoisonError};
 
 use serde_json::Value;
 
-use crate::adapter::{adapter_command, reads_sessions, with_cursors};
-use crate::agent::{
-    Account, Agent, AgentCommand, SessionSettings, SignIn, SignInCall, StandardAgent, Translated,
-};
+use crate::adapter::{Adapter, with_cursors};
+use crate::agent::{Account, Agent, AgentCommand, SignIn, SignInCall, StandardAgent, Translated};
 use crate::line::{RawLine, SentRequests};
 use crate::quota::MeterNews;
 use crate::record::Agent as AgentKind;
+use crate::trust::RunKind;
 use subagents::Subagents;
 
 /// The agent of one chat. It remembers the chat's subagents, so each chat needs its own.
@@ -27,13 +26,29 @@ pub struct ClaudeAgent {
     subagents: Mutex<Subagents>,
 }
 
+/// The adapter's packages.
+pub const ADAPTER: Adapter = Adapter {
+    package: "@agentclientprotocol/claude-agent-acp",
+    engine: "@anthropic-ai/claude-agent-sdk",
+};
+
+/// The command that starts the adapter. `adapters` is the folder whose `node_modules` holds it.
+pub fn command(adapters: &Path) -> AgentCommand {
+    // Without it Claude thinks and sends none of its thoughts.
+    let environment = BTreeMap::from([(
+        "CLAUDE_CODE_THINKING_DISPLAY".to_string(),
+        "summarized".to_string(),
+    )]);
+    ADAPTER.command(adapters, environment)
+}
+
 impl ClaudeAgent {
-    /// `adapters` is the folder whose `node_modules` holds the adapter.
-    pub fn new(adapters: &Path) -> ClaudeAgent {
+    pub fn new(command: AgentCommand) -> ClaudeAgent {
         ClaudeAgent {
             standard: StandardAgent {
                 kind: AgentKind::Claude,
-                command: adapter_command(adapters, "claude-agent-acp", BTreeMap::new()),
+                command,
+                sign_in_command: "claude auth login",
                 // The two settings files hold hooks, and `.mcp.json` names MCP servers.
                 trust_files: vec![
                     ".claude/settings.json",
@@ -67,6 +82,10 @@ impl Agent for ClaudeAgent {
         self.standard.sign_in_call()
     }
 
+    fn sign_in_command(&self) -> &str {
+        self.standard.sign_in_command()
+    }
+
     fn account(&self, line: &RawLine) -> Option<Account> {
         self.standard.account(line)
     }
@@ -83,8 +102,8 @@ impl Agent for ClaudeAgent {
         "default"
     }
 
-    fn settings(&self, config_options: &Value) -> SessionSettings {
-        SessionSettings::find(config_options, "id", ["model", "effort", "mode"])
+    fn offers_mode(&self, mode: &str) -> bool {
+        self.standard.offers_mode(mode)
     }
 
     fn translate(&self, line: &RawLine, sent: &SentRequests) -> Translated {
@@ -108,11 +127,11 @@ impl Agent for ClaudeAgent {
         self.standard.session_is_gone(error)
     }
 
-    fn reads_outside_chats(&self, initialized: &Value) -> bool {
-        reads_sessions(initialized)
-    }
-
     fn trust_files(&self) -> &[&'static str] {
         self.standard.trust_files()
+    }
+
+    fn folder_runs(&self, text: &str) -> Option<Vec<(RunKind, String)>> {
+        self.standard.folder_runs(text)
     }
 }

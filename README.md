@@ -2,7 +2,7 @@
 
 jdesk is a desktop app for chatting with Claude Code, Codex and Antigravity from one window. Each agent runs through the Agent Client Protocol (ACP), signed in with its own subscription. It is built for one person on Windows with WSL.
 
-The build has just started. The helper starts with Windows, looks after its own database, serves an API and can run a chat over ACP. It does not start a real agent yet, so only a test can start a chat.
+The build is under way. The helper starts with Windows, looks after its own database, serves an API and runs chats with Claude Code. Codex and Antigravity can be started too, and are not tested against the real programs yet.
 
 ## Features
 

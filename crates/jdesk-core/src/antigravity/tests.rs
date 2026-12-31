@@ -11,13 +11,13 @@ const CHILD: &str = "aaaaaaaa-0000-4000-8000-000000000001";
 const OTHER_CHILD: &str = "aaaaaaaa-0000-4000-8000-000000000002";
 
 fn agent() -> AntigravityAgent {
-    AntigravityAgent::new()
+    AntigravityAgent::new(command())
 }
 
 // Lines
 
 /// A line of a command's call. Each one repeats the whole call.
-fn command(kind: &str, id: &str, status: &str) -> Value {
+fn runs_command(kind: &str, id: &str, status: &str) -> Value {
     json!({
         "sessionUpdate": kind,
         "toolCallId": id,
@@ -53,7 +53,7 @@ fn asks_to_run(id: &str) -> Value {
         "method": "session/request_permission",
         "params": {
             "sessionId": MAIN,
-            "toolCall": command("tool_call", id, "pending"),
+            "toolCall": runs_command("tool_call", id, "pending"),
             "options": [
                 { "optionId": "allow", "name": "Allow", "kind": "allow_once" },
                 { "optionId": "deny", "name": "Deny", "kind": "reject_once" },
@@ -77,16 +77,20 @@ fn the_prefix_of_a_calls_id_gives_the_call_to_a_subagent() {
     assert!(thread.rows(Table::Subagent).is_empty());
 
     let child_call = format!("{CHILD}:call_2");
-    thread.update(MAIN, command("tool_call", &child_call, "pending"));
+    thread.update(MAIN, runs_command("tool_call", &child_call, "pending"));
     thread.hear(&asks_to_run(&child_call));
-    thread.update(MAIN, command("tool_call_update", &child_call, "completed"));
-    thread.update(MAIN, command("tool_call", "call_3", "in_progress"));
+    thread.update(
+        MAIN,
+        runs_command("tool_call_update", &child_call, "completed"),
+    );
+    thread.update(MAIN, runs_command("tool_call", "call_3", "in_progress"));
 
     let subagents = thread.rows(Table::Subagent);
     assert_eq!(subagents.len(), 1);
     assert_eq!(subagents[0].fields["agent_session_id"], CHILD);
     assert_eq!(subagents[0].fields["title"], "Plant Counter");
     assert_eq!(subagents[0].fields["kind"], "research");
+    assert_eq!(subagents[0].fields["agent_tool_id"], "call_1");
     assert_eq!(subagents[0].fields["state"], "running");
     let subagent_id = json!(subagents[0].id);
     let callers: Vec<_> = thread
@@ -121,7 +125,7 @@ fn subagents_started_together_get_no_title_that_may_be_another_ones() {
     }
     for child in [OTHER_CHILD, CHILD] {
         let id = format!("{child}:call_3");
-        thread.update(MAIN, command("tool_call", &id, "completed"));
+        thread.update(MAIN, runs_command("tool_call", &id, "completed"));
     }
     let subagents = thread.rows(Table::Subagent);
     assert_eq!(subagents.len(), 2);
@@ -134,19 +138,25 @@ fn subagents_started_together_get_no_title_that_may_be_another_ones() {
 fn a_subagent_that_works_in_a_later_turn_runs_again() {
     let mut thread = Thread::prompted(agent());
     let call = |id: &str| format!("{CHILD}:{id}");
-    thread.update(MAIN, command("tool_call", &call("call_1"), "in_progress"));
+    thread.update(
+        MAIN,
+        runs_command("tool_call", &call("call_1"), "in_progress"),
+    );
     thread.hear(&prompt_ends());
     let state = |thread: &Thread| thread.rows(Table::Subagent)[0].fields["state"].clone();
 
     // The end of an old call starts nothing.
     thread.update(
         MAIN,
-        command("tool_call_update", &call("call_1"), "completed"),
+        runs_command("tool_call_update", &call("call_1"), "completed"),
     );
     assert_eq!(state(&thread), "idle");
     assert_eq!(thread.state.phase, Phase::Idle);
 
-    thread.update(MAIN, command("tool_call", &call("call_2"), "in_progress"));
+    thread.update(
+        MAIN,
+        runs_command("tool_call", &call("call_2"), "in_progress"),
+    );
     assert_eq!(state(&thread), "running");
     assert_eq!(thread.rows(Table::Subagent).len(), 1);
 }
@@ -155,7 +165,7 @@ fn a_subagent_that_works_in_a_later_turn_runs_again() {
 fn another_kind_of_prefix_makes_no_subagent() {
     let mut thread = Thread::prompted(agent());
     for id in ["server:call_1", "a-b-c-d-e:call_2", ":call_3", "call_4:"] {
-        thread.update(MAIN, command("tool_call", id, "completed"));
+        thread.update(MAIN, runs_command("tool_call", id, "completed"));
     }
     assert!(thread.rows(Table::Subagent).is_empty());
     assert_eq!(thread.rows(Table::ToolCall).len(), 4);
@@ -171,9 +181,9 @@ proptest! {
         for (index, (caller, ends)) in calls.iter().enumerate() {
             let prefix = ["", CHILD, OTHER_CHILD][*caller];
             let id = if prefix.is_empty() { format!("call_{index}") } else { format!("{prefix}:call_{index}") };
-            thread.update(MAIN, command("tool_call", &id, "in_progress"));
+            thread.update(MAIN, runs_command("tool_call", &id, "in_progress"));
             if *ends {
-                thread.update(MAIN, command("tool_call_update", &id, "completed"));
+                thread.update(MAIN, runs_command("tool_call_update", &id, "completed"));
             }
             let caller_of = |call: &Row| {
                 let subagents = thread.rows(Table::Subagent);
@@ -241,16 +251,20 @@ fn text_with_no_limit_does_not_count_as_an_empty_plan() {
 #[test]
 fn offers_only_modes_that_ask() {
     let modes = ["default", "accept-edits", "auto", "plan", "made-up"];
-    let options = json!([
-        { "id": "model", "currentValue": "gemini-helium" },
-        { "id": "thought_level", "currentValue": "high" },
-        { "id": "mode", "currentValue": "default", "options": modes.map(|value| json!({ "value": value })) },
-    ]);
-    let settings = agent().settings(&options);
-    assert_eq!(settings.model.as_ref(), Some(&options[0]));
-    assert_eq!(settings.effort.as_ref(), Some(&options[1]));
-    let mode = settings.mode.unwrap();
-    assert_eq!(mode["options"], json!([{ "value": "default" }]));
+    let options = json!([{
+        "id": "mode",
+        "category": "mode",
+        "currentValue": "default",
+        "options": modes.map(|value| json!({ "value": value })),
+    }]);
+    let mut thread = Thread::prompted(agent());
+    thread.update(
+        MAIN,
+        json!({ "sessionUpdate": "config_option_update", "configOptions": options }),
+    );
+    let segment = &thread.rows(Table::Segment)[0].fields;
+    let default = json!([{ "value": "default", "name": "default" }]);
+    assert_eq!(segment["options"]["modes"], default);
     assert_eq!(agent().ask_first_mode(), "default");
 }
 

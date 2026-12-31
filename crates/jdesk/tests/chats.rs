@@ -391,7 +391,7 @@ fn a_start_that_fails_says_why_and_keeps_the_prompt() {
         ),
         (
             json!({ "sign_in": "unauthenticated" }),
-            "The agent is not signed in.",
+            "Claude is not signed in. Run `claude auth login` in a terminal, then try again.",
         ),
         (
             json!({ "refuses_mode": true, "prompts": { "Hello": [ends()] } }),
@@ -433,7 +433,8 @@ fn a_message_with_no_turn_open_makes_a_late_turn_that_silence_ends() {
     let script = json!({ "prompts": { "Watch": [
         says("Watching."), ends(), { "wait": 300 }, says("It has changed."),
     ]}});
-    let id = desk.start_chat(&script, "Watch");
+    // Claude would mark the end.
+    let id = desk.start_chat_with("codex", &script, "Watch");
     desk.wait_until(|desk| desk.statuses(&id) == ["ended", "ended"]);
     let turns = desk.rows(&id, "turn");
     assert_eq!(

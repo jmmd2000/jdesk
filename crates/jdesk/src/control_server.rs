@@ -9,12 +9,13 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{UnixListener, UnixStream};
 
 use crate::api::{self, Api};
+use crate::chats::InstalledAdapter;
 use crate::clock;
 use crate::config::Instance;
 use crate::control::{Reply, Request};
 use crate::error::HelperError;
 use crate::scope;
-use crate::status::{Program, Status};
+use crate::status::{Found, Program, Status};
 
 /// What the answers are made from.
 pub struct ControlServer {
@@ -23,6 +24,7 @@ pub struct ControlServer {
     pub folder: DataFolder,
     pub backup_folder: PathBuf,
     pub programs: Vec<Program>,
+    pub adapters: Vec<InstalledAdapter>,
 }
 
 impl ControlServer {
@@ -78,11 +80,13 @@ impl ControlServer {
         let folder = self.folder.clone();
         let backup_folder = self.backup_folder.clone();
         let programs = self.programs.clone();
+        let adapters = self.adapters.clone();
         let awake = self.api.chats.awake();
         self.api
             .readers
             .read(move |reader| {
-                Status::gather(reader, address, &folder, &backup_folder, programs, awake)
+                let found = Found { programs, adapters };
+                Status::gather(reader, address, &folder, &backup_folder, found, awake)
             })
             .await
     }

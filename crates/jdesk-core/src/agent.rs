@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 
+use serde::Serialize;
 use serde_json::{Value, json};
 
 use crate::change::{Change, NewRequest, PromptEnd};
@@ -30,6 +31,9 @@ pub trait Agent: Send + Sync {
     /// The request to send after `initialize`, before a session is opened. `None` when the agent needs none.
     fn sign_in_call(&self) -> Option<SignInCall>;
 
+    /// What the user runs in a terminal to sign the agent in again.
+    fn sign_in_command(&self) -> &str;
+
     /// The account the agent uses, if the line tells of it.
     fn account(&self, line: &RawLine) -> Option<Account>;
 
@@ -43,9 +47,8 @@ pub trait Agent: Send + Sync {
     /// The mode in which the agent asks before it acts.
     fn ask_first_mode(&self) -> &str;
 
-    /// The options of an open session that a chat can set, out of the session's `configOptions`.
-    /// Every other option is left as the agent has it.
-    fn settings(&self, config_options: &Value) -> SessionSettings;
+    /// Whether a chat may run in this mode of the agent.
+    fn offers_mode(&self, mode: &str) -> bool;
 
     /// What one line from the agent says. `sent` tells which request a reply belongs to.
     /// It must see each line once, in order, because a line may lean on an earlier one.
@@ -60,16 +63,11 @@ pub trait Agent: Send + Sync {
     /// Whether the error in a reply to `session/resume` means that the session no longer exists.
     fn session_is_gone(&self, error: &Value) -> bool;
 
-    /// Whether the agent can read a chat that it did not start, without opening it, by its reply to `initialize`.
-    fn reads_outside_chats(&self, initialized: &Value) -> bool;
-
     /// The files that can make this agent run something without asking, as paths from the working folder.
     fn trust_files(&self) -> &[&'static str];
 
     /// What one of `trust_files` makes the agent run. `None` when the text can't be understood.
-    fn folder_runs(&self, _file: &str, text: &str) -> Option<Vec<(RunKind, String)>> {
-        runs_in_json(text)
-    }
+    fn folder_runs(&self, text: &str) -> Option<Vec<(RunKind, String)>>;
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -91,43 +89,14 @@ pub enum SignIn {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SignInCall {
     pub method_id: &'static str,
-    /// How long the reply may take.
+    /// How long the reply may take. With none by then, or with an error, the user has to sign in again.
     pub time_limit: Duration,
-    /// What it means when no reply has come by then.
-    pub without_reply: SignIn,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Account {
-    pub sign_in: SignIn,
     /// The plan's name, such as "Claude Pro".
     pub plan: Option<String>,
-}
-
-/// The options that set the model, the effort and the mode of a session, as the agent gave them.
-#[derive(Debug, Clone, PartialEq)]
-pub struct SessionSettings {
-    pub model: Option<Value>,
-    pub effort: Option<Value>,
-    pub mode: Option<Value>,
-}
-
-impl SessionSettings {
-    /// Finds the options whose `field` has the value given for the model, the effort and the mode, in that order.
-    pub fn find(config_options: &Value, field: &str, values: [&str; 3]) -> SessionSettings {
-        let options = config_options.as_array();
-        let [model, effort, mode] = values.map(|value| {
-            options?
-                .iter()
-                .find(|option| option[field] == value)
-                .cloned()
-        });
-        SessionSettings {
-            model,
-            effort,
-            mode,
-        }
-    }
 }
 
 /// What a line from an agent says.
@@ -153,19 +122,36 @@ pub fn read_line(
 ) -> Vec<Event> {
     let mut events = Vec::new();
     let place = line.place.clone();
+    if let Some(account) = agent.account(line) {
+        events.push(Event::Update {
+            process,
+            line: place.clone(),
+            changes: vec![Change::Account(account)],
+        });
+    }
     match agent.translate(line, sent) {
         Translated::Nothing => {}
-        Translated::Update(changes) => events.push(Event::Update {
-            process,
-            line: place,
-            changes,
-        }),
+        Translated::Update(mut changes) => {
+            for change in &mut changes {
+                if let Change::Options(options) = change {
+                    options.modes.retain(|mode| agent.offers_mode(&mode.value));
+                }
+            }
+            events.push(Event::Update {
+                process,
+                line: place,
+                changes,
+            });
+        }
         Translated::Request(request) => events.push(Event::RequestReceived {
             process,
             line: place,
             request,
         }),
-        Translated::PromptEnded { changes, end } => {
+        Translated::PromptEnded { changes, mut end } => {
+            if end.extra.get("error").is_some_and(asks_for_sign_in) {
+                end.error = Some(sign_in_text(agent));
+            }
             if !changes.is_empty() {
                 events.push(Event::Update {
                     process,
@@ -190,11 +176,27 @@ pub fn read_line(
     events
 }
 
-/// An agent that uses nothing beyond standard ACP.
+/// Whether an error from the agent says that the user has to sign in first.
+pub fn asks_for_sign_in(error: &Value) -> bool {
+    const AUTH_REQUIRED: i64 = -32000;
+    error["code"] == AUTH_REQUIRED
+}
+
+/// What the user reads on a chat whose agent is not signed in.
+pub fn sign_in_text(agent: &dyn Agent) -> String {
+    format!(
+        "{} is not signed in. Run `{}` in a terminal, then try again.",
+        agent.kind().title(),
+        agent.sign_in_command()
+    )
+}
+
+/// An agent that uses nothing beyond standard ACP. The three real ones are built on it.
 #[derive(Debug, Clone)]
 pub struct StandardAgent {
     pub kind: AgentKind,
     pub command: AgentCommand,
+    pub sign_in_command: &'static str,
     pub trust_files: Vec<&'static str>,
 }
 
@@ -228,6 +230,10 @@ impl Agent for StandardAgent {
         None
     }
 
+    fn sign_in_command(&self) -> &str {
+        self.sign_in_command
+    }
+
     fn account(&self, line: &RawLine) -> Option<Account> {
         if line.message["method"] != "auth/status_update" {
             return None;
@@ -237,7 +243,6 @@ impl Agent for StandardAgent {
             .as_array()
             .and_then(|accounts| accounts.iter().find(|account| account["active"] == true));
         Some(Account {
-            sign_in: self.sign_in(Some(status)),
             plan: active
                 .and_then(|account| account["label"].as_str())
                 .map(str::to_string),
@@ -256,12 +261,8 @@ impl Agent for StandardAgent {
         "default"
     }
 
-    fn settings(&self, config_options: &Value) -> SessionSettings {
-        SessionSettings::find(
-            config_options,
-            "category",
-            ["model", "thought_level", "mode"],
-        )
+    fn offers_mode(&self, _mode: &str) -> bool {
+        true
     }
 
     fn translate(&self, line: &RawLine, sent: &SentRequests) -> Translated {
@@ -281,12 +282,12 @@ impl Agent for StandardAgent {
         error["code"] == RESOURCE_NOT_FOUND
     }
 
-    fn reads_outside_chats(&self, _initialized: &Value) -> bool {
-        false
-    }
-
     fn trust_files(&self) -> &[&'static str] {
         &self.trust_files
+    }
+
+    fn folder_runs(&self, text: &str) -> Option<Vec<(RunKind, String)>> {
+        runs_in_json(text)
     }
 }
 
@@ -303,6 +304,7 @@ mod tests {
                 arguments: Vec::new(),
                 environment: BTreeMap::new(),
             },
+            sign_in_command: "made-up login",
             trust_files: Vec::new(),
         }
     }
@@ -333,6 +335,23 @@ mod tests {
             [Event::TurnEnded { process: 2, .. }]
         ));
         assert_eq!(read(reply), []);
+    }
+
+    #[test]
+    fn a_prompt_that_needs_a_sign_in_names_the_command_for_it() {
+        let mut sent = SentRequests::default();
+        sent.note_sent("{\"id\":4,\"method\":\"session/prompt\"}");
+        let place = LinePlace {
+            segment_id: "segment".to_string(),
+            number: 1,
+        };
+        let reply =
+            "{\"id\":4,\"error\":{\"code\":-32000,\"message\":\"Authentication required\"}}";
+        let events = read_line(&agent(), &RawLine::new(place, reply), &mut sent, 2);
+        let [Event::TurnEnded { end, .. }] = events.as_slice() else {
+            panic!("not one end: {events:?}");
+        };
+        assert!(end.error.as_ref().unwrap().contains("`made-up login`"));
     }
 
     #[test]

@@ -352,6 +352,7 @@ fn read_subagent(mut fields: Fields) -> Change {
     let mut state = take_object(&mut fields, "state");
     let change = SubagentChange {
         agent_session_id: take_text(&mut fields, "sessionId").unwrap_or_default(),
+        agent_tool_id: None,
         title: take_text(&mut fields, "title"),
         kind: take_text(&mut fields, "description"),
         state: take_text(&mut state, "state"),
@@ -743,6 +744,7 @@ mod tests {
         }));
         let expected = SubagentChange {
             agent_session_id: "child".to_string(),
+            agent_tool_id: None,
             title: Some("Count the items".to_string()),
             kind: Some("Explore".to_string()),
             state: Some("idle".to_string()),

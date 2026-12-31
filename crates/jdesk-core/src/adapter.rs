@@ -1,26 +1,40 @@
 //! What the adapters for Claude and Codex have in common. Both are npm packages that `node` runs.
 
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 
 use crate::agent::AgentCommand;
 
-/// The command that runs a package. `adapters` is the folder whose `node_modules` holds it.
-pub fn adapter_command(
-    adapters: &Path,
-    package: &str,
-    environment: BTreeMap<String, String>,
-) -> AgentCommand {
-    let program = adapters
-        .join("node_modules/@agentclientprotocol")
-        .join(package)
-        .join("dist/index.js");
-    AgentCommand {
-        program: "node".to_string(),
-        arguments: vec![program.display().to_string()],
-        environment,
+/// The program that runs an adapter.
+pub const RUNTIME: &str = "node";
+
+/// An adapter, by the names of its npm packages.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Adapter {
+    pub package: &'static str,
+    /// The package with the engine that the adapter carries.
+    pub engine: &'static str,
+}
+
+impl Adapter {
+    /// The adapter's own folder. `adapters` is the folder whose `node_modules` holds it.
+    pub fn folder(&self, adapters: &Path) -> PathBuf {
+        adapters.join("node_modules").join(self.package)
+    }
+
+    /// The file that `node` runs.
+    pub fn program(&self, adapters: &Path) -> PathBuf {
+        self.folder(adapters).join("dist/index.js")
+    }
+
+    pub fn command(&self, adapters: &Path, environment: BTreeMap<String, String>) -> AgentCommand {
+        AgentCommand {
+            program: RUNTIME.to_string(),
+            arguments: vec![self.program(adapters).display().to_string()],
+            environment,
+        }
     }
 }
 
@@ -28,9 +42,4 @@ pub fn adapter_command(
 pub fn with_cursors(mut capabilities: Value) -> Value {
     capabilities["session"] = json!({ "cursors": {} });
     capabilities
-}
-
-/// Whether the adapter can read a chat without opening it, by its reply to `initialize`.
-pub fn reads_sessions(initialized: &Value) -> bool {
-    initialized["_meta"]["sessionRead"]["supported"] == true
 }

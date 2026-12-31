@@ -301,6 +301,15 @@ impl Agent {
             Agent::Antigravity => "antigravity",
         }
     }
+
+    /// The name that the user reads.
+    pub fn title(self) -> &'static str {
+        match self {
+            Agent::Claude => "Claude",
+            Agent::Codex => "Codex",
+            Agent::Antigravity => "Antigravity",
+        }
+    }
 }
 
 /// How a segment's rows arrived: from a session jdesk ran, or from one it read or loaded.

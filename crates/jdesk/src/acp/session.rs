@@ -13,7 +13,7 @@ use agent_client_protocol::{
 };
 use futures_channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use futures_util::{SinkExt, StreamExt};
-use jdesk_core::agent::{Agent, SignIn};
+use jdesk_core::agent::{Agent, SignIn, asks_for_sign_in, sign_in_text};
 use jdesk_core::chat::{Event, StartOptions};
 use jdesk_core::options::{ChosenOptions, OptionKind, chosen_options, option_id, session_options};
 use jdesk_core::record::{Patch, Segment, Table};
@@ -53,6 +53,8 @@ pub struct Start {
     pub options: StartOptions,
     /// The chat's newest segment.
     pub segment: Segment,
+    /// The version of the engine that the agent's adapter carries.
+    pub engine_version: Option<String>,
     pub lines: Arc<LineLog>,
     pub data: DataFolder,
     pub writer: Writer,
@@ -86,8 +88,9 @@ pub enum FromAgent {
 enum StartError {
     #[error("The agent speaks version {0} of ACP, and jdesk speaks version {PROTOCOL_VERSION}.")]
     WrongProtocol(Value),
-    #[error("The agent is not signed in.")]
-    NotSignedIn,
+    /// The text names the command that signs in.
+    #[error("{0}")]
+    NotSignedIn(String),
     #[error("The agent refused {what}: {reason}")]
     Refused { what: String, reason: String },
     #[error("The agent has no setting for the {0}.")]
@@ -97,20 +100,6 @@ enum StartError {
     /// The agent's exit comes as an event of its own, with the reason.
     #[error("The agent closed its output.")]
     Closed,
-}
-
-impl StartError {
-    /// For use with `map_err`. `what` is what was asked of the agent.
-    fn refused(what: impl Into<String>) -> impl FnOnce(Error) -> StartError {
-        let what = what.into();
-        move |error| {
-            if is_incoming_transport_closed(&error) {
-                return StartError::Closed;
-            }
-            let reason = error_text(&error_value(&error));
-            StartError::Refused { what, reason }
-        }
-    }
 }
 
 /// Starts the agent, and tasks that carry what passes between it and the chat. All news of it comes through
@@ -344,16 +333,50 @@ impl Start {
         .await;
     }
 
+    /// For use with `map_err`. `what` is what was asked of the agent.
+    fn refused(&self, what: impl Into<String>) -> impl FnOnce(Error) -> StartError {
+        let what = what.into();
+        move |error| {
+            if is_incoming_transport_closed(&error) {
+                return StartError::Closed;
+            }
+            let error = error_value(&error);
+            if asks_for_sign_in(&error) {
+                return self.not_signed_in();
+            }
+            let reason = error_text(&error);
+            StartError::Refused { what, reason }
+        }
+    }
+
+    fn not_signed_in(&self) -> StartError {
+        StartError::NotSignedIn(sign_in_text(self.agent.as_ref()))
+    }
+
+    /// Fails when the user has to sign in first. It never starts a new sign-in.
+    async fn sign_in(&self, client: &ConnectionTo<AgentRole>) -> Result<(), StartError> {
+        let status = ask(client, "auth/status", json!({})).await.ok();
+        if self.agent.sign_in(status.as_ref()) == SignIn::Needed {
+            return Err(self.not_signed_in());
+        }
+        let Some(call) = self.agent.sign_in_call() else {
+            return Ok(());
+        };
+        let params = json!({ "methodId": call.method_id });
+        match timeout(call.time_limit, ask(client, "authenticate", params)).await {
+            Ok(Ok(_)) => Ok(()),
+            Ok(Err(error)) if is_incoming_transport_closed(&error) => Err(StartError::Closed),
+            Ok(Err(_)) | Err(_) => Err(self.not_signed_in()),
+        }
+    }
+
     /// Opens the session with the chat's settings. Gives its ID and its config options.
     async fn open_session(
         &self,
         client: &ConnectionTo<AgentRole>,
     ) -> Result<(String, Value), StartError> {
         let version = self.initialize(client).await?;
-        let status = ask(client, "auth/status", json!({})).await.ok();
-        if self.agent.sign_in(status.as_ref()) == SignIn::Needed {
-            return Err(StartError::NotSignedIn);
-        }
+        self.sign_in(client).await?;
 
         let mut segment_id = self.segment.id.clone();
         let resumed = match &self.segment.session_id {
@@ -370,7 +393,7 @@ impl Start {
             Some(session) => session,
             None => ask(client, "session/new", self.session_params())
                 .await
-                .map_err(StartError::refused("to open a session"))?,
+                .map_err(self.refused("to open a session"))?,
         };
         let session_id = match (&session["sessionId"], &self.segment.session_id) {
             (Value::String(id), _) | (_, Some(id)) => id.clone(),
@@ -381,7 +404,11 @@ impl Start {
                 });
             }
         };
-        let fields = json!({ "session_id": session_id, "adapter_version": version });
+        let fields = json!({
+            "session_id": session_id,
+            "adapter_version": version,
+            "engine_version": self.engine_version,
+        });
         self.write_segment(&segment_id, fields).await?;
         let config = self.apply_options(client, &session_id, &session).await?;
         let chosen = ChosenOptions {
@@ -405,7 +432,7 @@ impl Start {
         });
         let reply = ask(client, "initialize", params)
             .await
-            .map_err(StartError::refused("to start"))?;
+            .map_err(self.refused("to start"))?;
         if reply["protocolVersion"] != PROTOCOL_VERSION {
             return Err(StartError::WrongProtocol(reply["protocolVersion"].clone()));
         }
@@ -435,8 +462,22 @@ impl Start {
         params["sessionId"] = json!(session_id);
         match ask(client, "session/resume", params).await {
             Ok(session) => Ok(Some(session)),
-            Err(error) if self.agent.session_is_gone(&error_value(&error)) => Ok(None),
-            Err(error) => Err(StartError::refused("to open the session again")(error)),
+            // An agent may take any error for a missing session. One that has stopped still has it.
+            Err(error)
+                if self.agent.session_is_gone(&error_value(&error))
+                    && self.answers(client).await =>
+            {
+                Ok(None)
+            }
+            Err(error) => Err(self.refused("to open the session again")(error)),
+        }
+    }
+
+    /// Whether the agent still runs. Any reply will do, also one that says that there is no such method.
+    async fn answers(&self, client: &ConnectionTo<AgentRole>) -> bool {
+        match ask(client, "auth/status", json!({})).await {
+            Ok(_) => true,
+            Err(error) => !is_incoming_transport_closed(&error),
         }
     }
 
@@ -480,7 +521,7 @@ impl Start {
         let params = json!({ "sessionId": session_id, "modeId": mode });
         ask(client, "session/set_mode", params)
             .await
-            .map_err(StartError::refused(format!("the mode {mode}")))?;
+            .map_err(self.refused(format!("the mode {mode}")))?;
 
         let mut config = session["configOptions"].clone();
         for (option, value) in [
@@ -504,7 +545,7 @@ impl Start {
             let params = json!({ "sessionId": session_id, "configId": id, "value": value });
             let reply = ask(client, "session/set_config_option", params)
                 .await
-                .map_err(StartError::refused(format!("the {name} {value}")))?;
+                .map_err(self.refused(format!("the {name} {value}")))?;
             if reply["configOptions"].is_array() {
                 config = reply["configOptions"].clone();
             }

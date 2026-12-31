@@ -107,6 +107,12 @@ impl RecordWriter {
                 RecordWrite::Quota { segment_id, meters } => {
                     database.save_meters(&segment_id, &meters, at)?;
                 }
+                RecordWrite::Account {
+                    segment_id,
+                    account,
+                } => {
+                    database.save_account(&segment_id, &account, at)?;
+                }
                 RecordWrite::CutShort { chat_id } => {
                     applied.extend(pending.save(database)?.into_iter().map(Applied::Written));
                     pending.patches = self.cut_short_patches(database, Some(&chat_id), at)?;
@@ -816,6 +822,7 @@ mod tests {
                         arguments: Vec::new(),
                         environment: BTreeMap::new(),
                     },
+                    sign_in_command: "made-up login",
                     trust_files: Vec::new(),
                 },
                 state: ChatState::asleep(Vec::new()),

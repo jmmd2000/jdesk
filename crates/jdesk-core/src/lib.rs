@@ -1,6 +1,6 @@
 //! The chat logic that needs no files, no network and no clock of its own.
 
-mod adapter;
+pub mod adapter;
 pub mod agent;
 pub mod antigravity;
 pub mod api;

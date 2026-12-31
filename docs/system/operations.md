@@ -20,7 +20,7 @@ pnpm install
 The helper needs `JDESK_INSTANCE`. See [Config](config.md).
 
 ```bash
-JDESK_INSTANCE=dev JDESK_INTERFACE="$PWD/ui/build" cargo run -p jdesk -- serve
+JDESK_INSTANCE=dev JDESK_INTERFACE="$PWD/ui/build" JDESK_ADAPTERS="$PWD/adapters" cargo run -p jdesk -- serve
 ```
 
 `pnpm build` makes `ui/build`. A new build shows after a reload of the page, with no restart of the helper.
@@ -39,7 +39,7 @@ JDESK_INSTANCE=dev cargo run -p jdesk -- open
 
 It works once, within 5 minutes. The installed copy's command is `JDESK_INSTANCE=daily jdesk open`.
 
-`status` prints the address, the size of the database and its tables, the backups and the logs, the free space, the last backup and check, the programs found on the login shell's `PATH`, the chats that are awake and whether each is working, and any warnings. It needs a running helper.
+`status` prints the address, the size of the database and its tables, the backups and the logs, the free space, the last backup and check, the programs found on the login shell's `PATH`, the adapters with their versions, the chats that are awake and whether each is working, and any warnings. It needs a running helper.
 
 When the backup folder is on a Windows drive, `status` also reads the folder's permissions and warns if another account can open it.
 
@@ -192,7 +192,7 @@ Two tiers exist.
 - **Unit tests** sit beside the code and run in the commit hook. One of them starts a systemd scope of its own. The backup keep rule and the three paged reads also have property tests, which check them against made-up dates and rows.
 - **Integration tests** are in `crates/jdesk/tests`. Each starts `jdesk serve` as a process on a data folder in a temporary place and on any free port, then stops it. The API tests write their rows through `helper.sock`, which only a test instance allows. They stay out of the commit hook.
 
-`chats.rs` and `waking.rs` run chats against `crates/fake-agent`. The test sets `JDESK_FAKE_AGENT`, and each chat's folder holds a `fake-agent.json` that says what the agent does for each prompt. Each such test starts real systemd scopes, named `jdesk-test-<hash>-...`, and fails if a scope or a process is left at its end. They need a systemd user instance, which WSL has when systemd is on.
+`agents.rs`, `chats.rs` and `waking.rs` run chats against `crates/fake-agent`. The test sets `JDESK_FAKE_AGENT`, and each chat's folder holds a `fake-agent.json` that says what the agent does for each prompt. Each such test starts real systemd scopes, named `jdesk-test-<hash>-...`, and fails if a scope or a process is left at its end. They need a systemd user instance, which WSL has when systemd is on.
 
 The installer's tests run it in a scratch home folder. Their `PATH` holds only fake versions of `systemctl`, `loginctl`, `wslpath` and `powershell.exe`, which record how they were called. They run the daily instance, so their data folder is named `jdesk` inside a temporary folder. The scripts for Windows have no tests.
 

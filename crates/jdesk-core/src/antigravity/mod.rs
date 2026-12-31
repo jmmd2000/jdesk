@@ -10,12 +10,11 @@ use std::sync::{Mutex, PoisonError};
 
 use serde_json::{Value, json};
 
-use crate::agent::{
-    Account, Agent, AgentCommand, SessionSettings, SignIn, SignInCall, StandardAgent, Translated,
-};
+use crate::agent::{Account, Agent, AgentCommand, SignIn, SignInCall, StandardAgent, Translated};
 use crate::line::{RawLine, SentRequests};
 use crate::quota::MeterNews;
 use crate::record::Agent as AgentKind;
+use crate::trust::RunKind;
 use quota_text::read_quota_text;
 use subagents::Subagents;
 
@@ -35,27 +34,29 @@ pub struct AntigravityAgent {
     subagents: Mutex<Subagents>,
 }
 
+/// The program, which speaks ACP without an adapter.
+pub const PROGRAM: &str = "agy";
+
+pub fn command() -> AgentCommand {
+    AgentCommand {
+        program: PROGRAM.to_string(),
+        arguments: vec!["acp".to_string()],
+        environment: BTreeMap::new(),
+    }
+}
+
 impl AntigravityAgent {
-    pub fn new() -> AntigravityAgent {
+    pub fn new(command: AgentCommand) -> AntigravityAgent {
         AntigravityAgent {
             standard: StandardAgent {
                 kind: AgentKind::Antigravity,
-                command: AgentCommand {
-                    program: "agy".to_string(),
-                    arguments: vec!["acp".to_string()],
-                    environment: BTreeMap::new(),
-                },
+                command,
+                sign_in_command: PROGRAM,
                 // No file is known to make Antigravity run something without asking.
                 trust_files: Vec::new(),
             },
             subagents: Mutex::default(),
         }
-    }
-}
-
-impl Default for AntigravityAgent {
-    fn default() -> AntigravityAgent {
-        AntigravityAgent::new()
     }
 }
 
@@ -85,6 +86,10 @@ impl Agent for AntigravityAgent {
         self.standard.sign_in_call()
     }
 
+    fn sign_in_command(&self) -> &str {
+        self.standard.sign_in_command()
+    }
+
     fn account(&self, line: &RawLine) -> Option<Account> {
         self.standard.account(line)
     }
@@ -102,22 +107,8 @@ impl Agent for AntigravityAgent {
         ASK_FIRST_MODE
     }
 
-    /// The mode's list of values holds only the modes that jdesk offers.
-    fn settings(&self, config_options: &Value) -> SessionSettings {
-        let mut settings =
-            SessionSettings::find(config_options, "id", ["model", "thought_level", "mode"]);
-        let modes = settings
-            .mode
-            .as_mut()
-            .and_then(|mode| mode["options"].as_array_mut());
-        if let Some(modes) = modes {
-            modes.retain(|mode| {
-                mode["value"]
-                    .as_str()
-                    .is_some_and(|value| OFFERED_MODES.contains(&value))
-            });
-        }
-        settings
+    fn offers_mode(&self, mode: &str) -> bool {
+        OFFERED_MODES.contains(&mode)
     }
 
     fn translate(&self, line: &RawLine, sent: &SentRequests) -> Translated {
@@ -141,12 +132,11 @@ impl Agent for AntigravityAgent {
         true
     }
 
-    /// A chat from outside comes in with `session/load`, which opens it.
-    fn reads_outside_chats(&self, _initialized: &Value) -> bool {
-        false
-    }
-
     fn trust_files(&self) -> &[&'static str] {
         self.standard.trust_files()
+    }
+
+    fn folder_runs(&self, text: &str) -> Option<Vec<(RunKind, String)>> {
+        self.standard.folder_runs(text)
     }
 }

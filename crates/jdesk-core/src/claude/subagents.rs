@@ -138,6 +138,7 @@ impl Launch {
         self.is_announced = true;
         Some(Change::Subagent(SubagentChange {
             agent_session_id: launch_id.to_string(),
+            agent_tool_id: Some(launch_id.to_string()),
             title: self.title.clone(),
             kind: self.kind.clone(),
             state: Some("running".to_string()),

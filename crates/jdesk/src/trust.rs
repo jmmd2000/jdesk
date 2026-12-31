@@ -96,7 +96,7 @@ fn inspect(agent: &dyn Agent, folder: &Path) -> Inspection {
             let name = format!("{prefix}{file}");
             match read(&place.join(file)) {
                 FileText::None => {}
-                FileText::Text(text) => match agent.folder_runs(file, &text) {
+                FileText::Text(text) => match agent.folder_runs(&text) {
                     Some(found) => runs.extend(found.into_iter().map(|(kind, runs)| FolderRun {
                         kind,
                         runs,
@@ -164,25 +164,14 @@ fn read(file: &Path) -> FileText {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeMap;
-
-    use jdesk_core::agent::{AgentCommand, StandardAgent};
-    use jdesk_core::record::Agent as AgentKind;
+    use jdesk_core::claude::{self, ClaudeAgent};
 
     use super::*;
 
     const HOOKS: &str = r#"{ "hooks": { "Stop": [{ "hooks": [{ "command": "sh stop.sh" }] }] } }"#;
 
-    fn agent() -> StandardAgent {
-        StandardAgent {
-            kind: AgentKind::Claude,
-            command: AgentCommand {
-                program: "/bin/made-up".to_string(),
-                arguments: Vec::new(),
-                environment: BTreeMap::new(),
-            },
-            trust_files: vec!["settings.json"],
-        }
+    fn agent() -> ClaudeAgent {
+        ClaudeAgent::new(claude::command(Path::new("/opt/adapters")))
     }
 
     fn found(folder: &Path) -> Vec<(String, String)> {
@@ -197,16 +186,16 @@ mod tests {
     #[test]
     fn a_file_that_can_not_be_read_counts_as_something_to_run() {
         let parent = tempfile::tempdir().unwrap();
-        let file = parent.path().join("settings.json");
+        let file = parent.path().join(".mcp.json");
         assert_eq!(found(parent.path()), []);
 
         fs::write(&file, "{ \"hooks\": ").unwrap();
-        assert_eq!(found(parent.path()), [pair("settings.json", UNREADABLE)]);
+        assert_eq!(found(parent.path()), [pair(".mcp.json", UNREADABLE)]);
         fs::write(&file, vec![b' '; LARGEST_FILE as usize + 1]).unwrap();
-        assert_eq!(found(parent.path()), [pair("settings.json", UNREADABLE)]);
+        assert_eq!(found(parent.path()), [pair(".mcp.json", UNREADABLE)]);
         fs::remove_file(&file).unwrap();
         fs::create_dir(&file).unwrap();
-        assert_eq!(found(parent.path()), [pair("settings.json", UNREADABLE)]);
+        assert_eq!(found(parent.path()), [pair(".mcp.json", UNREADABLE)]);
     }
 
     #[test]
@@ -216,10 +205,10 @@ mod tests {
         let inside = repo.join("a/b");
         fs::create_dir_all(&inside).unwrap();
         fs::create_dir(repo.join(".git")).unwrap();
-        fs::write(repo.join("settings.json"), HOOKS).unwrap();
+        fs::write(repo.join(".mcp.json"), HOOKS).unwrap();
         // Outside the repo, so it does not count.
-        fs::write(parent.path().join("settings.json"), HOOKS).unwrap();
-        assert_eq!(found(&inside), [pair("../../settings.json", "sh stop.sh")]);
-        assert_eq!(found(&repo), [pair("settings.json", "sh stop.sh")]);
+        fs::write(parent.path().join(".mcp.json"), HOOKS).unwrap();
+        assert_eq!(found(&inside), [pair("../../.mcp.json", "sh stop.sh")]);
+        assert_eq!(found(&repo), [pair(".mcp.json", "sh stop.sh")]);
     }
 }

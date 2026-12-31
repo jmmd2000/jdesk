@@ -11,11 +11,17 @@ use serde_json::Value;
 pub struct Script {
     /// The state that `auth/status` answers with. With none, the agent does not know the method.
     pub sign_in: Option<String>,
+    /// Answers `authenticate` as an agent whose stored sign-in no longer works.
+    #[serde(default)]
+    pub refuses_sign_in: bool,
     /// Exits with this code as soon as it is spoken to.
     pub exit_at_start: Option<i32>,
     /// Answers `session/resume` as an agent whose session no longer exists.
     #[serde(default)]
     pub forgets_sessions: bool,
+    /// Exits in the middle of a `session/resume` while the file `crash` is in the working folder.
+    #[serde(default)]
+    pub crashes_at_resume: bool,
     #[serde(default)]
     pub refuses_mode: bool,
     /// Never answers a new model or effort level.

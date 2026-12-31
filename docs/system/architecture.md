@@ -31,7 +31,7 @@ A fourth crate, `fake-agent`, is a program for the tests. It speaks ACP and does
 | `jdesk-store` | library | The database, content files, traces and backups     | Plain blocking calls. Uses `jdesk-core` for the record types |
 | `jdesk`       | program | Start-up, the agents, the API and the command line  | The only crate with an async runtime                         |
 
-The helper does not start a real agent yet. Only a test, which has a fake one, can start a chat. See [Agents](agents.md).
+[Agents](agents.md) says how each agent is started and what it does in its own way.
 
 A folder beside the crates, `adapters/`, is a pnpm package that pins the adapters for Claude and Codex. It holds no code.
 

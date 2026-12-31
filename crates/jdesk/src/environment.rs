@@ -35,6 +35,14 @@ pub enum Source {
 }
 
 impl Environment {
+    #[cfg(test)]
+    pub fn with_path(folder: &Path) -> Environment {
+        let path = ("PATH".to_string(), folder.display().to_string());
+        Environment {
+            variables: HashMap::from([path]),
+        }
+    }
+
     /// The full path of a program, found the way a shell finds it on `PATH`.
     pub fn find_program(&self, name: &str) -> Option<PathBuf> {
         let path = self.variables.get("PATH")?;

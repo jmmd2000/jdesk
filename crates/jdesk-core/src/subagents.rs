@@ -3,7 +3,7 @@
 //! A `subagent_update` announces the subagent, its updates come under its session ID, and a `session_message` carries
 //! its prompt down and its answer back.
 
-use std::collections::HashSet;
+use std::collections::HashMap;
 
 use serde_json::{Map, Value, json};
 
@@ -12,10 +12,11 @@ use crate::change::{Change, SubagentChange};
 use crate::line::{RawLine, SentRequests};
 use crate::translate::translate_standard;
 
-/// The session IDs of the subagents of one agent process.
+/// The subagents of one agent process.
 #[derive(Debug, Default)]
 pub struct SubagentSessions {
-    sessions: HashSet<String>,
+    /// Whether the call that started each one is known, by the subagent's session ID.
+    sessions: HashMap<String, bool>,
 }
 
 impl SubagentSessions {
@@ -42,15 +43,15 @@ impl SubagentSessions {
     }
 
     pub fn contains(&self, session_id: &str) -> bool {
-        self.sessions.contains(session_id)
+        self.sessions.contains_key(session_id)
     }
 
     /// Reads a message between a subagent and its parent as a message in the subagent's session: its prompt as the
     /// user's, and its answer as its own. `None` when the line is something else, or names no known subagent.
     ///
-    /// The same message comes to both sessions. The copy in the parent's session says nothing, and neither does a line
-    /// that only joins the IDs of the two copies.
-    fn read_session_message(&self, line: &RawLine, sent: &SentRequests) -> Option<Translated> {
+    /// The same message comes to both sessions. The copy of the prompt in the parent's session tells which call started
+    /// the subagent. The other copy there says nothing, and neither does a line that only joins the IDs of the two.
+    fn read_session_message(&mut self, line: &RawLine, sent: &SentRequests) -> Option<Translated> {
         let params = &line.message["params"];
         let update = &params["update"];
         if update["sessionUpdate"] != "session_message" {
@@ -68,7 +69,14 @@ impl SubagentSessions {
             return None;
         };
         if params["sessionId"] != *subagent {
-            return Some(Translated::Nothing);
+            let is_prompt = kind == "user_message_chunk";
+            let launch = is_prompt
+                .then(|| self.note_launch(subagent, &update["messageId"]))
+                .flatten();
+            return Some(match launch {
+                Some(change) => Translated::Update(vec![change]),
+                None => Translated::Nothing,
+            });
         }
 
         let mut changes = Vec::new();
@@ -84,6 +92,22 @@ impl SubagentSessions {
         Some(Translated::Update(changes))
     }
 
+    /// Joins a subagent to the call that started it, by the ID of its first prompt.
+    fn note_launch(&mut self, subagent: &Value, message_id: &Value) -> Option<Change> {
+        let session_id = subagent.as_str()?;
+        let has_launch = self.sessions.get_mut(session_id)?;
+        if *has_launch {
+            return None;
+        }
+        let agent_tool_id = launch_call(message_id.as_str()?)?.to_string();
+        *has_launch = true;
+        Some(Change::Subagent(SubagentChange {
+            agent_session_id: session_id.to_string(),
+            agent_tool_id: Some(agent_tool_id),
+            ..SubagentChange::default()
+        }))
+    }
+
     fn is_subagent(&self, session_id: &Value) -> bool {
         session_id
             .as_str()
@@ -95,7 +119,9 @@ impl SubagentSessions {
         let in_subagent = self.contains(session_id);
         match change {
             Change::Subagent(mut subagent) => {
-                self.sessions.insert(subagent.agent_session_id.clone());
+                self.sessions
+                    .entry(subagent.agent_session_id.clone())
+                    .or_insert(false);
                 if in_subagent {
                     let parent = json!(session_id);
                     subagent.extra.insert("parentSessionId".to_string(), parent);
@@ -106,6 +132,15 @@ impl SubagentSessions {
             change => change,
         }
     }
+}
+
+/// The call in the ID of a subagent's prompt. Claude gives the prompt the ID of the call, or `<session>:prompt:<number>`
+/// when no call started the subagent. Codex gives it `<call>:to:<subagent>`.
+fn launch_call(message_id: &str) -> Option<&str> {
+    if message_id.contains(":prompt:") {
+        return None;
+    }
+    message_id.split(":to:").next()
 }
 
 /// Whether the line is a new process's reply to `initialize`. What was known of the subagents before is then out of date.

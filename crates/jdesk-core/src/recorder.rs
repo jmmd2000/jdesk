@@ -164,6 +164,10 @@ impl Recorder {
                 segment_id: self.segment_id.clone(),
                 meters: meters.clone(),
             }),
+            Change::Account(account) => writes.push(RecordWrite::Account {
+                segment_id: self.segment_id.clone(),
+                account: account.clone(),
+            }),
             Change::TurnExtra(extra) => writes.push(self.turn_or_segment_extra(context, extra)),
             Change::SegmentExtra(extra) => writes.push(self.segment_extra(extra)),
             Change::Unknown { kind, fields } => {
@@ -493,6 +497,7 @@ impl Recorder {
             }
         };
         for (name, value) in [
+            ("agent_tool_id", &change.agent_tool_id),
             ("title", &change.title),
             ("kind", &change.kind),
             ("state", &change.state),

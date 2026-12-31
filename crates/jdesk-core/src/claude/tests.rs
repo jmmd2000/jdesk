@@ -16,7 +16,7 @@ const LAUNCH: &str = "toolu_launch";
 // Lines
 
 fn agent() -> ClaudeAgent {
-    ClaudeAgent::new(Path::new("/opt/adapters"))
+    ClaudeAgent::new(command(Path::new("/opt/adapters")))
 }
 
 fn text(message_id: &str, text: &str) -> Value {
@@ -116,6 +116,12 @@ fn a_subagent_with_its_own_session_has_its_prompt_its_work_and_its_answer() {
     for line in session_message(LAUNCH, MAIN, CHILD, "Count them.") {
         thread.hear(&line);
     }
+    // A later message comes from another call.
+    for line in session_message("toolu_later", MAIN, CHILD, "Count again.") {
+        thread.hear(&line);
+    }
+    let launch = &thread.rows(Table::Subagent)[0].fields["agent_tool_id"];
+    assert_eq!(launch, LAUNCH);
     thread.update(CHILD, tool_call("Bash", "toolu_1", Some(LAUNCH)));
     thread.update(CHILD, tool_end("toolu_1", "12"));
     for line in session_message("toolu_2", CHILD, MAIN, "There are 12.") {
@@ -154,6 +160,7 @@ fn a_subagent_with_its_own_session_has_its_prompt_its_work_and_its_answer() {
         messages,
         [
             (&user, &subagent_id, "Count them."),
+            (&user, &subagent_id, "Count again."),
             (&claude, &subagent_id, "There are 12."),
             (&claude, &Value::Null, "12 plants."),
         ]
@@ -439,31 +446,11 @@ fn reads_the_account_in_use() {
         ],
     }));
     let expected = Account {
-        sign_in: SignIn::Ready,
         plan: Some("Claude Max".to_string()),
     };
     assert_eq!(signed_in, expected);
     let signed_out = account(json!({ "state": "unauthenticated" }));
-    assert_eq!(signed_out.sign_in, SignIn::Needed);
     assert_eq!(signed_out.plan, None);
-}
-
-#[test]
-fn finds_the_settings_among_the_options() {
-    let options = json!([
-        { "id": "model", "category": "model", "currentValue": "opus" },
-        { "id": "effort", "category": "thought_level", "currentValue": "medium" },
-        { "id": "ultracode", "category": "model_config", "currentValue": "off" },
-        { "id": "mode", "category": "mode", "currentValue": "auto" },
-        { "id": "agent", "currentValue": "default" },
-    ]);
-    let settings = agent().settings(&options);
-    assert_eq!(settings.model.as_ref(), Some(&options[0]));
-    assert_eq!(settings.effort.as_ref(), Some(&options[1]));
-    assert_eq!(settings.mode.as_ref(), Some(&options[3]));
-    assert_eq!(agent().standard.settings(&options), settings);
-    // Some models have no effort.
-    assert_eq!(agent().settings(&json!([])).effort, None);
 }
 
 #[test]
@@ -472,13 +459,6 @@ fn only_a_missing_session_counts_as_gone() {
     assert!(agent().session_is_gone(&gone));
     let failed = json!({ "code": -32603, "message": "Internal error" });
     assert!(!agent().session_is_gone(&failed));
-}
-
-#[test]
-fn reads_outside_chats_only_when_the_adapter_says_so() {
-    let initialized = json!({ "_meta": { "sessionRead": { "supported": true } } });
-    assert!(agent().reads_outside_chats(&initialized));
-    assert!(!agent().reads_outside_chats(&json!({ "agentCapabilities": {} })));
 }
 
 #[test]

@@ -13,7 +13,7 @@ const MAIN: &str = "main-thread";
 const CHILD: &str = "main-thread:subagent:child-thread";
 
 fn agent() -> CodexAgent {
-    CodexAgent::new(Path::new("/opt/adapters"))
+    CodexAgent::new(command(Path::new("/opt/adapters")))
 }
 
 // Lines
@@ -215,11 +215,11 @@ fn a_subagent_has_its_prompt_its_work_and_its_answer() {
         })
     };
     thread.update(MAIN, news(json!({ "capabilities": {} })));
-    thread.update(MAIN, task("m-1"));
+    thread.update(MAIN, task("exec-0:to:child"));
     thread.update(MAIN, news(json!({ "state": { "state": "running" } })));
     thread.update(CHILD, task("m-2"));
     // Codex joins the two copies once both have been sent.
-    let link = json!({ "sessionUpdate": "session_message", "messageId": "m-1", "recipientMessageId": "m-2" });
+    let link = json!({ "sessionUpdate": "session_message", "messageId": "exec-0:to:child", "recipientMessageId": "m-2" });
     thread.update(MAIN, link);
     thread.update(CHILD, command_starts("exec-1"));
     thread.update(CHILD, command_prints("exec-1", "12\n"));
@@ -238,6 +238,7 @@ fn a_subagent_has_its_prompt_its_work_and_its_answer() {
     let subagents = thread.rows(Table::Subagent);
     assert_eq!(subagents.len(), 1);
     assert_eq!(subagents[0].fields["state"], "idle");
+    assert_eq!(subagents[0].fields["agent_tool_id"], "exec-0");
     let subagent_id = json!(subagents[0].id);
     let call = &thread.rows(Table::ToolCall)[0].fields;
     assert_eq!(call["subagent_id"], subagent_id);
@@ -262,30 +263,14 @@ fn the_command_carries_the_settings_of_the_adapter() {
     let config: Value = serde_json::from_str(&command.environment["CODEX_CONFIG"]).unwrap();
     let names = json!(["CLAUDE.md"]);
     assert_eq!(config["project_doc_fallback_filenames"], names);
-    assert!(command.environment.contains_key("NO_BROWSER"));
 }
 
 #[test]
-fn a_sign_in_that_gives_no_reply_is_a_missing_one() {
+fn signs_in_with_the_method_that_opens_no_browser() {
     let before = json!({ "state": "unknown" });
     assert_eq!(agent().sign_in(Some(&before)), SignIn::Unknown);
     let call = agent().sign_in_call().unwrap();
-    assert_eq!(call.method_id, "chat-gpt");
-    assert_eq!(call.without_reply, SignIn::Needed);
-}
-
-#[test]
-fn finds_the_settings_and_leaves_the_collaboration_mode_alone() {
-    let options = json!([
-        { "id": "model", "category": "model", "currentValue": "gpt-6-luna" },
-        { "id": "reasoning_effort", "category": "thought_level", "currentValue": "high" },
-        { "id": "collaboration_mode", "category": "collaboration_mode", "currentValue": "default" },
-        { "id": "mode", "category": "mode", "currentValue": "read-only" },
-    ]);
-    let settings = agent().settings(&options);
-    assert_eq!(settings.model.as_ref(), Some(&options[0]));
-    assert_eq!(settings.effort.as_ref(), Some(&options[1]));
-    assert_eq!(settings.mode.as_ref(), Some(&options[3]));
+    assert_eq!(call.method_id, "chat-gpt-device-code");
 }
 
 #[test]

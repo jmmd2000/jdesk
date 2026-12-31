@@ -19,6 +19,7 @@ use serde_json::{Value, json};
 use crate::script::{Script, Step};
 
 const SCRIPT_FILE: &str = "fake-agent.json";
+const INVALID_REQUEST: i64 = -32600;
 const METHOD_NOT_FOUND: i64 = -32601;
 const RESOURCE_NOT_FOUND: i64 = -32002;
 
@@ -96,6 +97,11 @@ impl Agent {
                 Some(state) => reply(id, &json!({ "state": state })),
                 None => refuse(id, METHOD_NOT_FOUND, "Method not found"),
             },
+            "authenticate" if self.script.refuses_sign_in => {
+                refuse(id, INVALID_REQUEST, "The sign-in has expired");
+            }
+            "authenticate" => reply(id, &json!({})),
+            "session/resume" if self.crashes_now() => std::process::exit(9),
             "session/resume" if self.script.forgets_sessions => {
                 refuse(id, RESOURCE_NOT_FOUND, "Session not found");
             }
@@ -132,6 +138,10 @@ impl Agent {
             "session/prompt" => self.start_prompt(id.clone(), params),
             _ => refuse(id, METHOD_NOT_FOUND, "Method not found"),
         }
+    }
+
+    fn crashes_now(&self) -> bool {
+        self.script.crashes_at_resume && Path::new("crash").exists()
     }
 
     fn choose(&self, option: &str, value: &Value) {

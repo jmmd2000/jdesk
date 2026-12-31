@@ -78,11 +78,15 @@ impl Desk {
         folder
     }
 
-    /// Starts a chat in a folder of its own and gives its ID.
+    /// Starts a chat with Claude in a folder of its own and gives its ID.
     pub fn start_chat(&mut self, script: &Value, text: &str) -> String {
+        self.start_chat_with("claude", script, text)
+    }
+
+    pub fn start_chat_with(&mut self, agent: &str, script: &Value, text: &str) -> String {
         let count = fs::read_dir(self.helper.parent.path()).unwrap().count();
         let folder = self.folder(&format!("work-{count}"), script);
-        let params = json!({ "folder": folder, "agent": "claude", "text": text });
+        let params = json!({ "folder": folder, "agent": agent, "text": text });
         let started = self.client.result("chat.start", params);
         started["chat_id"].as_str().unwrap().to_string()
     }

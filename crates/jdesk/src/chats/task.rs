@@ -6,6 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use jdesk_core::agent::Agent;
+use jdesk_core::change::RecordWrite;
 use jdesk_core::chat::{ChatState, Effect, Event, Limits, Phase, Report, StartOptions, step};
 use jdesk_core::options::OptionKind;
 use jdesk_core::record::{Chat, Patch, Table};
@@ -17,6 +18,7 @@ use tokio::sync::{mpsc, oneshot};
 use super::Services;
 use super::error::ChatError;
 use super::prompt::Prompt;
+use super::quota_reply::QuotaReply;
 use crate::acp::{self, Connection, FromAgent, LineLog, RunningAgent};
 use crate::clock;
 use crate::error::HelperError;
@@ -105,6 +107,7 @@ struct Awake {
     running: Option<RunningAgent>,
     scope: Option<ScopeWatch>,
     is_trace_whole: bool,
+    quota_reply: QuotaReply,
     /// Options chosen before the session was open.
     options_to_send: Vec<NewOption>,
 }
@@ -155,7 +158,10 @@ impl ChatTask {
 
     async fn hear(&mut self, news: FromAgent) {
         match news {
-            FromAgent::Event(event) => self.step_or_log(event).await,
+            FromAgent::Event(event) => {
+                self.note_quota(&event).await;
+                self.step_or_log(event).await;
+            }
             FromAgent::NewSegment { process, id } => {
                 if process == self.state.process {
                     self.recorder.start_segment(id);
@@ -174,6 +180,24 @@ impl ChatTask {
                     }
                 }
             }
+        }
+    }
+
+    /// Saves the plan's meters when the event ends a reply that has them.
+    async fn note_quota(&mut self, event: &Event) {
+        let Some(awake) = &mut self.awake else {
+            return;
+        };
+        let Some(meters) = awake.quota_reply.hear(awake.agent.as_ref(), event) else {
+            return;
+        };
+        let write = RecordWrite::Quota {
+            segment_id: awake.start.segment.id.clone(),
+            meters,
+        };
+        let now = clock::now_milliseconds();
+        if let Err(error) = self.services.writer.record(vec![write], now).await {
+            self.log_failure("save the figures of a plan", &error);
         }
     }
 
@@ -250,11 +274,7 @@ impl ChatTask {
     /// checked too, because an agent may take up a new hook while it runs.
     async fn check_trust(&self) -> Result<(), ChatError> {
         let ResumePoint { chat, segment, .. } = self.resume_point().await?;
-        let agent = self
-            .services
-            .agents
-            .find(segment.agent)
-            .ok_or(ChatError::AgentUnavailable(segment.agent))?;
+        let agent = self.services.agent(segment.agent)?;
         let folder = Path::new(&chat.folder);
         if !self.services.trust.allows(agent, folder).await? {
             return Err(ChatError::FolderNotTrusted);
@@ -275,6 +295,15 @@ impl ChatTask {
             awake.options_to_send.push(new);
             return;
         };
+        if new.option == OptionKind::Mode && !awake.agent.offers_mode(&new.value) {
+            let NewOption {
+                option,
+                value,
+                reply,
+            } = new;
+            let _ = reply.send(Err(ChatError::NotOffered { option, value }));
+            return;
+        }
         let answer = match connection.send_option(new.option, &new.value) {
             Ok(Some(answer)) => answer,
             Ok(None) => {
@@ -395,11 +424,7 @@ impl ChatTask {
     /// Gets what the agent's lines need ready, and gives what to start the agent with.
     async fn open_segment(&mut self) -> Result<StartOptions, ChatError> {
         let resume = self.resume_point().await?;
-        let agent = self
-            .services
-            .agents
-            .find(resume.segment.agent)
-            .ok_or(ChatError::AgentUnavailable(resume.segment.agent))?;
+        let agent = self.services.agent(resume.segment.agent)?;
         if !Path::new(&resume.chat.folder).is_dir() {
             let folder = resume.chat.folder.clone().into();
             return Err(ChatError::FolderMissing(folder));
@@ -423,6 +448,7 @@ impl ChatTask {
             agent,
             lines: Arc::new(LineLog::new(resume.segment.id.clone(), trace)),
             is_trace_whole: resume.chat.trace_whole,
+            quota_reply: QuotaReply::default(),
             start: resume,
             artefacts,
             connection: None,
@@ -456,6 +482,7 @@ impl ChatTask {
             scope: services.scopes.name(&self.id, process),
             options,
             segment: awake.start.segment.clone(),
+            engine_version: services.agents.engine_version(awake.agent.kind()),
             lines: Arc::clone(&awake.lines),
             data: services.data.clone(),
             writer: services.writer.clone(),
@@ -683,6 +710,9 @@ impl ChatTask {
         if let Some(scope) = &mut awake.scope {
             scope.note_turn();
         }
+        awake
+            .quota_reply
+            .note_prompt(awake.agent.as_ref(), &prompt.text);
         if let Some(Err(error)) = self.connection().map(|open| open.send_prompt(content)) {
             self.log_refused_send(&error);
         }
@@ -746,12 +776,13 @@ fn recorder(resume: &ResumePoint) -> Recorder {
     )
 }
 
-/// The chat's own settings. With no mode set, the agent asks before it acts.
+/// The chat's own settings. With no mode set, or one that jdesk does not offer, the agent asks before it acts.
 fn start_options(chat: &Chat, agent: &dyn Agent) -> StartOptions {
     StartOptions {
         mode: chat
             .mode
             .clone()
+            .filter(|mode| agent.offers_mode(mode))
             .unwrap_or_else(|| agent.ask_first_mode().to_string()),
         model: chat.model.clone(),
         effort: chat.effort.clone(),

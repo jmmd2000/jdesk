@@ -41,6 +41,26 @@ pub fn runs_in_json(text: &str) -> Option<Vec<(RunKind, String)>> {
     Some(runs)
 }
 
+/// Reads the servers and the commands in a file of the shape that `.codex/config.toml` has. `None` when the text is not
+/// TOML.
+pub fn runs_in_toml(text: &str) -> Option<Vec<(RunKind, String)>> {
+    let settings: Value = toml::from_str(text).ok()?;
+    let mut runs = Vec::new();
+    for hook in fields(&settings["hooks"]) {
+        runs.push((RunKind::Hook, hook.to_string()));
+    }
+    let notify = settings["notify"].as_array().into_iter().flatten();
+    let notify: Vec<String> = notify.map(plain_text).collect();
+    if !notify.is_empty() {
+        let parts: Vec<&str> = notify.iter().map(String::as_str).collect();
+        runs.push((RunKind::Hook, command_text(&parts)));
+    }
+    for server in fields(&settings["mcp_servers"]) {
+        runs.push((RunKind::McpServer, server_text(server)));
+    }
+    Some(runs)
+}
+
 fn fields(value: &Value) -> impl Iterator<Item = &Value> {
     value
         .as_object()
@@ -113,6 +133,30 @@ mod tests {
                 server("https://example.com/mcp"),
             ]
         );
+    }
+
+    #[test]
+    fn lists_every_server_and_command_of_a_toml_file() {
+        let settings = r#"
+            model = "made-up"
+            notify = ["sh", "tell me.sh"]
+            [mcp_servers.notes]
+            command = "node"
+            args = ["server.js"]
+            env = { A = "b" }
+            [mcp_servers.far]
+            url = "https://example.com/mcp"
+        "#;
+        assert_eq!(
+            runs_in_toml(settings).unwrap(),
+            [
+                (RunKind::Hook, "sh 'tell me.sh'".to_string()),
+                (RunKind::McpServer, "https://example.com/mcp".to_string()),
+                (RunKind::McpServer, "A=b node server.js".to_string()),
+            ]
+        );
+        assert_eq!(runs_in_toml("model = \"made-up\""), Some(Vec::new()));
+        assert_eq!(runs_in_toml("mcp_servers = ["), None);
     }
 
     #[test]

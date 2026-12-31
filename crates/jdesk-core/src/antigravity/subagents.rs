@@ -29,6 +29,8 @@ pub struct Subagents {
 /// What the call that starts a subagent says of it.
 #[derive(Debug, Default)]
 struct Launch {
+    /// The ID of the call.
+    call: Option<String>,
     title: Option<String>,
     kind: Option<String>,
 }
@@ -81,6 +83,7 @@ impl Subagents {
         self.running.insert(subagent_id.to_string(), true);
         Some(Change::Subagent(SubagentChange {
             agent_session_id: subagent_id.to_string(),
+            agent_tool_id: launch.call,
             title: launch.title,
             kind: launch.kind,
             state: Some("running".to_string()),
@@ -117,6 +120,7 @@ impl Subagents {
             .and_then(|input| serde_json::from_str(input).ok())
             .unwrap_or_default();
         let launch = Launch {
+            call: Some(call.agent_tool_id.clone()),
             title: input["Role"].as_str().map(str::to_string),
             kind: input["TypeName"].as_str().map(str::to_string),
         };
