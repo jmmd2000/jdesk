@@ -330,7 +330,8 @@ impl Reader {
         let mut known = KnownItems::default();
         let snapshot = self.connection.transaction()?;
         let mut messages = snapshot.prepare_cached(
-            "SELECT message.role, message.agent_message_id, message.text, segment.source = 'live', turn.status, segment.id
+            "SELECT message.role, message.agent_message_id, message.text, segment.source = 'live', turn.status, segment.id,
+               message.subagent_id IS NULL
              FROM message JOIN turn ON turn.id = message.turn_id JOIN segment ON segment.id = turn.segment_id
              WHERE segment.chat_id = ?1 AND segment.session_id = ?2 AND NOT segment.hidden
              ORDER BY message.position",
@@ -345,6 +346,12 @@ impl Reader {
             let text: String = row.get(2)?;
             let is_own: bool = row.get(3)?;
             let status: String = row.get(4)?;
+            let is_cut = status != "ended";
+            known.ends_cut = is_own && is_cut;
+            let is_typed: bool = role == Role::User && row.get(6)?;
+            if is_own && is_typed {
+                known.newest_prompt = Some(text.trim().to_string());
+            }
             if let Some(id) = id {
                 let items = if is_own {
                     &mut known.own
@@ -359,7 +366,7 @@ impl Reader {
                     item.clear();
                 }
                 item.push_str(&text);
-            } else if is_own && role == Role::User && status != "ended" {
+            } else if is_own && is_typed && is_cut {
                 known.cut_prompts.insert(text.trim().to_string());
             }
         }

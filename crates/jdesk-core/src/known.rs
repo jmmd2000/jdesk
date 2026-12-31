@@ -21,6 +21,10 @@ pub struct KnownItems {
     pub read: BTreeMap<String, String>,
     /// The prompts sent from jdesk whose turn did not end well. The history may have nothing after one.
     pub cut_prompts: BTreeSet<String>,
+    /// The prompt that was sent from jdesk last.
+    pub newest_prompt: Option<String>,
+    /// Whether the chat ends with a turn of jdesk's that did not end well.
+    pub ends_cut: bool,
 }
 
 /// How far an ID of the agent can be relied on.
@@ -37,12 +41,16 @@ pub struct News {
     pub updates: Vec<String>,
     /// Whether there is anything for the thread among them.
     pub has_messages: bool,
+    /// The history ends with the prompt that jdesk sent last and has no answer to it. The agent may still be writing the
+    /// turn down, or another program has sent the same words. A later read tells.
+    pub is_unsettled: bool,
 }
 
 /// A prompt with everything up to the next one.
 #[derive(Default)]
 struct Stretch {
     lines: Vec<Line>,
+    /// What was typed. The files that go with it come in pieces of their own after it.
     prompt: Option<String>,
     prompt_id: Option<String>,
     /// The text of each item, as in `KnownItems`.
@@ -60,6 +68,8 @@ enum LineKind {
     /// Part of the thread, with no ID to know it by.
     Unnamed,
     Title,
+    /// Nobody said it.
+    Filler,
     Other,
 }
 
@@ -72,14 +82,31 @@ pub fn leave_out_known(
     ids: IDs,
 ) -> News {
     let mut news = News::default();
-    let mut was_own = false;
-    for stretch in stretches(agent, session_id, updates) {
+    // The mark of a cancelled turn can come in a later read than the turn.
+    let mut was_own = known.ends_cut;
+    let stretches = stretches(agent, session_id, updates);
+    let is_unsettled = stretches.last().is_some_and(|last| {
+        let has_answer = |line: &Line| matches!(line.kind, LineKind::Item(_) | LineKind::Unnamed);
+        !last.lines.iter().any(has_answer)
+            && last.prompt.is_some()
+            && last.prompt == known.newest_prompt
+            && !last.is_own(agent, known, ids, was_own)
+    });
+    if is_unsettled {
+        news.is_unsettled = true;
+        return news;
+    }
+    for stretch in stretches {
         let is_own = stretch.is_own(agent, known, ids, was_own);
-        was_own = is_own;
+        // What comes before the first prompt may be nothing.
+        if stretch.prompt.is_some() || !stretch.items.is_empty() {
+            was_own = is_own;
+        }
         let has_known = stretch.has_any_of(&known.read, ids);
         for line in stretch.lines {
             let is_new = match &line.kind {
                 LineKind::Title => true,
+                LineKind::Filler => false,
                 _ if is_own => false,
                 LineKind::Prompt => !has_known,
                 LineKind::Item(id) => !is_known(&known.read, id, &stretch.items[id], ids),
@@ -102,7 +129,7 @@ impl Stretch {
         let Some(prompt) = self.prompt.as_deref().filter(|_| self.items.is_empty()) else {
             return false;
         };
-        known.cut_prompts.contains(prompt.trim()) || (follows_own && agent.marks_cancel(prompt))
+        known.cut_prompts.contains(prompt) || (follows_own && agent.marks_cancel(prompt))
     }
 
     fn has_any_of(&self, known: &BTreeMap<String, String>, ids: IDs) -> bool {
@@ -156,15 +183,17 @@ fn stretches(agent: &dyn Agent, session_id: &str, updates: &[String]) -> Vec<Str
         };
         let kind = match prompt {
             Some(piece) => {
-                stretch.prompt.get_or_insert_default().push_str(&piece.text);
+                stretch
+                    .prompt
+                    .get_or_insert_with(|| piece.text.trim().to_string());
                 LineKind::Prompt
             }
-            None => stretch.note(&changes),
+            None => stretch.note(agent, &changes),
         };
         is_in_prompt = match kind {
             LineKind::Prompt => true,
             LineKind::Item(_) | LineKind::Unnamed => false,
-            LineKind::Title | LineKind::Other => is_in_prompt,
+            LineKind::Title | LineKind::Filler | LineKind::Other => is_in_prompt,
         };
         let text = text.clone();
         stretch.lines.push(Line { text, kind });
@@ -178,9 +207,10 @@ fn is_prompt(piece: &MessagePiece, session_id: &str) -> bool {
 
 impl Stretch {
     /// Takes in a line that is no prompt.
-    fn note(&mut self, changes: &[Change]) -> LineKind {
+    fn note(&mut self, agent: &dyn Agent, changes: &[Change]) -> LineKind {
         for change in changes {
             match change {
+                Change::Message(piece) if agent.fills_gap(&piece.text) => return LineKind::Filler,
                 Change::Message(MessagePiece {
                     agent_message_id: Some(id),
                     text,
@@ -322,6 +352,58 @@ mod tests {
         let news = leave_out_known(&agent(), "main", &history, &known, IDs::Unique);
         let kept = ["Drain it.", "Drained.", "[Request interrupted by user]"];
         assert_eq!(texts(&news), kept);
+    }
+
+    #[test]
+    fn what_claude_adds_after_a_cancelled_turn_is_left_out_also_in_a_later_read() {
+        let history = [
+            asks(Some("2"), "[Request interrupted by user]"),
+            says("filler", "No response requested."),
+            asks(Some("3"), "And the middle?"),
+            says("a", "Three metres."),
+        ];
+        let known = KnownItems {
+            ends_cut: true,
+            ..KnownItems::default()
+        };
+        let news = leave_out_known(&agent(), "main", &history, &known, IDs::Unique);
+        assert_eq!(texts(&news), ["And the middle?", "Three metres."]);
+        // Another program's mark stays.
+        let known = KnownItems::default();
+        let news = leave_out_known(&agent(), "main", &history[..2], &known, IDs::Unique);
+        assert_eq!(texts(&news), ["[Request interrupted by user]"]);
+    }
+
+    #[test]
+    fn a_cancelled_prompt_with_a_file_goes_by_what_was_typed() {
+        let known = KnownItems {
+            cut_prompts: BTreeSet::from(["What is it called?".to_string()]),
+            ..KnownItems::default()
+        };
+        let history = [
+            asks(Some("1"), "What is it called?"),
+            asks(Some("1"), "<context>Pippin</context>"),
+        ];
+        let news = leave_out_known(&agent(), "main", &history, &known, IDs::Unique);
+        assert_eq!(news, News::default());
+    }
+
+    #[test]
+    fn a_turn_that_is_not_written_down_yet_waits_for_a_later_read() {
+        let known = KnownItems {
+            own: items(&[("a", "Two metres.")]),
+            newest_prompt: Some("How deep?".to_string()),
+            ..KnownItems::default()
+        };
+        let half = [asks(Some("1"), "How deep?")];
+        let news = leave_out_known(&agent(), "main", &half, &known, IDs::Unique);
+        assert!(news.is_unsettled && news.updates.is_empty());
+        let own = [half[0].clone(), says("a", "Two metres.")];
+        let news = leave_out_known(&agent(), "main", &own, &known, IDs::Unique);
+        assert_eq!(news, News::default());
+        let of_another = [half[0].clone(), says("b", "Nine metres.")];
+        let news = leave_out_known(&agent(), "main", &of_another, &known, IDs::Unique);
+        assert_eq!(texts(&news), ["How deep?", "Nine metres."]);
     }
 
     #[test]

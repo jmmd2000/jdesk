@@ -262,7 +262,7 @@ impl Found {
         chat: &ResumePoint,
         session: &OutsideSession,
     ) -> Result<(), ChatError> {
-        let Some(mut history) = self.read else {
+        let Some(mut history) = self.read.filter(|_| !self.news.is_unsettled) else {
             return Ok(());
         };
         let mut session = session.clone();
