@@ -81,18 +81,16 @@ fn a_helper_with_no_file_descriptors_left_waits_and_then_goes_on() {
     let failures = log_text(&data)
         .matches("could not take a connection")
         .count();
-    assert!(failures <= 4, "it tried {failures} times in 1.5 seconds");
-
     drop(connections);
-    assert!(
-        command(&data)
-            .arg("status")
-            .output()
-            .unwrap()
-            .status
-            .success()
-    );
+    let status = command(&data).arg("status").output().unwrap();
     assert!(stop(helper, "-TERM").success());
+
+    // None at all means that the log grew past its limit in that time.
+    assert!(
+        (1..=4).contains(&failures),
+        "it tried {failures} times in 1.5 seconds"
+    );
+    assert!(status.status.success());
 }
 
 #[test]
