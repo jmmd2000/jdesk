@@ -14,7 +14,7 @@ use std::path::Path;
 use std::thread;
 use std::time::Duration;
 
-use agent::{Desk, ends, rows_of, says};
+use agent::{Desk, ends, rows_of, says, with_program};
 use serde_json::{Value, json};
 
 fn chunk(kind: &str, id: &str, text: &str) -> Value {
@@ -62,7 +62,12 @@ impl Home {
         let script = json!({
             "reads_sessions": ["claude", "codex"],
             "sessions": sessions,
-            "prompts": { "And the other end?": [says("One metre."), ends()] },
+            "prompts": {
+                "And the other end?": [says("One metre."), ends()],
+                "And the middle?": [{ "update": answers("middle", "Three metres.") }, ends()],
+                "And the banks?": [{ "update": answers("banks", "Steep ones.") }, ends()],
+                "Slowly now.": [{ "update": answers("slow", "Very well.") }, { "wait": 1500 }, ends()],
+            },
         });
         // The agents read it at any time, so it is never half written.
         let new = self.parent.path().join("new.json");
@@ -70,15 +75,65 @@ impl Home {
         fs::rename(new, self.parent.path().join("fake-agent.json")).unwrap();
     }
 
+    /// What the session holds now, as `write` or an agent left it.
+    fn session(&self, id: &str) -> Value {
+        let text = fs::read_to_string(self.parent.path().join("fake-agent.json")).unwrap();
+        let script: Value = serde_json::from_str(&text).unwrap();
+        let sessions = script["sessions"].as_array().unwrap();
+        let found = sessions.iter().find(|session| session["id"] == id);
+        found.unwrap().clone()
+    }
+
+    /// Another program adds a turn to the session.
+    fn add_turn(&self, id: &str, number: &str, text: &str) {
+        let mut session = self.session(id);
+        let updates = session["updates"].as_array_mut().unwrap();
+        updates.push(asks(&format!("asked-{number}"), text));
+        updates.push(answers(&format!("said-{number}"), "Noted."));
+        session["updated_at"] = json!(format!("2026-12-30T12:{number}:00Z"));
+        self.write(&[session]);
+    }
+
+    /// The texts of the session, in order.
+    fn texts(&self, id: &str) -> Vec<String> {
+        let session = self.session(id);
+        let updates = session["updates"].as_array().unwrap().iter();
+        let text = |update: &Value| update["content"]["text"].as_str().map(str::to_string);
+        updates.filter_map(text).collect()
+    }
+
+    /// The Claude sessions that another program has open. The first process of the system is never one of jdesk's.
+    fn set_open(&self, ids: &[&str]) {
+        let open: Vec<Value> = ids
+            .iter()
+            .map(|id| json!({ "pid": 1, "sessionId": id }))
+            .collect();
+        fs::write(
+            self.parent.path().join("open.json"),
+            json!(open).to_string(),
+        )
+        .unwrap();
+    }
+
+    fn times_resumed(&self) -> usize {
+        let opened =
+            fs::read_to_string(self.parent.path().join("sessions.txt")).unwrap_or_default();
+        opened.matches("session/resume").count()
+    }
+
     fn open(&self) -> Desk {
         self.open_with_limit("3")
     }
 
     fn open_with_limit(&self, limit: &str) -> Desk {
-        Desk::open_with(vec![
+        self.set_open(&[]);
+        let list = format!("cat '{}/open.json'", self.parent.path().display());
+        let mut settings = with_program(self.parent.path(), "claude", &list);
+        settings.extend([
             ("FAKE_AGENT_HOME", self.parent.path().display().to_string()),
             ("JDESK_LIVE_LIMIT", limit.to_string()),
-        ])
+        ]);
+        Desk::open_with(settings)
     }
 }
 
@@ -298,8 +353,6 @@ fn a_chat_goes_on_in_a_copy_that_jdesk_runs() {
     refresh(&mut desk);
     let id = open_chat_of(&mut desk, "Pond");
     let prompt = json!({ "chat_id": id, "text": "And the other end?" });
-    let refused = desk.client.ask("chat.prompt", prompt.clone());
-    assert_eq!(code(&refused), "read_only");
 
     // What the other program wrote last comes along.
     let updates = pond["updates"].as_array_mut().unwrap();
@@ -366,5 +419,228 @@ fn a_deleted_chat_stays_away_and_so_does_a_session_that_its_agent_has_no_more() 
     let list = desk.client.result("chats.list", json!({}));
     assert_eq!(rows_of(&list, "outside_session"), Vec::<Value>::new());
     assert_eq!(rows_of(&list, "chat"), Vec::<Value>::new());
+    desk.close();
+}
+
+fn send(desk: &mut Desk, id: &str, text: &str) -> Value {
+    let prompt = json!({ "chat_id": id, "text": text });
+    desk.client.ask("chat.prompt", prompt)
+}
+
+/// Waits until the chat's last message is this one of the agent, and nothing runs.
+fn wait_for_answer(desk: &mut Desk, id: &str, text: &str) {
+    let last = format!("agent: {text}");
+    desk.wait_until(|desk| desk.messages(id).last() == Some(&last));
+    desk.wait_for_state(id, "idle");
+}
+
+#[test]
+fn a_prompt_goes_into_the_same_session_once_no_other_program_has_it_open() {
+    let home = Home::new();
+    home.write(&[session("claude", "Pond", &home.folder(), 3)]);
+    let mut desk = home.open();
+    refresh(&mut desk);
+    let id = open_chat_of(&mut desk, "Pond");
+
+    home.set_open(&["Other", "Pond"]);
+    let refused = send(&mut desk, &id, "And the middle?");
+    assert_eq!(code(&refused), "open_elsewhere");
+    assert_eq!(desk.waiting(&id), Vec::<Value>::new());
+    assert_eq!(home.times_resumed(), 0);
+    home.add_turn("Pond", "10", "From the terminal.");
+    home.set_open(&["Other"]);
+
+    send(&mut desk, &id, "And the middle?");
+    wait_for_answer(&mut desk, &id, "Three metres.");
+    let all = [
+        "How deep is it?",
+        "Pond is two metres deep.",
+        "From the terminal.",
+        "Noted.",
+        "And the middle?",
+        "Three metres.",
+    ];
+    assert_eq!(home.texts("Pond"), all);
+    let texts = |desk: &mut Desk| -> Vec<Value> {
+        let messages = desk.rows(&id, "message").into_iter();
+        messages.map(|message| message["text"].clone()).collect()
+    };
+    assert_eq!(texts(&mut desk), all);
+    // It is the same chat in the list, and the session is not listed beside it.
+    refresh(&mut desk);
+    let row = listed(&mut desk, "Pond").unwrap();
+    assert_eq!(row["chat_id"], json!(id));
+    follow(&mut desk, json!(id));
+    thread::sleep(Duration::from_millis(2_500));
+    assert_eq!(texts(&mut desk), all);
+    assert_eq!(sources(&mut desk, &id).len(), 2);
+    desk.close();
+}
+
+#[test]
+fn an_agent_that_is_awake_starts_again_when_another_program_has_added_a_turn() {
+    let home = Home::new();
+    home.write(&[session("claude", "Pond", &home.folder(), 3)]);
+    let mut desk = home.open();
+    refresh(&mut desk);
+    let id = open_chat_of(&mut desk, "Pond");
+    send(&mut desk, &id, "And the middle?");
+    wait_for_answer(&mut desk, &id, "Three metres.");
+    send(&mut desk, &id, "And the middle?");
+    desk.wait_until(|desk| desk.statuses(&id).len() == 3);
+    desk.wait_for_state(&id, "idle");
+    assert_eq!(home.times_resumed(), 1);
+
+    home.add_turn("Pond", "10", "From the terminal.");
+    send(&mut desk, &id, "And the banks?");
+    wait_for_answer(&mut desk, &id, "Steep ones.");
+    assert_eq!(home.times_resumed(), 2);
+    let texts = home.texts("Pond");
+    assert_eq!(texts.len(), 10);
+    assert_eq!(
+        texts[6..],
+        [
+            "From the terminal.",
+            "Noted.",
+            "And the banks?",
+            "Steep ones."
+        ]
+    );
+    assert_eq!(desk.messages(&id).len(), 10);
+    desk.close();
+}
+
+#[test]
+fn turns_of_jdesk_that_the_session_has_lost_stay_and_nothing_is_there_twice() {
+    let home = Home::new();
+    home.write(&[session("claude", "Pond", &home.folder(), 3)]);
+    let mut desk = home.open();
+    refresh(&mut desk);
+    let id = open_chat_of(&mut desk, "Pond");
+    let before = home.session("Pond");
+    send(&mut desk, &id, "And the middle?");
+    wait_for_answer(&mut desk, &id, "Three metres.");
+
+    // A program that knew nothing of the turn goes on from the place before it.
+    home.write(&[before]);
+    home.add_turn("Pond", "10", "From an old terminal.");
+    let mut lost = home.session("Pond");
+    lost["forgets_cursors"] = json!(true);
+    home.write(&[lost]);
+    follow(&mut desk, json!(id));
+    let all = [
+        "user: How deep is it?",
+        "agent: Pond is two metres deep.",
+        "user: And the middle?",
+        "agent: Three metres.",
+        "user: From an old terminal.",
+        "agent: Noted.",
+    ];
+    wait_for_answer(&mut desk, &id, "Noted.");
+    assert_eq!(desk.messages(&id), all);
+    thread::sleep(Duration::from_millis(2_500));
+    assert_eq!(desk.messages(&id), all);
+    desk.close();
+}
+
+#[test]
+fn a_look_that_fails_holds_a_waiting_prompt_until_it_is_sent_again() {
+    let home = Home::new();
+    home.write(&[session("claude", "Pond", &home.folder(), 3)]);
+    let mut desk = home.open();
+    refresh(&mut desk);
+    let id = open_chat_of(&mut desk, "Pond");
+    let list = home.parent.path().join("open.json");
+    fs::write(&list, "no list").unwrap();
+    let refused = send(&mut desk, &id, "Slowly now.");
+    assert_eq!(code(&refused), "open_elsewhere");
+
+    home.set_open(&[]);
+    send(&mut desk, &id, "Slowly now.");
+    desk.wait_until(|desk| {
+        desk.messages(&id)
+            .last()
+            .is_some_and(|last| last.contains("Very"))
+    });
+    send(&mut desk, &id, "And the banks?");
+    fs::remove_file(&list).unwrap();
+    let held = desk.wait_for_chat(&id, |chat| chat["queue_held"] == true);
+    assert_eq!(held["queue_held_reason"], "open_elsewhere");
+    let release = json!({ "chat_id": id });
+    let refused = desk.client.ask("chat.releaseQueue", release.clone());
+    assert_eq!(code(&refused), "open_elsewhere");
+    assert_eq!(desk.waiting(&id).len(), 1);
+
+    home.set_open(&[]);
+    desk.client.result("chat.releaseQueue", release);
+    wait_for_answer(&mut desk, &id, "Steep ones.");
+    assert_eq!(home.texts("Pond").len(), 6);
+    desk.close();
+}
+
+#[test]
+fn codex_tells_by_its_refusal_that_another_program_has_the_session() {
+    let home = Home::new();
+    let mut weir = session("codex", "Weir", &home.folder(), 3);
+    weir["is_locked"] = json!(true);
+    home.write(std::slice::from_ref(&weir));
+    let mut desk = home.open();
+    refresh(&mut desk);
+    let id = open_chat_of(&mut desk, "Weir");
+    let refused = send(&mut desk, &id, "And the middle?");
+    assert_eq!(code(&refused), "open_elsewhere");
+    assert_eq!(desk.chat(&id)["last_error"], Value::Null);
+
+    weir["is_locked"] = json!(false);
+    home.write(&[weir]);
+    send(&mut desk, &id, "And the middle?");
+    wait_for_answer(&mut desk, &id, "Three metres.");
+    assert_eq!(home.texts("Weir").len(), 4);
+    desk.close();
+}
+
+#[test]
+fn a_process_of_antigravity_in_the_folder_counts_as_having_the_session_open() {
+    let home = Home::new();
+    home.write(&[session("antigravity", "Lake", &home.folder(), 3)]);
+    let mut desk = home.open();
+    refresh(&mut desk);
+    let id = open_chat_of(&mut desk, "Lake");
+    let program = home.parent.path().join("agy");
+    std::os::unix::fs::symlink("/usr/bin/sleep", &program).unwrap();
+    let mut terminal = std::process::Command::new(&program)
+        .arg("600")
+        .current_dir(home.folder())
+        .spawn()
+        .unwrap();
+    let refused = send(&mut desk, &id, "And the middle?");
+    terminal.kill().unwrap();
+    terminal.wait().unwrap();
+    assert_eq!(code(&refused), "open_elsewhere");
+
+    home.add_turn("Lake", "10", "From the terminal.");
+    send(&mut desk, &id, "And the middle?");
+    wait_for_answer(&mut desk, &id, "Three metres.");
+    assert_eq!(home.texts("Lake").len(), 6);
+    // The copy from before the terminal's turn is there too, hidden.
+    let shown = ["load", "load", "live"];
+    let copies = sources(&mut desk, &id);
+    assert_eq!(
+        copies.iter().map(|copy| &copy[0]).collect::<Vec<_>>(),
+        shown
+    );
+    assert_eq!(copies[0][1], true);
+    assert_eq!(desk.messages(&id).len(), 2 + 6);
+
+    // The agent's time for the session has moved, and all that is in it is known.
+    send(&mut desk, &id, "And the banks?");
+    wait_for_answer(&mut desk, &id, "Steep ones.");
+    assert_eq!(desk.messages(&id).len(), 2 + 8);
+    assert_eq!(sources(&mut desk, &id).len(), 3);
+
+    home.add_turn("Lake", "11", "From the terminal again.");
+    send(&mut desk, &id, "And the middle?");
+    desk.wait_for_state(&id, "idle");
+    assert_eq!(desk.messages(&id).len(), 2 + 12);
     desk.close();
 }

@@ -33,9 +33,9 @@ pub enum ChatError {
     Working,
     #[error("the chat is archived. Restore it, then try again")]
     Archived,
-    #[error("another program runs the chat. Continue it in a copy, then try again")]
-    NotOwn,
-    #[error("jdesk runs the chat already")]
+    #[error("the chat is open in another program, or nothing could tell whether it is")]
+    OpenElsewhere,
+    #[error("the chat did not start outside jdesk, or has left the session it started in")]
     Own,
     #[error("the agent no longer has the session")]
     SessionGone,

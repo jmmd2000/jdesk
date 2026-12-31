@@ -31,7 +31,7 @@ It works with the helper, and shows only what that helper has. See [Parts the he
 | `lib/newChat`      | The new chat screen and its folder picker                                                                                                                                                                                                                                                    |                            |
 | `lib/trust`        | The question about a folder that would run something                                                                                                                                                                                                                                         |                            |
 | `lib/desk`         | The Desk                                                                                                                                                                                                                                                                                     |                            |
-| `lib/outside`      | What a chat from outside jdesk shows in place of the message box, and the screen that opens one                                                                                                                                                                                              |                            |
+| `lib/outside`      | What a chat from outside jdesk shows beside its thread, and the screen that opens one                                                                                                                                                                                                        |                            |
 | `lib/archive`      | The archive, a chat's menu and the question before a chat is deleted                                                                                                                                                                                                                         |                            |
 | `lib/search`       | What Find shows                                                                                                                                                                                                                                                                              |                            |
 | `lib/setUp`        | The set-up check                                                                                                                                                                                                                                                                             |                            |
@@ -134,7 +134,7 @@ Each message is checked with its schema. A message or a row that fails is report
 
 `buildThread` turns a chat's rows into the list the chat view draws.
 
-- A line marks where the chat starts, where another agent takes over and where jdesk continues a [chat from outside](#chats-from-outside). After a handover it shows before the first message to the new agent.
+- A line marks where the chat starts, where another agent takes over and where jdesk continues a [chat from outside](#chats-from-outside) in a copy. After a handover it shows before the first message to the new agent.
 - A turn is drawn in the order it happened. The finished tool calls between two texts are one line that opens to the calls, and the thoughts between them are one fold in front of it. A call that is still running has its own row with a clock.
 - A turn that is running with no call in progress ends with "Working" and its time. One that failed, was cancelled or was cut short says so.
 - What a subagent wrote and did is in its [lane](#subagents), where the call that started it was.
@@ -156,19 +156,20 @@ A chat that was started outside jdesk, such as in a terminal, is in the chat lis
 ```mermaid
 stateDiagram-v2
   [*] --> Unopened: the agent lists it
-  Unopened --> ReadOnly: outside.read
-  ReadOnly --> ReadOnly: outside.follow, or a newer copy
-  ReadOnly --> Own: outside.fork
+  Unopened --> Shared: outside.read
+  Shared --> Shared: messages from jdesk and from the other program
+  Shared --> Own: outside.fork
 ```
 
-| State     | In the chat list               | In the chat                                                            |
-| --------- | ------------------------------ | ---------------------------------------------------------------------- |
-| Unopened  | Grey, an icon and "Not opened" | Opening it asks for `outside.read`, then shows the chat                |
-| Read-only | Grey and an icon               | "Continue in a copy" is in the place of the message box                |
-| Own       | As any other chat              | A line says "Continued in a copy", and the chat takes messages from it |
+| State    | In the chat list                                       | In the chat                                                    |
+| -------- | ------------------------------------------------------ | -------------------------------------------------------------- |
+| Unopened | Grey, an icon and "Not opened"                         | Opening it asks for `outside.read`, then shows the chat        |
+| Shared   | Grey and an icon while its newest part is from outside | The message box of any chat. The menu has "Continue in a copy" |
+| Own      | As any other chat                                      | A line says "Continued in a copy"                              |
 
-- `chat.source` is the source of the chat's newest segment. The chat is read-only until it is `live`.
-- While a read-only chat is on screen, `outside.follow` names it, and the helper sends what another program adds. Null stops it. After a lost connection it is sent again.
+- `chat.is_shared` is true in the state Shared, and `chat.source` is the source of the chat's newest segment.
+- While a shared chat is on screen, `outside.follow` names it, and the helper sends what another program adds. Null stops it. After a lost connection it is sent again.
+- A message that is refused with `open_elsewhere` stays in the box. A notice over it says "Open in another program", with "Try again" and "Continue in a copy". The same notice shows for waiting messages that are held as `open_elsewhere`.
 - An agent whose sessions can only be loaded, and not followed, has `updated_after_load` on its session. When `updated_at` is later, a line under the top bar offers "Bring it in". The new copy is a new segment, and the old one is hidden.
 - When `read_short` is true on a segment, the chat says that its history starts part-way.
 - Reading or continuing a chat can start an agent, so it can ask for [trust in the folder](#new-chat).
@@ -588,16 +589,16 @@ The chat "Tide alerts" has an HTML, a Markdown and an image artefact, each with 
 
 A new chat in `~/orchard` with Claude Code asks for trust first. One in `~/granary` does so with a long list. In the chat "Fog bell" another window always answers first. The fake helper is a test tool and is not part of the build.
 
-| Chat or session                      | State                                                                                 |
-| ------------------------------------ | ------------------------------------------------------------------------------------- |
-| "Net repairs" and "Kites"            | Not opened. The title of "Kites" has a script in it                                   |
-| "Gull counts"                        | Found by the first refresh                                                            |
-| "Storm log"                          | Another program writes three more turns while it is open                              |
-| "Mooring rope"                       | Its history starts part-way, and its folder asks for trust when the chat is continued |
-| "Folding test"                       | Read-only                                                                             |
-| "Lantern glass"                      | Continued in a copy                                                                   |
-| "Sail pattern"                       | Its agent has a newer copy                                                            |
-| "Paint for the door", "Ladder rungs" | Archived                                                                              |
+| Chat or session                      | State                                                                                                                                                     |
+| ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| "Net repairs" and "Kites"            | Not opened. The title of "Kites" has a script in it                                                                                                       |
+| "Gull counts"                        | Found by the first refresh                                                                                                                                |
+| "Storm log"                          | Another program writes three more turns while it is open                                                                                                  |
+| "Mooring rope"                       | Its history starts part-way, its folder asks for trust when the chat is continued in a copy, and it is open in another program for the first two messages |
+| "Folding test"                       | Its newest part is from outside                                                                                                                           |
+| "Lantern glass"                      | Continued in a copy                                                                                                                                       |
+| "Sail pattern"                       | Its agent has a newer copy                                                                                                                                |
+| "Paint for the door", "Ladder rungs" | Archived                                                                                                                                                  |
 
 The made-up set-up has a skill, a server, a push guard and an instructions file that differ between the agents.
 

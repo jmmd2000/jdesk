@@ -1,11 +1,12 @@
 //! Chats that were started outside jdesk, such as in a terminal: lists them, reads them, follows them and goes on with one
-//! in a copy.
+//! in its own session or in a copy.
 //!
 //! Only the agents are asked. jdesk opens no file of theirs.
 
 mod follow;
 mod fork;
 mod list;
+mod open_check;
 mod read;
 mod seat;
 
@@ -22,8 +23,9 @@ use self::seat::Seat;
 use super::Services;
 
 pub use self::follow::{Following, follow};
-pub use self::fork::fork;
-pub use self::read::read;
+pub use self::fork::{fork, go_on};
+pub use self::open_check::check_not_open;
+pub use self::read::{Opened, bring_in, find_news, read};
 
 /// How old the list may be when a client opens the chat list.
 const OLDEST_LIST: Duration = Duration::from_secs(60 * 60);
@@ -92,6 +94,11 @@ impl Outside {
             .listed_at
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Whether the agent gives what is new in a session without opening it.
+    pub fn can_read(&self, agent: Agent) -> bool {
+        self.seat(agent).can_read()
     }
 
     fn note_list(&self) {

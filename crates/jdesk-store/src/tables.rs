@@ -269,6 +269,13 @@ fn read_columns(table: Table) -> &'static [ReadColumn] {
                 Text,
                 "COALESCE((SELECT source FROM segment WHERE chat_id = chat.id ORDER BY position DESC LIMIT 1), 'live')",
             ),
+            (
+                "is_shared",
+                Boolean,
+                "COALESCE(
+                   (SELECT session_id FROM segment WHERE chat_id = chat.id ORDER BY position DESC LIMIT 1)
+                     = (SELECT session_id FROM outside_session WHERE chat_id = chat.id), 0)",
+            ),
             // It takes the place of the column of this name.
             (
                 "state",

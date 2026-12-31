@@ -58,7 +58,7 @@ export const outsideChats: FakeChat[] = [
     ...{ id: outsideChatIDs.lanternGlass, title: "Lantern glass", project: "lighthouse", age: 2 * day, origin: "outside", activity: "Four panes fit in the crate" },
     segments: [
       { agent: "codex", age: 2 * day + 60 * minute, source: "read", turns: [{ prompt: "How many panes does the lantern need?", steps: [{ reply: "Eight, each 60 cm wide." }] }] },
-      { agent: "codex", age: 2 * day + 20 * minute, turns: [{ prompt: "Can they come in one crate?", steps: [{ reply: "Four panes fit in the crate, so it takes two." }] }] },
+      { agent: "codex", age: 2 * day + 20 * minute, isCopy: true, turns: [{ prompt: "Can they come in one crate?", steps: [{ reply: "Four panes fit in the crate, so it takes two." }] }] },
     ],
   },
   {

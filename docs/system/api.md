@@ -185,9 +185,9 @@ A session that jdesk did not start is an `outside_session` row. Its `chat_id` is
 - **`outside.refresh`** asks each agent for its sessions. `failed` names the agents that did not answer.
 - **`outside.read`** brings a session in as a chat, or brings in what is new in it. `id` is that of the session's row.
 - **`outside.follow`** keeps one chat in step with its session, for as long as the connection is open. Each connection follows one chat, and null ends that.
-- **`outside.fork`** goes on with a chat in a copy of its session. `chat.source` is `live` from then on, and the chat takes prompts. It fails with `bad_params` for a chat that jdesk runs already.
+- **`outside.fork`** goes on with a chat in a copy of its session. `chat.is_shared` is false from then on. It fails with `bad_params` for a chat that is not in such a session.
 
-A chat whose `source` is `read` or `load` refuses a prompt, a note, a handover and a new option with `read_only`. `outside.read` and `outside.fork` fail with `folder_not_trusted` as `chat.start` does, but a session that can be read without opening it needs no trust.
+A chat takes a prompt as any other does, and it goes into the session itself. `chat.is_shared` is true as long as the chat is in the session that another program started. `chat.prompt`, `chat.releaseQueue`, `note.write` and the answer to a question that stands fail with `open_elsewhere` while another program has it open. `outside.read` and `outside.fork` fail with `folder_not_trusted` as `chat.start` does, but a session that can be read without opening it needs no trust.
 
 ### Search
 
@@ -263,7 +263,8 @@ An error has a JSON-RPC number, a message in words and a stable `data.code`.
 | `preview_changed`    | -32000 | The text of the handover is not the one that was shown                      |
 | `turn_running`       | -32000 | The chat works or waits for an answer                                       |
 | `session_gone`       | -32000 | The agent no longer has the session from outside                            |
-| `read_only`          | -32000 | The chat is archived or another program runs it, so it takes no prompt      |
+| `open_elsewhere`     | -32000 | Another program has the chat's session open, or nothing could tell          |
+| `read_only`          | -32000 | The chat is archived, so it takes no prompt                                 |
 
 ## Types
 

@@ -27,7 +27,7 @@ use jdesk_core::change::{Answer, RecordWrite};
 use jdesk_core::chat::{CancelTarget, Event, Refused};
 use jdesk_core::note::note_text;
 use jdesk_core::options::{ChosenOptions, Offer, OptionKind, SessionOptions, stored_commands};
-use jdesk_core::record::{Agent, ChatStatus, HoldReason, Patch, SegmentSource, Table};
+use jdesk_core::record::{Agent, ChatStatus, HoldReason, Patch, Table};
 use jdesk_core::standing_question::{answer_prompt_id, answer_text};
 use jdesk_store::{ContentStore, DataFolder, ResumePoint};
 use serde_json::{Map, Value, json};
@@ -36,7 +36,7 @@ use tokio::task::JoinHandle;
 use tokio::time::MissedTickBehavior;
 
 use self::offers::Asked;
-use self::outside::Outside;
+use self::outside::{Opened, Outside};
 use self::places::Places;
 use self::plan_check::PlanChecks;
 use self::prompt::Prompt;
@@ -177,9 +177,6 @@ impl Services {
     ) -> Result<(), ChatError> {
         if chat.chat.archived_at.is_some() {
             return Err(ChatError::Archived);
-        }
-        if chat.segment.source != SegmentSource::Live {
-            return Err(ChatError::NotOwn);
         }
         self.agent(to.agent)?;
         let (Some(model), Some(offer)) = (&to.model, self.offer(to.agent).await?) else {
@@ -574,17 +571,38 @@ impl Chats {
 
     /// Brings a session from outside in, or what is new in it. Gives the ID of its chat.
     pub async fn read_outside(&self, session_id: &str) -> Result<String, ChatError> {
-        outside::read(&self.services, session_id).await
+        match outside::read(&self.services, session_id).await? {
+            Opened::New(chat_id) => Ok(chat_id),
+            Opened::Known(chat_id) => {
+                self.bring_in(&chat_id, true).await?;
+                Ok(chat_id)
+            }
+        }
+    }
+
+    /// Brings in what other programs have added to the chat's session. A chat that works is left as it is.
+    async fn bring_in(&self, chat_id: &str, is_forced: bool) -> Result<(), ChatError> {
+        self.ask(chat_id, |reply| Request::BringIn { is_forced, reply })
+            .await
+    }
+
+    /// Whether what is new in the chat's session can be read again and again.
+    async fn can_follow(&self, chat_id: &str) -> bool {
+        let id = chat_id.to_string();
+        let readers = &self.services.readers;
+        let session = readers.read(move |reader| reader.session_of_chat(&id));
+        let session = session.await.ok().flatten();
+        session.is_some_and(|session| self.services.outside.can_read(session.agent))
     }
 
     /// Goes on with a chat from outside in a copy of its session. The agent makes the copy when the first prompt goes out.
     pub async fn fork_outside(&self, chat_id: &str) -> Result<(), ChatError> {
-        outside::fork(&self.services, chat_id).await
+        self.ask(chat_id, |reply| Request::Fork { reply }).await
     }
 
     /// Keeps a chat from outside in step with its session, until the result is dropped.
-    pub fn follow_outside(&self, chat_id: String) -> Following {
-        outside::follow(&self.services, chat_id)
+    pub fn follow_outside(self: &Arc<Self>, chat_id: String) -> Following {
+        outside::follow(Arc::clone(self), chat_id)
     }
 
     /// Every agent, with what its last session offered. One that has offered nothing yet, or whose sign-in has not been

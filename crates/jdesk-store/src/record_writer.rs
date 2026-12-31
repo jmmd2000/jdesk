@@ -938,6 +938,7 @@ mod tests {
                 mode: "default".to_string(),
                 model: None,
                 effort: None,
+                is_shared: false,
             }));
             let process = self.state.process;
             self.take(Event::AgentReady { process });

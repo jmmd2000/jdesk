@@ -55,7 +55,8 @@
     if (hasFocus && !isTouch) box.focus();
   });
 
-  async function submit(): Promise<void> {
+  /** Sends what is in the box. */
+  export async function submit(): Promise<void> {
     const text = draft.text.trim();
     const { attachments } = draft;
     if ((text === "" && attachments.length === 0) || draft.isAdding || isSending) return;

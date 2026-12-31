@@ -651,6 +651,7 @@ export type ErrorCode =
   | "already_answered"
   | "not_queued"
   | "preview_changed"
+  | "open_elsewhere"
   | "turn_running"
   | "session_gone"
   | "read_only"
@@ -720,7 +721,7 @@ export type Row =
   | { table: "artefact_version"; row: ArtefactVersion };
 
 /**
- * `agent`, `source`, `queue`, `turn_started_at` and `child` are read from other tables with the row. The store sends the chat again
+ * `agent`, `source`, `is_shared`, `queue`, `turn_started_at` and `child` are read from other tables with the row. The store sends the chat again
  * when they change. The store sets `activity_change`.
  */
 export type Chat = {
@@ -758,8 +759,10 @@ export type Chat = {
   activity: string | null;
   /** The agent of the newest segment. Null for a chat with no segment. */
   agent: Agent | null;
-  /** The source of the newest segment, or `live` for a chat with none. A chat takes prompts only while it is `live`. */
+  /** The source of the newest segment, or `live` for a chat with none. */
   source: SegmentSource;
+  /** Whether the chat is in the session that another program started it in, so that both can add to it. */
+  is_shared: boolean;
   /** The prompts that wait to be sent, in order. */
   queue: Array<WaitingPrompt>;
   /** When the running turn started. Null with none running. */
@@ -815,7 +818,7 @@ export type WaitingPrompt = { id: string; text: string; attachments: Array<Attac
 export type ChatStatus = "idle" | "working" | "stopping" | "approval" | "question";
 
 /** Why the waiting prompts are held. */
-export type HoldReason = "turn_failed" | "cancelled" | "start_failed" | "agent_stopped";
+export type HoldReason = "turn_failed" | "cancelled" | "start_failed" | "agent_stopped" | "open_elsewhere";
 
 export type Origin = "jdesk" | "outside";
 
@@ -839,6 +842,8 @@ export type Segment = {
   /** True until the handover text has gone out. */
   handover_pending: boolean;
   source: SegmentSource;
+  /** The session that the segment's own starts as a copy of. */
+  fork_of: string | null;
   read_cursor: string | null;
   /** True when a read did not reach the chat's first message. */
   read_short: boolean;

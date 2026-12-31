@@ -198,12 +198,12 @@ function turnItems(loaded: LoadedTurn, rows: ChatRows, { isStopping, keptIDs }: 
 }
 
 function segmentStart(segment: SegmentRow, previous: SegmentRow | undefined): SegmentStart {
-  if (segment.source !== "live") return "outside";
-  if (!previous) return "new";
-  return previous.source === "live" ? "handed_over" : "copied";
+  if (segment.fork_of !== null) return "copied";
+  if (previous) return "handed_over";
+  return segment.source === "live" ? "new" : "outside";
 }
 
-/** The line where the chat starts, where another agent takes over, or where jdesk continues a chat from outside. */
+/** The line where the chat starts, where another agent takes over, or where jdesk continues a chat from outside in a copy. */
 function segmentItems(segment: SegmentRow, previous: SegmentRow | undefined): ThreadItem[] {
   const start = segmentStart(segment, previous);
   if (start === "handed_over" && previous?.agent === segment.agent) return [];

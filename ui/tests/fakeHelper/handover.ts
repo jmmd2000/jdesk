@@ -56,6 +56,7 @@ export function handOver(record: FakeRecord, chatID: string, picked: { agent: Ag
       options: sessionOptions(agent),
       commands: null,
       source: "live",
+      fork_of: null,
       read_short: false,
       started_at: Date.now(),
     },

@@ -1,14 +1,15 @@
 //! The sessions that an agent has and jdesk did not start, and the chats that they become.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use jdesk_core::api::Gone;
 use jdesk_core::change::{RecordWrite, ToolKey};
+use jdesk_core::known::{KnownItems, item_key};
 use jdesk_core::outside::HistoryPlace;
-use jdesk_core::record::{Agent, OutsideSession, Patch, Row, Table};
+use jdesk_core::record::{Agent, OutsideSession, Patch, Role, Row, Table};
 use jdesk_core::recorder::EarlierRows;
 use rusqlite::{Connection, OptionalExtension};
 use serde_json::{Map, Value, json};
@@ -195,11 +196,84 @@ impl Reader {
         };
         Ok(KnownSessions {
             own: read(
+                // A chat from outside that goes on in jdesk stays in its own session.
                 "SELECT session_id FROM segment
-                 WHERE agent = ?1 AND source = 'live' AND session_id IS NOT NULL",
+                 WHERE agent = ?1 AND source = 'live' AND session_id IS NOT NULL
+                   AND session_id NOT IN (SELECT session_id FROM outside_session WHERE agent = ?1 AND chat_id IS NOT NULL)",
             )?,
             deleted: read("SELECT session_id FROM deleted_session WHERE agent = ?1")?,
         })
+    }
+
+    /// What the chat has of one session, by the agent's own IDs.
+    pub fn known_items(
+        &mut self,
+        chat_id: &str,
+        session_id: &str,
+    ) -> Result<KnownItems, StoreError> {
+        let mut known = KnownItems::default();
+        let snapshot = self.connection.transaction()?;
+        let mut messages = snapshot.prepare_cached(
+            "SELECT message.role, message.agent_message_id, message.text, segment.source = 'live', turn.status, segment.id
+             FROM message JOIN turn ON turn.id = message.turn_id JOIN segment ON segment.id = turn.segment_id
+             WHERE segment.chat_id = ?1 AND segment.session_id = ?2 AND NOT segment.hidden
+             ORDER BY message.position",
+        )?;
+        // A message can be more than one row, and two copies of a session can both have it.
+        let mut segments: BTreeMap<String, String> = BTreeMap::new();
+        let mut rows = messages.query([chat_id, session_id])?;
+        while let Some(row) = rows.next()? {
+            let role: String = row.get(0)?;
+            let role: Role = serde_json::from_value(role.into()).map_err(StoreError::BadRow)?;
+            let id: Option<String> = row.get(1)?;
+            let text: String = row.get(2)?;
+            let is_own: bool = row.get(3)?;
+            let status: String = row.get(4)?;
+            if let Some(id) = id {
+                let items = if is_own {
+                    &mut known.own
+                } else {
+                    &mut known.read
+                };
+                let key = item_key(&id, role);
+                let segment: String = row.get(5)?;
+                let earlier = segments.insert(key.clone(), segment.clone());
+                let item = items.entry(key).or_default();
+                if earlier.is_some_and(|earlier| earlier != segment) {
+                    item.clear();
+                }
+                item.push_str(&text);
+            } else if is_own && role == Role::User && status != "ended" {
+                known.cut_prompts.insert(text.trim().to_string());
+            }
+        }
+        let mut calls = snapshot.prepare_cached(
+            "SELECT tool_call.agent_tool_id, segment.source = 'live'
+             FROM tool_call JOIN turn ON turn.id = tool_call.turn_id JOIN segment ON segment.id = turn.segment_id
+             WHERE segment.chat_id = ?1 AND segment.session_id = ?2 AND NOT segment.hidden",
+        )?;
+        let mut rows = calls.query([chat_id, session_id])?;
+        while let Some(row) = rows.next()? {
+            let is_own: bool = row.get(1)?;
+            let items = if is_own {
+                &mut known.own
+            } else {
+                &mut known.read
+            };
+            items.insert(row.get(0)?, String::new());
+        }
+        Ok(known)
+    }
+
+    /// Whether jdesk has run turns of the chat in this session.
+    pub fn has_own_part(&mut self, chat_id: &str, session_id: &str) -> Result<bool, StoreError> {
+        let has_part = self
+            .connection
+            .prepare_cached(
+                "SELECT 1 FROM segment WHERE chat_id = ?1 AND session_id = ?2 AND source = 'live'",
+            )?
+            .exists([chat_id, session_id])?;
+        Ok(has_part)
     }
 
     /// Where the next read of a segment goes on. `session_id` is the agent's own ID of the session that is read.

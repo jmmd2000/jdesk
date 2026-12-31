@@ -35,7 +35,8 @@ const segmentSource = z.enum(["live", "read", "load"]);
 /**
  * The helper works out some columns that are not in its table:
  * - `state`: what the chat is doing. A chat whose child waits for an answer waits too.
- * - `agent` and `source`: those of its newest segment. A chat takes messages only while its source is `live`.
+ * - `agent` and `source`: those of its newest segment.
+ * - `is_shared`: the chat is in the session that another program started it in, and both can add to it.
  * - `queue`: the messages that wait, in order. `queue_held` means they stay until they are sent by hand.
  * - `activity`: one line on what the chat is doing or did last.
  * - `turn_started_at`: when the running turn started.
@@ -62,8 +63,10 @@ const chatRow = rowColumns.extend({
   state: z.enum(["approval", "question", "working", "stopping", "idle"]),
   agent: agent.nullable(),
   source: segmentSource,
+  is_shared: z.boolean(),
   queue: z.array(queuedPrompt),
   queue_held: z.boolean(),
+  queue_held_reason: z.enum(["turn_failed", "cancelled", "start_failed", "agent_stopped", "open_elsewhere"]).nullable(),
   activity: z.string().nullable(),
   turn_started_at: z.number().nullable(),
   child: childOrigin.nullable(),
@@ -94,6 +97,8 @@ const segmentRow = rowColumns.extend({
   position: z.number().int(),
   agent,
   source: segmentSource,
+  /** The session that this one started as a copy of. */
+  fork_of: z.string().nullable(),
   read_short: z.boolean(),
   hidden: z.boolean(),
   options: sessionOptions.nullable(),

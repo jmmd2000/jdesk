@@ -156,7 +156,7 @@ pub struct Patch {
     pub fields: Map<String, Value>,
 }
 
-/// `agent`, `source`, `queue`, `turn_started_at` and `child` are read from other tables with the row. The store sends the chat again
+/// `agent`, `source`, `is_shared`, `queue`, `turn_started_at` and `child` are read from other tables with the row. The store sends the chat again
 /// when they change. The store sets `activity_change`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 pub struct Chat {
@@ -194,8 +194,10 @@ pub struct Chat {
     pub activity: Option<String>,
     /// The agent of the newest segment. Null for a chat with no segment.
     pub agent: Option<Agent>,
-    /// The source of the newest segment, or `live` for a chat with none. A chat takes prompts only while it is `live`.
+    /// The source of the newest segment, or `live` for a chat with none.
     pub source: SegmentSource,
+    /// Whether the chat is in the session that another program started it in, so that both can add to it.
+    pub is_shared: bool,
     /// The prompts that wait to be sent, in order.
     pub queue: Vec<WaitingPrompt>,
     /// When the running turn started. Null with none running.
@@ -273,6 +275,8 @@ pub enum HoldReason {
     StartFailed,
     /// The agent stopped by itself, or the helper did.
     AgentStopped,
+    /// The chat's session is open in another program, or nothing could tell whether it is.
+    OpenElsewhere,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -308,9 +312,7 @@ pub struct Segment {
     #[ts(skip)]
     pub handover_text: Option<String>,
     pub source: SegmentSource,
-    /// The session that the segment's own starts as a copy of. The helper's own.
-    #[serde(default, skip_serializing)]
-    #[ts(skip)]
+    /// The session that the segment's own starts as a copy of.
     pub fork_of: Option<String>,
     pub read_cursor: Option<String>,
     /// True when a read did not reach the chat's first message.

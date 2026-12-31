@@ -24,6 +24,8 @@ export class FakeOutside {
   private followTimer: ReturnType<typeof setInterval> | undefined;
   private writtenLines = 0;
   private hasRefreshed = false;
+  /** How often "Mooring rope" is still open in another program when a message is sent. */
+  private refusals = 2;
 
   constructor(record: FakeRecord, checkTrust: (folder: string, agent: Agent) => void) {
     this.record = record;
@@ -84,6 +86,21 @@ export class FakeOutside {
     this.record.updateChat(chatID, { last_activity_at: now });
   }
 
+  /** A chat from outside goes on in its own session, once no other program has that open. */
+  goOn(chatID: string): void {
+    const chat = this.record.findChat(chatID);
+    if (!chat.is_shared) return;
+    if (chatID === outsideChatIDs.mooringRope && this.refusals > 0) {
+      this.refusals -= 1;
+      throw new ApiError("open_elsewhere");
+    }
+    const previous = this.record.findSegment(chatID);
+    if (previous.source === "live") return;
+    const position = previous.position + 1;
+    this.record.save({ table: "segment", row: { ...previous, id: `${chatID}-segment-${position}`, position, source: "live", read_short: false, started_at: Date.now() } });
+    this.record.updateChat(chatID, { source: "live" });
+  }
+
   /** Continues a chat in a new session of the same agent. */
   async fork(chatID: string): Promise<void> {
     const { folder } = this.record.findChat(chatID);
@@ -91,8 +108,11 @@ export class FakeOutside {
     this.checkTrust(folder, previous.agent);
     await wait(readDelay);
     const position = previous.position + 1;
-    this.record.save({ table: "segment", row: { ...previous, id: `${chatID}-segment-${position}`, position, source: "live", read_short: false, started_at: Date.now() } });
-    this.record.updateChat(chatID, { source: "live", last_activity_at: Date.now() });
+    this.record.save({
+      table: "segment",
+      row: { ...previous, id: `${chatID}-segment-${position}`, position, source: "live", fork_of: `session-${chatID}`, read_short: false, started_at: Date.now() },
+    });
+    this.record.updateChat(chatID, { source: "live", is_shared: false, last_activity_at: Date.now() });
   }
 
   private listUnopened(chat: FakeChat, now: number): void {

@@ -9,7 +9,6 @@
   import Notice from "$lib/components/Notice.svelte";
   import ChatComposer from "$lib/composer/ChatComposer.svelte";
   import { helper } from "$lib/helper.svelte";
-  import OutsideBox from "$lib/outside/OutsideBox.svelte";
   import { lateAnswers } from "$lib/requests/lateAnswers";
   import type { ChatRow } from "$lib/messages/rows";
   import Prompt from "./Prompt.svelte";
@@ -166,7 +165,7 @@
     {#if chat.last_error}<div class="error"><Notice title="The agent didn't start">{chat.last_error}</Notice></div>{/if}
   </div>
 </div>
-{#if chat.archived_at !== null}<ArchivedBox {chat} />{:else if chat.source === "live"}<ChatComposer {chat} />{:else}<OutsideBox {chat} />{/if}
+{#if chat.archived_at !== null}<ArchivedBox {chat} />{:else}<ChatComposer {chat} />{/if}
 
 <style>
   .scroller {

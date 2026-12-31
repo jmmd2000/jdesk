@@ -165,6 +165,8 @@ pub enum ErrorCode {
     NotQueued,
     /// The text of the handover is not the one that was shown.
     PreviewChanged,
+    /// The chat's session is open in another program, or nothing could tell whether it is. Nothing was sent.
+    OpenElsewhere,
     /// The chat works or waits for an answer, so it can't be archived or deleted now.
     TurnRunning,
     /// The agent no longer has the session from outside jdesk.

@@ -3,6 +3,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
+use jdesk_core::known::{IDs, News, leave_out_known};
 use jdesk_core::outside::{HistoryPlace, HistoryReader};
 use jdesk_core::record::{OutsideSession, Segment, SegmentSource, Table};
 use jdesk_core::recorder::{NextPositions, Recorder};
@@ -24,16 +25,43 @@ struct History {
     source: SegmentSource,
     /// Where the next read goes on.
     cursor: Option<String>,
+    /// The agent's time for the session after a load, which can move it.
+    updated_at: Option<i64>,
 }
 
-/// Brings the session in for a user who waits. Gives the ID of its chat.
-pub async fn read(services: &Services, id: &str) -> Result<String, ChatError> {
+/// Where a history goes in a chat that is there already.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Place {
+    /// After what the chat has.
+    After,
+    /// In the place of the newest part, which is an older copy of it.
+    Instead,
+}
+
+/// What became of a session that the user opened.
+pub enum Opened {
+    /// It is the chat with this ID now.
+    New(String),
+    /// It was a chat already, and what is new in it has not been looked for.
+    Known(String),
+}
+
+/// Brings the session in for a user who waits.
+pub async fn read(services: &Services, id: &str) -> Result<Opened, ChatError> {
     let session = find(services, id).await?.ok_or(ChatError::SessionGone)?;
+    if let Some(chat_id) = session.chat_id {
+        return Ok(Opened::Known(chat_id));
+    }
     let seat = services.outside.seat(session.agent);
     let mut lease = seat.take(services).await?;
     // Another one may have brought it in while this one waited for the agent.
     let session = find(services, id).await?.ok_or(ChatError::SessionGone)?;
-    bring_in(services, &mut lease, session).await
+    match session.chat_id.clone() {
+        Some(chat_id) => Ok(Opened::Known(chat_id)),
+        None => Ok(Opened::New(
+            add(services, &mut lease, &session, None).await?,
+        )),
+    }
 }
 
 async fn find(services: &Services, id: &str) -> Result<Option<OutsideSession>, HelperError> {
@@ -43,44 +71,186 @@ async fn find(services: &Services, id: &str) -> Result<Option<OutsideSession>, H
     Ok(session.filter(|session| !session.hidden))
 }
 
-async fn bring_in(
+/// Brings in what is new in the session of a chat whose newest part was read. The chat's own task calls it, so nothing
+/// else adds to the chat meanwhile. A session that has to be loaded is loaded only when its time has changed, or when
+/// `is_forced`.
+pub async fn bring_in(
+    services: &Services,
+    chat: &ResumePoint,
+    session: &OutsideSession,
+    is_forced: bool,
+) -> Result<(), ChatError> {
+    let mut lease = services.outside.seat(session.agent).take(services).await?;
+    let segment = &chat.segment;
+    if segment.read_cursor.is_some() {
+        let at = clock::now_milliseconds();
+        match catch_up(services, &mut lease, session, segment, at).await {
+            // The agent does not know the place any more, so the whole history is read again.
+            Err(ChatError::Agent(AgentError::Refused { .. })) => {}
+            caught_up => return caught_up,
+        }
+    } else if !is_forced && has_same_time(&mut lease, session).await? {
+        return Ok(());
+    }
+    if !has_own_part(services, chat, session).await? {
+        add(services, &mut lease, session, Some(chat)).await?;
+        return Ok(());
+    }
+    // A new copy in the place of the old ones would have jdesk's own turns twice.
+    let found = compare(services, &mut lease, chat, session, None).await?;
+    found.save(services, chat, session).await
+}
+
+async fn has_own_part(
+    services: &Services,
+    chat: &ResumePoint,
+    session: &OutsideSession,
+) -> Result<bool, HelperError> {
+    let (chat_id, session_id) = (chat.chat.id.clone(), session.session_id.clone());
+    let readers = &services.readers;
+    readers
+        .read(move |reader| reader.has_own_part(&chat_id, &session_id))
+        .await
+}
+
+/// Whether the session has not changed since it was last brought in, by the agent's own time for it.
+async fn has_same_time(lease: &mut Lease, session: &OutsideSession) -> Result<bool, ChatError> {
+    let listed = listed_time(lease, session).await?;
+    Ok(listed.is_some() && listed == session.updated_when_read)
+}
+
+async fn listed_time(
+    lease: &mut Lease,
+    session: &OutsideSession,
+) -> Result<Option<i64>, ChatError> {
+    let listed = list::ask(lease).await?;
+    let own = listed
+        .into_iter()
+        .find(|listed| listed.session_id == session.session_id);
+    Ok(own.map(|listed| listed.updated_at))
+}
+
+/// What a session has that its chat does not.
+#[derive(Default)]
+pub struct Found {
+    news: News,
+    /// The agent no longer knows the place of the last read, so its history is another one now.
+    is_other_history: bool,
+    /// Where the next read goes on. `None` when nothing was read.
+    read: Option<History>,
+}
+
+impl Found {
+    pub fn has_messages(&self) -> bool {
+        self.news.has_messages
+    }
+
+    pub fn is_other_history(&self) -> bool {
+        self.is_other_history
+    }
+
+    /// Adds the news as a part of its own after the chat's newest one. With no news only the place is kept.
+    pub async fn save(
+        self,
+        services: &Services,
+        chat: &ResumePoint,
+        session: &OutsideSession,
+    ) -> Result<(), ChatError> {
+        let Some(mut history) = self.read else {
+            return Ok(());
+        };
+        let mut session = session.clone();
+        session.updated_at = history.updated_at.unwrap_or(session.updated_at);
+        if self.news.has_messages {
+            history.updates = self.news.updates;
+            let at = clock::now_milliseconds();
+            save_history(services, &session, Some(chat), history, at, Place::After).await?;
+            return Ok(());
+        }
+        let is_same = history.cursor == chat.segment.read_cursor
+            && session.updated_when_read == Some(session.updated_at);
+        if is_same {
+            return Ok(());
+        }
+        let read = json!({ "read_cursor": history.cursor });
+        let seen = json!({ "updated_when_read": session.updated_at });
+        let rows = vec![
+            patch(Table::Segment, &chat.segment.id, read),
+            patch(Table::OutsideSession, &session.id, seen),
+        ];
+        services.writer.write(rows).await?;
+        Ok(())
+    }
+}
+
+/// Looks for what other programs have added to a session in which jdesk has run turns. It changes nothing.
+pub async fn find_news(
+    services: &Services,
+    chat: &ResumePoint,
+    session: &OutsideSession,
+) -> Result<Found, ChatError> {
+    let mut lease = services.outside.seat(session.agent).take(services).await?;
+    if !services.outside.seat(session.agent).can_read() {
+        if has_same_time(&mut lease, session).await? {
+            return Ok(Found::default());
+        }
+        return compare(services, &mut lease, chat, session, None).await;
+    }
+    let Some(cursor) = &chat.segment.read_cursor else {
+        return compare(services, &mut lease, chat, session, None).await;
+    };
+    match compare(services, &mut lease, chat, session, Some(cursor)).await {
+        Err(ChatError::Agent(AgentError::Refused { .. })) => {
+            let found = compare(services, &mut lease, chat, session, None).await?;
+            Ok(Found {
+                is_other_history: true,
+                ..found
+            })
+        }
+        found => found,
+    }
+}
+
+/// Reads the session from the cursor, or all of it, and leaves out what the chat has already.
+async fn compare(
     services: &Services,
     lease: &mut Lease,
-    session: OutsideSession,
-) -> Result<String, ChatError> {
-    let chat = match session.chat_id.clone() {
-        Some(id) => {
-            let read = services
-                .readers
-                .read(move |reader| reader.resume_point(&id));
-            read.await?
-        }
-        None => None,
+    chat: &ResumePoint,
+    session: &OutsideSession,
+    cursor: Option<&String>,
+) -> Result<Found, ChatError> {
+    let can_read = services.outside.seat(session.agent).can_read();
+    let mut history = if can_read {
+        let from = match cursor {
+            Some(cursor) => json!({ "type": "cursor", "cursorId": cursor }),
+            None => json!({ "type": "start" }),
+        };
+        read_from(services, lease, session, from).await?
+    } else {
+        load(services, lease, session).await?
     };
-    match &chat {
-        // jdesk goes on with a copy of it, which has left the session behind.
-        Some(chat) if chat.segment.source == SegmentSource::Live => {
-            let seen = json!({ "updated_when_read": session.updated_at });
-            let row = patch(Table::OutsideSession, &session.id, seen);
-            services.writer.write(vec![row]).await?;
-        }
-        Some(chat) if chat.segment.read_cursor.is_some() => {
-            let segment = &chat.segment;
-            match catch_up(services, lease, &session, segment, session.updated_at).await {
-                // The agent does not know the place any more, so the whole history is read again.
-                Err(ChatError::Agent(AgentError::Refused { .. })) => {
-                    return add(services, lease, &session, Some(chat)).await;
-                }
-                caught_up => caught_up?,
-            }
-        }
-        _ => return add(services, lease, &session, chat.as_ref()).await,
-    }
-    Ok(session.chat_id.unwrap_or_default())
+    let (chat_id, session_id) = (chat.chat.id.clone(), session.session_id.clone());
+    let read = move |reader: &mut jdesk_store::Reader| reader.known_items(&chat_id, &session_id);
+    let known = services.readers.read(read).await?;
+    let ids = if can_read { IDs::Unique } else { IDs::Steps };
+    let agent = agents::reader(session.agent);
+    let news = leave_out_known(
+        agent.as_ref(),
+        &session.session_id,
+        &history.updates,
+        &known,
+        ids,
+    );
+    history.updates = Vec::new();
+    Ok(Found {
+        news,
+        is_other_history: false,
+        read: Some(history),
+    })
 }
 
 /// Adds what is new in the session to the chat's segment. `at` is the time that it gets.
-pub async fn catch_up(
+async fn catch_up(
     services: &Services,
     lease: &mut Lease,
     session: &OutsideSession,
@@ -128,7 +298,7 @@ pub async fn catch_up(
 }
 
 /// Adds the whole history as a new segment, to a new chat or to the one that has an older copy of it.
-pub async fn add(
+async fn add(
     services: &Services,
     lease: &mut Lease,
     session: &OutsideSession,
@@ -141,23 +311,23 @@ pub async fn add(
     } else {
         load(services, lease, &session).await?
     };
-    let mut seen = json!({});
-    if history.source == SegmentSource::Load {
-        // The load itself can move the time.
-        let listed = list::ask(lease).await?;
-        let listed = listed
-            .into_iter()
-            .find(|listed| listed.session_id == session.session_id);
-        if let Some(listed) = listed {
-            session.updated_at = listed.updated_at;
-        }
-        seen["updated_after_load"] = json!(session.updated_at);
-    }
-
+    session.updated_at = history.updated_at.unwrap_or(session.updated_at);
     let at = match session.updated_at {
         0 => clock::now_milliseconds(),
         updated_at => updated_at,
     };
+    save_history(services, &session, chat, history, at, Place::Instead).await
+}
+
+/// Makes the rows of the history and saves them, all or none. Gives the ID of the chat. `at` is the time of the turns.
+async fn save_history(
+    services: &Services,
+    session: &OutsideSession,
+    chat: Option<&ResumePoint>,
+    history: History,
+    at: i64,
+    place: Place,
+) -> Result<String, ChatError> {
     let chat_id = match chat {
         Some(chat) => chat.chat.id.clone(),
         None => random::uuid()?,
@@ -167,8 +337,8 @@ pub async fn add(
         thread: chat.map_or(1, |chat| chat.next.thread),
         turn: 1,
     };
-    let place = HistoryPlace::default();
-    let mut reader = history_reader(&session, &chat_id, &segment_id, next, place);
+    let start = HistoryPlace::default();
+    let mut reader = history_reader(session, &chat_id, &segment_id, next, start);
     let mut writes: Vec<_> = history
         .updates
         .iter()
@@ -194,18 +364,24 @@ pub async fn add(
         "session_id": session.session_id,
         "source": history.source,
         "read_cursor": history.cursor,
-        "read_short": reader.starts_part_way(),
+        "read_short": place == Place::Instead && reader.starts_part_way(),
         "next_line": reader.next_line(),
         "started_at": at,
     });
-    seen["chat_id"] = json!(chat_id);
-    seen["updated_at"] = json!(session.updated_at);
-    seen["updated_when_read"] = json!(session.updated_at);
+    let mut seen = json!({
+        "chat_id": chat_id,
+        "updated_at": session.updated_at,
+        "updated_when_read": session.updated_at,
+    });
+    if history.source == SegmentSource::Load {
+        seen["updated_after_load"] = json!(session.updated_at);
+    }
+    let old = chat.map(|chat| chat.segment.id.clone());
     let history = NewHistory {
         chat: patch(Table::Chat, &chat_id, chat_fields),
         segment: patch(Table::Segment, &segment_id, segment_fields),
         session: patch(Table::OutsideSession, &session.id, seen),
-        replaces: chat.map(|chat| chat.segment.id.clone()),
+        replaces: old.filter(|_| place == Place::Instead),
     };
     let (data, contents) = (services.data.clone(), Arc::clone(&services.contents));
     let built =
@@ -250,6 +426,7 @@ async fn read_from(
         updates,
         source: SegmentSource::Read,
         cursor: reply["cursorId"].as_str().map(str::to_string),
+        updated_at: None,
     })
 }
 
@@ -276,10 +453,12 @@ async fn load(
     let close = json!({ "sessionId": session.session_id });
     // The history is here already, so a refusal loses nothing.
     lease.ask("session/close", close).await?;
+    let updated_at = listed_time(lease, session).await?;
     Ok(History {
         updates,
         source: SegmentSource::Load,
         cursor: None,
+        updated_at,
     })
 }
 

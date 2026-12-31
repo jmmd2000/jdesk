@@ -1,6 +1,7 @@
 import type { MenuItem } from "$lib/components/Menu.svelte";
 import { helper } from "$lib/helper.svelte";
 import type { ChatRow } from "$lib/messages/rows";
+import { chatCopies } from "$lib/outside/chatCopies.svelte";
 import { chatFiling } from "./chatFiling.svelte";
 
 /** What can be done with a whole chat. One that works or waits for an answer has to end its turn before it is archived or deleted. */
@@ -10,6 +11,9 @@ export function chatMenuItems(chat: ChatRow): MenuItem[] {
   const items: MenuItem[] = [];
   if (helper.offers("rename")) items.push({ type: "action", label: "Rename", icon: "pen", isDisabled: false, run: () => chatFiling.askForTitle(chat) });
   items.push({ type: "action", label: "Copy folder path", icon: "folder", isDisabled: false, run: () => void navigator.clipboard.writeText(chat.folder) });
+  if (chat.is_shared && !isArchived && helper.offers("outside")) {
+    items.push({ type: "action", label: "Continue in a copy", icon: "branch", isDisabled: isBusy, run: () => void chatCopies.make(chat) });
+  }
   if (helper.offers("archive")) {
     items.push(
       { type: "line" },

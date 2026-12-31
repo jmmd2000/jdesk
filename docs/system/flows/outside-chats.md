@@ -27,9 +27,10 @@ sequenceDiagram
     Helper->>Agent: _session/read from the cursor
     Helper-->>Client: changed, with what is new
   end
-  Client->>Helper: outside.fork
   Client->>Helper: chat.prompt
-  Helper->>Own: session/fork, then session/prompt
+  Helper->>Helper: Is the session open elsewhere?
+  Helper->>Agent: _session/read from the cursor
+  Helper->>Own: session/resume, then session/prompt
 ```
 
 ## The list
@@ -38,7 +39,7 @@ Each agent is asked for its sessions when a client opens the chat list, once an 
 
 These sessions are left out:
 
-- those that jdesk runs, by the session ID of a `live` segment
+- those that jdesk started, by the session ID of a `live` segment
 - those whose chat was deleted, from `deleted_session`
 - those in the data folder of any copy of jdesk. The helper opened them for itself, to ask an agent what it offers or how much of its plan is used. A folder counts as one when its name has a [tier](../config.md) and it holds a jdesk database, or when the session ran in its `empty` folder
 - in the daily instance, those in the scratch folder. The development instance lists only those
@@ -63,10 +64,55 @@ The history comes as `session/update` lines, and `HistoryReader` in `crates/jdes
 - The rows are made in a scratch database and put in the record in one write. A read that fails leaves nothing.
 - The chat's place in the list is by its time. See [Reads](../data-model.md#reads).
 
-A later read starts at `segment.read_cursor` and adds to the last turn. When the agent refuses that place, the whole history is read again as a new copy, as after a load. A chat on screen does that once each time it is opened. After a load, a session that has changed is loaded again when the user asks. The new copy is a segment of its own and the chat's generation goes up. The old copy is hidden, unless it holds more than the new one.
+A later read starts at `segment.read_cursor` and adds to the last turn. When the agent refuses that place, the whole history is read again as a new copy, as after a load. After a load, a session is loaded again when it is opened or gets a prompt, if the agent's time for it has changed. The new copy is a segment of its own and the chat's generation goes up. The old copy is hidden, unless it holds more than the new one. Once jdesk has run a turn in the session there are no more new copies. See [Turns of both programs](#turns-of-both-programs).
+
+## A prompt
+
+A prompt goes into the session that the other program started. That program has the turn when it opens the session again.
+
+**Two programs never have the session open at once.** Claude and Antigravity have no lock. A program that has a session open goes on from what it knew when it opened it. The turns that another program has added since are then no longer in the session. So the helper looks before every prompt:
+
+```mermaid
+flowchart TD
+  prompt[A prompt is next] --> open{Is the session open in another program?}
+  open -- "yes, or nothing can tell" --> stays["The prompt is not sent: open_elsewhere"]
+  open -- no --> read[Bring in what is new]
+  read --> behind{Has the session changed since the chat's agent opened it?}
+  behind -- yes --> restart[Start the agent again] --> prompt
+  behind -- no --> send[Send the prompt]
+```
+
+| Agent       | How the helper tells that the session is open elsewhere                                                                                                                                                                 |
+| ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Claude      | `claude agents --json` lists the open sessions, with the ID of the process of each. It needs `claude` on the login shell's `PATH`                                                                                       |
+| Codex       | Codex refuses to resume a session that another program has open. The agent beside the chats resumes it for a moment. Once the chat's own agent has the session, it keeps the others out                                 |
+| Antigravity | Nothing lists the open sessions. A process of `agy` counts when its working folder is that of the session or can't be read, when its arguments name the session, and when it is a server that can have any session open |
+
+`Agent::open_check` in `crates/jdesk-core/src/agent.rs` says which way is used, and `outside/open_check.rs` in the helper does it. The helper knows its own processes by their scope. A look that fails or takes more than 5 seconds counts as open.
+
+- A prompt that the user sends is looked at before it is saved. When the session is open elsewhere, `chat.prompt` fails with `open_elsewhere` and the client keeps the text.
+- When the agent has to start for it, there is a second look once the agent is ready.
+- A prompt that waits in the queue is looked at when its turn comes. The queue is then held as `open_elsewhere`.
+- A note, and the answer to a question that stands, go the same way.
+
+**What is left.** A program that opens the session between the look and the prompt is not seen. For Claude that is the time of one short read. An `agy` that was started in another folder, and has the session open without naming it in its arguments, is not seen either. A change that adds no message, such as when another program shortens the history, does not start the agent again.
+
+The first prompt adds a `live` segment with the ID of the session. The session keeps its model unless the user picks another. The chat's mode is the one that asks first until the user picks another.
+
+## Turns of both programs
+
+A session holds the turns of jdesk and those of other programs. jdesk's own were recorded as they ran, with times and usage that a history lacks, so they are not read again. `leave_out_known` in `crates/jdesk-core/src/known.rs` takes them out of what a read gives:
+
+- An agent gives a message and a tool call the same ID in a history as it did in the turn. A prompt with everything up to the next one is jdesk's own when one of its IDs is that of a recorded row.
+- Antigravity's IDs only count the steps of a session. There the text has to be the same too.
+- A turn that was cancelled may have no ID in the history. It goes by the text of its prompt.
+
+`segment.read_cursor` of a `live` segment is the place up to which the session is known. What is new goes in a `read` segment after it, and the next prompt starts another `live` one. The thread shows no line between them.
+
+A turn that jdesk recorded stays in the chat, also when the session no longer has it.
 
 ## The copy
 
-`outside.fork` reads what is new, then adds a `live` segment that names the session in `fork_of`. No agent starts yet. The chat's own agent sends `session/fork` when the first prompt goes out, so two programs never write one session. When the session is gone by then, the chat goes on in a new one with what was said last, as after [any lost session](one-turn.md).
+`outside.fork` reads what is new, then adds a `live` segment that names the session in `fork_of`. No agent starts yet. The chat's own agent sends `session/fork` when the first prompt goes out. It needs no look, because nothing is added to the session itself. When the session is gone by then, the chat goes on in a new one with what was said last, as after [any lost session](one-turn.md).
 
-The chat leaves its old session behind from then on.
+The chat leaves its old session behind from then on, and `chat.is_shared` is false.

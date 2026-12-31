@@ -11,6 +11,7 @@
   import Button from "$lib/components/Button.svelte";
   import { helper } from "$lib/helper.svelte";
   import NewerCopy from "$lib/outside/NewerCopy.svelte";
+  import SessionFollower from "$lib/outside/SessionFollower.svelte";
   import { screen } from "$lib/screen.svelte";
   import ChatNotFound from "$lib/shell/ChatNotFound.svelte";
   import TopBar from "$lib/shell/TopBar.svelte";
@@ -43,7 +44,10 @@
     {#snippet menu()}{#if !chat.child && helper.offers("archive")}<ChatMenu {chat} />{/if}{/snippet}
   </TopBar>
   <FilingProblem chatID={chat.id} />
-  {#if chat.source !== "live" && chat.archived_at === null}<NewerCopy {chat} />{/if}
+  {#if chat.is_shared && chat.archived_at === null}
+    <SessionFollower chatID={chat.id} />
+    <NewerCopy {chat} />
+  {/if}
   {#key chat.id}<ChatView {chat} wantedCallID={page.url.searchParams.get("call")} wantedSubagentID={page.url.searchParams.get("subagent")} {wantedMessage} />{/key}
 {:else}
   <ChatNotFound />

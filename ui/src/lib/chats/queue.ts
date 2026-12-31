@@ -17,6 +17,11 @@ function heldLabel(chat: ChatRow, turn: TurnRow | undefined): string {
   return "Held";
 }
 
+/** The waiting messages stay because another program has the chat open. */
+export function isOpenElsewhere(chat: ChatRow): boolean {
+  return chat.queue_held && chat.queue_held_reason === "open_elsewhere";
+}
+
 /** The message that an agent is started for. It is sent as soon as the agent is there, so it is drawn as sent. */
 export function startingPrompt(chat: ChatRow, rows: ChatRows): QueuedPrompt | null {
   const isStarting = chat.state === "working" && !chat.queue_held && findRunningTurn(rows) === undefined;
@@ -28,6 +33,7 @@ export function waitingMessages(chat: ChatRow, rows: ChatRows): WaitingMessages 
   const starting = startingPrompt(chat, rows);
   const prompts = chat.queue.filter(prompt => prompt !== starting);
   if (prompts.length === 0) return null;
-  if (!chat.queue_held) return { isHeld: false, label: "Waiting to send", prompts };
+  // The notice over the message box says why, and has the ways on.
+  if (!chat.queue_held || isOpenElsewhere(chat)) return { isHeld: false, label: "Waiting to send", prompts };
   return { isHeld: true, label: heldLabel(chat, newestTurn(ownTurns(rows))), prompts };
 }

@@ -335,11 +335,15 @@ impl Start {
     }
 
     async fn tell_failure(&self, error: &AgentError) {
-        self.tell(Event::AgentFailed {
-            process: self.process,
-            reason: error.to_string(),
-        })
-        .await;
+        let process = self.process;
+        let event = match error {
+            AgentError::OpenElsewhere => Event::SessionTaken { process },
+            _ => Event::AgentFailed {
+                process,
+                reason: error.to_string(),
+            },
+        };
+        self.tell(event).await;
     }
 
     /// For use with `map_err`. `what` is what was asked of the agent.
@@ -437,6 +441,12 @@ impl Start {
                     && self.answers(client).await =>
             {
                 Ok(None)
+            }
+            Err(error)
+                if self.options.is_shared
+                    && self.agent.session_is_open_elsewhere(&error_value(&error)) =>
+            {
+                Err(AgentError::OpenElsewhere)
             }
             Err(error) => Err(self.refused("to open the session again")(error)),
         }

@@ -2,8 +2,8 @@ use std::collections::BTreeMap;
 use std::time::Duration;
 
 use super::{
-    Alert, CancelTarget, ChatState, Clocks, Effect, Event, Limits, OpenRequest, Phase, Refused,
-    StartOptions, SteadyTime, Step, ToolRun, TurnState,
+    Alert, CancelTarget, ChatState, Clocks, Effect, Event, Limits, Look, OpenRequest, Phase,
+    Refused, StartOptions, SteadyTime, Step, ToolRun, TurnState,
 };
 use crate::change::{
     Answer, Change, NewRequest, PromptEnd, RequestKind, SubagentChange, ToolCallChange, TurnClose,
@@ -78,6 +78,8 @@ impl Chat<'_> {
             Event::RequestReceived { line, request, .. } => self.request_received(line, request),
             Event::TurnEnded { line, end, .. } => self.prompt_ended(line, end),
             Event::LateTurnEnded { .. } => self.late_turn_ended(),
+            Event::SessionClear { .. } => self.session_clear(),
+            Event::SessionTaken { .. } => self.session_taken(),
             Event::HandoverReady { text } => self.state.handover = Some(text),
             Event::PromptSubmitted { prompt_id } => {
                 self.state.queue.push(prompt_id);
@@ -106,6 +108,7 @@ impl Chat<'_> {
         self.state.last_tick = Some(self.now);
         // The segment that is opened next says whether something goes before the first prompt.
         self.state.handover = None;
+        self.state.is_shared = options.is_shared;
         self.write(None, vec![Change::LastError(None)]);
         self.effects.push(Effect::StartAgent {
             process: self.state.process,
@@ -120,6 +123,41 @@ impl Chat<'_> {
             self.start_note();
             self.send_next_prompt();
         }
+    }
+
+    /// Sends what waits, if the chat is still free to. What it says holds for one prompt.
+    fn session_clear(&mut self) {
+        self.state.look = Look::Clear;
+        self.start_note();
+        self.send_next_prompt();
+        self.state.look = Look::None;
+    }
+
+    fn session_taken(&mut self) {
+        self.state.look = Look::None;
+        if !self.state.queue.is_empty() {
+            self.state.queue_held = Some(HoldReason::OpenElsewhere);
+        }
+        let is_starting = matches!(self.state.phase, Phase::Starting { .. });
+        let had_note = self.state.note.take().is_some();
+        if is_starting {
+            self.clean_up(HoldReason::OpenElsewhere);
+        }
+        if had_note {
+            let reason = "The chat is open in another program, so no note was written.";
+            let error = Change::LastError(Some(reason.to_string()));
+            self.write(None, vec![error]);
+        }
+    }
+
+    /// Whether a prompt can go now. When a look at the session has to come first, this asks for it.
+    fn may_send(&mut self) -> bool {
+        if !self.state.is_shared || self.state.look == Look::Clear {
+            return true;
+        }
+        self.state.look = Look::Wanted;
+        self.effects.push(Effect::CheckSession);
+        false
     }
 
     fn agent_failed(&mut self, reason: String) {
@@ -182,6 +220,7 @@ impl Chat<'_> {
         self.state.subagents_running.clear();
         self.state.note = None;
         self.state.scope_busy = false;
+        self.state.look = Look::None;
         self.state.last_tick = None;
         self.state.phase = Phase::Asleep;
         self.hold_queue(reason);
@@ -205,7 +244,8 @@ impl Chat<'_> {
             return Err(Refused::PromptNotQueued);
         }
         self.state.queue.retain(|queued| *queued != prompt_id);
-        if !self.has_typed_prompts() {
+        let is_open_elsewhere = self.state.queue_held == Some(HoldReason::OpenElsewhere);
+        if self.state.queue.is_empty() || !(is_open_elsewhere || self.has_typed_prompts()) {
             self.state.queue_held = None;
         }
         self.write(None, vec![Change::PromptRemoved { prompt_id }]);
@@ -224,7 +264,7 @@ impl Chat<'_> {
 
     /// Opens the turn that writes a note, if one is asked for and the agent is ready.
     fn start_note(&mut self) {
-        if self.state.phase != Phase::Idle {
+        if self.state.phase != Phase::Idle || self.state.note.is_none() || !self.may_send() {
             return;
         }
         if let Some(turn_id) = self.state.note.take() {
@@ -238,10 +278,16 @@ impl Chat<'_> {
         let Some(is_answer) = self.state.queue.first().map(|id| is_answer_prompt(id)) else {
             return;
         };
+        let is_held = match self.state.queue_held {
+            None => false,
+            Some(HoldReason::OpenElsewhere) => true,
+            Some(_) => !is_answer,
+        };
         let is_free = self.state.phase == Phase::Idle
-            && (is_answer || self.state.queue_held.is_none())
+            && !is_held
+            && self.state.note.is_none()
             && self.state.open_requests.is_empty();
-        if !is_free {
+        if !is_free || !self.may_send() {
             return;
         }
         let prompt_id = self.state.queue.remove(0);

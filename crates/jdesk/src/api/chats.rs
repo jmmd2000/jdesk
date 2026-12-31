@@ -196,7 +196,8 @@ fn refusal(api: &Api, error: &ChatError) -> ApiError {
         ChatError::Refused(Refused::AlreadyAwake | Refused::NotIdle) => ErrorCode::Internal,
         ChatError::Working => ErrorCode::TurnRunning,
         ChatError::PreviewChanged => ErrorCode::PreviewChanged,
-        ChatError::Archived | ChatError::NotOwn => ErrorCode::ReadOnly,
+        ChatError::Archived => ErrorCode::ReadOnly,
+        ChatError::OpenElsewhere => ErrorCode::OpenElsewhere,
         ChatError::SessionGone => ErrorCode::SessionGone,
         ChatError::Agent(error) => {
             api.log

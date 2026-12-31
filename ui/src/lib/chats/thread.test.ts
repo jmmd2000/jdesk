@@ -5,7 +5,7 @@ import { childChat } from "$lib/messages/testRows";
 import { buildThread } from "./thread";
 
 function segment(id: string, position: number, agent: Agent, columns: Partial<SegmentRow> = {}): SegmentRow {
-  return { id, change: 1, chat_id: "chat", position, agent, source: "live", read_short: false, hidden: false, options: null, commands: null, started_at: 0, ...columns };
+  return { id, change: 1, chat_id: "chat", position, agent, source: "live", fork_of: null, read_short: false, hidden: false, options: null, commands: null, started_at: 0, ...columns };
 }
 
 function turn(id: string, segmentID: string, columns: Partial<TurnRow> = {}): TurnRow {
@@ -79,9 +79,14 @@ describe("the segment line", () => {
   });
 
   test("shows where jdesk continues a chat from outside in the same agent, and where its history starts part-way", () => {
-    const outside = [segment("first", 0, "claude", { source: "read", read_short: true }), segment("second", 1, "claude"), segment("third", 2, "claude")];
+    const outside = [segment("first", 0, "claude", { source: "read", read_short: true }), segment("second", 1, "claude", { fork_of: "session" }), segment("third", 2, "claude")];
     const items = buildThread(rows({ segments: outside, turns, messages }), false);
     expect(items.map(item => (item.type === "segment" ? `${item.key} ${item.start}` : item.key))).toEqual(["first outside", "first-shortened", "a", "second copied", "b", "c"]);
+  });
+
+  test("a chat from outside that goes on in its own session has no line where jdesk or the other program takes its turn", () => {
+    const shared = [segment("first", 0, "claude", { source: "read" }), segment("second", 1, "claude"), segment("third", 2, "claude", { source: "read" })];
+    expect(outline(rows({ segments: shared, turns, messages }))).toEqual(["segment first", "reply a", "reply b", "reply c"]);
   });
 
   test("waits at the top while the segment may start further up", () => {
