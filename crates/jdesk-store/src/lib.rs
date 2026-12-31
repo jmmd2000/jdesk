@@ -1,6 +1,7 @@
 //! The record on disk: the database, content files, traces and backups.
 
 mod backup;
+mod backup_content;
 mod content;
 mod database;
 mod error;
@@ -15,7 +16,8 @@ mod testing;
 mod trace;
 mod write;
 
-pub use backup::{is_daily_copy, run_daily_backup};
+pub use backup::{DailyBackup, is_daily_copy, run_daily_backup};
+pub use backup_content::is_backup_content;
 pub use content::ContentStore;
 pub use database::{Database, MetaKey};
 pub use error::StoreError;

@@ -53,7 +53,7 @@ Run this in a WSL terminal, as a normal user:
 make install BACKUP='X:\jdesk backup'
 ```
 
-`BACKUP` is a full Windows path to a folder that is new, empty or holds only jdesk's daily copies. Put it on another physical disk from the one that holds WSL, and put that disk's drive letter in place of `X`. Two drive letters can be on one disk. The install warns when it can tell that the folder and WSL share a disk, and carries on. A later install without `BACKUP` keeps the folder already set. With none ever set, the backups stay inside the data folder.
+`BACKUP` is a full Windows path to a folder that is new, empty or holds only jdesk's own backups. Put it on another physical disk from the one that holds WSL, and put that disk's drive letter in place of `X`. Two drive letters can be on one disk. The install warns when it can tell that the folder and WSL share a disk, and carries on. A later install without `BACKUP` keeps the folder already set. With none ever set, the backups stay inside the data folder.
 
 The WSL setting takes effect when WSL next starts: after `wsl --shutdown` in PowerShell, or after a restart of Windows.
 
@@ -102,7 +102,13 @@ cp backups/before-change/<newest copy>.sqlite jdesk.sqlite
 systemctl --user start jdesk.service
 ```
 
-For a daily copy, name a file in the backup folder instead. Delete `replaced` once the helper works. An open page loads everything again by itself, because the helper has a new `run_id`.
+For a daily copy, name a file in the backup folder instead, and bring back the content files that are gone from the data folder:
+
+```bash
+cp -rn "<backup folder>/content/." ~/.local/share/jdesk/content/
+```
+
+Delete `replaced` once the helper works. An open page loads everything again by itself, because the helper has a new `run_id`.
 
 ### Stopping and starting
 

@@ -3,7 +3,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use jdesk_store::is_daily_copy;
+use jdesk_store::{is_backup_content, is_daily_copy};
 
 use super::files;
 use crate::command;
@@ -188,7 +188,8 @@ fn holds_only_backups(folder: &Path) -> Result<bool, HelperError> {
     for entry in fs::read_dir(folder).map_err(HelperError::io("list", folder))? {
         let path = entry.map_err(HelperError::io("list", folder))?.path();
         let name = path.file_name().and_then(|name| name.to_str());
-        if !path.is_file() || !name.is_some_and(is_daily_copy) {
+        let is_copy = path.is_file() && name.is_some_and(is_daily_copy);
+        if !is_copy && !is_backup_content(&path) {
             return Ok(false);
         }
     }

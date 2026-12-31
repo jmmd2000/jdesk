@@ -715,6 +715,7 @@ mod tests {
         sent: SentRequests,
         now: Clocks,
         line: i64,
+        next_queue_position: i64,
     }
 
     impl Run {
@@ -740,6 +741,7 @@ mod tests {
                     wall: WallTime(1_800_000_000_000),
                 },
                 line: 0,
+                next_queue_position: 1,
             }
         }
 
@@ -801,8 +803,8 @@ mod tests {
         }
 
         fn submit(&mut self, prompt_id: &str) {
-            let position = i64::try_from(self.state.queue.len()).unwrap();
-            let prompt = queued_prompt(prompt_id, "one", position);
+            let prompt = queued_prompt(prompt_id, "one", self.next_queue_position);
+            self.next_queue_position += 1;
             self.store.database.write(&[prompt]).unwrap();
             self.take(Event::PromptSubmitted {
                 prompt_id: prompt_id.to_string(),

@@ -51,7 +51,7 @@ flowchart TD
 
 Each step stops the helper with a clear message when it fails, except the login shell: if the shell does not answer in 20 seconds, the helper uses the last environment it read.
 
-Once ready, the helper wakes every hour. It makes a backup if none was made today, and checks the whole database if a week has passed since the last check. A failure in either is logged and shown by `jdesk status`, and the helper keeps running.
+Once ready, the helper wakes every hour. It deletes content files that no row names, makes a backup if none was made today, and checks the whole database if a week has passed since the last check. A failure in either is logged and shown by `jdesk status`, and the helper keeps running.
 
 The helper stops with an error if the writer thread or the API ends by itself. systemd then starts it again.
 
@@ -112,6 +112,7 @@ Reads run on blocking threads, at most four at a time. The rest of the helper ru
 | `folders`               | The data folder, its tier and the wipe guard                         |
 | `database`              | Opening the database, migrations, and the full check                 |
 | `backup`                | The copy before a migration, the daily copy and which copies to keep |
+| `backup_content`        | The content files in the backup folder                               |
 | `tables`                | The columns of each record table                                     |
 | `write`                 | One write: patches in, changed rows out                              |
 | `content`               | Content files and their sweep                                        |
@@ -153,6 +154,8 @@ systemd restarts the helper after a crash. The wait grows from 2 seconds to 5 mi
 ## Backups
 
 A copy is made with SQLite's online backup inside the data folder, checked, and then copied to the backup folder. The backup folder may be on a Windows drive, where SQLite's own file locking can't be trusted, so SQLite never opens a file there.
+
+The content files that the copy's rows name go first, to `content/` in the backup folder. A file is copied once. The `backup_file` table knows which files are there, so a backup never lists the folder. A file is deleted when no kept copy of the database can name it, so every kept copy restores in full. A content file that is gone from the data folder is logged, and the backup is made without it.
 
 The daily copies kept are the three newest and one weekly copy. The weekly copy is the earliest copy of the most recent week that has a copy older than those three. With a backup every day it is between three and ten days older than the newest.
 

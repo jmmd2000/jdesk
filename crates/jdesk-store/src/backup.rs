@@ -8,8 +8,9 @@ use rusqlite::Connection;
 use rusqlite::backup::Backup;
 use time::{Date, Month};
 
+use crate::backup_content::{copy_new_files, delete_old_files, forget_files};
 use crate::database::check_connection;
-use crate::{DataFolder, Database, StoreError};
+use crate::{ContentStore, DataFolder, Database, StoreError};
 
 const COPIES_BEFORE_CHANGE: usize = 3;
 const DAILY_COPIES: usize = 3;
@@ -74,19 +75,35 @@ fn numbered_copies(directory: &Path) -> Result<Vec<(u32, PathBuf)>, StoreError> 
     Ok(copies)
 }
 
-/// Makes today's copy of the database in `target`, then deletes the copies the keep rule drops.
+/// What a daily backup made.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DailyBackup {
+    /// The copy of the database.
+    pub copy: PathBuf,
+    /// The content files that its rows name and that are not in the data folder any more.
+    pub missing: Vec<String>,
+}
+
+/// Makes today's copy of the database in `target`, with the content files its rows name, then deletes the copies the
+/// keep rule drops. The content goes first, so every copy of the database there can be restored in full.
+///
 /// The copy is made and checked inside the data folder first, because `target` may be on a Windows drive,
 /// where SQLite's own file locking can't be trusted.
 pub fn run_daily_backup(
-    database: &Database,
+    database: &mut Database,
+    contents: &ContentStore,
     folder: &DataFolder,
     target: &Path,
     today: Date,
-) -> Result<PathBuf, StoreError> {
+) -> Result<DailyBackup, StoreError> {
     fs::create_dir_all(target).map_err(StoreError::io("create", target))?;
+    if daily_copies(target)?.is_empty() {
+        forget_files(database, target)?;
+    }
 
     let staging = folder.backups().join("staging.sqlite");
     copy_database(&database.connection, &staging)?;
+    let missing = copy_new_files(database, contents, &staging, target, today)?;
 
     let copy = target.join(format!("{today}.sqlite"));
     let partial = copy.with_extension("partial");
@@ -98,7 +115,10 @@ pub fn run_daily_backup(
         let old = target.join(format!("{date}.sqlite"));
         fs::remove_file(&old).map_err(StoreError::io("delete", &old))?;
     }
-    Ok(copy)
+    if let Some(oldest) = daily_copies(target)?.into_iter().min() {
+        delete_old_files(database, target, oldest)?;
+    }
+    Ok(DailyBackup { copy, missing })
 }
 
 /// The dates of the daily copies in `directory`. A file with any other kind of name is left alone.
@@ -170,8 +190,16 @@ fn copies_to_delete(mut dates: Vec<Date>) -> Vec<Date> {
 mod tests {
     use proptest::prelude::*;
 
+    use std::fs::File;
+    use std::time::SystemTime;
+
+    use jdesk_core::record::Table;
+    use serde_json::json;
+
     use super::*;
     use crate::MetaKey;
+    use crate::content::{NAMED_HASHES, hashes, path_of_hash};
+    use crate::testing::{chat, patch, segment, tool_call, turn};
 
     fn date(text: &str) -> Date {
         parse_date(text).unwrap()
@@ -280,15 +308,23 @@ mod tests {
     fn a_daily_backup_can_be_opened_and_holds_the_data() {
         let parent = tempfile::tempdir().unwrap();
         let folder = test_folder(&parent);
-        let database = Database::open(&folder).unwrap();
+        let mut database = Database::open(&folder).unwrap();
+        let contents = ContentStore::new(&folder);
         database.set_meta_time(MetaKey::LastCheckAt, 1234).unwrap();
 
         // A space in the path, as a Windows folder may have one.
         let target = parent.path().join("jdesk backups");
-        let copy = run_daily_backup(&database, &folder, &target, date("2026-12-31")).unwrap();
+        let backup = run_daily_backup(
+            &mut database,
+            &contents,
+            &folder,
+            &target,
+            date("2026-12-31"),
+        )
+        .unwrap();
 
-        assert_eq!(copy, target.join("2026-12-31.sqlite"));
-        let restored = Connection::open(&copy).unwrap();
+        assert_eq!(backup.copy, target.join("2026-12-31.sqlite"));
+        let restored = Connection::open(&backup.copy).unwrap();
         let value: String = restored
             .query_row(
                 "SELECT value FROM meta WHERE key = 'last_check_at'",
@@ -304,11 +340,26 @@ mod tests {
     fn a_second_backup_on_one_day_replaces_the_first() {
         let parent = tempfile::tempdir().unwrap();
         let folder = test_folder(&parent);
-        let database = Database::open(&folder).unwrap();
+        let mut database = Database::open(&folder).unwrap();
+        let contents = ContentStore::new(&folder);
         let target = parent.path().join("backups");
 
-        run_daily_backup(&database, &folder, &target, date("2026-12-31")).unwrap();
-        run_daily_backup(&database, &folder, &target, date("2026-12-31")).unwrap();
+        run_daily_backup(
+            &mut database,
+            &contents,
+            &folder,
+            &target,
+            date("2026-12-31"),
+        )
+        .unwrap();
+        run_daily_backup(
+            &mut database,
+            &contents,
+            &folder,
+            &target,
+            date("2026-12-31"),
+        )
+        .unwrap();
         assert_eq!(fs::read_dir(&target).unwrap().count(), 1);
     }
 
@@ -316,7 +367,8 @@ mod tests {
     fn a_daily_backup_deletes_old_copies_and_leaves_other_files() {
         let parent = tempfile::tempdir().unwrap();
         let folder = test_folder(&parent);
-        let database = Database::open(&folder).unwrap();
+        let mut database = Database::open(&folder).unwrap();
+        let contents = ContentStore::new(&folder);
         let target = parent.path().join("backups");
         fs::create_dir_all(&target).unwrap();
         fs::write(target.join("notes.txt"), "keep").unwrap();
@@ -329,7 +381,7 @@ mod tests {
             "2026-12-30",
             "2026-12-31",
         ] {
-            run_daily_backup(&database, &folder, &target, date(day)).unwrap();
+            run_daily_backup(&mut database, &contents, &folder, &target, date(day)).unwrap();
         }
 
         let mut names: Vec<String> = fs::read_dir(&target)
@@ -347,6 +399,134 @@ mod tests {
                 "notes.txt"
             ]
         );
+    }
+
+    /// The daily backups of a chat with one tool call, whose output is another text each day.
+    struct Days {
+        _parent: tempfile::TempDir,
+        folder: DataFolder,
+        database: Database,
+        contents: ContentStore,
+        target: PathBuf,
+    }
+
+    impl Days {
+        fn new() -> Days {
+            let parent = tempfile::tempdir().unwrap();
+            let folder = test_folder(&parent);
+            let mut database = Database::open(&folder).unwrap();
+            let rows = [
+                chat("one", 1),
+                segment("s", "one", 1),
+                turn("t", "s", 1),
+                tool_call("c", "one", "t", 1),
+            ];
+            database.write(&rows).unwrap();
+            Days {
+                contents: ContentStore::new(&folder),
+                target: parent.path().join("jdesk backups"),
+                _parent: parent,
+                folder,
+                database,
+            }
+        }
+
+        /// Names the text in the tool call, and gives its hash.
+        fn say(&mut self, text: &str) -> String {
+            let hash = self
+                .contents
+                .save(&self.database, text.as_bytes(), 1)
+                .unwrap();
+            let row = patch(Table::ToolCall, "c", json!({ "output_hash": hash }));
+            self.database.write(&[row]).unwrap();
+            hash
+        }
+
+        fn back_up(&mut self, day: &str) -> DailyBackup {
+            let (contents, folder) = (&self.contents, &self.folder);
+            run_daily_backup(
+                &mut self.database,
+                contents,
+                folder,
+                &self.target,
+                date(day),
+            )
+            .unwrap()
+        }
+
+        /// Every hash that the kept copies name has its file in the backup folder.
+        fn assert_every_copy_restores(&self) {
+            for day in daily_copies(&self.target).unwrap() {
+                let copy = Connection::open(self.target.join(format!("{day}.sqlite"))).unwrap();
+                for hash in hashes(&copy, NAMED_HASHES, []).unwrap() {
+                    let file = path_of_hash(&self.target.join("content"), &hash);
+                    let bytes = fs::read(&file).unwrap_or_else(|_| panic!("{day} lacks {hash}"));
+                    assert_eq!(bytes, self.contents.read(&hash).unwrap());
+                }
+            }
+        }
+
+        fn has(&self, hash: &str) -> bool {
+            path_of_hash(&self.target.join("content"), hash).exists()
+        }
+    }
+
+    #[test]
+    fn a_content_file_is_backed_up_once_and_goes_with_the_last_copy_that_names_it() {
+        let mut days = Days::new();
+        let first = days.say("first");
+        days.back_up("2026-12-21");
+        let second = days.say("second");
+        for day in ["2026-12-22", "2026-12-28", "2026-12-29"] {
+            // A copy that is there is not made again.
+            let file = path_of_hash(&days.target.join("content"), &second);
+            if file.exists() {
+                File::options()
+                    .append(true)
+                    .open(&file)
+                    .unwrap()
+                    .set_modified(SystemTime::UNIX_EPOCH)
+                    .unwrap();
+            }
+            days.back_up(day);
+            days.assert_every_copy_restores();
+        }
+        let file = path_of_hash(&days.target.join("content"), &second);
+        let modified = fs::metadata(&file).unwrap().modified().unwrap();
+        assert_eq!(modified, SystemTime::UNIX_EPOCH);
+        // The copy of the 21st is the weekly one still.
+        assert!(days.has(&first));
+
+        let third = days.say("third");
+        for day in ["2026-12-30", "2026-12-31", "2027-01-01"] {
+            days.back_up(day);
+            days.assert_every_copy_restores();
+        }
+        assert_eq!((days.has(&first), days.has(&third)), (false, true));
+    }
+
+    #[test]
+    fn a_new_or_emptied_backup_folder_gets_every_file() {
+        let mut days = Days::new();
+        days.say("first");
+        days.back_up("2026-12-30");
+        fs::remove_dir_all(&days.target).unwrap();
+        days.back_up("2026-12-31");
+        days.assert_every_copy_restores();
+    }
+
+    #[test]
+    fn a_missing_content_file_is_named_and_the_backup_is_still_made() {
+        let mut days = Days::new();
+        let lost = days.say("lost");
+        fs::remove_file(days.contents.path(&lost)).unwrap();
+        let backup = days.back_up("2026-12-31");
+        assert_eq!(backup.missing, [lost]);
+        assert!(backup.copy.exists());
+        // It is copied if it comes back.
+        days.say("lost");
+        assert_eq!(days.back_up("2026-12-31").missing, Vec::<String>::new());
+        days.assert_every_copy_restores();
     }
 
     #[test]

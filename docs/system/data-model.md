@@ -36,7 +36,7 @@ A message, tool call, approval, question or subagent also names its chat, so a p
 
 In `segment`, `position` counts within the chat. In `turn` it counts within the segment.
 
-`content` and `meta` have none of these. They are the helper's own bookkeeping.
+`content`, `backup_file` and `meta` have none of these. They are the helper's own bookkeeping.
 
 Times are UTC milliseconds. A yes or no is stored as 1 or 0. Lists and objects are stored as JSON text.
 
@@ -65,6 +65,7 @@ The same lines always give the same IDs. A line's number is its number in the se
 | `usage`         | Turn's context size, tokens and cost                                                                                                                 |
 | `queued_prompt` | Prompt that waits to be sent. The row goes when it is sent. When the user takes it out of the queue, the row stays with `removed_at` set and no text |
 | `content`       | Content file, with its size and when it was first seen                                                                                               |
+| `backup_file`   | Content file in a backup folder, with the date of the newest daily copy that names it                                                                |
 | `meta`          | Value the helper keeps about itself: the change number, and when it last did a job                                                                   |
 
 `crates/jdesk-core/src/record.rs` describes every column. `crates/jdesk-store/src/migrations/` has the SQL.
@@ -106,7 +107,7 @@ A message still being written stays in its row up to 256 KB. Past that, the whol
 
 **Order.** A file is written under another name, saved to disk and renamed. Its `content` row follows, then the row that names it. So a crash can leave a file that no row names, and never a row that names a missing file.
 
-**Sweep.** One sweep deletes. It removes a file that no row names and that was last saved over an hour ago. A save of content that already has a file sets the file's time to now. A lock keeps a save and a sweep apart. The helper does not run the sweep yet.
+**Sweep.** One sweep deletes. It removes a file that no row names and that was last saved over an hour ago. A save of content that already has a file sets the file's time to now. A lock keeps a save and a sweep apart. The helper runs the sweep once an hour.
 
 ## Traces
 
@@ -164,3 +165,4 @@ A page is cut at a position or at a change number, never between two rows that s
 | `0003_content.sql`         | `content`, `queued_prompt`, `message.text_bytes` and `tool_call.attachments` |
 | `0004_removed_prompts.sql` | `queued_prompt.removed_at`                                                   |
 | `0005_chat_state.sql`      | `chat.state`, `chat.queue_held` and `chat.queue_held_reason`                 |
+| `0006_backup_file.sql`     | `backup_file`                                                                |

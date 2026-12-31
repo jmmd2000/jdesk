@@ -11,6 +11,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime};
 
 use jdesk_core::record::Row;
+use rusqlite::{Connection, Params};
 use sha2::{Digest, Sha256};
 
 use crate::folders::create_private_folder;
@@ -26,7 +27,7 @@ pub(crate) const LARGEST_MESSAGE: usize = 256 * 1024;
 const YOUNG: Duration = Duration::from_secs(60 * 60);
 
 /// Every hash that a row names. `named_hashes` gives the same for one row.
-const NAMED_HASHES: &str = "
+pub(crate) const NAMED_HASHES: &str = "
     SELECT content_hash FROM message WHERE content_hash IS NOT NULL
     UNION SELECT value FROM message, json_each(message.attachments)
     UNION SELECT input_hash FROM tool_call WHERE input_hash IS NOT NULL
@@ -143,11 +144,7 @@ impl ContentStore {
     /// Gives the number deleted.
     pub fn sweep(&self, database: &Database, now: SystemTime) -> Result<usize, StoreError> {
         let _guard = self.lock();
-        let named: HashSet<String> = database
-            .connection
-            .prepare(NAMED_HASHES)?
-            .query_map([], |row| row.get(0))?
-            .collect::<Result<_, rusqlite::Error>>()?;
+        let named = hashes(&database.connection, NAMED_HASHES, [])?;
 
         let mut deleted = 0;
         for file in files_under(&self.content)? {
@@ -189,8 +186,8 @@ impl ContentStore {
         self.lock.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn path(&self, hash: &str) -> PathBuf {
-        self.content.join(&hash[..2]).join(&hash[2..4]).join(hash)
+    pub(crate) fn path(&self, hash: &str) -> PathBuf {
+        path_of_hash(&self.content, hash)
     }
 
     fn put_in_place(&self, from: &Path, file: &Path) -> Result<(), StoreError> {
@@ -209,6 +206,24 @@ impl ContentStore {
             }
         }
     }
+}
+
+/// Where the file with this hash goes in a folder of content.
+pub(crate) fn path_of_hash(folder: &Path, hash: &str) -> PathBuf {
+    folder.join(&hash[..2]).join(&hash[2..4]).join(hash)
+}
+
+/// The hashes that a query gives.
+pub(crate) fn hashes(
+    connection: &Connection,
+    sql: &str,
+    parameters: impl Params,
+) -> Result<HashSet<String>, StoreError> {
+    let hashes = connection
+        .prepare(sql)?
+        .query_map(parameters, |row| row.get(0))?
+        .collect::<Result<HashSet<String>, rusqlite::Error>>()?;
+    Ok(hashes)
 }
 
 fn add_row(database: &Database, hash: &str, size: u64, at: i64) -> Result<(), StoreError> {

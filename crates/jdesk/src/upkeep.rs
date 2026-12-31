@@ -1,9 +1,10 @@
-//! The jobs that run in the background: a backup once a day and a full check once a week.
+//! The jobs that run in the background: a sweep each hour, a backup once a day and a full check once a week.
 
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::SystemTime;
 
-use jdesk_store::{DataFolder, Database, MetaKey, run_daily_backup};
+use jdesk_store::{ContentStore, DataFolder, Database, MetaKey, run_daily_backup};
 use time::OffsetDateTime;
 
 use crate::clock;
@@ -16,12 +17,22 @@ const CHECK_EVERY_MILLISECONDS: i64 = 7 * DAY_MILLISECONDS;
 pub struct Upkeep {
     pub folder: DataFolder,
     pub backup_folder: PathBuf,
+    pub contents: Arc<ContentStore>,
     pub log: Arc<Log>,
 }
 
 impl Upkeep {
     /// Runs each job that is due. A failure is logged and tried again next time. It never stops the helper.
-    pub fn run(&self, database: &Database) {
+    pub fn run(&self, database: &mut Database) {
+        match self.contents.sweep(database, SystemTime::now()) {
+            Ok(0) => {}
+            Ok(count) => self
+                .log
+                .info(&format!("deleted {count} content files that no row names")),
+            Err(error) => self
+                .log
+                .error(&format!("the sweep of the content files failed: {error}")),
+        }
         if let Err(error) = self.back_up_once_a_day(database) {
             self.log.error(&format!("the daily backup failed: {error}"));
             self.record_failure(database, MetaKey::LastBackupFailedAt);
@@ -32,7 +43,7 @@ impl Upkeep {
         }
     }
 
-    fn back_up_once_a_day(&self, database: &Database) -> Result<(), HelperError> {
+    fn back_up_once_a_day(&self, database: &mut Database) -> Result<(), HelperError> {
         let now = clock::now_milliseconds();
         let today = OffsetDateTime::now_utc().date();
         let last = database.meta_time(MetaKey::LastBackupAt)?;
@@ -43,10 +54,18 @@ impl Upkeep {
             return Ok(());
         }
 
-        let copy = run_daily_backup(database, &self.folder, &self.backup_folder, today)?;
+        let target = &self.backup_folder;
+        let backup = run_daily_backup(database, &self.contents, &self.folder, target, today)?;
+        if !backup.missing.is_empty() {
+            self.log.error(&format!(
+                "the backup lacks {} content files, because they are gone from the data folder",
+                backup.missing.len()
+            ));
+        }
         database.set_meta_time(MetaKey::LastBackupAt, now)?;
         database.clear_meta(MetaKey::LastBackupFailedAt)?;
-        self.log.info(&format!("backed up to {}", copy.display()));
+        self.log
+            .info(&format!("backed up to {}", backup.copy.display()));
         Ok(())
     }
 

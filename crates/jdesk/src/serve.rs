@@ -96,11 +96,12 @@ pub async fn serve(config: Config) -> Result<(), HelperError> {
     let now = clock::now_milliseconds();
     database.set_meta_time(MetaKey::RunningSince, now)?;
     let contents = Arc::new(ContentStore::new(&folder));
-    let mut record = RecordWriter::new(contents);
+    let mut record = RecordWriter::new(contents.clone());
     record.cut_short_all(&mut database, now)?;
     let upkeep = Upkeep {
         folder: folder.clone(),
         backup_folder: backup_folder.clone(),
+        contents,
         log: log.clone(),
     };
     let (writer, mut writer_thread) = Writer::start(database, record, upkeep);

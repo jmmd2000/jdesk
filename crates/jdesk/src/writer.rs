@@ -159,7 +159,7 @@ impl Work {
                 });
                 let _ = reply.send(result);
             }
-            Command::Upkeep => self.upkeep.run(&self.database),
+            Command::Upkeep => self.upkeep.run(&mut self.database),
             Command::Stop => {}
         }
     }
