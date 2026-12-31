@@ -222,22 +222,33 @@ impl Chat<'_> {
         let status = close.status;
         let mut changes = news;
         changes.extend(self.cancel_open_requests());
+        changes.extend(self.let_go_of_tools(status));
         changes.push(Change::TurnClosed(close));
         self.write(line, changes);
         if status != TurnStatus::Cancelled {
             self.effects.push(Effect::Alert(Alert::TurnEnded(status)));
         }
 
-        if let Some(turn) = self.state.turn.take() {
-            self.state
-                .tools_left_running
-                .extend(turn.tools_running.into_keys());
-        }
+        self.state.turn = None;
         self.state.phase = Phase::Idle;
         if status != TurnStatus::Ended {
             self.hold_queue();
         }
         self.send_next_prompt();
+    }
+
+    /// Empties the turn's running tool calls. A cancel has stopped them, and the changes it gives say so.
+    /// After any other end they may still run in the background.
+    fn let_go_of_tools(&mut self, status: TurnStatus) -> Vec<Change> {
+        let Some(turn) = &mut self.state.turn else {
+            return Vec::new();
+        };
+        let tools = std::mem::take(&mut turn.tools_running).into_keys();
+        if status == TurnStatus::Cancelled {
+            return tools.map(Change::ToolCallCancelled).collect();
+        }
+        self.state.tools_left_running.extend(tools);
+        Vec::new()
     }
 
     fn update(&mut self, line: LinePlace, changes: Vec<Change>) {
@@ -457,6 +468,9 @@ impl Chat<'_> {
     fn scope_busy_changed(&mut self, busy: bool) {
         let has_ended = self.state.scope_busy && !busy;
         self.state.scope_busy = busy;
+        if !busy {
+            self.state.tools_left_running.clear();
+        }
         if has_ended && self.state.phase == Phase::Idle {
             self.effects
                 .push(Effect::Alert(Alert::BackgroundCommandEnded));

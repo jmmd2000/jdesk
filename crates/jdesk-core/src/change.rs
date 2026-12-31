@@ -48,6 +48,8 @@ pub enum Change {
     TurnStalled(bool),
     TurnSlept,
     ToolCallLongRunning(ToolKey),
+    /// The call still ran when its turn was cancelled.
+    ToolCallCancelled(ToolKey),
     RequestOpened(NewRequest),
     RequestAnswered {
         row_id: String,

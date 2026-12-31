@@ -692,6 +692,15 @@ fn turn_ended_while_stopping() {
     }
 }
 
+/// A cancel stops the tool calls too, and an agent may say nothing more about them.
+#[test]
+fn a_cancelled_turn_leaves_no_tool_call_running() {
+    let state = with_tool(stopping(CancelStep::CancelSent), "tool");
+    let step = take(&state, prompt_ended(Some("cancelled"), None), 1);
+    assert!(step.state.tools_left_running.is_empty());
+    assert!(changes(&step).contains(&Change::ToolCallCancelled(key("tool"))));
+}
+
 // Requests
 
 #[test]
@@ -797,8 +806,11 @@ fn scope_becomes_busy_and_stops() {
     };
     assert_eq!(step.effects, [report]);
 
-    let step = take(&step.state, busy(false), 2);
+    let mut state = step.state;
+    state.tools_left_running.insert(key("background"));
+    let step = take(&state, busy(false), 2);
     assert!(!step.state.scope_busy);
+    assert!(step.state.tools_left_running.is_empty());
     assert_eq!(
         actions(&step),
         [Effect::Alert(Alert::BackgroundCommandEnded)]

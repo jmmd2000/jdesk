@@ -126,6 +126,13 @@ impl Recorder {
                     writes.push(row(Table::ToolCall, &call.id, fields));
                 }
             }
+            Change::ToolCallCancelled(key) => {
+                if let Some(call) = self.tool_calls.get_mut(key) {
+                    call.has_ended = true;
+                    let fields = json!({ "status": "cancelled", "ended_at": context.at });
+                    writes.push(row(Table::ToolCall, &call.id, fields));
+                }
+            }
             Change::RequestOpened(request) => self.request_opened(context, request, writes),
             Change::RequestAnswered {
                 row_id,
