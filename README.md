@@ -22,7 +22,7 @@ The build is under way. The parts under In progress are not ready to use yet.
 - **Alerts:** a Windows alert when a chat needs an answer, finishes, fails or stalls, unless it is on screen.
 - **Awake:** the PC doesn't go to sleep by itself while a chat works.
 - **Window:** a Windows program that finds the helper, signs in and shows jdesk in a window of its own, with the number of chats that wait on its taskbar icon.
-- **MCP servers:** one list, added once, that every agent gets. No agent's own config is changed. A panel shows the servers of a chat and how often it has called each tool.
+- **MCP servers:** one list, added once, that every agent gets. No agent's own config is changed. A panel shows the servers of a chat, how often it has called each tool and in which turns. A server can have an image of your own.
 - **Settings:** the model, effort level and mode that new chats start with, the theme, and when a chat sleeps.
 - **Trusted folders:** a folder's hooks and MCP servers run only after a yes to the exact list.
 - **Artefacts:** each version of a file that an agent makes to be looked at is kept, and an HTML one is shown with no network.

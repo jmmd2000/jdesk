@@ -2,7 +2,8 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { expect } from "@playwright/test";
 import { expectIdle, test } from "./page";
-import { ends, says } from "./script";
+import { drawTideChart } from "../fakeHelper/pictures";
+import { ends, says, update } from "./script";
 
 const token = "made-up-lantern-4417";
 
@@ -77,4 +78,37 @@ test("a server is added once and handed to a chat, and its token never comes bac
   await page.getByRole("button", { name: "Remove", exact: true }).click();
   await page.getByRole("button", { name: "Remove", exact: true }).click();
   await expect(page.getByRole("region", { name: "MCP servers" }).getByText("None")).toBeVisible();
+});
+
+test("the bars of a server follow a turn that runs, and its image comes from the helper", async ({ page, helper }) => {
+  const reads = (id: string) => update("tool_call", { toolCallId: id, title: "tides: read", kind: "other", status: "completed", _meta: { claudeCode: { toolName: "mcp__tides__read" } } });
+  helper.makeFolder("notes", { prompts: { Read: [reads("1"), ends()], More: [reads("2"), reads("3"), "wait_for_cancel", ends("cancelled")] } });
+  await page.goto("/new");
+  await page.getByRole("button", { name: /^Folder/ }).click();
+  await page.keyboard.type("~/notes");
+  await page.keyboard.press("Enter");
+  await page.getByLabel("Message").fill("Read");
+  await page.getByRole("button", { name: "Send" }).click();
+  const bars = page.getByRole("list", { name: "Calls of tides by turn" }).getByRole("listitem");
+  await expect(bars).toHaveText(["Turn 1: 1 call"]);
+  await expectIdle(page);
+  await page.getByLabel("Message").fill("More");
+  await page.getByRole("button", { name: "Send" }).click();
+  await expect(bars).toHaveText(["Turn 1: 1 call", "Turn 2: 2 calls"]);
+  await page.getByRole("button", { name: "Stop" }).click();
+  await expectIdle(page);
+
+  const chat = page.url();
+  await page.getByRole("link", { name: "Settings" }).click();
+  await page.getByRole("button", { name: "Add server" }).click();
+  await page.getByLabel("Name", { exact: true }).fill("tides");
+  await page.getByLabel("Address", { exact: true }).fill("https://tides.example/mcp");
+  await page.getByRole("button", { name: "Save" }).click();
+  await page.getByRole("button", { name: "Edit tides" }).click();
+  const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.getByRole("button", { name: "Choose image" }).click()]);
+  await chooser.setFiles({ name: "tides.png", mimeType: "image/png", buffer: drawTideChart([31, 78, 95]) });
+  await expect(page.getByRole("button", { name: "Use the mark" })).toBeVisible();
+  await page.goto(chat);
+  const image = page.getByRole("region", { name: "MCP", exact: true }).locator("img");
+  await expect.poll(() => image.evaluate((element: HTMLImageElement) => element.naturalWidth)).toBe(128);
 });

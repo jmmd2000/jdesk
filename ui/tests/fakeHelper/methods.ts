@@ -11,7 +11,7 @@ import { handOver, holdText, previewHandover } from "./handover.ts";
 import { FakeOutside } from "./outside.ts";
 import type { FakeRecord } from "./record.ts";
 import { findText } from "./search.ts";
-import { listServers, readChatServers, removeServer, saveServer } from "./servers.ts";
+import { listServerImages, listServers, readChatServers, removeServer, saveServer, setServerImage } from "./servers.ts";
 import { backUp, backupAccess, readSettings, saveSettings, setBackupFolder } from "./settings.ts";
 import { agentSetups } from "./setup.ts";
 import type { FakeTurns } from "./turns.ts";
@@ -46,6 +46,8 @@ type PartMethod =
   | "servers.list"
   | "servers.save"
   | "servers.remove"
+  | "servers.images"
+  | "servers.setImage"
   | "settings.get"
   | "settings.set"
   | "backup.setFolder"
@@ -295,7 +297,7 @@ function partMethods(record: FakeRecord, turns: FakeTurns, news: News): Handlers
       return done;
     },
     "search.find": ({ text, limit, project_id, agent }) => findText(record, text, checkLimit(limit), { projectID: project_id ?? null, agent: agent ?? null }),
-    "chat.servers": ({ chat_id: chatID }) => ({ servers: readChatServers(chatID) }),
+    "chat.servers": ({ chat_id: chatID }) => readChatServers(chatID),
     "servers.list": () => ({ servers: listServers() }),
     "servers.save": ({ server }) => {
       saveServer(server);
@@ -304,6 +306,12 @@ function partMethods(record: FakeRecord, turns: FakeTurns, news: News): Handlers
     },
     "servers.remove": ({ server_id: serverID }) => {
       removeServer(serverID);
+      news.settingsChanged();
+      return done;
+    },
+    "servers.images": () => ({ images: listServerImages() }),
+    "servers.setImage": ({ server, hash }) => {
+      setServerImage(server, hash);
       news.settingsChanged();
       return done;
     },

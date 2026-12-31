@@ -68,6 +68,11 @@ enum Command {
         settings: Settings,
         reply: oneshot::Sender<Result<(), StoreError>>,
     },
+    SetServerImage {
+        server: String,
+        hash: Option<String>,
+        reply: oneshot::Sender<Result<(), StoreError>>,
+    },
     SetBackupFolder {
         folder: Option<PathBuf>,
         reply: oneshot::Sender<Result<(), StoreError>>,
@@ -226,6 +231,23 @@ impl Writer {
         let (reply, saved) = oneshot::channel();
         self.send(Command::SaveSettings { settings, reply })?;
         saved.await.map_err(|_| HelperError::WriterStopped)??;
+        Ok(())
+    }
+
+    /// Replaces the image of the servers with this name, and tells every client. `None` takes it away.
+    pub async fn set_server_image(
+        &self,
+        server: String,
+        hash: Option<String>,
+    ) -> Result<(), HelperError> {
+        let (reply, saved) = oneshot::channel();
+        self.send(Command::SetServerImage {
+            server,
+            hash,
+            reply,
+        })?;
+        saved.await.map_err(|_| HelperError::WriterStopped)??;
+        self.tell(HelperEvent::SettingsChanged);
         Ok(())
     }
 
@@ -427,6 +449,13 @@ impl Work {
             }
             Command::SaveSettings { settings, reply } => {
                 let _ = reply.send(self.database.save_settings(&settings));
+            }
+            Command::SetServerImage {
+                server,
+                hash,
+                reply,
+            } => {
+                let _ = reply.send(self.database.set_server_image(&server, hash.as_deref()));
             }
             Command::SetBackupFolder { folder, reply } => {
                 let _ = reply.send(self.database.set_backup_folder(folder.as_deref()));

@@ -8,12 +8,13 @@ use jdesk_core::api::{
     API_VERSION, ArtefactOpenParams, ArtefactSetScriptsParams, ArtefactsListParams,
     BackupAccessParams, BackupRunParams, BackupSetFolderParams, ChangesSinceParams,
     ChatArtefactsParams, ChatChangesParams, ChatHistoryParams, ChatHistoryReply, ChatServersParams,
-    ChatServersReply, ChatSubagentsParams, ChatsListParams, Done, ErrorBody, ErrorCode, ErrorData,
-    ErrorMessage, HelloParams, HelloReply, HelperEvent, HelperMessage, LayoutGetParams,
-    LayoutGetReply, LayoutSetParams, METHODS, Method, OutsideFollowParams, ProjectSummaryParams,
+    ChatSubagentsParams, ChatsListParams, Done, ErrorBody, ErrorCode, ErrorData, ErrorMessage,
+    HelloParams, HelloReply, HelperEvent, HelperMessage, LayoutGetParams, LayoutGetReply,
+    LayoutSetParams, METHODS, Method, OutsideFollowParams, ProjectSummaryParams,
     ProjectUpdateCostParams, Protocol, ReplyMessage, RequestID, RequestMessage, ScreenSetParams,
-    SearchFindParams, ServersListParams, ServersRemoveParams, ServersSaveParams, SettingsGetParams,
-    SettingsSetParams, SummaryWorkParams, UsageGetParams, UsageGetReply,
+    SearchFindParams, ServersImagesParams, ServersListParams, ServersRemoveParams,
+    ServersSaveParams, ServersSetImageParams, SettingsGetParams, SettingsSetParams,
+    SummaryWorkParams, UsageGetParams, UsageGetReply,
 };
 use jdesk_core::record::{Layout, Patch, Table};
 use jdesk_store::{ListPlace, SearchScope};
@@ -321,7 +322,7 @@ async fn call(
             let servers = api.chats.servers(&chat_id).await;
             let servers = servers.map_err(|error| failed(api, &error))?;
             let servers = servers.ok_or_else(unknown_chat)?;
-            result::<ChatServersParams>(api, &ChatServersReply { servers })
+            result::<ChatServersParams>(api, &servers)
         }
         SummaryWorkParams::NAME => {
             let SummaryWorkParams {} = params(request)?;
@@ -362,9 +363,11 @@ async fn call(
             let reply = usage(api, params(request)?).await?;
             result::<UsageGetParams>(api, &reply)
         }
-        ServersListParams::NAME | ServersSaveParams::NAME | ServersRemoveParams::NAME => {
-            servers::call(api, request).await
-        }
+        ServersListParams::NAME
+        | ServersSaveParams::NAME
+        | ServersRemoveParams::NAME
+        | ServersImagesParams::NAME
+        | ServersSetImageParams::NAME => servers::call(api, request).await,
         SettingsGetParams::NAME
         | SettingsSetParams::NAME
         | BackupSetFolderParams::NAME

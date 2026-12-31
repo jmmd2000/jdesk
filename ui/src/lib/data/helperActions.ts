@@ -2,7 +2,7 @@ import type { SearchFilters } from "$lib/search/filters";
 import type {
   AgentChoice,
   AgentSetup,
-  ChatServer,
+  ChatServers,
   FolderFiles,
   FolderInspection,
   FoundText,
@@ -10,6 +10,7 @@ import type {
   McpServer,
   ProjectSummaryState,
   SavedSettings,
+  ServerImage,
   Settings,
   SummaryWork,
   UpdateCost,
@@ -64,10 +65,9 @@ export class HelperActions {
     await this.client.request("settings.set", { settings });
   }
 
-  /** The MCP servers of a chat, with how often it has called their tools. */
-  async readChatServers(chatID: string): Promise<ChatServer[]> {
-    const reply = await this.client.request("chat.servers", { chat_id: chatID });
-    return reply.servers;
+  /** The MCP servers of a chat, with how often and in which turns it has called them. */
+  async readChatServers(chatID: string): Promise<ChatServers> {
+    return this.client.request("chat.servers", { chat_id: chatID });
   }
 
   /** Has the backups go to another folder, once the helper has checked it. Returns the old folder when it is another one. */
@@ -104,6 +104,16 @@ export class HelperActions {
 
   async removeServer(serverID: string): Promise<void> {
     await this.client.request("servers.remove", { server_id: serverID });
+  }
+
+  async listServerImages(): Promise<ServerImage[]> {
+    const reply = await this.client.request("servers.images", {});
+    return reply.images;
+  }
+
+  /** Gives the servers of this name an image that was uploaded. Null takes theirs away. */
+  async setServerImage(server: string, hash: string | null): Promise<void> {
+    await this.client.request("servers.setImage", { server, hash });
   }
 
   /** Starts a chat with its first message and returns the chat's ID. */

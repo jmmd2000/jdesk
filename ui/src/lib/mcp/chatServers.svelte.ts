@@ -1,14 +1,15 @@
 import { describeProblem } from "$lib/data/problems";
 import { ConnectionLostError } from "$lib/data/rpcSocket";
 import { helper } from "$lib/helper.svelte";
-import type { ChatServer } from "$lib/messages/replies";
+import type { ChatServers as LoadedServers } from "$lib/messages/replies";
 
 /** The MCP servers of the open chat. */
 class ChatServers {
-  private loaded = $state.raw<{ chatID: string; servers: ChatServer[] } | null>(null);
+  private loaded = $state.raw<{ chatID: string; reply: LoadedServers } | null>(null);
   private problem = $state.raw<{ chatID: string; text: string } | null>(null);
   /** What the servers were last asked for. */
   private moment = "";
+  private newestRequest = 0;
 
   /** Asks for them, unless they were asked for at this moment of the chat already. */
   async keepUp(chatID: string, moment: string): Promise<void> {
@@ -19,21 +20,22 @@ class ChatServers {
   }
 
   async load(chatID: string): Promise<void> {
+    const request = ++this.newestRequest;
     try {
-      const servers = await helper.actions.readChatServers(chatID);
-      // Another chat was opened meanwhile.
-      if (!this.moment.startsWith(`${chatID} `)) return;
-      this.loaded = { chatID, servers };
+      const reply = await helper.actions.readChatServers(chatID);
+      // Another chat was opened meanwhile, or the servers were asked for again.
+      if (request !== this.newestRequest) return;
+      this.loaded = { chatID, reply };
       this.problem = null;
     } catch (error) {
       // The next connection reads them again.
-      if (!(error instanceof ConnectionLostError)) this.problem = { chatID, text: `The servers didn't load. ${describeProblem(error)}.` };
+      if (request === this.newestRequest && !(error instanceof ConnectionLostError)) this.problem = { chatID, text: `The servers didn't load. ${describeProblem(error)}.` };
     }
   }
 
   /** Undefined until they are loaded. */
-  of(chatID: string): ChatServer[] | undefined {
-    return this.loaded?.chatID === chatID ? this.loaded.servers : undefined;
+  of(chatID: string): LoadedServers | undefined {
+    return this.loaded?.chatID === chatID ? this.loaded.reply : undefined;
   }
 
   problemOf(chatID: string): string | undefined {

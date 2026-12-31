@@ -73,6 +73,7 @@ The reply to `hello` names every method that the helper answers. `lib/data/featu
 | Handover  | `chat.previewHandover` | The model picker of a chat lists only its own agent              |
 | MCP       | `chat.servers`         | No MCP panel                                                     |
 | Summaries | `summary.write`        | No Summary panel                                                 |
+| Images    | `servers.setImage`     | A server has its mark, and Settings has no "Choose image"        |
 | Outside   | `outside.refresh`      | No refresh button                                                |
 | Search    | `search.find`          | Find looks in the titles only, and `/search` is not available    |
 | Set-up    | `setup.get`            | No link                                                          |
@@ -283,7 +284,11 @@ A new chat in a project shows the project's summary over the message box. Decide
 
 ## MCP servers of a chat
 
-The MCP panel lists the servers of the open chat, in groups by where each is from, with the tools that the chat has called. It asks for `chat.servers` again when the chat's state changes and at each new tool call. It is left out for a chat with no server. "Settings" leads to jdesk's own list. See [MCP servers](mcp-servers.md#the-servers-of-a-chat) for what an agent tells.
+The MCP panel has the servers that the open chat has called first, the most called one on top. Each has its [mark or image](mcp-servers.md#marks-and-images), its number of calls, a bar for each turn and its tools. The others are one list, "Not used", or "Ready" when the chat has called none. A server that did not start or needs a sign-in says so.
+
+`turnBars.ts` makes the bars. A chat with more than 40 turns has a bar for each few neighbouring turns, so there are never more than 40. The height is by the calls, on one scale for all the servers. A bar tells its turns and its calls to the pointer and to a screen reader.
+
+The panel asks for `chat.servers` again when the chat's state changes, when a turn starts, and when a tool call starts or ends. It is left out for a chat with no server. "Settings" leads to jdesk's own list. See [MCP servers](mcp-servers.md#the-servers-of-a-chat) for what an agent tells.
 
 ## Subagents
 
@@ -363,7 +368,7 @@ sequenceDiagram
 `/settings` has a section for each part, in this order: new chats, MCP servers, appearance, agents, alerts, chats, summaries and backups. The helper keeps all of it for every window, except the theme and the loading state. A change is saved at once, and `settings_changed` has the other windows read it again.
 
 - **New chats:** a model with its effort level, and a mode by its shared name. An effort level belongs to a model, so it can be set only with one.
-- **MCP servers:** see [MCP servers](mcp-servers.md). A secret that is set shows as "Set", and an empty field keeps it. A command is written as one line, and a part with a space goes in quotes. `commandLine.ts` splits it.
+- **MCP servers:** see [MCP servers](mcp-servers.md). A secret that is set shows as "Set", and an empty field keeps it. A command is written as one line, and a part with a space goes in quotes. `commandLine.ts` splits it. A server's form has its image, which is saved at once. "Agents' own servers" has those of the agents' own configs, from `setup.get`, for their images only. `serverImage.ts` makes the picture square.
 - **Agents:** the version, and the name of the plan when it is known. An agent that is not signed in shows the command for it, and "Check" has the helper try again.
 - **Chats:** a limit that an environment variable sets can't be changed here, and names the variable. "Keep the PC awake" is a switch.
 - **Alerts:** a switch for each kind. See [Alerts](alerts.md).

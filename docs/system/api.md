@@ -15,7 +15,7 @@ At most 128 connections are open at once, WebSockets included. One more waits un
 | ---------------------- | ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `GET /health`          | No                                          | `{ status, version, gitSHA, builtAt }` after `select 1`. 503 with `status: "unhealthy"` when that fails                                                                                                                  |
 | `GET /start?token=...` | No                                          | Swaps a one-time token for the cookie and the page secret, and redirects to `/#page_secret=...`. `&to=` names the Desk or a chat to open instead of `/`, and any other place is passed over. 403 for a used or old token |
-| `POST /content`        | Yes, and the page secret in `X-Page-Secret` | Keeps the bytes for a prompt and answers `{ hash }`. See [Attachments](#attachments)                                                                                                                                     |
+| `POST /content`        | Yes, and the page secret in `X-Page-Secret` | Keeps the bytes for a prompt or a server's image and answers `{ hash }`. See [Attachments](#attachments)                                                                                                                 |
 | `GET /content/<hash>`  | Yes                                         | One content file. An image has its own type, and anything else is `application/octet-stream`. 404 for an unknown hash                                                                                                    |
 | `/api`                 | Yes                                         | The WebSocket. 401 with no cookie                                                                                                                                                                                        |
 | Anything else          | No                                          | A file of the built interface, or its page when there is no such file                                                                                                                                                    |
@@ -71,7 +71,7 @@ The first message must be `hello`. After an error to it, the helper closes the s
 | `project.summary`       | `project_id`                                                                                                | `summary`, `uncovered_chats`, `asked_at`, `problem`               |
 | `project.updateCost`    | `project_id`                                                                                                | `chats`, `turns`                                                  |
 | `project.updateSummary` | `project_id`                                                                                                | Nothing                                                           |
-| `chat.servers`          | `chat_id`                                                                                                   | `servers`                                                         |
+| `chat.servers`          | `chat_id`                                                                                                   | `servers`, `turns`                                                |
 | `outside.refresh`       | Nothing                                                                                                     | `failed`                                                          |
 | `outside.read`          | `id`                                                                                                        | `chat_id`                                                         |
 | `outside.follow`        | `chat_id` or null                                                                                           | Nothing                                                           |
@@ -79,6 +79,8 @@ The first message must be `hello`. After an error to it, the helper closes the s
 | `servers.list`          | None                                                                                                        | `servers`                                                         |
 | `servers.save`          | `server`                                                                                                    | Nothing                                                           |
 | `servers.remove`        | `server_id`                                                                                                 | Nothing                                                           |
+| `servers.images`        | None                                                                                                        | `images`                                                          |
+| `servers.setImage`      | `server`, `hash`                                                                                            | Nothing                                                           |
 | `settings.get`          | None                                                                                                        | `settings`, `idle_minutes`, `live_limit`, `older_chats`, `backup` |
 | `settings.set`          | `settings`                                                                                                  | Nothing                                                           |
 | `backup.setFolder`      | `folder`                                                                                                    | `old_folder`                                                      |
@@ -192,8 +194,10 @@ The user's own list. See [MCP servers](mcp-servers.md) for what an agent gets of
 - **`servers.list`** gives the servers in the order they were added. The `value` of a secret is null.
 - **`servers.save`** adds a server, or replaces the one with the same `id`. The client makes the ID of a new one. A `value` of null keeps the text that the server has under that name. A server that can't be used gets `bad_params` with the reason in words.
 - **`servers.remove`** takes one off the list. One that is not there changes nothing.
+- **`servers.images`** gives the images that servers have, each as `server`, a name, and `hash`, its content file.
+- **`servers.setImage`** gives the servers of a name an uploaded image. A `hash` of null takes it away. The name doesn't have to be on the list. A file that is not a PNG, JPEG, WebP or GIF, or is over 1 MB, gets `bad_params`, and a hash with no file gets `content_missing`. See [marks and images](mcp-servers.md#marks-and-images).
 
-`chat.servers` gives the servers of one chat, with how often it has called each tool. See [the servers of a chat](mcp-servers.md#the-servers-of-a-chat).
+`chat.servers` gives the servers of one chat, with how often it has called each tool, and in which turns. See [the servers of a chat](mcp-servers.md#the-servers-of-a-chat).
 
 ### Usage figures
 
@@ -243,7 +247,7 @@ No text of a file is in the reply, and neither is an address, a header or a vari
 | `behind`               | None                              | The client missed messages. It asks for `changes.since` the last number it had before this                        |
 | `agents_changed`       | None                              | `agents.list` has something new to give                                                                           |
 | `quota_changed`        | None                              | The figures of a plan in `usage.get` are new                                                                      |
-| `settings_changed`     | None                              | `servers.list` or `settings.get` has something new to give, also while older chats are read                       |
+| `settings_changed`     | None                              | `servers.list`, `servers.images` or `settings.get` has something new to give, also while older chats are read     |
 | `summary_work_changed` | None                              | `summary.work` has something new to give                                                                          |
 | `heartbeat`            | None                              | Sent every 5 seconds                                                                                              |
 

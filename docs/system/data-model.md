@@ -43,7 +43,7 @@ A message, tool call, approval, question or subagent also names its chat, so a p
 
 In `segment`, `position` counts within the chat. In `turn` it counts within the segment.
 
-`content`, `backup_file`, `backup_folder`, `deleted_chat`, `deleted_session`, `folder_trust`, `quota`, `account`, `offer`, `settings`, `project_summary` and `meta` have none of these, and no client gets their rows. `layout` has an ID and a change number only, and `summary` has no `extra`.
+`content`, `backup_file`, `backup_folder`, `deleted_chat`, `deleted_session`, `folder_trust`, `quota`, `account`, `offer`, `settings`, `server_image`, `project_summary` and `meta` have none of these, and no client gets their rows. `layout` has an ID and a change number only, and `summary` has no `extra`.
 
 Times are UTC milliseconds. A yes or no is stored as 1 or 0. Lists and objects are stored as JSON text.
 
@@ -92,6 +92,7 @@ A chat, a segment, a project, an artefact and a version get a random UUID.
 | `content`          | Content file, with its size, when it was first seen and when a client last uploaded it                                         |
 | `backup_file`      | Content file in a backup folder, with its size and the date of the newest daily copy that names it                             |
 | `backup_folder`    | The folder that the user chose for the daily backup. It has one row at most                                                    |
+| `server_image`     | The name of an MCP server, with the hash of the image that the user gave it                                                    |
 | `meta`             | Value the helper keeps about itself: the change number, and when it last did a job                                             |
 
 `crates/jdesk-core/src/record.rs` describes every column. `crates/jdesk-store/src/migrations/` has the SQL.
@@ -156,6 +157,7 @@ A large field is a file named by its SHA-256 hash, at `content/ab/cd/<hash>`. Th
 | Version of an artefact       | Never                                            | Always                 |
 | File sent with a prompt      | Never                                            | Always                 |
 | Image                        | Never                                            | Always                 |
+| Image of an MCP server       | Never                                            | Always                 |
 
 `message.text_bytes` is set when the row holds only the start of the text.
 
@@ -271,3 +273,4 @@ A page is cut at a position or at a change number, never between two rows that s
 | `0029_backup_folder.sql`      | `backup_folder` and `backup_file.bytes`                                                  |
 | `0030_messages_only.sql`      | `segment.messages_only` and `outside_session.updated_when_failed`                        |
 | `0031_introduction.sql`       | `segment.introduction`                                                                   |
+| `0032_server_image.sql`       | `server_image`                                                                           |

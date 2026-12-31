@@ -16,8 +16,11 @@ export function loadChatContent(): void {
   if (helper.offers("subagents")) helper.openSubagents(chatID);
   helper.openChanges(chatID);
   helper.openArtefacts(chatID);
-  // They can be others once a turn has started or ended, and with each call.
-  const moment = `${helper.readyConnection} ${chat.state} ${helper.rows.chatRows(chatID).toolCalls.length}`;
+  // They can be others once a turn has started or ended, and when a call has.
+  const { segments, turns, toolCalls } = helper.rows.chatRows(chatID);
+  const ownTurns = [...turns.values()].filter(turn => segments.some(segment => segment.id === turn.segment_id));
+  const endedCalls = toolCalls.filter(call => call.ended_at !== null);
+  const moment = [helper.readyConnection, chat.state, ownTurns.length, toolCalls.length, endedCalls.length].join(" ");
   if (helper.readyConnection > 0 && helper.offers("chatServers")) void chatServers.keepUp(chatID, moment);
 }
 
@@ -30,7 +33,7 @@ export function filledPanels({ id }: ChatRow): Record<ChatPanelID, boolean> {
     changes: hasFailed("changes") || rows.changingCalls(id).length > 0,
     artefacts: hasFailed("artefacts") || rows.chatArtefacts(id).length > 0,
     summary: rows.newestSummary(summary => summary.chat_id === id) !== undefined || summaryWork.askedAt(id) !== undefined || summaryWork.problemOf(id) !== undefined,
-    mcp: chatServers.problemOf(id) !== undefined || (chatServers.of(id)?.length ?? 0) > 0,
+    mcp: chatServers.problemOf(id) !== undefined || (chatServers.of(id)?.servers.length ?? 0) > 0,
   };
 }
 

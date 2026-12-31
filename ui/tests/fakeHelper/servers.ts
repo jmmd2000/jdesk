@@ -1,6 +1,8 @@
-import type { ChatServer, McpServer } from "../../src/lib/generated/api.ts";
+import type { ChatServersReply, McpServer, ServerImage } from "../../src/lib/generated/api.ts";
 import { ApiError } from "./apiError.ts";
+import { readMimeType } from "../../src/lib/chats/attachments.ts";
 import { chatIDs } from "./chats.ts";
+import { readBytes } from "./content.ts";
 
 // The list of MCP servers, with made-up servers in it. The text of a secret is dropped at once, because no page may get it back.
 
@@ -40,22 +42,46 @@ const tides: McpServer = {
 };
 for (const server of [lanterns, tides]) servers.set(server.id, server);
 
+/** The hash of each image, by the name of its server. */
+const images = new Map<string, string>();
+
+export function listServerImages(): ServerImage[] {
+  return [...images].map(([server, hash]) => ({ server, hash }));
+}
+
+export function setServerImage(server: string, hash: string | null): void {
+  if (hash === null) {
+    images.delete(server);
+    return;
+  }
+  const bytes = readBytes(hash);
+  if (!bytes) throw new ApiError("content_missing");
+  if (!readMimeType(bytes)?.startsWith("image/")) throw new ApiError("bad_params", "the file is not a PNG, JPEG, WebP or GIF image");
+  images.set(server, hash);
+}
+
+/** A list of the calls in each turn, as the helper gives them. */
+function inTurns(calls: number[]): { turn: number; calls: number }[] {
+  return calls.map((calls, index) => ({ turn: index + 1, calls })).filter(turn => turn.calls > 0);
+}
+
 /** Servers of each origin and state, with a long name and a server that only its calls tell of. */
-const alertServers: ChatServer[] = [
+const alertServers: ChatServersReply["servers"] = [
   {
     ...{ name: "harbour-log", origin: "agent", state: null },
     tools: [
       { name: "read_entries", calls: 12 },
       { name: "find_ship", calls: 1 },
     ],
+    turns: inTurns([0, 0, 3, 1, 0, 0, 0, 5, 2, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0]),
   },
-  { name: "weather-stations-of-the-north-coast", origin: "agent", state: null, tools: [{ name: "list_readings_between_two_dates_for_station", calls: 3 }] },
-  { name: "paint-shop", origin: "agent", state: null, tools: [] },
-  { name: "lanterns", origin: "jdesk", state: "needs_sign_in", tools: [] },
-  { name: "buoys", origin: "jdesk", state: "failed", tools: [] },
-  { name: "plugin_charts_maps", origin: null, state: null, tools: [{ name: "draw", calls: 2 }] },
+  { name: "weather-stations-of-the-north-coast", origin: "agent", state: null, tools: [{ name: "list_readings_between_two_dates_for_station", calls: 3 }], turns: inTurns([0, 1, 0, 0, 0, 2]) },
+  { name: "paint-shop", origin: "agent", state: null, tools: [], turns: [] },
+  { name: "lanterns", origin: "jdesk", state: "needs_sign_in", tools: [], turns: [] },
+  { name: "buoys", origin: "jdesk", state: "failed", tools: [], turns: [] },
+  { name: "plugin_charts_maps", origin: null, state: null, tools: [{ name: "draw", calls: 2 }], turns: [{ turn: 20, calls: 2 }] },
 ];
 
-export function readChatServers(chatID: string): ChatServer[] {
-  return chatID === chatIDs.tideAlerts ? alertServers : [];
+export function readChatServers(chatID: string): ChatServersReply {
+  return { servers: chatID === chatIDs.tideAlerts ? alertServers : [], turns: 20 };
 }
