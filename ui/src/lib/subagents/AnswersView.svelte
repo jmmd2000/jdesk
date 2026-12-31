@@ -15,7 +15,7 @@
   const children = $derived(groupByPrompt(helper.rows.childChats(chat.id)).find(group => group.some(child => child.id === wantedID)) ?? []);
 
   $effect(() => {
-    if (helper.status === "ready") void agentList.load();
+    if (helper.readyConnection > 0) void agentList.load();
   });
 </script>
 

@@ -16,10 +16,8 @@
   let problem = $state<string | null>(null);
   let visibility = $state<DocumentVisibilityState>("visible");
 
-  const isFollowing = $derived(helper.status === "ready" && visibility === "visible");
-
   $effect(() => {
-    if (!isFollowing) return;
+    if (helper.readyConnection === 0 || visibility === "hidden") return;
     void follow(chat.id);
     return () => void follow(null);
   });

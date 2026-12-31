@@ -24,7 +24,7 @@
   const problems: Record<Difference["problem"], string> = { missing: "Missing in", differs: "Different in" };
 
   $effect(() => {
-    if (helper.status === "ready") void load();
+    if (helper.readyConnection > 0) void load();
   });
 
   async function load(): Promise<void> {

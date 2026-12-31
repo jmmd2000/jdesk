@@ -68,7 +68,10 @@ export class RpcSocket {
   }
 
   request(method: string, params: object): Promise<unknown> {
-    if (!this.isOpen || this.isClosed) return Promise.reject(new ConnectionLostError(method));
+    // A socket that starts to close says so only once it is closed, and until then it drops what it is given.
+    const { readyState } = this.options.socket;
+    const isClosing = readyState === WebSocket.CLOSING || readyState === WebSocket.CLOSED;
+    if (!this.isOpen || this.isClosed || isClosing) return Promise.reject(new ConnectionLostError(method));
     const id = this.nextID++;
     return new Promise((resolve, reject) => {
       this.pending.set(id, { resolve, reject });

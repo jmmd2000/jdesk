@@ -1,4 +1,5 @@
 import { describeProblem } from "$lib/data/problems";
+import { ConnectionLostError } from "$lib/data/rpcSocket";
 import { helper } from "$lib/helper.svelte";
 import type { Usage } from "$lib/messages/replies";
 
@@ -20,6 +21,8 @@ class UsageFigures {
       this.chatID = chatID;
       this.problem = null;
     } catch (error) {
+      // The next connection reads them again.
+      if (error instanceof ConnectionLostError) return;
       if (this.wantedChatID === chatID) this.problem = `The usage didn't load. ${describeProblem(error)}.`;
     }
   }

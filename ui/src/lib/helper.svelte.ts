@@ -23,6 +23,11 @@ export const helper = {
     watchStatus();
     return client.status;
   },
+  /** An effect that reads something from the helper reads this first, so it runs again on each new connection. */
+  get readyConnection() {
+    watchStatus();
+    return client.readyConnection;
+  },
   offers(feature: Feature): boolean {
     watchStatus();
     return client.offers(feature);

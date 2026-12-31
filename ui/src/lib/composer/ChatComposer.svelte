@@ -43,7 +43,7 @@
   const hasFocus = helper.rows.openRequests(chat.id).length === 0;
 
   $effect(() => {
-    if (helper.status === "ready") void loadAgents();
+    if (helper.readyConnection > 0) void loadAgents();
   });
 
   async function loadAgents(): Promise<void> {

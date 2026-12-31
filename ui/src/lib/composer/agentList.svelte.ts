@@ -1,4 +1,5 @@
 import { describeProblem } from "$lib/data/problems";
+import { ConnectionLostError } from "$lib/data/rpcSocket";
 import { helper } from "$lib/helper.svelte";
 import type { AgentChoice } from "$lib/messages/replies";
 
@@ -12,6 +13,8 @@ class AgentList {
       this.agents = await helper.actions.listAgents();
       return null;
     } catch (error) {
+      // The next connection reads it again.
+      if (error instanceof ConnectionLostError) return null;
       return `The agents didn't load. ${describeProblem(error)}.`;
     }
   }

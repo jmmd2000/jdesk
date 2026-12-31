@@ -112,6 +112,18 @@ describe("a lost connection", () => {
     expect(sockets).toHaveLength(2);
   });
 
+  test("a connection that is made again at once has another number, while the status stays the same", async () => {
+    const socket = await connectWithChat();
+    expect(client.readyConnection).toBe(1);
+    const statuses = new Set<string>();
+    client.subscribe(() => statuses.add(client.status));
+    socket.close();
+    const next = await connect();
+    await next.answer("changes.since", { change: 10, rows: [], more: false });
+    expect(client.readyConnection).toBe(2);
+    expect([...statuses]).toEqual(["ready"]);
+  });
+
   test("a new connection reads every change since the last one that arrived", async () => {
     const socket = await connectWithChat();
     await socket.say({ method: "changed", params: { change: 12, rows: [{ table: "message", row: { ...message, change: 12, text: "Once a week" } }] } });

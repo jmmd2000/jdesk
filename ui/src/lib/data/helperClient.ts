@@ -46,6 +46,7 @@ export class HelperClient {
   private currentStatus: ConnectionStatus = "connecting";
   private lastHeartbeat = 0;
   private failedAttempts = 0;
+  private connectionCount = 0;
   private isStopped = false;
   private heartbeatTimer: ReturnType<typeof setInterval> | undefined;
   private retryTimer: ReturnType<typeof setTimeout> | undefined;
@@ -76,6 +77,14 @@ export class HelperClient {
 
   get status(): ConnectionStatus {
     return this.currentStatus;
+  }
+
+  /**
+   * The number of the connection that is ready, from 1, and 0 while none is. A connection that is lost and made again at once leaves the
+   * status as it was, and this number is then another one.
+   */
+  get readyConnection(): number {
+    return this.currentStatus === "ready" ? this.connectionCount : 0;
   }
 
   /** Whether the helper has this part. False until it has answered once. */
@@ -232,7 +241,9 @@ export class HelperClient {
         if (this.isBehind) await this.catchUp();
       }
       this.failedAttempts = 0;
-      this.setStatus("ready");
+      this.connectionCount += 1;
+      this.currentStatus = "ready";
+      this.listeners.notify();
       this.loadWanted();
       this.carryOn();
     } catch (error) {

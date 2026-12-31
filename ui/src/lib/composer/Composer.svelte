@@ -117,6 +117,11 @@
     cursor = box.selectionStart;
   }
 
+  /** The box also loses the focus while Svelte takes it off the page, and nothing may change just then. */
+  function handleBlur(): void {
+    queueMicrotask(() => (isFocused = document.activeElement === box));
+  }
+
   function handleInput(): void {
     readCursor();
     // The same words typed again in an empty box are a new message.
@@ -168,7 +173,8 @@
     {placeholder}
     bind:this={box}
     bind:value={draft.text}
-    bind:focused={isFocused}
+    onfocus={() => (isFocused = true)}
+    onblur={handleBlur}
     oninput={handleInput}
     onpaste={attachPasted}
     onkeydown={handleKey}></textarea>

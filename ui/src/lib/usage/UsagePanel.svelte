@@ -29,7 +29,7 @@
 
   $effect(() => {
     void busyChats;
-    if (helper.status === "ready") void usageFigures.load(chatID);
+    if (helper.readyConnection > 0) void usageFigures.load(chatID);
   });
 </script>
 
