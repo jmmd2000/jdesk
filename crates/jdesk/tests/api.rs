@@ -10,6 +10,7 @@ mod common;
 use std::collections::HashMap;
 
 use browser::{Helper, PAGE, SignIn};
+use jdesk_core::api::API_VERSION;
 use serde_json::{Value, json};
 use tungstenite::Message;
 
@@ -110,11 +111,11 @@ fn the_cookie_alone_does_not_open_the_api() {
     for page_secret in [Value::Null, json!(""), json!(other_browser.page_secret)] {
         let reply = hello(
             &helper,
-            json!({ "api_version": 5, "page_secret": page_secret }),
+            json!({ "api_version": API_VERSION, "page_secret": page_secret }),
         );
         assert_eq!(reply["error"]["data"]["code"], "not_signed_in");
     }
-    let reply = hello(&helper, json!({ "api_version": 5 }));
+    let reply = hello(&helper, json!({ "api_version": API_VERSION }));
     assert_eq!(reply["error"]["data"]["code"], "not_signed_in");
 
     helper.restart();
@@ -232,13 +233,12 @@ fn hello_comes_first_and_in_the_right_version() {
     };
 
     let mut wrong_version = connect();
-    let reply = wrong_version.ask("hello", json!({ "api_version": 7 }));
+    let reply = wrong_version.ask("hello", json!({ "api_version": API_VERSION + 1 }));
     assert_eq!(reply["error"]["data"]["code"], "wrong_version");
     let text = reply["error"]["message"].as_str().unwrap();
-    assert!(
-        text.contains("version 7") && text.contains("version 5"),
-        "{text}"
-    );
+    for version in [API_VERSION, API_VERSION + 1] {
+        assert!(text.contains(&format!("version {version}")), "{text}");
+    }
     assert_eq!(wrong_version.next(), None);
 
     let mut no_hello = connect();

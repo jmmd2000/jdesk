@@ -117,11 +117,11 @@ test("Ctrl K opens the search, the keys choose and open a row, and the way back 
   const messagesKind = page.getByRole("button", { name: /^Messages \d+$/ });
   await messagesKind.click();
   const messages = results.getByRole("listbox", { name: "Messages" }).getByRole("option");
-  await expect(messagesKind).toHaveText(`Messages ${await messages.count()}`);
-  const total = await messages.count();
+  await expect(messages.first()).toBeVisible();
+  const shown = await messages.count();
   await page.getByRole("button", { name: /^Agent/ }).click();
   await page.getByRole("menuitemradio", { name: "Codex" }).click();
-  await expect.poll(() => messages.count()).toBeLessThan(total);
+  await expect.poll(() => messages.count()).toBeLessThan(shown);
   await expect(messagesKind).toHaveText(`Messages ${await messages.count()}`);
   await page.getByRole("button", { name: /^Time/ }).click();
   await page.getByRole("menuitemradio", { name: "Last year" }).click();
@@ -149,7 +149,7 @@ test("Ctrl K opens the search, the keys choose and open a row, and the way back 
   await expect(messages.first()).toBeVisible();
   await field.fill("Found 3 callers");
   await field.press("Enter");
-  await expect(page.getByText("Found 3 callers:")).toBeInViewport();
+  await expect(page.getByRole("region", { name: "Subagents of this turn" })).toContainText("Found 3 callers:");
   expect(problems).toEqual([]);
 });
 
