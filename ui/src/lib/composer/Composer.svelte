@@ -52,6 +52,8 @@
       const isSent = await send(message);
       // What was typed while the message was on its way stays.
       if (isSent && text.trim() === message) text = "";
+      // The box can be gone by now, and then nothing else saves its text.
+      drafts.set(draftKey, text);
     } catch (error) {
       problem = `Not sent. ${describeProblem(error)}.`;
     } finally {

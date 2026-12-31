@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { goto } from "$app/navigation";
   import { resolve } from "$app/paths";
   import { page } from "$app/state";
   import { isWaitingForAnswer } from "$lib/chats/groups";
@@ -28,7 +29,7 @@
 <nav aria-label="Left dock">
   <div class="brand">
     <Logo /><b>jdesk</b>
-    <Button isSquare disabled aria-label="New chat"><Icon name="plus" /></Button>
+    <Button isSquare aria-label="New chat" onclick={() => goto(resolve("/new"))}><Icon name="plus" /></Button>
   </div>
   <div class="banner"><ConnectionBanner /></div>
   <label>

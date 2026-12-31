@@ -6,6 +6,8 @@
   import { describeProblem } from "$lib/data/problems";
   import { helper } from "$lib/helper.svelte";
   import type { ChatRow } from "$lib/messages/rows";
+  import { FolderTrust } from "$lib/trust/folderTrust.svelte";
+  import TrustQuestion from "$lib/trust/TrustQuestion.svelte";
   import Composer from "./Composer.svelte";
   import ModePicker from "./ModePicker.svelte";
   import Queue from "./Queue.svelte";
@@ -13,6 +15,7 @@
   /** The message box of a chat, with the messages that wait, the mode and the way to stop a turn. */
   let { chat }: { chat: ChatRow } = $props();
 
+  const trust = new FolderTrust();
   let problem = $state<string | null>(null);
 
   const rows = $derived(helper.rows.chatRows(chat.id));
@@ -23,9 +26,22 @@
   // svelte-ignore state_referenced_locally
   const hasFocus = helper.rows.openRequests(chat.id).length === 0;
 
-  async function send(text: string): Promise<boolean> {
-    await helper.actions.sendPrompt(chat.id, text);
-    return true;
+  /** Sending can wake a sleeping chat, and its folder is checked again at each start. */
+  async function startTurn(action: () => Promise<void>): Promise<boolean> {
+    const { folder, agent } = chat;
+    if (agent === null) {
+      await action();
+      return true;
+    }
+    const isDone = await trust.run(folder, agent, async () => {
+      await action();
+      return true;
+    });
+    return isDone !== null;
+  }
+
+  async function release(): Promise<void> {
+    await startTurn(() => helper.actions.releaseQueue(chat.id));
   }
 
   async function run(action: Promise<void>): Promise<void> {
@@ -40,10 +56,11 @@
 
 <div class="composer">
   <div class="column">
+    <TrustQuestion {trust} />
     {#if waiting}
-      <Queue {waiting} release={() => run(helper.actions.releaseQueue(chat.id))} remove={promptID => run(helper.actions.removePrompt(chat.id, promptID))} />
+      <Queue {waiting} release={() => run(release())} remove={promptID => run(helper.actions.removePrompt(chat.id, promptID))} />
     {/if}
-    <Composer draftKey={chat.id} placeholder="Message {chat.agent ? agentNames[chat.agent] : ''}" {hasFocus} {send} bind:problem>
+    <Composer draftKey={chat.id} placeholder="Message {chat.agent ? agentNames[chat.agent] : ''}" {hasFocus} send={text => startTurn(() => helper.actions.sendPrompt(chat.id, text))} bind:problem>
       {#snippet pickers()}
         <ModePicker {modes} chosen={chat.mode} choose={mode => run(helper.actions.setMode(chat.id, mode))} />
       {/snippet}

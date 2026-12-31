@@ -107,7 +107,9 @@ function turnItems(loaded: LoadedTurn, isStopping: boolean): ThreadItem[] {
   const { id, turn, messages, toolCalls, approvals } = loaded;
   // A subagent's own messages and calls are counted, not drawn.
   const items = messageItems(messages.filter(message => message.subagent_id === null));
-  const ownCalls = toolCalls.filter(toolCall => toolCall.subagent_id === null);
+  // A call that was denied didn't run. Its approval says so.
+  const deniedIDs = new Set(approvals.filter(approval => approvalOutcome(approval).isDenied).map(approval => approval.tool_call_id));
+  const ownCalls = toolCalls.filter(toolCall => toolCall.subagent_id === null && !deniedIDs.has(toolCall.id));
   const subagentCount = new Set([...messages, ...toolCalls].flatMap(row => row.subagent_id ?? [])).size;
 
   const isLive = turn?.status === "running";

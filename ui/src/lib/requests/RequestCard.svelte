@@ -5,6 +5,7 @@
   import { formatWhen } from "$lib/chats/times";
   import { clock } from "$lib/clock.svelte";
   import AgentMark from "$lib/components/AgentMark.svelte";
+  import AskFrame from "$lib/components/AskFrame.svelte";
   import { helper } from "$lib/helper.svelte";
   import type { ChatRow } from "$lib/messages/rows";
 
@@ -23,75 +24,25 @@
   let { chat, sentence, askedAt, isOnDesk, problem, children, footer }: Props = $props();
 </script>
 
-<section class={{ isOnDesk }} aria-label={isOnDesk ? chatTitle(chat) : sentence}>
-  {#if isOnDesk}
-    <header>
+<AskFrame label={isOnDesk ? chatTitle(chat) : sentence} isPlain={isOnDesk} {footer}>
+  {#snippet header()}
+    {#if isOnDesk}
       {#if chat.agent}<AgentMark agent={chat.agent} />{/if}
       <a href={resolve("/chat/[id]", { id: chat.id })}>{chatTitle(chat)}</a>
-      <span class="place">{chatPlace(chat, helper.rows.findProject(chat.project_id))}</span>
+      <span>{chatPlace(chat, helper.rows.findProject(chat.project_id))}</span>
       <time datetime={new Date(askedAt).toISOString()}>{formatWhen(askedAt, clock.minute)}</time>
-    </header>
-  {:else}
-    <header>
-      <i></i>
+    {:else}
       <h3>{sentence}</h3>
-    </header>
-  {/if}
-  <div class="body">
-    {#if isOnDesk}<p class="sentence">{sentence}</p>{/if}
-    {@render children()}
-    {#if problem}<p role="alert">{problem}</p>{/if}
-  </div>
-  <footer>{@render footer()}</footer>
-</section>
+    {/if}
+  {/snippet}
+  {#if isOnDesk}<p class="sentence">{sentence}</p>{/if}
+  {@render children()}
+  {#if problem}<p role="alert">{problem}</p>{/if}
+</AskFrame>
 
 <style>
-  section {
-    border: 1px solid var(--accent);
-    border-radius: var(--radius-large);
-    background: var(--background);
-    box-shadow: 0 0 0 3px var(--accent-ring);
-    display: flex;
-    flex-direction: column;
-    overflow: hidden;
-
-    &.isOnDesk {
-      border-color: var(--border);
-      box-shadow: var(--shadow-small);
-    }
-  }
-
-  header {
-    padding: 12px 14px 0;
-    display: flex;
-    align-items: baseline;
-    gap: 8px;
-    font-size: 13.5px;
-
-    @media (width < 720px) {
-      font-size: 14px;
-    }
-  }
-
-  i {
-    flex: none;
-    align-self: center;
-    width: 6px;
-    height: 6px;
-    border-radius: 50%;
-    background: var(--accent);
-  }
-
-  h3 {
-    min-width: 0;
-    font-size: inherit;
-    font-weight: 600;
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-  }
-
   a,
-  .place {
+  span {
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -108,7 +59,7 @@
     }
   }
 
-  .place {
+  span {
     flex: 0 1 auto;
     color: var(--text-tertiary);
   }
@@ -125,10 +76,6 @@
     }
   }
 
-  .body {
-    padding: 8px 14px 12px;
-  }
-
   .sentence {
     margin-bottom: 8px;
     font-size: 13px;
@@ -141,16 +88,5 @@
     margin-top: 8px;
     font-size: 13px;
     font-weight: 500;
-  }
-
-  footer {
-    margin-top: auto;
-    padding: 10px 14px;
-    border-top: 1px solid var(--border);
-    background: var(--background-subtle);
-    display: flex;
-    flex-wrap: wrap;
-    justify-content: flex-end;
-    gap: 8px;
   }
 </style>

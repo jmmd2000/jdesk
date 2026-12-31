@@ -100,10 +100,11 @@ describe("a turn", () => {
     expect(outline(rows({ segments, turns: [turn("one", "only", { status: "running" })], toolCalls, approvals }), true)).toEqual(["runningTool other", "approval ask"]);
   });
 
-  test("an approval that was allowed goes when its turn is over, and one that was denied stays", () => {
-    const approvals = [approval("allowed", 1, { answered_at: 1, answer: "yes" }), approval("denied", 2, { answered_at: 1, answer: "no" })];
-    const live = rows({ segments, turns: [turn("one", "only", { status: "running" })], approvals });
-    const over = rows({ segments, turns: [turn("one", "only")], approvals });
+  test("an approval that was allowed goes when its turn is over, and one that was denied stays in place of its call", () => {
+    const approvals = [approval("allowed", 1, { answered_at: 1, answer: "yes" }), approval("denied", 2, { answered_at: 1, answer: "no", tool_call_id: "refused" })];
+    const toolCalls = [toolCall("refused", "one", 3)];
+    const live = rows({ segments, turns: [turn("one", "only", { status: "running" })], toolCalls, approvals });
+    const over = rows({ segments, turns: [turn("one", "only")], toolCalls, approvals });
     expect(outline(live, true)).toEqual(["approval allowed", "approval denied", "working one-end"]);
     expect(outline(over, true)).toEqual(["approval denied"]);
   });
