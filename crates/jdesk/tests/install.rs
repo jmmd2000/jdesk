@@ -72,6 +72,7 @@ esac
 const POWERSHELL: &str = r#"
 case "$*" in
   *UserProfile*) printf '%s\n' 'C:\Users\Some One' ;;
+  *LocalApplicationData*) printf '%s\n' 'C:\Users\Some One\AppData\Local' ;;
   *create-backup-folder.ps1*) for last in "$@"; do :; done; /usr/bin/mkdir -p "$(wslpath -u "$last")" ;;
   *remove-task-files.ps1*) if [ -f "$XDG_RUNTIME_DIR/jdesk/windows.env" ]; then echo 'The log is in use.' >&2; exit 1; fi ;;
   *compare-disks.ps1*) if [ -f "$ROOT/disks" ]; then /usr/bin/cat "$ROOT/disks"; else exit 1; fi ;;
@@ -193,7 +194,12 @@ impl Computer {
     }
 
     fn jdesk(&self, arguments: &[&str]) -> Output {
-        Command::new(program())
+        self.command(arguments).output().unwrap()
+    }
+
+    fn command(&self, arguments: &[&str]) -> Command {
+        let mut command = Command::new(program());
+        command
             .args(arguments)
             .env_clear()
             .env("ROOT", self.root.path())
@@ -201,9 +207,8 @@ impl Computer {
             .env("XDG_RUNTIME_DIR", self.path("runtime"))
             .env("PATH", self.path("commands"))
             .env("USER", "someone")
-            .env("WSL_DISTRO_NAME", "Some Distro")
-            .output()
-            .unwrap()
+            .env("WSL_DISTRO_NAME", "Some-Distro");
+        command
     }
 
     fn status(&self) -> String {
@@ -331,7 +336,7 @@ fn a_first_install_sets_up_both_sides_and_uninstall_reverses_it() {
         "[wsl2]\r\nmemory=8GB"
     );
     let calls = computer.text("calls");
-    assert!(calls.contains("-TaskName jdesk helper -Distribution Some Distro -Program"));
+    assert!(calls.contains("-TaskName jdesk helper -Distribution Some-Distro -Program"));
     assert!(calls.contains(r"create-backup-folder.ps1 -Folder D:\jdesk backup"));
     assert!(calls.contains("register-alerts.ps1 -AppID dev.jdesk.helper"));
 
@@ -642,7 +647,7 @@ fn warns_only_when_the_backup_folder_is_known_to_share_the_disk_of_wsl() {
     assert!(!warns());
     fs::write(computer.path("disks"), "same\n").unwrap();
     assert!(warns());
-    let question = r"compare-disks.ps1 -Distribution Some Distro -Folder D:\jdesk backup";
+    let question = r"compare-disks.ps1 -Distribution Some-Distro -Folder D:\jdesk backup";
     assert!(computer.text("calls").contains(question));
 }
 
@@ -655,6 +660,28 @@ fn an_install_with_no_built_interface_changes_nothing() {
     assert!(!output.status.success());
     assert!(error_text(&output).contains("no built interface"));
     assert_eq!(computer.snapshot(), Vec::new());
+}
+
+#[test]
+fn a_distro_whose_name_needs_quotes_is_refused_and_nothing_changes() {
+    let computer = Computer::new();
+    let interface = computer.path("build").display().to_string();
+    let adapters = computer.path("adapters").display().to_string();
+    let output = computer
+        .command(&[
+            "install",
+            "--interface",
+            &interface,
+            "--adapters",
+            &adapters,
+        ])
+        .env("WSL_DISTRO_NAME", "Some & Distro")
+        .output()
+        .unwrap();
+    assert!(!output.status.success());
+    assert!(error_text(&output).contains("WSL_DISTRO_NAME is \"Some & Distro\""));
+    assert_eq!(computer.snapshot(), Vec::new());
+    assert_eq!(computer.text("calls"), "");
 }
 
 #[test]

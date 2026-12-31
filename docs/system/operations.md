@@ -64,6 +64,8 @@ The install refuses while a chat is working, because it restarts the helper and 
 
 To install the [window](#the-window) too, add `WINDOW=yes`. Its installer starts at the end.
 
+The name of the WSL distro may hold only letters, digits, `.`, `_` and `-`, because `wsl.exe` takes no quotes around it in the command of the Windows task. The install refuses any other name before it changes anything. When the task opens no session within 30 seconds, the install warns and gives the last error in the task's log.
+
 The WSL setting takes effect when WSL next starts: after `wsl --shutdown` in PowerShell, or after a restart of Windows.
 
 ### The backup folder

@@ -47,7 +47,8 @@ function quoted(text) {
 }
 
 var wsl = quoted("%SystemRoot%\\System32\\wsl.exe");
-var hold = wsl + " --distribution " + quoted(distribution) + " --exec " + quoted(program) + " hold";
+// wsl.exe takes quotes as a part of the name and then finds no such distro. The install checks that the name needs none.
+var hold = wsl + " --distribution " + distribution + " --exec " + quoted(program) + " hold";
 // cmd.exe adds what is printed, errors too, to the log. With /s it takes off only the outer quotes.
 // WSL_UTF8 makes wsl.exe print its own messages in UTF-8, not UTF-16.
 var holdWithLog = "set WSL_UTF8=1&& " + hold + " >> " + quoted(log) + " 2>&1";

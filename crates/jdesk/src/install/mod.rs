@@ -48,6 +48,13 @@ pub fn install(
     let places = Places::read(|name| std::env::var(name).ok())?;
     let distribution = std::env::var("WSL_DISTRO_NAME")
         .map_err(|_| HelperError::Config(ConfigError::Missing("WSL_DISTRO_NAME")))?;
+    if !windows::is_plain_name(&distribution) {
+        return Err(HelperError::Config(ConfigError::Invalid {
+            name: "WSL_DISTRO_NAME",
+            value: distribution,
+            expected: "a name of letters, digits, `.`, `_` and `-`, for the Windows task to start it",
+        }));
+    }
     let backup = backup.map(BackupFolder::check).transpose()?;
     if !built.interface.join(PAGE).exists() {
         return Err(HelperError::NoInterface(built.interface.clone()));
@@ -256,6 +263,8 @@ fn start_windows_task(
 ) -> Result<(), HelperError> {
     // A file from an earlier session would look like the new one.
     files::remove_if_present(&places.session_file)?;
+    let log = windows::start_log_file()?;
+    let old_length = read_log(&log).len();
     scripts.register_start_task(distribution, &places.program)?;
     println!("Registered the Windows task \"{}\"", windows::TASK_NAME);
 
@@ -263,9 +272,21 @@ fn start_windows_task(
         println!(
             "Warning: the Windows task has not opened its WSL session yet. Until it does, agents can't start Windows programs, and WSL may stop when the last terminal closes. The helper needs no restart once it has."
         );
+        let text = read_log(&log);
+        // A log that has grown too large is started again.
+        let new_text = text.get(old_length..).unwrap_or(&text);
+        if let Some(error) = windows::start_error(new_text) {
+            println!("The task's last error: {error}");
+        }
         println!(r"Its log is %LOCALAPPDATA%\jdesk\start-wsl.log");
     }
     Ok(())
+}
+
+/// The text of the task's log, and nothing when it can't be read. It only adds to a warning.
+fn read_log(log: &Path) -> String {
+    let bytes = fs::read(log).unwrap_or_default();
+    String::from_utf8_lossy(&bytes).into_owned()
 }
 
 fn answers_within(data: &Path, limit: Duration) -> bool {

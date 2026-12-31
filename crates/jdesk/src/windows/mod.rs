@@ -25,7 +25,9 @@ pub use self::folders::{
 };
 pub use self::power_shell::PowerShell;
 pub use self::screens::OnScreen;
-pub use self::scripts::{Scripts, TASK_NAME, wsl_config_file};
+pub use self::scripts::{
+    Scripts, TASK_NAME, is_plain_name, start_error, start_log_file, wsl_config_file,
+};
 
 pub struct Windows {
     readers: Arc<Readers>,
