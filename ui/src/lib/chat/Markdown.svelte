@@ -1,11 +1,12 @@
 <script lang="ts">
   import { renderMarkdown } from "$lib/chats/markdown";
 
-  let { text }: { text: string } = $props();
+  /** A document has larger headings than a reply. */
+  let { text, isDocument = false }: { text: string; isDocument?: boolean } = $props();
 </script>
 
 <!-- eslint-disable-next-line svelte/no-at-html-tags -- renderMarkdown cleans the HTML -->
-<div>{@html renderMarkdown(text)}</div>
+<div class={{ isDocument }}>{@html renderMarkdown(text)}</div>
 
 <style>
   div {
@@ -37,6 +38,16 @@
       h1,
       h2 {
         font-size: 15px;
+      }
+
+      &.isDocument h1 {
+        font-size: 20px;
+        letter-spacing: -0.016em;
+      }
+
+      &.isDocument h2 {
+        margin-top: 28px;
+        font-size: 16px;
       }
 
       & > :first-child {

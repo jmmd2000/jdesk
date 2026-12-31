@@ -45,12 +45,13 @@
     <Icon name="desk" />Desk
     {#if waitingCount > 0}<Badge needsAnswer>{waitingCount}</Badge>{/if}
   </a>
+  <a href={resolve("/artefacts")} aria-current={page.route.id === "/artefacts" ? "page" : undefined}><Icon name="picture" />Artefacts</a>
   {#if screen.isPhone}
     <PanelView panel="chats" />
   {:else if panelLayout.isLoaded}
     <DockPanels side="left" />
   {/if}
-  <div class="hills"><Hills /></div>
+  {#if panelLayout.wideDock !== "left"}<div class="hills"><Hills /></div>{/if}
 </nav>
 
 <style>
@@ -186,6 +187,10 @@
 
     & > :global(.badge) {
       margin-left: auto;
+    }
+
+    &:has(+ a) {
+      margin-bottom: 2px;
     }
 
     &:hover,

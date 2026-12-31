@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { firstLayout } from "../src/lib/shell/layout";
+import { alertPath, reportPath } from "./fakeHelper/artefacts";
 import { chatIDs, hostileDescription, hostileTitle } from "./fakeHelper/chats";
 import { hostileLine } from "./fakeHelper/diffs";
 import { hostileFile } from "./fakeHelper/files";
@@ -37,6 +38,10 @@ test("the chat list and every kind of chat open on a phone", async ({ page }) =>
   }
   await page.getByRole("link", { name: "Desk" }).click();
   await expect(page.getByRole("heading", { name: "Needs you" })).toBeVisible();
+  await expectNoSidewaysScroll(page);
+  await page.getByRole("link", { name: "Chats" }).click();
+  await page.getByRole("link", { name: "Artefacts" }).click();
+  await expect(page.getByRole("heading", { name: "lighthouse" })).toBeVisible();
   await expectNoSidewaysScroll(page);
   expect(problems).toEqual([]);
 });
@@ -289,7 +294,7 @@ test.describe("on a wide screen", () => {
     await page.goto(`/chat/${chatIDs.tideAlerts}`);
     const other = await context.newPage();
     await other.goto("/desk");
-    await expect(panelsIn(other, "Right dock")).toHaveText(["Usage", "Changes"]);
+    await expect(panelsIn(other, "Right dock")).toHaveText(["Usage", "Changes", "Artefacts"]);
 
     await page.getByRole("button", { name: "Move Usage" }).focus();
     await page.keyboard.press("Enter");
@@ -302,7 +307,7 @@ test.describe("on a wide screen", () => {
 
     await page.reload();
     await expect(panelsIn(page, "Bottom dock")).toHaveText(["Usage"]);
-    await expect(panelsIn(page, "Right dock")).toHaveText(["Changes"]);
+    await expect(panelsIn(page, "Right dock")).toHaveText(["Changes", "Artefacts"]);
     await expectNoSidewaysScroll(page);
     expect(problems).toEqual([]);
   });
@@ -318,7 +323,7 @@ test.describe("on a wide screen", () => {
     await page.mouse.move(1200, 200, { steps: 3 });
     await page.mouse.move(1200, changes?.y ?? 0, { steps: 3 });
     await page.mouse.up();
-    await expect(panelsIn(page, "Right dock")).toHaveText(["Usage", "Changes"]);
+    await expect(panelsIn(page, "Right dock")).toHaveText(["Usage", "Changes", "Artefacts"]);
 
     // A drag that ends on the handle it started on is not a click on it.
     await page.getByRole("button", { name: "Move Usage" }).hover();
@@ -336,10 +341,10 @@ test.describe("on a wide screen", () => {
     await page.goto(`/chat/${chatIDs.tideAlerts}`);
     await page.getByRole("button", { name: "Move Usage" }).click();
     await page.getByRole("menuitem", { name: "Hide" }).click();
-    await expect(panelsIn(page, "Right dock")).toHaveText(["Changes"]);
+    await expect(panelsIn(page, "Right dock")).toHaveText(["Changes", "Artefacts"]);
     await page.getByRole("button", { name: "Panels" }).click();
     await page.getByRole("menuitemcheckbox", { name: "Usage" }).click();
-    await expect(panelsIn(page, "Right dock")).toHaveText(["Usage", "Changes"]);
+    await expect(panelsIn(page, "Right dock")).toHaveText(["Usage", "Changes", "Artefacts"]);
   });
 });
 
@@ -348,15 +353,15 @@ test("a panel is moved on a phone, and is there after a reload", async ({ page }
   await page.goto(`/chat/${chatIDs.tideAlerts}`);
   await page.getByRole("button", { name: "Panels" }).click();
   const titles = page.getByRole("dialog").locator("[data-panel] h2");
-  await expect(titles).toHaveText(["Usage", "Changes"]);
+  await expect(titles).toHaveText(["Usage", "Changes", "Artefacts"]);
   await expect(page.getByRole("region", { name: "Codex" }).getByText("Used up")).toBeVisible();
   expect(await page.getByRole("dialog").evaluate(element => element.scrollWidth - element.clientWidth)).toBe(0);
   await page.getByRole("button", { name: "Move Changes" }).click();
   await page.getByRole("menuitem", { name: "Move up" }).click();
-  await expect(titles).toHaveText(["Changes", "Usage"]);
+  await expect(titles).toHaveText(["Changes", "Usage", "Artefacts"]);
   await page.reload();
   await page.getByRole("button", { name: "Panels" }).click();
-  await expect(titles).toHaveText(["Changes", "Usage"]);
+  await expect(titles).toHaveText(["Changes", "Usage", "Artefacts"]);
   expect(problems).toEqual([]);
 });
 
@@ -382,4 +387,44 @@ test("a changed file with a script in its name and its text is shown as text and
   await expect(page.locator("main img, main script")).toHaveCount(0);
   await expect(page).toHaveTitle(/ · jdesk$/);
   expect(problems).toEqual([]);
+});
+
+test("an artefact opens from the thread on a phone and its version is changed", async ({ page }) => {
+  await page.goto(`/chat/${chatIDs.tideAlerts}`);
+  await page.getByRole("link", { name: reportPath }).last().click();
+  const artefact = page.getByRole("article", { name: reportPath });
+  await expect(artefact.getByRole("heading", { name: "Results" })).toBeVisible();
+  await expect(artefact.getByText("Older version")).toBeHidden();
+  await expectNoSidewaysScroll(page);
+
+  await artefact.getByRole("list", { name: "Versions" }).getByRole("link", { name: /^1 · / }).click();
+  await expect(artefact.getByText("Older version: 1 of 2")).toBeVisible();
+  await expect(artefact.getByText("This is a first draft.")).toBeVisible();
+  await expectNoSidewaysScroll(page);
+  await artefact.getByRole("link", { name: "Show newest" }).click();
+  await expect(artefact.getByRole("heading", { name: "Results" })).toBeVisible();
+  await page.getByRole("link", { name: "Chat", exact: true }).click();
+  await expect(page.locator(".prompt").last()).toBeVisible();
+  expect(problems).toEqual([]);
+});
+
+test("scripts in a page are off until they are allowed, and the choice is kept", async ({ page }) => {
+  await page.goto(`/chat/${chatIDs.tideAlerts}`);
+  await page.getByRole("link", { name: alertPath }).click();
+  const frame = page.frameLocator("iframe");
+  await expect(frame.getByRole("heading", { name: "Alert flow" })).toBeVisible();
+  await frame.getByRole("button", { name: "Add an alert" }).click();
+  await expect(frame.locator("#queued")).toHaveText("3");
+
+  await page.getByRole("button", { name: "Allow scripts" }).click();
+  await expect(page.getByText("Scripts on")).toBeVisible();
+  await expect(async () => {
+    await frame.getByRole("button", { name: "Add an alert" }).click({ timeout: 1_000 });
+    await expect(frame.locator("#queued")).not.toHaveText("3", { timeout: 200 });
+  }).toPass();
+  await expectNoSidewaysScroll(page);
+  await page.reload();
+  await expect(page.getByText("Scripts on")).toBeVisible();
+  await page.getByRole("button", { name: "Turn off" }).click();
+  await expect(page.getByText("Scripts off")).toBeVisible();
 });

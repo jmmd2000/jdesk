@@ -1,5 +1,5 @@
-import type { ChatRows } from "$lib/data/rowStore";
-import type { Agent, Attachment, ApprovalRow, MessageRow, QuestionRow, SegmentRow, ToolCallRow, TurnRow } from "$lib/messages/rows";
+import type { Artefact, ChatRows } from "$lib/data/rowStore";
+import type { Agent, Attachment, ApprovalRow, ArtefactVersionRow, MessageRow, QuestionRow, SegmentRow, ToolCallRow, TurnRow } from "$lib/messages/rows";
 import { approvalOutcome } from "./approvals";
 
 /** One thing the thread draws. `key` stays the same while the thing grows. */
@@ -11,6 +11,8 @@ export type ThreadItem =
   /** Thinking with no reply after it yet. */
   | { type: "thoughts"; key: string; thoughts: string[] }
   | { type: "tools"; key: string; toolCalls: ToolCallRow[]; subagentCount: number }
+  /** An artefact that the turn made or changed, at the last version it left. */
+  | { type: "artefact"; key: string; artefact: Artefact; version: ArtefactVersionRow }
   | { type: "runningTool"; key: string; toolCall: ToolCallRow }
   | { type: "approval"; key: string; approval: ApprovalRow }
   | { type: "question"; key: string; question: QuestionRow }
@@ -103,7 +105,17 @@ function runningStatus(turn: TurnRow, isExplained: boolean, isStopping: boolean)
   return isExplained ? [] : [{ ...item, status: "working" }];
 }
 
-function turnItems(loaded: LoadedTurn, isStopping: boolean, keptIDs: ReadonlySet<string>): ThreadItem[] {
+/** One line for each artefact that a turn made or changed, in the order it did. */
+function artefactItems(turnID: string, artefacts: Artefact[]): ThreadItem[] {
+  return artefacts
+    .flatMap(artefact => {
+      const version = artefact.versions.findLast(candidate => candidate.turn_id === turnID);
+      return version ? [{ type: "artefact", key: `${turnID}-${artefact.row.id}`, artefact, version } as const] : [];
+    })
+    .sort((first, second) => first.version.seen_at - second.version.seen_at);
+}
+
+function turnItems(loaded: LoadedTurn, artefacts: Artefact[], isStopping: boolean, keptIDs: ReadonlySet<string>): ThreadItem[] {
   const { id, turn, messages, toolCalls, approvals } = loaded;
   // A subagent's own messages and calls are counted, not drawn.
   const items = messageItems(messages.filter(message => message.subagent_id === null));
@@ -121,6 +133,7 @@ function turnItems(loaded: LoadedTurn, isStopping: boolean, keptIDs: ReadonlySet
   const requests = requestItems(loaded, keptIDs);
   const openRequests = requests.filter(item => !isAnswered(item));
   if (finished.length > 0 || subagentCount > 0) items.push({ type: "tools", key: `${id}-tools`, toolCalls: finished, subagentCount });
+  items.push(...artefactItems(id, artefacts));
   items.push(...requests.filter(isAnswered));
   for (const toolCall of running) items.push({ type: "runningTool", key: toolCall.id, toolCall });
   items.push(...openRequests);
@@ -157,7 +170,7 @@ export function buildThread(rows: ChatRows, hasOlder: boolean, isStopping = fals
       const mayStartFurtherUp = hasOlder && index === 0;
       if (!mayStartFurtherUp) items.push(...segmentItem(segment, segments));
     }
-    items.push(...turnItems(loaded, isStopping, keptIDs));
+    items.push(...turnItems(loaded, rows.artefacts, isStopping, keptIDs));
   });
   return items;
 }

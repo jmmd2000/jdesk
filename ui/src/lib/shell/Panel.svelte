@@ -3,7 +3,7 @@
   import Icon from "$lib/components/Icon.svelte";
   import { screen } from "$lib/screen.svelte";
   import PanelHandle from "./PanelHandle.svelte";
-  import { panelTitles, setFolded, type PanelID } from "./layout";
+  import { panelTitles, type PanelID } from "./layout";
   import { panelDrag } from "./panelDrag.svelte";
   import { panelLayout } from "./panelLayout.svelte";
 
@@ -13,27 +13,29 @@
     note?: string | number;
     /** The panel gives up height when its dock is full, and scrolls by itself. */
     canShrink?: boolean;
+    /** The panel takes the height that is left in its dock. */
+    isWide?: boolean;
     controls?: Snippet;
     children: Snippet;
   }
 
-  let { panel, note, canShrink = false, controls, children }: Props = $props();
+  let { panel, note, canShrink = false, isWide = false, controls, children }: Props = $props();
 
   const title = $derived(panelTitles[panel]);
   /** The chat list is a phone's first screen, so it stays open there. */
   const isFixed = $derived(screen.isPhone && panel === "chats");
-  const isFolded = $derived(!isFixed && panelLayout.current.folded.includes(panel));
+  const isFolded = $derived(!isFixed && panelLayout.isFolded(panel));
   const isLifted = $derived(panelDrag.lifted?.panel === panel);
 </script>
 
-<section aria-label={title} data-panel={panel} class={{ canShrink, isFixed, isFolded, isLifted, hasLanded: panelLayout.landed === panel }}>
+<section aria-label={title} data-panel={panel} class={{ canShrink, isWide, isFixed, isFolded, isLifted, hasLanded: panelLayout.landed === panel }}>
   <header {@attach panelDrag.handle(panel)}>
     <h2>{title}</h2>
     {#if note !== undefined}<span class="note">{note}</span>{/if}
     <span class="controls">{@render controls?.()}</span>
     {#if !isFixed}
       <PanelHandle {panel} />
-      <button type="button" class="fold" aria-expanded={!isFolded} aria-label={title} onclick={() => panelLayout.change(layout => setFolded(layout, panel, !isFolded))}>
+      <button type="button" class="fold" aria-expanded={!isFolded} aria-label={title} onclick={() => panelLayout.setFolded(panel, !isFolded)}>
         <Icon name="down" size={14} />
       </button>
     {/if}
@@ -55,6 +57,16 @@
     }
 
     &.canShrink.isFolded {
+      flex: none;
+      min-height: 0;
+    }
+
+    &.isWide {
+      flex: 1 0 0;
+      min-height: min(480px, 100%);
+    }
+
+    &.isWide.isFolded {
       flex: none;
       min-height: 0;
     }

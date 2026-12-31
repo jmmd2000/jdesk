@@ -42,7 +42,7 @@
   });
 </script>
 
-<div class={["shell", { isListOnPhone }]}>
+<div class={["shell", panelLayout.wideDock && `${panelLayout.wideDock}IsWide`, { isListOnPhone }]}>
   <div class={["left", { isClosed: !isShown("left") }]}><LeftDock /></div>
   <main>
     {#if isBlocked}
@@ -69,6 +69,15 @@
     @media (width < 720px) {
       grid-template-columns: minmax(0, 1fr);
     }
+  }
+
+  /* An open artefact gets most of the room, and the chat stays wide enough to read. */
+  .leftIsWide {
+    --left-dock-width: clamp(440px, 41.66vw, 840px);
+  }
+
+  .rightIsWide {
+    --right-dock-width: clamp(440px, 41.66vw, 840px);
   }
 
   .left,

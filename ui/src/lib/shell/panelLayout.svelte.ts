@@ -1,7 +1,9 @@
 import { tick } from "svelte";
+import { openArtefact } from "$lib/artefacts/openArtefact.svelte";
 import { ConnectionLostError } from "$lib/data/rpcSocket";
 import { helper } from "$lib/helper.svelte";
-import { readLayout, type Layout, type PanelID } from "./layout";
+import { screen } from "$lib/screen.svelte";
+import { findDock, isDockShown, readLayout, setFolded, type DockSide, type Layout, type PanelID } from "./layout";
 
 const retryDelay = 5_000;
 
@@ -12,6 +14,15 @@ class PanelLayout {
   private readonly saved = $derived(readLayout(helper.rows.layout?.layout ?? null));
   /** The panel that was moved last here. It is drawn with a short movement. */
   landed = $state.raw<PanelID | null>(null);
+  /** The panels opened by hand beside an open artefact. They are folded there to make room, and the saved layout doesn't change. */
+  private openedBeside = $state.raw<PanelID[]>([]);
+  /** The dock that an open artefact makes wide. */
+  readonly wideDock = $derived.by((): DockSide | null => {
+    if (screen.isPhone || !openArtefact.artefact) return null;
+    const side = findDock(this.current, "artefacts");
+    const isInView = isDockShown(this.current, side) && !this.current.hidden.includes("artefacts") && !this.current.folded.includes("artefacts");
+    return isInView ? side : null;
+  });
 
   get current(): Layout {
     return this.unsaved ?? this.saved;
@@ -20,6 +31,21 @@ class PanelLayout {
   /** False until the helper was asked for the layout. Panels drawn before that could jump. */
   get isLoaded(): boolean {
     return this.unsaved !== null || helper.rows.layout !== undefined;
+  }
+
+  /** Whether a panel gives its room to an artefact that is open in the same dock. The chat list can shrink, so it stays. */
+  private makesRoom(panel: PanelID): boolean {
+    return panel !== "artefacts" && panel !== "chats" && this.wideDock !== null && this.wideDock === findDock(this.current, panel);
+  }
+
+  isFolded(panel: PanelID): boolean {
+    return this.makesRoom(panel) ? !this.openedBeside.includes(panel) : this.current.folded.includes(panel);
+  }
+
+  setFolded(panel: PanelID, isFolded: boolean): void {
+    if (!this.makesRoom(panel)) return this.change(layout => setFolded(layout, panel, isFolded));
+    const others = this.openedBeside.filter(other => other !== panel);
+    this.openedBeside = isFolded ? others : [...others, panel];
   }
 
   change(update: (layout: Layout) => Layout): void {

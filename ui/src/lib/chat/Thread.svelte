@@ -1,4 +1,5 @@
 <script lang="ts">
+  import ArtefactLine from "$lib/artefacts/ArtefactLine.svelte";
   import type { ThreadItem } from "$lib/chats/thread";
   import Notice from "$lib/components/Notice.svelte";
   import type { ChatRow, ToolCallRow } from "$lib/messages/rows";
@@ -38,6 +39,8 @@
       <Fold label="Thinking" texts={item.thoughts} />
     {:else if item.type === "tools"}
       <ToolGroup toolCalls={item.toolCalls} subagentCount={item.subagentCount} wantedCallID={item.key === wantedKey ? wantedCall?.id : undefined} />
+    {:else if item.type === "artefact"}
+      <ArtefactLine artefact={item.artefact.row} version={item.version} />
     {:else if item.type === "runningTool"}
       <div class="box"><ToolRow toolCall={item.toolCall} /></div>
     {:else if item.type === "approval"}
@@ -67,6 +70,7 @@
   }
 
   .tools,
+  .artefact,
   .runningTool,
   .approval,
   .question {

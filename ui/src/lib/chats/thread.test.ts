@@ -64,6 +64,18 @@ describe("the segment line", () => {
   });
 });
 
+test("an artefact has one line in each turn that changed it, at the last version of that turn", () => {
+  const version = (position: number, turnID: string | null) => ({ id: `v${position}`, change: 1, artefact_id: "art", turn_id: turnID, position, content_hash: "", size: 1, seen_at: position });
+  const artefact = {
+    row: { id: "art", change: 1, chat_id: "chat", path: "flow.html", kind: "html" as const, scripts_allowed: false, created_at: 0 },
+    versions: [version(1, "one"), version(2, "one"), version(3, null), version(4, "two")],
+  };
+  const turns = [turn("one", "only"), turn("two", "only")];
+  const chatRows = { ...rows({ segments: [segment("only", 1, "codex")], turns, messages: [message("a", "one", 1), message("b", "two", 2)] }), artefacts: [artefact] };
+  const lines = buildThread(chatRows, true).map(item => (item.type === "artefact" ? `version ${item.version.position}` : item.key));
+  expect(lines).toEqual(["a", "version 2", "b", "version 4"]);
+});
+
 describe("a turn", () => {
   const segments = [segment("only", 1, "codex")];
 

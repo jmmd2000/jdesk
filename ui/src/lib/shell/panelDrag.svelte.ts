@@ -9,7 +9,7 @@ const dragDistance = 4;
 /** A panel on its way to another place, with a picture of it that follows the pointer. */
 interface LiftedPanel {
   panel: PanelID;
-  picture: Node;
+  picture: HTMLElement;
   width: number;
   left: number;
   top: number;
@@ -33,6 +33,13 @@ function findPlace(panel: PanelID, x: number, y: number): DropPlace | null {
     return isRow ? x < box.left + box.width / 2 : y < box.top + box.height / 2;
   });
   return { side, before: (next?.dataset.panel as PanelID | undefined) ?? null };
+}
+
+/** A copy of a panel to look at. A page in a frame would be loaded again, so it is left out. */
+function pictureOf(section: HTMLElement): HTMLElement {
+  const picture = section.cloneNode(true) as HTMLElement;
+  for (const frame of picture.querySelectorAll("iframe")) frame.remove();
+  return picture;
 }
 
 /** The browser sends a click when a drag ends on the button it started on. That click would open the handle's menu. */
@@ -79,7 +86,7 @@ class PanelDrag {
       if (event.pointerId !== start.pointerId) return;
       const isFar = Math.hypot(event.clientX - start.clientX, event.clientY - start.clientY) >= dragDistance;
       if (!this.lifted && !isFar) return;
-      const picture = this.lifted?.picture ?? section.cloneNode(true);
+      const picture = this.lifted?.picture ?? pictureOf(section);
       this.lifted = { panel, picture, width: box.width, left: box.left + event.clientX - start.clientX, top: box.top + event.clientY - start.clientY };
       this.place = findPlace(panel, event.clientX, event.clientY);
     };
