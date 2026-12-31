@@ -1,0 +1,130 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    uses: ./.github/workflows/ci.yml
+
+  notes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Check that the tag, the version and the changelog agree
+        run: scripts/release-notes "$GITHUB_REF_NAME" > release-notes.md
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: notes
+          path: release-notes.md
+          if-no-files-found: error
+
+  # The builds use no cache, so nothing that another run left can get into a release.
+  linux:
+    needs: [checks, notes]
+    runs-on: ubuntu-latest
+    # The libc of the oldest Linux that a release runs on.
+    container: ubuntu:22.04
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Install the build tools
+        run: apt-get update && apt-get install --yes --no-install-recommends build-essential ca-certificates curl git
+
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      # The files belong to the runner's user, and git reads no repo of another user.
+      - name: Let git read the repo
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: package.json
+          package-manager-cache: false
+
+      - uses: pnpm/action-setup@v6
+
+      - name: Install Rust
+        run: |
+          curl --proto '=https' --tlsv1.2 --silent --show-error --fail https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain 1.97.1
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Build the archive
+        run: pnpm build:release
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linux
+          path: build/release/jdesk-linux-x64.tar.gz*
+          if-no-files-found: error
+
+  window:
+    needs: [checks, notes]
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: package.json
+          package-manager-cache: false
+
+      - name: Install Rust
+        run: |
+          rustup toolchain install 1.100.1 --profile minimal
+          rustup default 1.100.1
+
+      - name: Build the installer
+        run: npx --yes @tauri-apps/cli@2.13.0 build --bundles nsis -- --locked
+
+      # Tauri puts the version in the name, so a window of another version stops here.
+      - name: Name the installer
+        run: cp "target/release/bundle/nsis/jdesk_${GITHUB_REF_NAME#v}_x64-setup.exe" jdesk-window-x64-setup.exe
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: window
+          path: desktop/jdesk-window-x64-setup.exe
+          if-no-files-found: error
+
+  draft:
+    needs: [linux, window]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          merge-multiple: true
+
+      - name: Make a draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft --verify-tag \
+            --title "jdesk ${GITHUB_REF_NAME#v}" --notes-file release-notes.md \
+            jdesk-linux-x64.tar.gz jdesk-linux-x64.tar.gz.sha256 jdesk-window-x64-setup.exe

@@ -1,0 +1,24 @@
+# Changelog
+
+## [Unreleased]
+
+The first release.
+
+### Added
+
+- Chats with Claude Code, Codex and Antigravity in one window. Each agent uses the sign-in and the plan you already have.
+- Approvals, questions, a queue for the next prompts, and a way to stop a turn.
+- The Desk: every chat in one table, with the ones that wait for an answer first.
+- A handover, which goes on with a chat in another agent. You see the exact text before it goes out, with secrets hidden.
+- Subagents: a map of who started whom. A chat can also have another of the agents do a part of its work.
+- Summaries of a chat and of a whole project, written by a small model.
+- Search in the titles, the messages and the artefacts. An archive for chats that are done.
+- Chats that were started in a terminal are in the list, can be read as they grow, and can go on in jdesk.
+- Artefacts: each version of a file that an agent makes to be looked at is kept. An HTML one is shown with no network.
+- One list of MCP servers for every agent, and a panel with the tools that a chat has called.
+- A check of the instructions, skills and MCP servers that each agent has.
+- How much of each plan's limits is gone, and when they reset.
+- Windows alerts when a chat needs an answer, finishes, fails or stalls. The PC stays awake while a chat works.
+- A window for Windows, with the number of chats that wait on its taskbar icon.
+- A backup once a day to a folder you choose, and a copy of the database before each update.
+- An installer for WSL that starts jdesk with Windows, and an uninstaller that reverses what it changed and keeps the chats.

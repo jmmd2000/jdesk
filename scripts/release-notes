@@ -1,0 +1,26 @@
+#!/bin/sh
+# Prints what the changelog says of the version of a tag. Fails when the tag, package.json and the changelog don't agree.
+#
+#   scripts/release-notes v1.2.3
+set -e
+cd "$(dirname "$0")/.."
+
+fail() {
+  echo "$1" >&2
+  exit 1
+}
+
+tag=$1
+version=$(node --print 'require("./package.json").version')
+[ "$tag" = "v$version" ] || fail "The tag is '$tag', and package.json has version $version."
+
+heading="## [$version] - "
+grep -F "$heading" CHANGELOG.md | grep -q -E '[0-9]{4}-[0-9]{2}-[0-9]{2}$' || fail "CHANGELOG.md has no '$heading' with a date."
+
+# The lines from that heading to the next one of a version.
+notes=$(awk -v heading="$heading" '
+  /^## / { is_wanted = index($0, heading) == 1; next }
+  is_wanted
+' CHANGELOG.md)
+[ -n "$notes" ] || fail "CHANGELOG.md says nothing about $version."
+echo "$notes"
