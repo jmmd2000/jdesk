@@ -15,6 +15,7 @@ export interface Methods {
   "artefact.setScripts": { params: ArtefactSetScriptsParams; result: Done };
   "changes.since": { params: ChangesSinceParams; result: ChangesSinceReply };
   "usage.get": { params: UsageGetParams; result: UsageGetReply };
+  "search.find": { params: SearchFindParams; result: SearchFindReply };
   "layout.get": { params: LayoutGetParams; result: LayoutGetReply };
   "layout.set": { params: LayoutSetParams; result: Done };
   "agents.list": { params: AgentsListParams; result: AgentsListReply };
@@ -27,12 +28,15 @@ export interface Methods {
   "chat.releaseQueue": { params: ChatReleaseQueueParams; result: Done };
   "chat.cancel": { params: ChatCancelParams; result: Done };
   "chat.setOption": { params: ChatSetOptionParams; result: Done };
+  "chat.previewHandover": { params: ChatPreviewHandoverParams; result: HandoverPreview };
+  "chat.handover": { params: ChatHandoverParams; result: Done };
   "chat.seen": { params: ChatSeenParams; result: Done };
   "chat.rename": { params: ChatRenameParams; result: Done };
   "chat.archive": { params: ChatArchiveParams; result: Done };
   "chat.delete": { params: ChatDeleteParams; result: Done };
   "approval.answer": { params: ApprovalAnswerParams; result: Done };
   "question.answer": { params: QuestionAnswerParams; result: Done };
+  "note.write": { params: NoteWriteParams; result: Done };
 }
 
 /** The first message on every connection. */
@@ -70,7 +74,7 @@ export type ChatsListReply = {
   change: number;
   /**
    * The chats in order. After them come every project, on the first page only, and each chat's newest segment, its newest turn with that turn's segment,
-   * and its approvals and questions that wait for an answer.
+   * its newest note, and its approvals and questions that wait for an answer.
    */
   rows: Array<Row>;
   /** Where the next page starts. Null on the last page. */
@@ -162,6 +166,49 @@ export type ChangesSinceReply = {
   /** True when there are later changes to ask for now. */
   more: boolean;
 };
+
+/**
+ * Looks for messages of the user and of the agents that have every word of a text. The last word may be the start of a
+ * longer one.
+ */
+export type SearchFindParams = {
+  text: string;
+  /** How many chats to give, from 1 to 200. 50 when left out. */
+  limit?: number | null;
+};
+
+export type SearchFindReply = {
+  /** The chats with a match, the latest activity first. Those that are archived are in it too. */
+  results: Array<SearchResult>;
+  /** True when more chats match. */
+  more: boolean;
+};
+
+export type SearchResult = {
+  chat_id: string;
+  /** How many of the chat's messages match. */
+  count: number;
+  /** The newest of them, three at most. */
+  hits: Array<SearchHit>;
+};
+
+/** A message that matches. */
+export type SearchHit = {
+  message_id: string;
+  /** The message's place in the chat's thread. */
+  position: number;
+  role: Role;
+  /** The agent of the segment that the message is in. */
+  agent: Agent;
+  /** Set when a subagent wrote the message. */
+  subagent_id: string | null;
+  /** When the message's turn started. */
+  at: number;
+  /** The words around the first matches, with secrets hidden. */
+  snippet: Array<SnippetPiece>;
+};
+
+export type SnippetPiece = { text: string; is_match: boolean };
 
 /** Asks for the figures of every plan, and for what one chat has used. */
 export type UsageGetParams = { chat_id?: string | null };
@@ -301,6 +348,8 @@ export type ChatStartParams = {
   mode?: string | null;
   text: string;
   attachments?: Array<Attachment> | null;
+  /** The note that goes to the agent in front of the prompt. */
+  note_id?: string | null;
   /** Makes a repeat safe: a second start with the same ID makes no chat, and gives the first one. See `chat.prompt`. */
   prompt_id?: string | null;
 };
@@ -346,6 +395,36 @@ export type ChatSetOptionParams = {
   value: string;
 };
 
+/** Asks what a handover to another agent would send. Nothing is sent or changed. */
+export type ChatPreviewHandoverParams = {
+  chat_id: string;
+  /** The agent that goes on with the chat. */
+  agent: Agent;
+  /** Its own choice when left out. */
+  model?: string | null;
+};
+
+export type HandoverPreview = {
+  /** The chat's newest note and the messages said last, with `[secret hidden]` in the place of each secret. */
+  text: string;
+  /** How many secrets are hidden in it. */
+  hidden_count: number;
+  /** Stands for exactly this text and this agent, and goes back in `chat.handover`. */
+  preview_id: string;
+};
+
+/**
+ * Hands a chat over to another agent. The text of the preview goes out in front of the next prompt. It fails with
+ * `preview_changed` when the text is another one by now.
+ */
+export type ChatHandoverParams = {
+  chat_id: string;
+  agent: Agent;
+  model?: string | null;
+  /** The `preview_id` that `chat.previewHandover` gave. */
+  preview_id: string;
+};
+
 /** Records that the user has seen the chat up to a change number. A lower number than before changes nothing. */
 export type ChatSeenParams = { chat_id: string; change: number };
 
@@ -374,6 +453,12 @@ export type QuestionAnswerParams = {
 };
 
 export type QuestionAnswer = { action: "accept"; content: { [key in string]: JsonValue } } | { action: "decline" };
+
+/**
+ * Asks the chat's agent for a note on the chat. The reply comes at once, and the note is a row once the agent has written
+ * it.
+ */
+export type NoteWriteParams = { chat_id: string };
 
 /** The protocol's own version, `"2.0"` in every message. */
 export type Protocol = "2.0";
@@ -423,6 +508,7 @@ export type ErrorCode =
   | "not_running"
   | "already_answered"
   | "not_queued"
+  | "preview_changed"
   | "turn_running"
   | "read_only"
   | "internal";
@@ -481,6 +567,7 @@ export type Row =
   | { table: "subagent"; row: Subagent }
   | { table: "approval"; row: Approval }
   | { table: "question"; row: Question }
+  | { table: "note"; row: Note }
   | { table: "usage"; row: Usage }
   | { table: "layout"; row: Layout }
   | { table: "artefact"; row: Artefact }
@@ -651,8 +738,11 @@ export type Turn = {
   extra: { [key in string]: JsonValue };
 };
 
-/** `late` is a turn the agent started with no prompt open. `answer` is one whose prompt is the answer to a question. */
-export type TurnKind = "prompt" | "late" | "answer";
+/**
+ * `late` is a turn the agent started with no prompt open. `answer` is one whose prompt is the answer to a question.
+ * `note` is one that writes a note on the chat.
+ */
+export type TurnKind = "prompt" | "late" | "answer" | "note";
 
 export type TurnStatus = "running" | "ended" | "cancelled" | "cut_short" | "failed";
 
@@ -820,6 +910,19 @@ export type Question = {
   answer: JsonValue | null;
   change: number;
   extra: { [key in string]: JsonValue };
+};
+
+/** What a chat's agent wrote when it was asked for a note. */
+export type Note = {
+  id: string;
+  chat_id: string;
+  /** The project of the chat. Null for a chat in a folder outside any repo. */
+  project_id: string | null;
+  agent: Agent;
+  /** The whole reply, with secrets hidden. */
+  raw: string;
+  written_at: number;
+  change: number;
 };
 
 export type Usage = {

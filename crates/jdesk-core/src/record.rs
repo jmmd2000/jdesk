@@ -24,6 +24,7 @@ pub enum Row {
     Subagent(Subagent),
     Approval(Approval),
     Question(Question),
+    Note(Note),
     Usage(Usage),
     Layout(Layout),
     Artefact(Artefact),
@@ -45,6 +46,7 @@ impl Row {
             Row::Subagent(row) => row.change,
             Row::Approval(row) => row.change,
             Row::Question(row) => row.change,
+            Row::Note(row) => row.change,
             Row::Usage(row) => row.change,
             Row::Layout(row) => row.change,
             Row::Artefact(row) => row.change,
@@ -65,6 +67,7 @@ impl Row {
             | Row::Segment(_)
             | Row::Turn(_)
             | Row::Subagent(_)
+            | Row::Note(_)
             | Row::Usage(_)
             | Row::Layout(_)
             | Row::Artefact(_)
@@ -86,6 +89,7 @@ impl Row {
             | Row::Project(_)
             | Row::Segment(_)
             | Row::Turn(_)
+            | Row::Note(_)
             | Row::Layout(_)
             | Row::Artefact(_)
             | Row::ArtefactVersion(_)
@@ -106,6 +110,7 @@ pub enum Table {
     Subagent,
     Approval,
     Question,
+    Note,
     Usage,
     Layout,
     Artefact,
@@ -126,6 +131,7 @@ impl Table {
             Table::Subagent => "subagent",
             Table::Approval => "approval",
             Table::Question => "question",
+            Table::Note => "note",
             Table::Usage => "usage",
             Table::Layout => "layout",
             Table::Artefact => "artefact",
@@ -271,6 +277,11 @@ pub struct Segment {
     pub next_line: i64,
     /// True until the handover text has gone out.
     pub handover_pending: bool,
+    /// The text that waits, when the user has seen it. With none, the helper makes it when it is needed.
+    /// The helper's own.
+    #[serde(default, skip_serializing)]
+    #[ts(skip)]
+    pub handover_text: Option<String>,
     pub source: SegmentSource,
     pub read_cursor: Option<String>,
     /// True when a read did not reach the chat's first message.
@@ -346,12 +357,14 @@ pub struct Turn {
 }
 
 /// `late` is a turn the agent started with no prompt open. `answer` is one whose prompt is the answer to a question.
+/// `note` is one that writes a note on the chat.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
 pub enum TurnKind {
     Prompt,
     Late,
     Answer,
+    Note,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -533,6 +546,20 @@ pub struct Question {
     pub answer: Option<Value>,
     pub change: i64,
     pub extra: Map<String, Value>,
+}
+
+/// What a chat's agent wrote when it was asked for a note.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct Note {
+    pub id: String,
+    pub chat_id: String,
+    /// The project of the chat. Null for a chat in a folder outside any repo.
+    pub project_id: Option<String>,
+    pub agent: Agent,
+    /// The whole reply, with secrets hidden.
+    pub raw: String,
+    pub written_at: i64,
+    pub change: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]

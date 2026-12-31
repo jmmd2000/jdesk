@@ -35,6 +35,8 @@ pub struct Script {
     /// What each prompt does, by the prompt's text.
     #[serde(default)]
     pub prompts: BTreeMap<String, Vec<Step>>,
+    /// What any other prompt does. With none, it is refused.
+    pub other_prompts: Option<Vec<Step>>,
 }
 
 /// One thing the agent does for a prompt. Steps after `end` or `fail` run with no prompt open.

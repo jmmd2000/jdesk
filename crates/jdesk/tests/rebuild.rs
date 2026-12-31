@@ -15,11 +15,12 @@ use std::thread;
 use std::time::Duration;
 
 use agent::{Desk, edits, ends, says};
+use jdesk_core::note::NOTE_PROMPT;
 use rusqlite::Connection;
 use rusqlite::types::Value as SQLValue;
 use serde_json::{Value, json};
 
-const TABLES: [&str; 13] = [
+const TABLES: [&str; 14] = [
     "chat",
     "segment",
     "turn",
@@ -29,6 +30,7 @@ const TABLES: [&str; 13] = [
     "approval",
     "question",
     "usage",
+    "note",
     "queued_prompt",
     "quota",
     "account",
@@ -113,6 +115,7 @@ fn full_script() -> Value {
         "Work": work,
         "Wait": [says("Waiting."), "wait_for_cancel", { "end": { "stopReason": "cancelled" } }],
         "Again": [says("Again."), ends()],
+        NOTE_PROMPT: [says("## Done"), ends()],
     }})
 }
 
@@ -147,6 +150,9 @@ fn a_rebuilt_chat_has_the_rows_that_the_live_one_made() {
     desk.client
         .result("chat.releaseQueue", json!({ "chat_id": id }));
     desk.wait_until(|desk| desk.statuses(&id) == ["ended", "cancelled", "ended"]);
+    desk.wait_for_state(&id, "idle");
+    desk.client.result("note.write", json!({ "chat_id": id }));
+    desk.wait_until(|desk| desk.listed("note").len() == 1);
     desk.wait_until(|desk| desk.scopes().is_empty());
     thread::sleep(Duration::from_millis(500));
 
@@ -176,6 +182,10 @@ fn a_rebuilt_chat_has_the_rows_that_the_live_one_made() {
         assert_eq!(live, rebuilt);
     }
     assert_eq!(live.len(), rebuilt.len());
+    let found = desk
+        .client
+        .result("search.find", json!({ "text": "Waiting" }));
+    assert_eq!(found["results"][0]["count"], 1);
     assert_eq!(desk.chat(&id)["generation"], generation + 1);
     let copies = fs::read_dir(desk.helper.data().join("backups/before-change")).unwrap();
     assert_eq!(copies.count(), 1);
@@ -189,7 +199,7 @@ fn a_rebuilt_chat_has_the_rows_that_the_live_one_made() {
     // The chat goes on from there.
     desk.client
         .result("chat.prompt", json!({ "chat_id": id, "text": "Again" }));
-    desk.wait_until(|desk| desk.statuses(&id).len() == 4 && desk.statuses(&id)[3] == "ended");
+    desk.wait_until(|desk| desk.statuses(&id).len() == 5 && desk.statuses(&id)[4] == "ended");
     desk.close();
 }
 

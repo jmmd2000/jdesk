@@ -79,6 +79,8 @@ pub enum FromAgent {
     NewSegment {
         process: u32,
         id: String,
+        /// The text that still waited in the segment before it, which the user has seen.
+        handover_text: Option<String>,
     },
     /// Comes just before `AgentReady`.
     Opened {
@@ -439,15 +441,22 @@ impl Start {
             "source": "live",
             "started_at": now,
             "handover_pending": true,
+            "handover_text": self.segment.handover_text,
         });
         self.write_segment(&id, fields).await?;
         let news = FromAgent::NewSegment {
             process: self.process,
             id: id.clone(),
+            handover_text: self.segment.handover_text.clone(),
         };
         let _ = self.news.send(news).await;
         let next_line = self.lines.move_to(id.clone(), trace);
-        let fields = json!({ "ended_at": now, "next_line": next_line.unwrap_or(0) });
+        let fields = json!({
+            "ended_at": now,
+            "next_line": next_line.unwrap_or(0),
+            "handover_pending": false,
+            "handover_text": null,
+        });
         self.write_segment(&self.segment.id, fields).await?;
         Ok(id)
     }

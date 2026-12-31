@@ -234,8 +234,8 @@ impl Agent {
         let mut texts = blocks.filter_map(|block| block["text"].as_str());
         let text = texts.find(|text| self.script.prompts.contains_key(*text));
         note_prompts(params);
-        let text = text.unwrap_or_default();
-        let Some(steps) = self.script.prompts.get(text).cloned() else {
+        let known = self.script.prompts.get(text.unwrap_or_default());
+        let Some(steps) = known.or(self.script.other_prompts.as_ref()).cloned() else {
             refuse(&id, -32602, "The script has no such prompt");
             return;
         };

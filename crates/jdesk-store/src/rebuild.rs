@@ -198,7 +198,9 @@ impl RebuildSource {
             RecordWrite::TakePrompt { prompt_id, message } => {
                 RecordWrite::Row(self.prompt_message(&prompt_id, message)?)
             }
-            RecordWrite::DropPrompt { .. }
+            // A note is not made again.
+            RecordWrite::SaveNote { .. }
+            | RecordWrite::DropPrompt { .. }
             | RecordWrite::Quota { .. }
             | RecordWrite::Account { .. } => return Ok(None),
             other => other,

@@ -20,7 +20,7 @@ type ResultOf<Name extends MethodName> = Name extends keyof Methods ? Methods[Na
 type Handlers<Name extends MethodName> = { [Method in Name]: (params: ParamsOf<Method>) => ResultOf<Method> | Promise<ResultOf<Method>> };
 
 /** The methods of the parts beside a chat's turns. */
-type PartMethod = keyof PlannedParams | "chat.rename" | "chat.archive" | "chat.delete";
+type PartMethod = keyof PlannedParams | "chat.rename" | "chat.archive" | "chat.delete" | "note.write" | "search.find" | "chat.previewHandover" | "chat.handover";
 
 const done = {};
 const runID = randomUUID();
@@ -215,7 +215,7 @@ function partMethods(record: FakeRecord, turns: FakeTurns, tellGone: (chatID: st
       await outside.fork(chatID);
       return done;
     },
-    "search.find": ({ text, limit }) => findText(record, text, limit),
+    "search.find": ({ text, limit }) => findText(record, text, checkLimit(limit)),
     "setup.get": () => ({ agents: agentSetups }),
   };
 }

@@ -4,8 +4,8 @@ use std::collections::BTreeSet;
 use std::time::Duration;
 
 use jdesk_core::api::{ChangesSinceReply, ChatHistoryReply, ChatRowsReply, ChatsListReply};
-use jdesk_core::handover::Said;
-use jdesk_core::record::{Agent, Chat, Layout, QueuedPrompt, Role, Row, Segment, Table};
+use jdesk_core::handover::{Past, Said};
+use jdesk_core::record::{Agent, Chat, Layout, Note, QueuedPrompt, Role, Row, Segment, Table};
 use jdesk_core::recorder::NextPositions;
 use rusqlite::{Connection, OpenFlags, OptionalExtension};
 use serde_json::Value;
@@ -84,6 +84,9 @@ pub struct OpenRequest {
 /// Each read of rows sees one snapshot and gives its change number. A page's `limit` is at least 1.
 pub struct Reader {
     pub(crate) connection: Connection,
+    pub(crate) folder: DataFolder,
+    /// Whether the index of the search is attached. It is when it is first needed.
+    pub(crate) has_search: bool,
 }
 
 impl Reader {
@@ -92,7 +95,11 @@ impl Reader {
         let flags = OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX;
         let connection = Connection::open_with_flags(folder.database_file(), flags)?;
         connection.busy_timeout(Duration::from_secs(5))?;
-        Ok(Reader { connection })
+        Ok(Reader {
+            connection,
+            folder: folder.clone(),
+            has_search: false,
+        })
     }
 
     /// Fails when the database can't answer the smallest question.
@@ -265,6 +272,14 @@ impl Reader {
         }))
     }
 
+    pub fn note(&mut self, id: &str) -> Result<Option<Note>, StoreError> {
+        let row = read_rows(&self.connection, Table::Note, "WHERE id = ?1", [id])?.pop();
+        Ok(match row {
+            Some(Row::Note(note)) => Some(note),
+            _ => None,
+        })
+    }
+
     /// The saved layout of the panels. `None` until there is one.
     pub fn layout(&self) -> Result<Option<Layout>, StoreError> {
         let row = read_rows(&self.connection, Table::Layout, "", [])?.pop();
@@ -340,22 +355,26 @@ impl Reader {
         }))
     }
 
-    /// What the user and the agent said last in a chat, oldest first. It stops once the texts have `bytes` bytes.
-    /// What a subagent said is left out.
-    pub fn last_said(&mut self, chat_id: &str, bytes: usize) -> Result<Vec<Said>, StoreError> {
-        let mut statement = self.connection.prepare_cached(
-            "SELECT role = 'user', text FROM message
-             WHERE chat_id = ?1 AND role IN ('user', 'agent') AND subagent_id IS NULL
-             ORDER BY position DESC",
+    /// The chat's newest note, and what the user and the agent said last. The messages stop once they have `bytes` bytes.
+    /// What a subagent said is left out, and so is the turn that wrote a note.
+    pub fn past(&mut self, chat_id: &str, bytes: usize) -> Result<Past, StoreError> {
+        let snapshot = self.connection.transaction()?;
+        let note = newest_note(&snapshot, chat_id)?.pop();
+        let mut statement = snapshot.prepare_cached(
+            "SELECT message.role = 'user', message.text FROM message
+             JOIN turn ON turn.id = message.turn_id JOIN segment ON segment.id = turn.segment_id
+             WHERE message.chat_id = ?1 AND message.role IN ('user', 'agent') AND message.subagent_id IS NULL
+               AND turn.kind != 'note' AND NOT segment.hidden
+             ORDER BY message.position DESC",
         )?;
         let mut found = statement.query([chat_id])?;
-        let mut said = Vec::new();
+        let mut messages = Vec::new();
         let mut total = 0;
         while let Some(row) = found.next()? {
             let is_user: bool = row.get(0)?;
             let text: String = row.get(1)?;
             total += text.len();
-            said.push(Said {
+            messages.push(Said {
                 role: if is_user { Role::User } else { Role::Agent },
                 text,
             });
@@ -363,8 +382,14 @@ impl Reader {
                 break;
             }
         }
-        said.reverse();
-        Ok(said)
+        messages.reverse();
+        Ok(Past {
+            note: match note {
+                Some(Row::Note(note)) => Some(note.raw),
+                _ => None,
+            },
+            messages,
+        })
     }
 
     /// The slash commands of every segment that has some, just as they were stored, with the segment's ID and its agent.
@@ -505,7 +530,7 @@ fn union_of(tables: &[Table], query: impl Fn(&str) -> String) -> String {
 }
 
 /// The rows a chat's state is read from: its newest segment, its newest turn with that turn's segment,
-/// and its open approvals and questions.
+/// its newest note, and its open approvals and questions.
 fn state_of_chat(connection: &Connection, chat_id: &str) -> Result<Vec<Row>, StoreError> {
     let turn = read_rows(
         connection,
@@ -526,6 +551,7 @@ fn state_of_chat(connection: &Connection, chat_id: &str) -> Result<Vec<Row>, Sto
         (chat_id, segment_of_turn),
     )?;
     rows.extend(turn);
+    rows.extend(newest_note(connection, chat_id)?);
     for table in [Table::Approval, Table::Question] {
         rows.extend(read_rows(
             connection,
@@ -535,6 +561,12 @@ fn state_of_chat(connection: &Connection, chat_id: &str) -> Result<Vec<Row>, Sto
         )?);
     }
     Ok(rows)
+}
+
+/// The chat's newest note. Empty when it has none.
+fn newest_note(connection: &Connection, chat_id: &str) -> Result<Vec<Row>, StoreError> {
+    let newest = "WHERE chat_id = ?1 ORDER BY change DESC LIMIT 1";
+    read_rows(connection, Table::Note, newest, [chat_id])
 }
 
 /// The turns that `rows` belong to, with their segments, subagents and usage.
@@ -590,7 +622,7 @@ mod tests {
     use super::*;
     use crate::Database;
     use crate::testing::{
-        approval, chat, folder, message, patch, queued_prompt, segment, tool_call, turn,
+        approval, chat, folder, message, note, patch, queued_prompt, segment, tool_call, turn,
     };
 
     fn id(row: &Row) -> &str {
@@ -604,6 +636,7 @@ mod tests {
             Row::Subagent(row) => &row.id,
             Row::Approval(row) => &row.id,
             Row::Question(row) => &row.id,
+            Row::Note(row) => &row.id,
             Row::Usage(row) => &row.id,
             Row::Layout(row) => &row.id,
             Row::Artefact(row) => &row.id,
@@ -665,16 +698,26 @@ mod tests {
             ),
             approval("one-open", "one", "one-second", 3),
             queued_prompt("one-waiting", "one", 1),
+            note("one-note-old", "one"),
+            note("one-note", "one"),
         ]);
 
         let page = reader.chats(None, 10, None).unwrap();
 
         assert_eq!(
             ids(&page.rows),
-            ["two", "one", "one-old", "one-new", "one-second", "one-open"]
+            [
+                "two",
+                "one",
+                "one-old",
+                "one-new",
+                "one-second",
+                "one-note",
+                "one-open"
+            ]
         );
         assert_eq!(page.next, None);
-        assert_eq!(page.change, 11);
+        assert_eq!(page.change, 13);
     }
 
     #[test]

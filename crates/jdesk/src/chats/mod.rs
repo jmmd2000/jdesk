@@ -4,6 +4,7 @@
 mod agents;
 mod beside;
 mod error;
+mod handover;
 mod offers;
 mod places;
 mod plan_check;
@@ -20,13 +21,14 @@ use std::time::Duration;
 
 use futures_util::future::join_all;
 use jdesk_core::agent::Agent as AgentRules;
-use jdesk_core::api::{AgentChoice, ChatStartParams, FolderInspectReply};
+use jdesk_core::api::{AgentChoice, ChatStartParams, FolderInspectReply, HandoverPreview};
 use jdesk_core::change::{Answer, RecordWrite};
 use jdesk_core::chat::{CancelTarget, Event, Refused};
-use jdesk_core::options::{OptionKind, SessionOptions, stored_commands};
+use jdesk_core::note::note_text;
+use jdesk_core::options::{ChosenOptions, Offer, OptionKind, stored_commands};
 use jdesk_core::record::{Agent, ChatStatus, HoldReason, Patch, Table};
 use jdesk_core::standing_question::{answer_prompt_id, answer_text};
-use jdesk_store::{ContentStore, DataFolder};
+use jdesk_store::{ContentStore, DataFolder, ResumePoint};
 use serde_json::{Value, json};
 use tokio::sync::{Mutex as AsyncMutex, mpsc, oneshot};
 use tokio::task::JoinHandle;
@@ -52,6 +54,7 @@ use crate::writer::Writer;
 
 pub use self::agents::{Agents, InstalledAdapter};
 pub use self::error::ChatError;
+pub use self::handover::NewAgent;
 pub use self::places::AwakeChat;
 pub use self::prompt::NewPrompt;
 
@@ -120,6 +123,55 @@ impl Services {
     fn agent(&self, kind: Agent) -> Result<Arc<dyn AgentRules>, ChatError> {
         let agent = self.agents.find(kind, &self.environment);
         agent.ok_or(ChatError::AgentUnavailable(kind))
+    }
+
+    /// What the agent offered in its last session, or when it was asked with no chat. `None` before either.
+    /// `chosen` has what its last session used, unless the chat has gone on with another agent since.
+    async fn offer(&self, kind: Agent) -> Result<Option<Offer>, HelperError> {
+        let read = self
+            .readers
+            .read(move |reader| Ok((reader.last_session(kind)?, reader.offer(kind)?)));
+        let (last, offer) = read.await?;
+        let Some((segment, chat)) = last else {
+            return Ok(offer);
+        };
+        let chosen = if chat.agent == Some(kind) {
+            ChosenOptions {
+                model: chat.model,
+                effort: chat.effort,
+                mode: None,
+            }
+        } else {
+            ChosenOptions::default()
+        };
+        Ok(Some(Offer {
+            options: segment.options.unwrap_or_default(),
+            commands: segment.commands.unwrap_or_default(),
+            chosen,
+        }))
+    }
+
+    /// Fails for a chat that takes no prompt, and for an agent that is not there or has no such model.
+    async fn check_can_take_over(
+        &self,
+        chat: &ResumePoint,
+        to: &NewAgent,
+    ) -> Result<(), ChatError> {
+        if chat.chat.archived_at.is_some() {
+            return Err(ChatError::Archived);
+        }
+        self.agent(to.agent)?;
+        let (Some(model), Some(offer)) = (&to.model, self.offer(to.agent).await?) else {
+            return Ok(());
+        };
+        let models = &offer.options.models;
+        if models.iter().any(|choice| choice.value == *model) {
+            return Ok(());
+        }
+        Err(ChatError::NotOffered {
+            option: OptionKind::Model,
+            value: model.clone(),
+        })
     }
 
     /// What starts an agent that works for no chat. `name` is that of its place.
@@ -270,10 +322,18 @@ impl Chats {
             return Err(ChatError::FolderNotTrusted);
         }
 
+        let handover = match params.note_id.clone() {
+            Some(id) => Some(self.note_text(id).await?),
+            None => None,
+        };
+
         let chat_id = random::uuid()?;
         // The place comes first, because a chat that can't start is not saved.
         self.services.places.take(&chat_id).await?;
-        if let Err(error) = self.save_new_chat(&chat_id, &folder, &params).await {
+        let saved = self
+            .save_new_chat(&chat_id, &folder, &params, handover)
+            .await;
+        if let Err(error) = saved {
             self.services.places.give_back(&chat_id);
             return Err(error);
         }
@@ -282,12 +342,19 @@ impl Chats {
         Ok(chat_id)
     }
 
-    /// Writes the rows of a chat and starts its task.
+    async fn note_text(&self, note_id: String) -> Result<String, ChatError> {
+        let readers = &self.services.readers;
+        let note = readers.read(move |reader| reader.note(&note_id)).await?;
+        Ok(note_text(&note.ok_or(ChatError::UnknownNote)?.raw))
+    }
+
+    /// Writes the rows of a chat and starts its task. `handover` goes to the agent in front of the first prompt.
     async fn save_new_chat(
         &self,
         chat_id: &str,
         folder: &Path,
         params: &ChatStartParams,
+        handover: Option<String>,
     ) -> Result<(), ChatError> {
         let project_id = match projects::repo_of(folder).await {
             Some(repo) => Some(self.services.writer.project_of(repo).await?),
@@ -311,6 +378,8 @@ impl Chats {
             "agent": params.agent,
             "source": "live",
             "started_at": now,
+            "handover_pending": handover.is_some(),
+            "handover_text": handover,
         });
         let rows = vec![
             patch(Table::Chat, chat_id, chat),
@@ -331,6 +400,44 @@ impl Chats {
     pub async fn release_queue(&self, chat_id: &str) -> Result<(), ChatError> {
         self.ask(chat_id, |reply| Request::ReleaseQueue { reply })
             .await
+    }
+
+    /// Has the chat's agent write a note. It wakes a chat that sleeps.
+    pub async fn write_note(&self, chat_id: &str) -> Result<(), ChatError> {
+        self.ask(chat_id, |reply| Request::WriteNote { reply })
+            .await
+    }
+
+    /// What a handover to another agent would send. It changes nothing.
+    pub async fn preview_handover(
+        &self,
+        chat_id: &str,
+        to: &NewAgent,
+    ) -> Result<HandoverPreview, ChatError> {
+        let id = chat_id.to_string();
+        let readers = &self.services.readers;
+        let chat = readers.read(move |reader| reader.resume_point(&id)).await?;
+        let chat = chat.ok_or(ChatError::UnknownChat)?;
+        if chat.chat.state != ChatStatus::Idle {
+            return Err(ChatError::Working);
+        }
+        self.services.check_can_take_over(&chat, to).await?;
+        Ok(handover::preview(&self.services, &chat, to.agent).await?)
+    }
+
+    /// Goes on with another agent, which gets the text of the preview in front of the next prompt.
+    pub async fn hand_over(
+        &self,
+        chat_id: &str,
+        to: NewAgent,
+        preview_id: String,
+    ) -> Result<(), ChatError> {
+        self.ask(chat_id, |reply| Request::HandOver {
+            to,
+            preview_id,
+            reply,
+        })
+        .await
     }
 
     /// Makes the chat's rows again from its trace. An idle chat goes to sleep first.
@@ -429,38 +536,24 @@ impl Chats {
         let mut choices = Vec::new();
         let mut unknown = Vec::new();
         for kind in Agent::ALL {
-            let read = self.services.readers.read(move |reader| {
-                Ok((
-                    reader.last_session(kind)?,
-                    reader.offer(kind)?,
-                    reader.plan(kind)?,
-                ))
-            });
-            let (last, offer, plan) = read.await?;
+            let offer = self.services.offer(kind).await?;
+            let readers = &self.services.readers;
+            let plan = readers.read(move |reader| reader.plan(kind)).await?;
             let agent = self.services.agent(kind).ok();
+            if offer.is_none() && agent.is_some() {
+                unknown.push(kind);
+            }
+            let offered = offer.unwrap_or_default();
             let mut choice = AgentChoice {
                 agent: kind,
                 is_available: agent.is_some(),
                 plan,
-                options: SessionOptions::default(),
-                commands: Vec::new(),
-                model: None,
-                effort: None,
+                options: offered.options,
+                commands: offered.commands,
+                model: offered.chosen.model,
+                effort: offered.chosen.effort,
                 mode: agent.map(|agent| agent.ask_first_mode().to_string()),
             };
-            if let Some((segment, chat)) = last {
-                choice.options = segment.options.unwrap_or_default();
-                choice.commands = segment.commands.unwrap_or_default();
-                choice.model = chat.model;
-                choice.effort = chat.effort;
-            } else if let Some(offer) = offer {
-                choice.options = offer.options;
-                choice.commands = offer.commands;
-                choice.model = offer.chosen.model;
-                choice.effort = offer.chosen.effort;
-            } else if choice.is_available {
-                unknown.push(kind);
-            }
             if let Ok(agent) = self.services.agent(kind) {
                 let home = self.services.environment.home();
                 skills::mark(&mut choice.commands, agent.as_ref(), home.as_deref());

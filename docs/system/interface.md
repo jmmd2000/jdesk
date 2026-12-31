@@ -254,6 +254,7 @@ sequenceDiagram
   end
 ```
 
+- [Handover](flows/handover.md) has the helper's side.
 - The card shows the exact text, which is the chat's newest note and its recent turns, and names the company it goes to. Unseen characters are written out.
 - The helper replaces each secret with `[secret hidden]` before it sends the preview, so the interface never has it. The card draws those words as a label and says how many there are.
 - The preview's ID stands for one text. A yes can't cover a text that was not shown.

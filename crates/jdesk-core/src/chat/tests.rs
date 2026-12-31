@@ -489,6 +489,52 @@ fn prompt_submitted() {
 }
 
 #[test]
+fn note_asked() {
+    let ask = || Event::NoteAsked {
+        turn_id: "note".to_string(),
+    };
+    let sent = Effect::SendPrompt {
+        turn_id: "note".to_string(),
+        handover: None,
+    };
+    for held in [false, true] {
+        let waiting = take(&with_queue(starting(), held), ask(), 1);
+        assert_eq!(waiting.effects, []);
+        let step = take(&waiting.state, Event::AgentReady { process: PROCESS }, 2);
+        assert_eq!(actions(&step), std::slice::from_ref(&sent));
+        assert_eq!(step.state.queue, waiting.state.queue);
+
+        // The prompts that wait go out after it, unless they are held.
+        let ended = take(&step.state, prompt_ended(Some("end_turn"), None), 3);
+        assert!(changes(&ended).contains(&Change::NoteWritten));
+        assert_eq!(ended.state.turn.is_none(), held);
+        assert_eq!(ended.state.queue_held.is_some(), held);
+    }
+    assert_eq!(actions(&take(&idle(), ask(), 1)), [sent]);
+    assert_eq!(refused(&running(), ask()), Refused::NotIdle);
+}
+
+#[test]
+fn a_note_is_written_only_by_a_turn_that_ended_well() {
+    let ask = Event::NoteAsked {
+        turn_id: "note".to_string(),
+    };
+    let writing = take(&idle(), ask.clone(), 1).state;
+    let failed = take(&writing, prompt_ended(Some("refusal"), None), 2);
+    assert!(!changes(&failed).contains(&Change::NoteWritten));
+    let cancelled = take(&writing, cancel_turn("note"), 2).state;
+    let ended = take(&cancelled, prompt_ended(Some("end_turn"), None), 3);
+    assert!(!changes(&ended).contains(&Change::NoteWritten));
+
+    // One that was asked for as the agent failed to start is not written later.
+    let waiting = take(&starting(), ask, 1).state;
+    let process = PROCESS;
+    let reason = "It is not there.".to_string();
+    let failed = take(&waiting, Event::AgentFailed { process, reason }, 2);
+    assert_eq!(failed.state.note, None);
+}
+
+#[test]
 fn queue_released() {
     let step = take(&with_queue(idle(), true), Event::QueueReleased, 1);
     assert_eq!(step.state.queue_held, None);

@@ -9,7 +9,7 @@ use ts_rs::TS;
 use crate::attachment::Attachment;
 use crate::options::{OptionKind, SessionOptions, SlashCommand};
 use crate::quota::QuotaMeter;
-use crate::record::{Agent, Layout, PanelLayout, Row};
+use crate::record::{Agent, Layout, PanelLayout, Role, Row};
 use crate::trust::FolderRun;
 
 /// Goes up when a message or a row changes in a way that breaks an older interface.
@@ -22,7 +22,7 @@ pub trait Method {
 }
 
 /// Every method that the helper answers. One that is not in the list is an unknown one.
-pub const METHODS: [&str; 28] = [
+pub const METHODS: [&str; 32] = [
     HelloParams::NAME,
     ChatsListParams::NAME,
     ChatHistoryParams::NAME,
@@ -45,12 +45,16 @@ pub const METHODS: [&str; 28] = [
     ChatReleaseQueueParams::NAME,
     ChatCancelParams::NAME,
     ChatSetOptionParams::NAME,
+    ChatPreviewHandoverParams::NAME,
+    ChatHandoverParams::NAME,
     ChatSeenParams::NAME,
     ChatRenameParams::NAME,
     ChatArchiveParams::NAME,
     ChatDeleteParams::NAME,
     ApprovalAnswerParams::NAME,
     QuestionAnswerParams::NAME,
+    NoteWriteParams::NAME,
+    SearchFindParams::NAME,
 ];
 
 /// The protocol's own version, `"2.0"` in every message.
@@ -144,6 +148,8 @@ pub enum ErrorCode {
     AlreadyAnswered,
     /// The prompt has left the queue.
     NotQueued,
+    /// The text of the handover is not the one that was shown.
+    PreviewChanged,
     /// The chat works or waits for an answer, so it can't be archived or deleted now.
     TurnRunning,
     /// The chat is archived, so it takes no prompt.
@@ -260,7 +266,7 @@ pub struct ChatsListReply {
     /// The change number of the snapshot the page was read from.
     pub change: i64,
     /// The chats in order. After them come every project, on the first page only, and each chat's newest segment, its newest turn with that turn's segment,
-    /// and its approvals and questions that wait for an answer.
+    /// its newest note, and its approvals and questions that wait for an answer.
     pub rows: Vec<Row>,
     /// Where the next page starts. Null on the last page.
     pub next: Option<String>,
@@ -418,6 +424,62 @@ pub struct ChangesSinceReply {
 impl Method for ChangesSinceParams {
     const NAME: &'static str = "changes.since";
     type Reply = ChangesSinceReply;
+}
+
+/// Looks for messages of the user and of the agents that have every word of a text. The last word may be the start of a
+/// longer one.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct SearchFindParams {
+    pub text: String,
+    /// How many chats to give, from 1 to 200. 50 when left out.
+    #[ts(optional = nullable)]
+    pub limit: Option<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+pub struct SearchFindReply {
+    /// The chats with a match, the latest activity first. Those that are archived are in it too.
+    pub results: Vec<SearchResult>,
+    /// True when more chats match.
+    pub more: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+pub struct SearchResult {
+    pub chat_id: String,
+    /// How many of the chat's messages match.
+    pub count: i64,
+    /// The newest of them, three at most.
+    pub hits: Vec<SearchHit>,
+}
+
+/// A message that matches.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+pub struct SearchHit {
+    pub message_id: String,
+    /// The message's place in the chat's thread.
+    pub position: i64,
+    pub role: Role,
+    /// The agent of the segment that the message is in.
+    pub agent: Agent,
+    /// Set when a subagent wrote the message.
+    pub subagent_id: Option<String>,
+    /// When the message's turn started.
+    pub at: i64,
+    /// The words around the first matches, with secrets hidden.
+    pub snippet: Vec<SnippetPiece>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+pub struct SnippetPiece {
+    pub text: String,
+    pub is_match: bool,
+}
+
+impl Method for SearchFindParams {
+    const NAME: &'static str = "search.find";
+    type Reply = SearchFindReply;
 }
 
 /// Asks for the saved layout of the panels.
@@ -602,6 +664,9 @@ pub struct ChatStartParams {
     pub text: String,
     #[ts(optional = nullable)]
     pub attachments: Option<Vec<Attachment>>,
+    /// The note that goes to the agent in front of the prompt.
+    #[ts(optional = nullable)]
+    pub note_id: Option<String>,
     /// Makes a repeat safe: a second start with the same ID makes no chat, and gives the first one. See `chat.prompt`.
     #[ts(optional = nullable)]
     pub prompt_id: Option<String>,
@@ -712,6 +777,51 @@ impl Method for ChatRenameParams {
     type Reply = Done;
 }
 
+/// Asks what a handover to another agent would send. Nothing is sent or changed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct ChatPreviewHandoverParams {
+    pub chat_id: String,
+    /// The agent that goes on with the chat.
+    pub agent: Agent,
+    /// Its own choice when left out.
+    #[ts(optional = nullable)]
+    pub model: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+pub struct HandoverPreview {
+    /// The chat's newest note and the messages said last, with `[secret hidden]` in the place of each secret.
+    pub text: String,
+    /// How many secrets are hidden in it.
+    pub hidden_count: usize,
+    /// Stands for exactly this text and this agent, and goes back in `chat.handover`.
+    pub preview_id: String,
+}
+
+impl Method for ChatPreviewHandoverParams {
+    const NAME: &'static str = "chat.previewHandover";
+    type Reply = HandoverPreview;
+}
+
+/// Hands a chat over to another agent. The text of the preview goes out in front of the next prompt. It fails with
+/// `preview_changed` when the text is another one by now.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct ChatHandoverParams {
+    pub chat_id: String,
+    pub agent: Agent,
+    #[ts(optional = nullable)]
+    pub model: Option<String>,
+    /// The `preview_id` that `chat.previewHandover` gave.
+    pub preview_id: String,
+}
+
+impl Method for ChatHandoverParams {
+    const NAME: &'static str = "chat.handover";
+    type Reply = Done;
+}
+
 /// Archives a chat, or brings it back. An archived chat takes no prompt.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(deny_unknown_fields)]
@@ -734,6 +844,19 @@ pub struct ChatDeleteParams {
 
 impl Method for ChatDeleteParams {
     const NAME: &'static str = "chat.delete";
+    type Reply = Done;
+}
+
+/// Asks the chat's agent for a note on the chat. The reply comes at once, and the note is a row once the agent has written
+/// it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct NoteWriteParams {
+    pub chat_id: String,
+}
+
+impl Method for NoteWriteParams {
+    const NAME: &'static str = "note.write";
     type Reply = Done;
 }
 

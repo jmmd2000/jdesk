@@ -27,6 +27,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("migrations/0018_offer.sql"),
     include_str!("migrations/0019_deleted.sql"),
     include_str!("migrations/0020_standing_question.sql"),
+    include_str!("migrations/0021_note.sql"),
 ];
 
 /// A single value the helper keeps about itself, in the `meta` table.
@@ -67,7 +68,9 @@ impl Database {
     /// Opens the database in `folder`, creating it when it is missing, and brings its schema up to date.
     /// Copies the database first when a migration is about to change an existing one.
     pub fn open(folder: &DataFolder) -> Result<Database, StoreError> {
-        Database::open_with(folder, MIGRATIONS)
+        let mut database = Database::open_with(folder, MIGRATIONS)?;
+        database.open_search(folder)?;
+        Ok(database)
     }
 
     /// Opens another connection to a database that `open` has brought up to date. It is for slow work: once the sign
@@ -194,7 +197,7 @@ mod tests {
     use super::*;
     use crate::Reader;
     use crate::tables::read_rows;
-    use crate::testing::{chat, patch};
+    use crate::testing::{chat, note, patch};
 
     fn test_folder(parent: &tempfile::TempDir) -> DataFolder {
         DataFolder::open(&parent.path().join("jdesk_test")).unwrap()
@@ -340,6 +343,29 @@ mod tests {
         database
             .write(&[patch(Table::Question, "standing", stands)])
             .unwrap();
+        database.check().unwrap();
+    }
+
+    #[test]
+    fn a_chat_from_before_the_notes_can_have_one() {
+        let parent = tempfile::tempdir().unwrap();
+        let folder = test_folder(&parent);
+        let old = Database::open_with(&folder, &MIGRATIONS[..20]).unwrap();
+        old.connection
+            .execute_batch(
+                "INSERT INTO chat (id, folder, origin, created_at, last_activity_at, change)
+                   VALUES ('one', '/work', 'jdesk', 1, 1, 1);
+                 INSERT INTO segment (id, chat_id, position, agent, source, started_at, change)
+                   VALUES ('s', 'one', 1, 'claude', 'live', 1, 1);",
+            )
+            .unwrap();
+        drop(old);
+
+        let mut database = Database::open(&folder).unwrap();
+        database.write(&[note("n", "one")]).unwrap();
+        let mut reader = Reader::open(&folder).unwrap();
+        let resume = reader.resume_point("one").unwrap().unwrap();
+        assert_eq!(resume.segment.handover_text, None);
         database.check().unwrap();
     }
 

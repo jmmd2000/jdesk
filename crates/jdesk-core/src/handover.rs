@@ -8,8 +8,11 @@ pub const LONGEST_HANDOVER: usize = 32 * 1024;
 /// The most bytes of one message.
 const LONGEST_MESSAGE: usize = 8 * 1024;
 
-const START: &str = "This chat had an earlier session, which can't be opened again. \
+const SESSION_GONE: &str = "This chat had an earlier session, which can't be opened again. \
 This is what was said last in it, with the oldest first. Go on from here with the next message.";
+const OTHER_AGENT: &str = "This chat was started with another agent. \
+This is what was said last in it, with the oldest first. Go on from here with the next message.";
+const NOTE: &str = "A note on the work so far:";
 const LEFT_OUT: &str = "(Earlier messages are left out.)";
 const CUT: &str = "(The rest of this message is left out.)";
 const END: &str = "(End of the earlier session.)";
@@ -21,13 +24,29 @@ pub struct Said {
     pub text: String,
 }
 
-/// Builds the text from a chat's messages, which come oldest first. The newest ones that fit are in it, with secrets
-/// hidden. `None` when nothing was said.
-pub fn handover_text(messages: &[Said]) -> Option<String> {
+/// What a chat has had so far.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Past {
+    /// The chat's newest note.
+    pub note: Option<String>,
+    /// Oldest first.
+    pub messages: Vec<Said>,
+}
+
+/// Why a new session goes on with the chat.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Reason {
+    SessionGone,
+    OtherAgent,
+}
+
+/// Builds the text from the chat's note and the newest messages that fit, with secrets hidden. `None` when nothing was
+/// said.
+pub fn handover_text(reason: Reason, past: &Past) -> Option<String> {
     let mut parts = Vec::new();
     let mut bytes = 0;
     let mut has_left_out = false;
-    for message in messages.iter().rev() {
+    for message in past.messages.iter().rev() {
         let text = hide_secrets(message.text.trim());
         if text.is_empty() {
             continue;
@@ -46,7 +65,14 @@ pub fn handover_text(messages: &[Said]) -> Option<String> {
     if has_left_out {
         parts.push(LEFT_OUT.to_string());
     }
-    parts.push(START.to_string());
+    if let Some(note) = &past.note {
+        parts.push(format!("{NOTE}\n{}", shortened(&hide_secrets(note))));
+    }
+    let start = match reason {
+        Reason::SessionGone => SESSION_GONE,
+        Reason::OtherAgent => OTHER_AGENT,
+    };
+    parts.push(start.to_string());
     parts.reverse();
     parts.push(END.to_string());
     Some(parts.join("\n\n"))
@@ -80,16 +106,25 @@ mod tests {
 
     #[test]
     fn has_the_messages_in_order_with_who_said_them() {
-        let messages = [
-            said(Role::User, "How many plants?"),
-            said(Role::Agent, "Twelve. NOTES_TOKEN=abc is set.\n"),
-            said(Role::Agent, " "),
-        ];
-        let text = handover_text(&messages).unwrap();
-        let talk = "User:\nHow many plants?\n\nAgent:\nTwelve. NOTES_TOKEN=[hidden] is set.";
-        assert_eq!(text, format!("{START}\n\n{talk}\n\n{END}"));
-        assert_eq!(handover_text(&[]), None);
-        assert_eq!(handover_text(&messages[2..]), None);
+        let mut past = Past {
+            note: None,
+            messages: vec![
+                said(Role::User, "How many plants?"),
+                said(Role::Agent, "Twelve. NOTES_TOKEN=abc is set.\n"),
+                said(Role::Agent, " "),
+            ],
+        };
+        let text = handover_text(Reason::SessionGone, &past).unwrap();
+        let talk = "User:\nHow many plants?\n\nAgent:\nTwelve. NOTES_TOKEN=[secret hidden] is set.";
+        assert_eq!(text, format!("{SESSION_GONE}\n\n{talk}\n\n{END}"));
+
+        past.note = Some("## Done\nTwelve plants.".to_string());
+        let text = handover_text(Reason::OtherAgent, &past).unwrap();
+        let note = format!("{NOTE}\n## Done\nTwelve plants.");
+        assert_eq!(text, format!("{OTHER_AGENT}\n\n{note}\n\n{talk}\n\n{END}"));
+
+        past.messages.drain(..2);
+        assert_eq!(handover_text(Reason::OtherAgent, &past), None);
     }
 
     #[test]
@@ -98,7 +133,11 @@ mod tests {
         let mut messages = vec![said(Role::User, "The first of all")];
         messages.extend((0..6).map(|_| said(Role::Agent, &long)));
         messages.push(said(Role::User, "The last of all"));
-        let text = handover_text(&messages).unwrap();
+        let past = Past {
+            note: None,
+            messages,
+        };
+        let text = handover_text(Reason::OtherAgent, &past).unwrap();
         assert!(text.len() < LONGEST_HANDOVER + 1024);
         assert!(text.contains(LEFT_OUT) && text.contains(CUT));
         assert!(text.contains("The last of all") && !text.contains("The first of all"));

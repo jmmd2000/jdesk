@@ -118,6 +118,7 @@ fn a_call_that_never_ends_does_not_keep_the_chat_awake() {
     desk.wait_until(|desk| desk.statuses(&id) == ["ended"]);
     assert_eq!(desk.chat(&id)["state"], "idle");
     desk.wait_until(|desk| desk.scopes().is_empty());
-    assert_eq!(desk.rows(&id, "tool_call")[0]["status"], "cut_short");
+    // The agent can be gone a moment before its rows say so.
+    desk.wait_until(|desk| desk.rows(&id, "tool_call")[0]["status"] == "cut_short");
     desk.close();
 }

@@ -29,6 +29,7 @@ fn main() {
     print_method::<ArtefactSetScriptsParams>(&config);
     print_method::<ChangesSinceParams>(&config);
     print_method::<UsageGetParams>(&config);
+    print_method::<SearchFindParams>(&config);
     print_method::<LayoutGetParams>(&config);
     print_method::<LayoutSetParams>(&config);
     print_method::<AgentsListParams>(&config);
@@ -41,12 +42,15 @@ fn main() {
     print_method::<ChatReleaseQueueParams>(&config);
     print_method::<ChatCancelParams>(&config);
     print_method::<ChatSetOptionParams>(&config);
+    print_method::<ChatPreviewHandoverParams>(&config);
+    print_method::<ChatHandoverParams>(&config);
     print_method::<ChatSeenParams>(&config);
     print_method::<ChatRenameParams>(&config);
     print_method::<ChatArchiveParams>(&config);
     print_method::<ChatDeleteParams>(&config);
     print_method::<ApprovalAnswerParams>(&config);
     print_method::<QuestionAnswerParams>(&config);
+    print_method::<NoteWriteParams>(&config);
     println!("}}\n");
 
     print_type::<HelloParams>(&config);
@@ -65,6 +69,11 @@ fn main() {
     print_type::<ArtefactSetScriptsParams>(&config);
     print_type::<ChangesSinceParams>(&config);
     print_type::<ChangesSinceReply>(&config);
+    print_type::<SearchFindParams>(&config);
+    print_type::<SearchFindReply>(&config);
+    print_type::<SearchResult>(&config);
+    print_type::<SearchHit>(&config);
+    print_type::<SnippetPiece>(&config);
     print_type::<UsageGetParams>(&config);
     print_type::<UsageGetReply>(&config);
     print_type::<QuotaMeter>(&config);
@@ -92,6 +101,9 @@ fn main() {
     print_type::<ChatReleaseQueueParams>(&config);
     print_type::<ChatCancelParams>(&config);
     print_type::<ChatSetOptionParams>(&config);
+    print_type::<ChatPreviewHandoverParams>(&config);
+    print_type::<HandoverPreview>(&config);
+    print_type::<ChatHandoverParams>(&config);
     print_type::<ChatSeenParams>(&config);
     print_type::<ChatRenameParams>(&config);
     print_type::<ChatArchiveParams>(&config);
@@ -99,6 +111,7 @@ fn main() {
     print_type::<ApprovalAnswerParams>(&config);
     print_type::<QuestionAnswerParams>(&config);
     print_type::<QuestionAnswer>(&config);
+    print_type::<NoteWriteParams>(&config);
 
     print_type::<Protocol>(&config);
     print_type::<RequestID>(&config);
@@ -142,6 +155,7 @@ fn main() {
     print_type::<Subagent>(&config);
     print_type::<Approval>(&config);
     print_type::<Question>(&config);
+    print_type::<Note>(&config);
     print_type::<Usage>(&config);
     print_type::<Artefact>(&config);
     print_type::<ArtefactKind>(&config);
