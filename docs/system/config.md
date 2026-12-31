@@ -1,0 +1,45 @@
+---
+title: Config
+tags: [ai_made, jdesk, docs]
+---
+
+# Config
+
+The helper reads its settings from the environment once, when it starts. A missing or wrong value stops it with a message that names the variable. `.env.example` lists them all.
+
+| Variable         | Needed                | Meaning                                                                     |
+| ---------------- | --------------------- | --------------------------------------------------------------------------- |
+| `JDESK_INSTANCE` | Always                | Which copy this is: `daily`, `dev` or `test`                                |
+| `JDESK_DATA`     | For the test instance | The data folder, as an absolute path of 95 characters or fewer              |
+| `JDESK_BACKUP`   | No                    | Where the daily backup goes. With none set, it stays inside the data folder |
+| `SHELL`          | No                    | The login shell to read the environment from. `/bin/sh` when it is not set  |
+| `HOME`           | For the defaults      | Used to find the default data folder                                        |
+
+## Instances and data folders
+
+Each instance has its own data folder and its own lock, so two can run side by side.
+
+| Instance | Default data folder        | The folder's name must        |
+| -------- | -------------------------- | ----------------------------- |
+| `daily`  | `~/.local/share/jdesk`     | Be `jdesk`                    |
+| `dev`    | `~/.local/share/jdesk_dev` | End in `_dev`                 |
+| `test`   | None. Set `JDESK_DATA`     | End in `_test` or `_test_e2e` |
+
+The helper refuses a folder whose name does not fit its instance. That stops a test run or a development build from opening the daily data. Only a folder whose name ends in `_dev`, `_test` or `_test_e2e` can be wiped.
+
+`JDESK_INSTANCE` has no default, so a run with no settings can't touch the daily data by mistake.
+
+## What the data folder holds
+
+Only its owner can read the folder.
+
+| Path                     | What it is                                                             |
+| ------------------------ | ---------------------------------------------------------------------- |
+| `jdesk.sqlite`           | The database                                                           |
+| `backups/before-change/` | A copy of the database from before each migration. The last three stay |
+| `backups/daily/`         | The daily copies, when `JDESK_BACKUP` is not set                       |
+| `logs/helper.log`        | The helper's log, and `helper.log.1` before it. 5 MB each at most      |
+| `crashes/`               | One small JSON file for each crash                                     |
+| `environment.json`       | The login shell's last good environment. It can hold secrets           |
+| `helper.lock`            | The lock that stops a second helper on the same folder                 |
+| `helper.sock`            | The socket `jdesk status` talks to                                     |

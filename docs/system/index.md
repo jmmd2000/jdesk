@@ -5,9 +5,9 @@ tags: [ai_made, jdesk, docs]
 
 # jdesk system docs
 
-jdesk is a desktop app for chatting with Claude Code, Codex and Antigravity from one window. A helper written in Rust runs as a service in WSL, and an interface built with SvelteKit runs in a browser. The repo holds the skeleton of both and no working app yet.
+jdesk is a desktop app for chatting with Claude Code, Codex and Antigravity from one window. A helper written in Rust runs as a service in WSL, and an interface built with SvelteKit runs in a browser. The helper starts, keeps a database with backups and reports its own state. It runs no agents yet, and the interface is one empty page.
 
-These docs describe commit `9047420` (2026-12-31, version 0.1.0). Where the code and an older doc disagree, the code wins.
+These docs describe the commit before the one that last changed them (2026-12-31, version 0.1.0). Where the code and an older doc disagree, the code wins.
 
 ## Quick facts
 
@@ -17,8 +17,8 @@ These docs describe commit `9047420` (2026-12-31, version 0.1.0). Where the code
 | Version              | `package.json` at the root, and `Cargo.toml` at the root        |
 | Language and runtime | Rust 1.97 for the helper. TypeScript on Node 26 for the tooling |
 | Frameworks           | SvelteKit 2 with the static adapter, Svelte 5                   |
-| Database             | None yet                                                        |
-| Tests                | Rust unit tests. None written yet                               |
+| Database             | SQLite, one migration                                           |
+| Tests                | Rust unit tests, and tests that run the helper as a process     |
 | Error tracking       | None                                                            |
 | Where it runs        | The PC it is built on. It is not deployed                       |
 | Deploy               | None                                                            |
@@ -32,12 +32,13 @@ flowchart LR
   Helper --> Store["Record on disk (crates/jdesk-store)"]
 ```
 
-The interface talks only to the helper. The helper uses the two libraries. Today each box is a skeleton: the helper prints its version, the libraries are empty and the interface is one page.
+The interface talks only to the helper. The helper uses the two libraries. Today the helper and the store do real work, the chat logic is empty and the interface is one page.
 
 ## Map of the docs
 
 - [Architecture](architecture.md): the crates and folders, and which may use which.
-- [Operations](operations.md): local set-up, commands, the commit hooks and the tests.
+- [Config](config.md): every environment variable, the instances and what the data folder holds.
+- [Operations](operations.md): local set-up, running the helper, commands, the commit hooks and the tests.
 - [Decisions](decisions.md): why things are the way they are, and the alternatives turned down.
 
 A part of the build adds a page when it builds the thing the page describes.
