@@ -353,6 +353,26 @@ impl Method for FolderTrustParams {
     type Reply = Done;
 }
 
+/// Asks for the files in a folder, for the list that opens when `@` is typed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct FolderFilesParams {
+    pub folder: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+pub struct FolderFilesReply {
+    /// Paths from the folder, with `/` between their parts. A git repo leaves out the files it ignores.
+    pub files: Vec<String>,
+    /// True when the folder has too many files to list them all.
+    pub more: bool,
+}
+
+impl Method for FolderFilesParams {
+    const NAME: &'static str = "folder.files";
+    type Reply = FolderFilesReply;
+}
+
 /// Makes a chat and sends its first prompt.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(deny_unknown_fields)]

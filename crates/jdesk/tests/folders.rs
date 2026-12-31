@@ -10,7 +10,9 @@ mod browser;
 mod common;
 
 use std::fs;
+use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::Path;
+use std::process::{Command, Stdio};
 
 use agent::{Desk, ends};
 use serde_json::{Value, json};
@@ -88,5 +90,106 @@ fn a_yes_for_one_agent_is_not_one_for_another() {
     let start = json!({ "folder": folder, "agent": "codex", "text": "Hello" });
     let refused = desk.client.ask("chat.start", start);
     assert_eq!(error_code(&refused), "folder_not_trusted");
+    desk.close();
+}
+
+/// Runs `git` with no settings of this computer's user.
+fn git(folder: &Path, arguments: &[&str]) {
+    let status = Command::new("git")
+        .arg("-C")
+        .arg(folder)
+        .args(["-c", "user.name=Test", "-c", "user.email=test@example.com"])
+        .args(arguments)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_SYSTEM", "/dev/null")
+        .stdout(Stdio::null())
+        .status()
+        .unwrap();
+    assert!(status.success());
+}
+
+/// Fills a folder with files, two of them with hostile names, and with links that lead in and out of it.
+fn fill(folder: &Path) {
+    fs::create_dir_all(folder.join("src/deep")).unwrap();
+    fs::create_dir_all(folder.join("node_modules")).unwrap();
+    let outside = folder.with_file_name("outside");
+    fs::create_dir_all(&outside).unwrap();
+    fs::write(outside.join("secret.txt"), "").unwrap();
+    for name in [
+        "README.md",
+        "src/deep/list.ts",
+        "<img src=x onerror=alert(1)>.md",
+        "two\nlines.txt",
+        "ignored.log",
+        "node_modules/package.js",
+    ] {
+        fs::write(folder.join(name), "").unwrap();
+    }
+    symlink("README.md", folder.join("inside-link.md")).unwrap();
+    symlink("../outside/secret.txt", folder.join("outside-link.txt")).unwrap();
+    symlink("../outside", folder.join("outside-folder")).unwrap();
+}
+
+const LISTED: [&str; 5] = [
+    "<img src=x onerror=alert(1)>.md",
+    "README.md",
+    "inside-link.md",
+    "src/deep/list.ts",
+    "two\nlines.txt",
+];
+
+#[test]
+fn a_repo_lists_its_files_without_the_ignored_ones_and_no_link_out_of_it() {
+    let mut desk = Desk::open();
+    let folder = desk.helper.parent.path().join("repo");
+    fill(&folder);
+    git(&folder, &["init", "--quiet"]);
+    fs::write(folder.join(".gitignore"), "*.log\nnode_modules\n").unwrap();
+    fs::write(folder.join("deleted.txt"), "").unwrap();
+    git(&folder, &["add", "deleted.txt", "README.md"]);
+    fs::remove_file(folder.join("deleted.txt")).unwrap();
+    // A program that the repo's settings name for `git` to start.
+    let trap = folder.join(".git/trap");
+    fs::write(&trap, "#!/bin/sh\ntouch \"$(dirname \"$0\")/sprung\"\n").unwrap();
+    fs::set_permissions(&trap, fs::Permissions::from_mode(0o755)).unwrap();
+    git(
+        &folder,
+        &["config", "core.fsmonitor", &trap.display().to_string()],
+    );
+
+    let files = desk
+        .client
+        .result("folder.files", json!({ "folder": folder }));
+    let mut expected = vec![".gitignore"];
+    expected.extend(LISTED);
+    assert_eq!(files, json!({ "files": expected, "more": false }));
+    assert!(!folder.join(".git/sprung").exists());
+
+    let inside = desk
+        .client
+        .result("folder.files", json!({ "folder": folder.join("src") }));
+    assert_eq!(inside["files"], json!(["deep/list.ts"]));
+    desk.close();
+}
+
+#[test]
+fn a_folder_that_is_no_repo_lists_what_is_in_it() {
+    let mut desk = Desk::open();
+    let folder = desk.helper.parent.path().join("plain");
+    fill(&folder);
+    fs::create_dir(folder.join(".cache")).unwrap();
+    fs::write(folder.join(".cache/junk"), "").unwrap();
+    let files = desk
+        .client
+        .result("folder.files", json!({ "folder": folder }));
+    let mut expected = LISTED.to_vec();
+    expected.insert(2, "ignored.log");
+    assert_eq!(files["files"], json!(expected));
+
+    for missing in ["/no/such/folder", "plain", "../plain", ""] {
+        let params = json!({ "folder": missing });
+        let refused = desk.client.ask("folder.files", params);
+        assert_eq!(error_code(&refused), "folder_missing", "{missing}");
+    }
     desk.close();
 }

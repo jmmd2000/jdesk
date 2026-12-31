@@ -24,6 +24,7 @@ fn main() {
     print_method::<AgentsListParams>(&config);
     print_method::<FolderInspectParams>(&config);
     print_method::<FolderTrustParams>(&config);
+    print_method::<FolderFilesParams>(&config);
     print_method::<ChatStartParams>(&config);
     print_method::<ChatPromptParams>(&config);
     print_method::<ChatRemovePromptParams>(&config);
@@ -52,6 +53,8 @@ fn main() {
     print_type::<FolderRun>(&config);
     print_type::<RunKind>(&config);
     print_type::<FolderTrustParams>(&config);
+    print_type::<FolderFilesParams>(&config);
+    print_type::<FolderFilesReply>(&config);
     print_type::<ChatStartParams>(&config);
     print_type::<ChatStartReply>(&config);
     print_type::<ChatPromptParams>(&config);

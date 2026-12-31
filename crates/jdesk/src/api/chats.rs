@@ -3,8 +3,9 @@
 use jdesk_core::api::{
     AgentsListParams, AgentsListReply, ApprovalAnswerParams, ChatCancelParams, ChatPromptParams,
     ChatReleaseQueueParams, ChatRemovePromptParams, ChatSeenParams, ChatSetOptionParams,
-    ChatStartParams, ChatStartReply, Done, ErrorCode, FolderInspectParams, FolderTrustParams,
-    Method, QuestionAnswer, QuestionAnswerParams, RequestMessage,
+    ChatStartParams, ChatStartReply, Done, ErrorCode, FolderFilesParams, FolderFilesReply,
+    FolderInspectParams, FolderTrustParams, Method, QuestionAnswer, QuestionAnswerParams,
+    RequestMessage,
 };
 use jdesk_core::change::Answer;
 use jdesk_core::chat::Refused;
@@ -14,6 +15,7 @@ use serde_json::Value;
 use super::Api;
 use super::client::{ApiError, failed, params, result};
 use crate::chats::{ChatError, NewPrompt};
+use crate::folder_files::{self, FolderFiles};
 
 pub async fn call(api: &Api, request: &RequestMessage) -> Result<Value, ApiError> {
     let chats = &api.chats;
@@ -28,6 +30,16 @@ pub async fn call(api: &Api, request: &RequestMessage) -> Result<Value, ApiError
             let inspected = chats.inspect_folder(&params.folder, params.agent).await;
             let reply = inspected.map_err(|error| refusal(api, &error))?;
             return result::<FolderInspectParams>(api, &reply);
+        }
+        FolderFilesParams::NAME => {
+            let params: FolderFilesParams = params(request)?;
+            let folder = chats
+                .folder(&params.folder)
+                .map_err(|error| refusal(api, &error))?;
+            let FolderFiles { files, more } = folder_files::list(&folder)
+                .await
+                .map_err(|error| failed(api, &error))?;
+            return result::<FolderFilesParams>(api, &FolderFilesReply { files, more });
         }
         FolderTrustParams::NAME => {
             let FolderTrustParams {

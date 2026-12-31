@@ -13,6 +13,8 @@ mod crash;
 mod environment;
 mod environment_file;
 mod error;
+mod folder_files;
+mod git;
 mod hold;
 mod install;
 mod lock;

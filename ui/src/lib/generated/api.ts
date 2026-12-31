@@ -12,6 +12,7 @@ export interface Methods {
   "agents.list": { params: AgentsListParams; result: AgentsListReply };
   "folder.inspect": { params: FolderInspectParams; result: FolderInspectReply };
   "folder.trust": { params: FolderTrustParams; result: Done };
+  "folder.files": { params: FolderFilesParams; result: FolderFilesReply };
   "chat.start": { params: ChatStartParams; result: ChatStartReply };
   "chat.prompt": { params: ChatPromptParams; result: Done };
   "chat.removePrompt": { params: ChatRemovePromptParams; result: Done };
@@ -154,6 +155,16 @@ export type FolderTrustParams = {
   agent: Agent;
   /** The `listed` that `folder.inspect` gave. */
   listed: string;
+};
+
+/** Asks for the files in a folder, for the list that opens when `@` is typed. */
+export type FolderFilesParams = { folder: string };
+
+export type FolderFilesReply = {
+  /** Paths from the folder, with `/` between their parts. A git repo leaves out the files it ignores. */
+  files: Array<string>;
+  /** True when the folder has too many files to list them all. */
+  more: boolean;
 };
 
 /** Makes a chat and sends its first prompt. */
