@@ -200,6 +200,9 @@ fn the_pc_stays_awake_only_while_a_chat_works_and_the_setting_is_on() {
     let mut alerted = Alerted::open();
     let id = alerted.desk.start_chat(&script(), "Wait");
     alerted.wait_for_awake(&["start"]);
+    alerted
+        .desk
+        .wait_until(|desk| !desk.rows(&id, "turn").is_empty());
     let turn = alerted.desk.rows(&id, "turn").pop().unwrap()["id"].clone();
     let cancel = json!({ "chat_id": id, "turn_id": turn });
     alerted.desk.client.result("chat.cancel", cancel);
