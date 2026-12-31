@@ -35,19 +35,19 @@ pub struct ResumePoint {
     pub line_after_rows: i64,
 }
 
-/// Where a page of a list that is ordered by time ended: the time and the ID of its last row.
+/// Where a page of a list ended: the change number that its last row is ordered by, and the row's ID.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ListPlace {
-    pub at: i64,
+    pub change: i64,
     pub id: String,
 }
 
 impl ListPlace {
     /// Reads what `to_cursor` gave. `None` for any other text.
     pub fn from_cursor(cursor: &str) -> Option<ListPlace> {
-        let (at, id) = cursor.split_once(' ')?;
+        let (change, id) = cursor.split_once(' ')?;
         Some(ListPlace {
-            at: at.parse().ok()?,
+            change: change.parse().ok()?,
             id: id.to_string(),
         })
     }
@@ -55,13 +55,13 @@ impl ListPlace {
     /// Before every row of any list.
     pub(crate) fn newest() -> ListPlace {
         ListPlace {
-            at: i64::MAX,
+            change: i64::MAX,
             id: String::new(),
         }
     }
 
     pub(crate) fn to_cursor(&self) -> String {
-        format!("{} {}", self.at, self.id)
+        format!("{} {}", self.change, self.id)
     }
 }
 
@@ -137,9 +137,9 @@ impl Reader {
         let mut chats: Vec<Chat> = read_rows(
             &snapshot,
             Table::Chat,
-            "WHERE archived_at IS NULL AND (last_activity_at, id) < (?1, ?2)
-             ORDER BY last_activity_at DESC, id DESC LIMIT ?3",
-            (after.at, &after.id, limit + 1),
+            "WHERE archived_at IS NULL AND (activity_change, id) < (?1, ?2)
+             ORDER BY activity_change DESC, id DESC LIMIT ?3",
+            (after.change, &after.id, limit + 1),
         )?
         .into_iter()
         .filter_map(|row| match row {
@@ -152,7 +152,7 @@ impl Reader {
         chats.truncate(limit as usize);
         let next = chats.last().filter(|_| more).map(|chat| {
             let place = ListPlace {
-                at: chat.last_activity_at,
+                change: chat.activity_change,
                 id: chat.id.clone(),
             };
             place.to_cursor()
@@ -323,13 +323,13 @@ impl Reader {
         }))
     }
 
-    /// The newest segment in which an agent opened a session, with its chat. `None` before the first one.
+    /// The segment with a session of the agent that was written last, with its chat. `None` before the first one.
     pub fn last_session(&mut self, agent: Agent) -> Result<Option<(Segment, Chat)>, StoreError> {
         let snapshot = self.connection.transaction()?;
         let segment = read_rows(
             &snapshot,
             Table::Segment,
-            "WHERE agent = ?1 AND options IS NOT NULL ORDER BY started_at DESC, id LIMIT 1",
+            "WHERE agent = ?1 AND options IS NOT NULL ORDER BY change DESC, id LIMIT 1",
             [agent.name()],
         )?
         .pop();
@@ -501,6 +501,7 @@ fn turns_of_rows(connection: &Connection, rows: &[Row]) -> Result<Vec<Row>, Stor
 
 #[cfg(test)]
 mod tests {
+    use jdesk_core::options::SessionOptions;
     use jdesk_core::record::Patch;
     use proptest::prelude::*;
     use serde_json::json;
@@ -595,6 +596,24 @@ mod tests {
         );
         assert_eq!(page.next, None);
         assert_eq!(page.change, 13);
+    }
+
+    #[test]
+    fn the_last_session_of_an_agent_is_the_one_written_last() {
+        let (_parent, mut database, mut reader) = store_with(&[
+            chat("one", 1),
+            segment("a", "one", 1),
+            segment("b", "one", 2),
+        ]);
+        for (id, time) in [("a", 9), ("b", 5)] {
+            let fields = json!({ "started_at": time, "options": SessionOptions::default() });
+            database
+                .write(&[patch(Table::Segment, id, fields)])
+                .unwrap();
+        }
+        let (segment, _) = reader.last_session(Agent::Claude).unwrap().unwrap();
+        assert_eq!(segment.id, "b");
+        assert_eq!(reader.last_session(Agent::Codex).unwrap(), None);
     }
 
     #[test]
@@ -743,17 +762,28 @@ mod tests {
             prop_assert_eq!(walked, expected);
         }
 
+        /// Each write is news of one of eight chats, at any time. Five more chats are made in one write before that.
         #[test]
-        fn walking_the_chat_list_gives_each_chat_once_in_order(times in proptest::collection::vec(0i64..6, 0..30), limit in 1u32..12) {
-            let chats: Vec<Patch> = times.iter().enumerate().map(|(index, time)| chat(&format!("chat-{index:02}"), *time)).collect();
-            let (_parent, _database, mut reader) = store_with(&chats);
+        fn walking_the_chat_list_gives_each_chat_once_in_the_order_of_the_writes(news in proptest::collection::vec((0usize..8, 0i64..6), 0..30), limit in 1u32..12) {
+            let first: Vec<Patch> = (0..5).map(|number| chat(&format!("first-{number}"), 9)).collect();
+            let (_parent, mut database, mut reader) = store_with(&first);
+            let mut expected: Vec<String> = first.into_iter().map(|chat| chat.id).collect();
+            for (number, time) in news {
+                let chat = chat(&format!("chat-{number}"), time);
+                database.write(std::slice::from_ref(&chat)).unwrap();
+                // This is no activity.
+                database.write(&[patch(Table::Chat, "first-0", json!({ "title": "Lists" }))]).unwrap();
+                expected.retain(|id| *id != chat.id);
+                expected.push(chat.id);
+            }
+            expected.reverse();
 
             let mut walked = Vec::new();
             let mut after = None;
             loop {
                 let page = reader.chats(after.as_ref(), limit).unwrap();
                 walked.extend(page.rows.into_iter().filter_map(|row| match row {
-                    Row::Chat(chat) => Some((chat.last_activity_at, chat.id)),
+                    Row::Chat(chat) => Some(chat.id),
                     _ => None,
                 }));
                 let Some(next) = page.next else {
@@ -761,10 +791,6 @@ mod tests {
                 };
                 after = Some(ListPlace::from_cursor(&next).unwrap());
             }
-
-            let mut expected: Vec<(i64, String)> = times.iter().enumerate().map(|(index, time)| (*time, format!("chat-{index:02}"))).collect();
-            expected.sort();
-            expected.reverse();
             prop_assert_eq!(walked, expected);
         }
 

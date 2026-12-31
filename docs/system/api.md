@@ -67,13 +67,13 @@ The first message must be `hello`. After an error to it, the helper closes the s
 - **`next`** goes back as `after` for the next page, and `before` goes back as `before`. Each is null on the last page.
 - **Order.** The `changed` of what a request wrote comes before the reply to it. The requests of one client run side by side, 32 at most, so a later one can be answered first. A client that needs one request to come after another waits for the reply to the first.
 
-`chats.list` gives the chats that are not archived, the latest activity first. After them in `rows` come every project, on the first page only, and what each chat's state is read from: its newest segment, its newest turn with that turn's segment, and its open approvals and questions.
+`chats.list` gives the chats that are not archived, the latest activity first. That is the highest `activity_change`, a change number, and a client that sorts the chats goes by it too. After them in `rows` come every project, on the first page only, and what each chat's state is read from: its newest segment, its newest turn with that turn's segment, and its open approvals and questions.
 
 `chat.history` gives a chat's messages, tool calls, approvals and questions, newest first. After them in `rows` come the turns they belong to, with their segments, subagents and usage. A turn that spans two pages comes with both.
 
 `chat.changes` gives every tool call that changed a file, with their turns and the chat's segments. A call that failed or was refused changed nothing.
 
-`chat.artefacts` and `artefacts.list` give artefacts with all their versions. The first gives those of one chat, and the second those of every chat in pages, the newest first.
+`chat.artefacts` and `artefacts.list` give artefacts with all their versions. The first gives those of one chat, and the second those of every chat in pages, the one found last first.
 
 `changes.since` gives the rows written after a change number, the oldest change first. `change` in the reply is the number to ask from next. While `more` is true, there is another page. One write is never split, so a page can hold more rows than its limit. A number higher than the helper's own gets the helper's own number back with no rows. A client asks only with a number from the same `run_id`.
 

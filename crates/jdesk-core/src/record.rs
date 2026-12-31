@@ -145,7 +145,7 @@ pub struct Patch {
 }
 
 /// `agent`, `queue` and `turn_started_at` are read from other tables with the row. The store sends the chat again
-/// when they change.
+/// when they change. The store sets `activity_change`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 pub struct Chat {
     pub id: String,
@@ -188,6 +188,9 @@ pub struct Chat {
     pub generation: i64,
     pub created_at: i64,
     pub last_activity_at: i64,
+    /// The change number of the write that last set `last_activity_at`. The chat list has the highest first. A time is
+    /// no guide to the order, because the clock can jump back.
+    pub activity_change: i64,
     pub change: i64,
     pub extra: Map<String, Value>,
 }

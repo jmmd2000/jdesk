@@ -416,10 +416,10 @@ fn a_client_holds_the_new_rows_of_a_chat_that_was_rebuilt_while_it_was_away() {
 #[test]
 fn the_chat_list_pages_through_more_chats_than_a_page_holds() {
     let helper = Helper::start();
-    let chats: Vec<Value> = (0..70)
-        .map(|number| chat(&format!("c{number}"), number))
-        .collect();
-    helper.write(&chats);
+    for number in 0..70 {
+        // The clock runs backwards.
+        helper.write(&[chat(&format!("c{number}"), 100 - number)]);
+    }
     let mut client = helper.connect();
 
     let first = client.result("chats.list", json!({}));

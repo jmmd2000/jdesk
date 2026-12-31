@@ -448,7 +448,7 @@ export type Row =
 
 /**
  * `agent`, `queue` and `turn_started_at` are read from other tables with the row. The store sends the chat again
- * when they change.
+ * when they change. The store sets `activity_change`.
  */
 export type Chat = {
   id: string;
@@ -493,6 +493,11 @@ export type Chat = {
   generation: number;
   created_at: number;
   last_activity_at: number;
+  /**
+   * The change number of the write that last set `last_activity_at`. The chat list has the highest first. A time is
+   * no guide to the order, because the clock can jump back.
+   */
+  activity_change: number;
   change: number;
   extra: { [key in string]: JsonValue };
 };

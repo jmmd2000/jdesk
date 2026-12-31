@@ -486,7 +486,7 @@ async fn watch(services: Arc<Services>, tasks: Tasks, chat_id: String, running: 
     }
     let log = &services.log;
     log.error(&format!(
-        "the task of chat {chat_id} has panicked. The newest file in the crashes folder says where"
+        "the task of chat {chat_id} has panicked. The crashes folder has the place"
     ));
     // A new task counts its processes from one again, so the names have to be free first.
     match services.scopes.end_chat(&chat_id).await {

@@ -169,6 +169,10 @@ fn apply(connection: &Connection, patch: &Patch, change: i64) -> Result<(), Stor
     let table = patch.table.name();
     let mut names = vec!["id", "change"];
     let mut values = vec![SQLValue::Text(patch.id.clone()), SQLValue::Integer(change)];
+    if patch.table == Table::Chat && patch.fields.contains_key("last_activity_at") {
+        names.push("activity_change");
+        values.push(SQLValue::Integer(change));
+    }
     for (field, value) in &patch.fields {
         let refused = || StoreError::BadField {
             table,

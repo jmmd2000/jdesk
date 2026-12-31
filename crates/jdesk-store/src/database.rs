@@ -21,6 +21,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("migrations/0013_quota.sql"),
     include_str!("migrations/0014_diffs.sql"),
     include_str!("migrations/0015_artefact.sql"),
+    include_str!("migrations/0016_order.sql"),
 ];
 
 /// A single value the helper keeps about itself, in the `meta` table.
@@ -167,7 +168,11 @@ pub(crate) fn check_connection(connection: &Connection) -> Result<(), StoreError
 mod tests {
     use std::fs;
 
+    use jdesk_core::record::Row;
+
     use super::*;
+    use crate::Reader;
+    use crate::testing::chat;
 
     fn test_folder(parent: &tempfile::TempDir) -> DataFolder {
         DataFolder::open(&parent.path().join("jdesk_test")).unwrap()
@@ -249,6 +254,33 @@ mod tests {
             )
             .unwrap();
         assert_eq!(tables, 0);
+    }
+
+    #[test]
+    fn chats_from_before_the_order_by_write_keep_their_order() {
+        let parent = tempfile::tempdir().unwrap();
+        let folder = test_folder(&parent);
+        let old = Database::open_with(&folder, &MIGRATIONS[..15]).unwrap();
+        for (id, time) in [("b", 5), ("c", 9), ("a", 5)] {
+            let insert =
+                "INSERT INTO chat (id, folder, origin, created_at, last_activity_at, change)
+                 VALUES (?1, '/work', 'jdesk', 1, ?2, 1)";
+            old.connection.execute(insert, (id, time)).unwrap();
+        }
+        drop(old);
+
+        let mut database = Database::open(&folder).unwrap();
+        database.write(&[chat("new", 1)]).unwrap();
+        let page = Reader::open(&folder).unwrap().chats(None, 10).unwrap();
+        let ids: Vec<String> = page
+            .rows
+            .into_iter()
+            .filter_map(|row| match row {
+                Row::Chat(chat) => Some(chat.id),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(ids, ["new", "c", "b", "a"]);
     }
 
     #[test]

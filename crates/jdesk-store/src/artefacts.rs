@@ -32,6 +32,10 @@ pub struct NewIDs {
     pub version: String,
 }
 
+/// Joins the first version of an artefact. Its change number says when the artefact was found, and never changes.
+const FIRST_VERSION: &str =
+    "JOIN artefact_version AS first ON first.artefact_id = artefact.id AND first.position = 1";
+
 impl Database {
     /// Keeps the file's content as a new version, unless it is that of the newest one. `at` is the time now.
     pub fn keep_version(
@@ -120,7 +124,9 @@ impl Reader {
         let mut rows = read_rows(
             &snapshot,
             Table::Artefact,
-            "WHERE chat_id = ?1 ORDER BY created_at, id",
+            &format!(
+                "{FIRST_VERSION} WHERE artefact.chat_id = ?1 ORDER BY first.change, artefact.id"
+            ),
             [chat_id],
         )?;
         rows.extend(versions_of(&snapshot, &rows)?);
@@ -130,7 +136,7 @@ impl Reader {
         }))
     }
 
-    /// A page of the artefacts of every chat, the newest first, each with all its versions.
+    /// A page of the artefacts of every chat, the one found last first, each with all its versions in order.
     pub fn artefacts(
         &mut self,
         after: Option<&ListPlace>,
@@ -143,22 +149,26 @@ impl Reader {
         let mut rows = read_rows(
             &snapshot,
             Table::Artefact,
-            "WHERE (created_at, id) < (?1, ?2) ORDER BY created_at DESC, id DESC LIMIT ?3",
-            (after.at, &after.id, limit + 1),
+            &format!(
+                "{FIRST_VERSION} WHERE (first.change, artefact.id) < (?1, ?2)
+                 ORDER BY first.change DESC, artefact.id DESC LIMIT ?3"
+            ),
+            (after.change, &after.id, limit + 1),
         )?;
         let more = rows.len() > limit as usize;
         rows.truncate(limit as usize);
-        let next = match rows.last() {
-            Some(Row::Artefact(last)) if more => {
-                let place = ListPlace {
-                    at: last.created_at,
-                    id: last.id.clone(),
-                };
-                Some(place.to_cursor())
-            }
+        let last = match rows.last() {
+            Some(Row::Artefact(last)) if more => Some(last.id.clone()),
             _ => None,
         };
         rows.extend(versions_of(&snapshot, &rows)?);
+        let next = last.and_then(|id| {
+            let change = rows.iter().find_map(|row| match row {
+                Row::ArtefactVersion(version) if version.artefact_id == id => Some(version.change),
+                _ => None,
+            })?;
+            Some(ListPlace { change, id }.to_cursor())
+        });
         Ok(ArtefactsListReply {
             change: change_number(&snapshot)?,
             rows,
@@ -324,7 +334,7 @@ mod tests {
     #[test]
     fn the_pages_of_the_list_have_each_artefact_once_with_all_its_versions() {
         let mut store = store();
-        for (path, changed_at) in [("a", 1), ("b", 1), ("c", 2), ("b", 5)] {
+        for (path, changed_at) in [("a", 9), ("b", 5), ("c", 2), ("b", 1)] {
             assert!(store.keep("one", path, &format!("{path} {changed_at}"), changed_at));
         }
         let mut reader = Reader::open(&store.folder).unwrap();

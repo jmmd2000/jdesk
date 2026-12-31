@@ -177,7 +177,7 @@ impl Desk {
         )
     }
 
-    /// The lines of the chat's traces, oldest first, as `direction line`.
+    /// The lines of the chat's traces as `direction line`: one segment after the other, and the lines of each in order.
     pub fn trace(&self, id: &str) -> Vec<String> {
         let folder = self.helper.data().join("trace").join(id);
         let mut segments: Vec<PathBuf> = fs::read_dir(&folder)
@@ -197,20 +197,14 @@ impl Desk {
             .collect();
         segments.sort();
         segments.dedup();
-        let mut lines: Vec<(i64, i64, String)> = Vec::new();
+        let mut lines = Vec::new();
         for segment in segments {
             for line in lines_of_segment(&segment) {
                 let direction = line["direction"].as_str().unwrap();
-                let text = format!("{direction} {}", line["line"].as_str().unwrap());
-                lines.push((
-                    line["at"].as_i64().unwrap(),
-                    line["number"].as_i64().unwrap(),
-                    text,
-                ));
+                lines.push(format!("{direction} {}", line["line"].as_str().unwrap()));
             }
         }
-        lines.sort();
-        lines.into_iter().map(|(_, _, text)| text).collect()
+        lines
     }
 
     pub fn trace_has(&self, id: &str, direction: &str, text: &str) -> bool {

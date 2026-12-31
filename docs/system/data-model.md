@@ -168,6 +168,8 @@ Lines are not saved to disk one by one, and the rows made from them are. A power
 
 Up to four read-only connections answer reads. Each read of rows is one snapshot.
 
+**Order.** Rows are in the order of a position or of a change number, never of a time. The wall clock can jump back, so a time is only for showing. The writer sets `chat.activity_change` in each write that sets `last_activity_at`, and `chats.list` goes by it. `artefacts.list` goes by the change number of each artefact's first version.
+
 A page is cut at a position or at a change number, never between two rows that share one. No row is missed or sent twice.
 
 ## Indexes
@@ -183,7 +185,7 @@ A page is cut at a position or at a change number, never between two rows that s
 | `queued_prompt_by_position`                                             | A chat's queue                            |
 | `project_by_remote`, `project_by_path`                                  | The project of a repo. Each allows one    |
 | `artefact_by_path`, `artefact_version_by_position`                      | A file's newest version. Each allows one  |
-| `artefact_by_time`                                                      | `artefacts.list`                          |
+| `artefact_version_by_change`                                            | `artefacts.list`                          |
 | `turn_running`, `message_open`, `tool_call_running`, `subagent_running` | The rows to mark as cut short             |
 
 ## Migrations
@@ -207,3 +209,4 @@ A page is cut at a position or at a change number, never between two rows that s
 | `0013_quota.sql`              | `quota`                                                                                 |
 | `0014_diffs.sql`              | Clears `tool_call.diffs`, which have a new shape                                        |
 | `0015_artefact.sql`           | `artefact` and `artefact_version`                                                       |
+| `0016_order.sql`              | `chat.activity_change`                                                                  |

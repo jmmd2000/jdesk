@@ -230,7 +230,7 @@ pub(crate) fn columns(table: Table) -> &'static [Column] {
     }
 }
 
-/// A column that is worked out from other tables when a row is read: its name, what it holds and the SQL for it.
+/// A column that no patch sets. Most are worked out from other tables when a row is read: its name, what it holds and the SQL for it.
 type ReadColumn = (&'static str, Kind, &'static str);
 
 fn read_columns(table: Table) -> &'static [ReadColumn] {
@@ -251,9 +251,12 @@ fn read_columns(table: Table) -> &'static [ReadColumn] {
             (
                 "turn_started_at",
                 Integer,
-                "(SELECT MAX(turn.started_at) FROM turn JOIN segment ON segment.id = turn.segment_id
-                  WHERE turn.status = 'running' AND segment.chat_id = chat.id)",
+                "(SELECT turn.started_at FROM turn JOIN segment ON segment.id = turn.segment_id
+                  WHERE turn.status = 'running' AND segment.chat_id = chat.id
+                  ORDER BY segment.position DESC, turn.position DESC LIMIT 1)",
             ),
+            // A write sets it with `last_activity_at`, so no patch can name it.
+            ("activity_change", Integer, "chat.activity_change"),
         ],
         Table::ToolCall => &[(
             "subagent_title",
