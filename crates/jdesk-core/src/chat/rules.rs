@@ -167,7 +167,12 @@ impl Chat<'_> {
     }
 
     fn agent_failed(&mut self, reason: String) {
+        let is_wanted = self.state.is_wanted();
         self.clean_up(HoldReason::StartFailed);
+        if !is_wanted {
+            // The prompt that comes starts the agent again, and then the user reads why that fails.
+            return;
+        }
         self.write(None, vec![Change::LastError(Some(reason))]);
         self.effects.push(Effect::Alert(Alert::StartFailed));
     }
@@ -190,7 +195,8 @@ impl Chat<'_> {
     }
 
     fn sleep_asked(&mut self) -> Result<(), Refused> {
-        if self.state.phase != Phase::Idle || self.state.is_working() {
+        let is_awake = matches!(self.state.phase, Phase::Starting { .. } | Phase::Idle);
+        if !is_awake || self.state.is_working() {
             return Err(Refused::NotIdle);
         }
         self.effects.push(Effect::CloseSession);

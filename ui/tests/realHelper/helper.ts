@@ -223,11 +223,15 @@ export class RealHelper {
 
   /** The commands of the processes that work in this helper's folder. An agent that outlives its helper is one. */
   listProcesses(): string[] {
+    return this.listProcessesIn(this.parent);
+  }
+
+  listProcessesIn(folder: string): string[] {
     return readdirSync("/proc")
       .filter(name => /^\d+$/.test(name))
       .flatMap(id => {
         try {
-          const isOwn = readlinkSync(`/proc/${id}/cwd`).startsWith(this.parent);
+          const isOwn = readlinkSync(`/proc/${id}/cwd`).startsWith(folder);
           return isOwn ? [readFileSync(`/proc/${id}/cmdline`, "utf8").replaceAll("\0", " ").trim()] : [];
         } catch {
           // It has ended, or it is another user's.

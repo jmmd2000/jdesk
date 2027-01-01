@@ -290,6 +290,8 @@ pub enum HoldReason {
 #[serde(rename_all = "snake_case")]
 pub enum Origin {
     Jdesk,
+    /// Its agent starts while the user types the first message. No list has it until the message is sent.
+    Prepared,
     Outside,
 }
 

@@ -17,6 +17,7 @@
   import { FolderTrust } from "$lib/trust/folderTrust.svelte";
   import TrustQuestion from "$lib/trust/TrustQuestion.svelte";
   import { agentList } from "./agentList.svelte";
+  import { AheadStart } from "./aheadStart";
   import Composer from "./Composer.svelte";
   import { draftFor } from "./drafts.svelte";
   import ModelPicker from "./ModelPicker.svelte";
@@ -27,6 +28,7 @@
   let { chat }: { chat: ChatRow } = $props();
 
   const trust = new FolderTrust();
+  const aheadStart = new AheadStart();
   let problem = $state<string | null>(null);
   let composer = $state<Composer>();
   /** Another program had the chat open when the message in the box was sent. */
@@ -97,6 +99,10 @@
     }
   }
 
+  function startAhead(): void {
+    if (chat.state === "idle") aheadStart.ask(chat.id, () => helper.actions.wakeChat(chat.id));
+  }
+
   /** Sends what the other program held up: the messages that wait, or the one in the box. */
   async function retry(): Promise<void> {
     isTrying = true;
@@ -162,6 +168,7 @@
       {hasFocus}
       lastMessage={lastMessage(chat, rows)}
       {send}
+      ontyping={startAhead}
       stop={chat.state === "idle" ? null : { isStopping, isDisabled: isStopping || isTurnUnknown, run: () => void run(helper.actions.cancelTurn(chat.id, runningTurnID)) }}
       bind:problem
       bind:this={composer}

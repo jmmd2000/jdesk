@@ -25,6 +25,32 @@ test("a chat starts, its reply arrives word by word, and it is in the list", asy
   await expectNoSidewaysScroll(page);
 });
 
+test("an agent starts while its message is typed, and not when the box is only opened", async ({ page, helper }) => {
+  const folder = helper.makeFolder("bakery", { prompts: { "Light the oven.": [says("It is lit."), ends()], "And the other?": [says("That too."), ends()] } });
+  await page.getByRole("button", { name: "New chat" }).click();
+  await page.getByRole("button", { name: /^Folder/ }).click();
+  await page.keyboard.type(folder);
+  await page.keyboard.press("Enter");
+  await page.getByLabel("Message").focus();
+  await page.waitForTimeout(500);
+  const agentsInFolder = () => helper.listProcessesIn(folder).length;
+  expect(agentsInFolder()).toBe(0);
+
+  await page.keyboard.type("Light the");
+  await expect.poll(agentsInFolder).toBe(1);
+  await expect(page.getByText("No chats yet").first()).toBeVisible();
+  // Another mode needs another agent, and the first one goes.
+  await page.getByRole("button", { name: /^Mode:/ }).click();
+  await page.getByRole("menuitemradio", { name: /^Plan/ }).click();
+  await page.getByLabel("Message").fill("Light the oven.");
+  await page.getByRole("button", { name: "Send" }).click();
+  await expect(page.getByText("It is lit.")).toBeVisible();
+  await expectIdle(page);
+  await expect(page.getByRole("button", { name: /^Mode: Plan/ })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Chats" }).getByRole("link")).toHaveCount(1);
+  await expect.poll(agentsInFolder).toBe(1);
+});
+
 test("a folder that would run something is asked about, and starts nothing after a no", async ({ page, helper }) => {
   const folder = helper.makeFolder("orchard", { prompts: { "Count the baskets.": [says("There are nine."), ends()] } });
   writeFileSync(path.join(folder, ".mcp.json"), JSON.stringify({ mcpServers: { weather: { command: "orchard-weather", args: ["--station", "4"] } } }));

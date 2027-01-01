@@ -27,7 +27,7 @@ pub trait Method {
 }
 
 /// Every method that the helper answers. One that is not in the list is an unknown one.
-pub const METHODS: [&str; 62] = [
+pub const METHODS: [&str; 64] = [
     HelloParams::NAME,
     ChatsListParams::NAME,
     ChatHistoryParams::NAME,
@@ -45,7 +45,9 @@ pub const METHODS: [&str; 62] = [
     FolderInspectParams::NAME,
     FolderTrustParams::NAME,
     FolderFilesParams::NAME,
+    ChatPrepareParams::NAME,
     ChatStartParams::NAME,
+    ChatWakeParams::NAME,
     ChatPromptParams::NAME,
     ChatRemovePromptParams::NAME,
     ChatReleaseQueueParams::NAME,
@@ -1050,6 +1052,39 @@ pub struct FolderFilesReply {
 impl Method for FolderFilesParams {
     const NAME: &'static str = "folder.files";
     type Reply = FolderFilesReply;
+}
+
+/// Starts the agent of a new chat while the user types its first prompt. A `chat.start` with the same folder, agent and options
+/// then uses it. It is ended when none comes. Send it again as the user goes on typing, and after a new choice.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct ChatPrepareParams {
+    pub folder: String,
+    pub agent: Agent,
+    #[ts(optional = nullable)]
+    pub model: Option<String>,
+    #[ts(optional = nullable)]
+    pub effort: Option<String>,
+    #[ts(optional = nullable)]
+    pub mode: Option<String>,
+}
+
+impl Method for ChatPrepareParams {
+    const NAME: &'static str = "chat.prepare";
+    type Reply = Done;
+}
+
+/// Starts the agent of a chat that sleeps while the user types a prompt. The chat goes to sleep again when none comes. Send
+/// it again as the user goes on typing.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct ChatWakeParams {
+    pub chat_id: String,
+}
+
+impl Method for ChatWakeParams {
+    const NAME: &'static str = "chat.wake";
+    type Reply = Done;
 }
 
 /// Makes a chat and sends its first prompt.

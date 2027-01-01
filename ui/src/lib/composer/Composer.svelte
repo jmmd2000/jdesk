@@ -33,12 +33,14 @@
      * a working agent does not say.
      */
     send: (message: NewMessage, isOtherWay: boolean) => Promise<boolean>;
+    /** Called while a message is typed, and not for a draft that was only opened. */
+    ontyping?: () => void;
     pickers?: Snippet;
     /** How to stop the turn that runs. Null when none does. */
     stop?: StopAction | null;
   }
 
-  let { draftKey, placeholder, commands, agent, folder, hasFocus, lastMessage = null, problem = $bindable(null), send, pickers, stop = null }: Props = $props();
+  let { draftKey, placeholder, commands, agent, folder, hasFocus, lastMessage = null, problem = $bindable(null), send, ontyping, pickers, stop = null }: Props = $props();
 
   // A box belongs to one chat for as long as it exists.
   // svelte-ignore state_referenced_locally
@@ -142,6 +144,7 @@
     if (draft.text === "") recalled = null;
     // The same words typed again in an empty box are a new message.
     if (draft.text === "" && draft.attachments.length === 0) draft.forgetPromptID();
+    if (draft.text.trim() !== "") ontyping?.();
   }
 
   async function placeText(newText: string, newCursor: number): Promise<void> {

@@ -38,7 +38,7 @@ stateDiagram-v2
 
 A turn is open exactly in `Running` and `Stopping`.
 
-A chat is **working** when it is starting, has a turn or an open request, has a busy scope, or has a subagent at work. A working chat can't be put to sleep.
+A chat is **working** when it starts for a prompt that waits, has a turn or an open request, has a busy scope, or has a subagent at work. A working chat can't be put to sleep.
 
 A step that changes what others need to know ends with a report. `chat.state` holds the part the interface reads: `idle`, `working`, `stopping`, `approval` or `question`. A chat that is asleep is `idle` too, because the next prompt wakes it, unless a question stands.
 
@@ -61,6 +61,20 @@ A subagent can outlive its turn too, and it is no process of its own. The chat w
 When a write fails, the task ends the agent and gives the chat's place back all the same. The rows it could not write are put right when the helper next starts.
 
 When the task itself panics, the supervisor does the clean-up. It ends the chat's scope, marks what ran as cut short, gives the place back and leaves the reason in `chat.last_error`. The next request gives the chat a new task.
+
+### A start ahead of a prompt
+
+An agent takes seconds to start, and Claude connects to its MCP servers after that. So the interface asks for the agent at the first letter that the user types. By the time the prompt is sent, the agent is often ready.
+
+- **Nothing shows.** With nothing in the queue, a chat in `Starting` is `idle` and not working. It can be put to sleep, so another chat that needs its place gets it. A start that fails then leaves no reason and no alert, because the prompt starts the agent again.
+- **It costs no tokens,** because no prompt goes out.
+- **It ends soon.** The chat goes to sleep two minutes after the last sign of typing, or after the time in the settings when that is shorter.
+- **It is checked as any start is:** the folder has to be allowed, and it needs a place and the memory. A chat that works never makes way.
+- **A chat from outside** is left alone until jdesk has gone on with it once.
+
+A new chat is not there yet when its agent starts. `chat.prepare` makes one with the origin `prepared`, which no list has. `chat.start` with the same folder, agent, model, effort level and mode takes that chat, and its origin becomes `jdesk`. Any other choice makes a new chat. There is one prepared chat at most. It is deleted when its agent ends, when another is prepared, and at the next start of the helper.
+
+Antigravity lists every session it ever opened, also one with no prompt. So a new chat with it is not prepared. `keeps_unused_sessions` says so.
 
 ## Prompts and turns
 

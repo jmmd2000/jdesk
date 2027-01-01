@@ -42,7 +42,9 @@ fn main() {
     print_method::<FolderInspectParams>(&config);
     print_method::<FolderTrustParams>(&config);
     print_method::<FolderFilesParams>(&config);
+    print_method::<ChatPrepareParams>(&config);
     print_method::<ChatStartParams>(&config);
+    print_method::<ChatWakeParams>(&config);
     print_method::<ChatPromptParams>(&config);
     print_method::<ChatRemovePromptParams>(&config);
     print_method::<ChatReleaseQueueParams>(&config);
@@ -130,7 +132,9 @@ fn main() {
     print_type::<FolderTrustParams>(&config);
     print_type::<FolderFilesParams>(&config);
     print_type::<FolderFilesReply>(&config);
+    print_type::<ChatPrepareParams>(&config);
     print_type::<ChatStartParams>(&config);
+    print_type::<ChatWakeParams>(&config);
     print_type::<ChatStartReply>(&config);
     print_type::<ChatPromptParams>(&config);
     print_type::<ContentReply>(&config);
