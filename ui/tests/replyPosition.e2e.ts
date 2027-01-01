@@ -6,7 +6,7 @@ async function sampleReply(page: Page) {
   return page.getByText("Beacon 8 is steady.", { exact: true }).evaluateHandle(reply => {
     const thread = document.querySelector<HTMLElement>(".scroller");
     if (!thread) throw new Error("Missing chat scroller");
-    const frames: { isRunning: boolean; milliseconds: number; top: number; height: number; scroll: number; extent: number; spacing: string; items: string; waiting: string; lanes: string }[] = [];
+    const frames: { isWorking: boolean; milliseconds: number; top: number; height: number; scroll: number; extent: number; spacing: string; items: string; waiting: string; lanes: string }[] = [];
     let request = 0;
     const start = performance.now();
 
@@ -14,7 +14,7 @@ async function sampleReply(page: Page) {
       const current = [...thread.querySelectorAll<HTMLElement>(".column > div")].slice(-12);
       const waiting = document.querySelector(".composer section");
       frames.push({
-        isRunning: document.querySelector('.composer button[aria-label="Stop"]') !== null,
+        isWorking: !thread.textContent.includes("Readings complete."),
         milliseconds: Math.round(now - start),
         top: reply.getBoundingClientRect().top,
         height: thread.clientHeight,
@@ -32,8 +32,8 @@ async function sampleReply(page: Page) {
     return {
       stop() {
         cancelAnimationFrame(request);
-        // The room of the waiting messages is given back once the turn has ended.
-        return frames.slice(0, frames.findLastIndex(frame => frame.isRunning) + 1);
+        // The turn ends after its last reply, and gives back the room of its status and of the waiting messages.
+        return frames.filter(frame => frame.isWorking);
       },
     };
   });
