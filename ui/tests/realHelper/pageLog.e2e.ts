@@ -30,7 +30,9 @@ test("a stylesheet that does not load is in the log with its name", async ({ pag
 test("a page that could not start is in the log once one has", async ({ page, helper, problems }) => {
   await page.route("**/_app/immutable/**/*.js", route => route.abort());
   await page.reload();
-  await expect.poll(() => page.evaluate(() => localStorage.getItem("start_problems"))).not.toBeNull();
+  // The page loads itself again once, and only then has this button.
+  await expect(page.getByRole("button", { name: "Reload" })).toBeVisible();
+  expect(await page.evaluate(() => localStorage.getItem("start_problems"))).not.toBeNull();
   expect(helper.readLog()).not.toContain("warn page");
   await page.unroute("**/_app/immutable/**/*.js");
   await page.reload();
