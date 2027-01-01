@@ -182,7 +182,8 @@ describe("a turn", () => {
   test("a subagent that is done doesn't stand for the work of a turn that still runs", () => {
     const parts = { segments, turns: [turn("one", "only", { status: "running" })], messages: [message("a", "one", 1)] };
     expect(outline(rows({ ...parts, subagents: [subagent("helper")] }), true)).toEqual(["reply a", "lanes one-lanes", "working one-end"]);
-    expect(outline(rows({ ...parts, subagents: [subagent("helper", { state: "running", ended_at: null })] }), true)).toEqual(["reply a", "lanes one-lanes"]);
+    const active = rows({ ...parts, subagents: [subagent("helper", { state: "running", ended_at: null })] });
+    expect(buildThread(active, true).at(-1)).toMatchObject({ type: "working", key: "one-end", status: "lanesWorking" });
   });
 
   test("what a child asks shows in the turn that started it, also when that turn is over", () => {

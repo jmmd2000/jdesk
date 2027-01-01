@@ -176,6 +176,7 @@ export class FakeTurns {
   }
 
   private play(chatID: string, turnID: string, text: string): void {
+    if (text === "check twenty tide readings.") return this.playReadings(chatID, turnID);
     if (text.startsWith("/")) return this.type(chatID, `The command \`${text.split(" ")[0]}\` is done.`, () => this.closeTurn(chatID, { status: "ended" }));
     const requests = findRequests(text);
     if (requests.length > 0) return this.type(chatID, "I need to run that first.", () => requests.forEach(request => this.askApproval(chatID, turnID, request)));
@@ -184,6 +185,54 @@ export class FakeTurns {
     if (text.includes("wait")) return this.type(chatID, "I'll watch the tide until you stop me.", () => this.startCall(chatID, turnID, "watch-tide --station 4"));
     if (text.includes("fail")) return this.type(chatID, "Starting now.", () => this.closeTurn(chatID, { status: "failed", error: "The agent's plan limit was reached. It resets at 19:00." }));
     this.type(chatID, "Done. The lamp is trimmed, the log is written and the bell is ready.", () => this.closeTurn(chatID, { status: "ended" }));
+  }
+
+  /** A turn with calls, thoughts and changing activity in two lanes. */
+  private playReadings(chatID: string, turnID: string): void {
+    const lanes = ["Check the tide chart", "Check the harbour log"].map((title, index) => ({
+      id: this.newID("lane"),
+      chat_id: chatID,
+      turn_id: turnID,
+      position: this.record.nextPosition(chatID) + index,
+      agent_tool_id: null,
+      parent_subagent_id: null,
+      title,
+      kind: null,
+      model: null,
+      effort: null,
+      state: "running",
+      stop_reason: null,
+      prompt_start: "Read the last entry.",
+      answer_start: null,
+      started_at: Date.now(),
+      ended_at: null,
+    }));
+    const after = (delay: number, step: () => void) =>
+      setTimeout(() => {
+        if (this.record.findRunningTurn(chatID)?.id === turnID) step();
+      }, delay);
+
+    for (let index = 0; index < 20; index += 1) {
+      const start = 180 * (index + 1);
+      after(start, () => {
+        if (index === 0 || index === 10) {
+          this.saveMessage(chatID, turnID, { id: this.newID("thought"), role: "thought", text: "Compare this with the previous reading." });
+        }
+        if (index === 2) {
+          for (const row of lanes) this.record.save({ table: "subagent", row });
+        }
+        if (index === 6) this.record.save({ table: "subagent", row: { ...lanes[0], prompt_start: null } });
+        if (index === 9) this.record.save({ table: "subagent", row: lanes[0] });
+        if (index === 18) {
+          for (const row of lanes) this.record.save({ table: "subagent", row: { ...row, state: "idle", ended_at: Date.now() } });
+        }
+        this.startCall(chatID, turnID, `Read tide reading ${index + 1}`);
+      });
+      after(start + 90, () => this.endCalls(turnID));
+    }
+
+    after(3_900, () => this.saveMessage(chatID, turnID, { role: "agent", text: "Readings complete." }));
+    after(4_300, () => this.closeTurn(chatID, { status: "ended" }));
   }
 
   private startCall(chatID: string, turnID: string, title: string): ToolCallRow["id"] {

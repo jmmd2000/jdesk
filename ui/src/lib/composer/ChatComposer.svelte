@@ -33,6 +33,13 @@
 
   const rows = $derived(helper.rows.chatRows(chat.id));
   const waiting = $derived(waitingMessages(chat, rows));
+  let hasQueueRoom = $state(false);
+
+  $effect(() => {
+    if (chat.state === "idle") hasQueueRoom = false;
+    else if (waiting) hasQueueRoom = true;
+  });
+
   const isHeldElsewhere = $derived(isOpenElsewhere(chat));
   const session = $derived(rows.segments.at(-1));
   const agents = $derived(chat.agent ? withSession(agentList.agents, chat.agent, session?.options) : agentList.agents);
@@ -92,8 +99,10 @@
   <div class="column">
     <SendObstacles {chat} {sender} isQueueHeld={isHeldElsewhere} bind:problem {resend} />
     <HandoverCard {handover} {agents} />
-    {#if waiting}
-      <Queue {waiting} agent={chat.agent} release={() => run(release())} remove={promptID => run(helper.actions.removePrompt(chat.id, promptID))} />
+    {#if waiting || hasQueueRoom}
+      <div class:hasQueueRoom>
+        {#if waiting}<Queue {waiting} agent={chat.agent} release={() => run(release())} remove={promptID => run(helper.actions.removePrompt(chat.id, promptID))} />{/if}
+      </div>
     {/if}
     <Composer
       draftKey={chat.id}
@@ -126,6 +135,16 @@
 
     @media (width < 720px) {
       padding: 12px 16px 16px;
+    }
+  }
+
+  .hasQueueRoom {
+    --waiting-height: min(calc(30dvh - 8px), 70px);
+
+    height: calc(var(--waiting-height) + 8px);
+
+    @media (width < 720px) {
+      --waiting-height: min(calc(30dvh - 8px), 94px);
     }
   }
 
