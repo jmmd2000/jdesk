@@ -18,6 +18,7 @@
 ### Changed
 
 - An agent starts while you type, so its first answer comes sooner. A chat with Codex also skips a wait of two seconds.
+- A long reply takes half the work to draw as it arrives, and a chat that loads within 0.4 seconds shows with no effect before it.
 - On a new install the models of each agent show as soon as that agent has answered.
 - A Windows alert comes within a second. Only the news of the 3 seconds after it is put together.
 - The scripts of an HTML artefact run unless you turn them off. It still has no network.

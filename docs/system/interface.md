@@ -481,7 +481,7 @@ An open chat is marked as seen up to its latest change or activity, when its tur
 
 ## Markdown
 
-`renderMarkdown` is the only code that turns an agent's text into HTML. It splits the text into parts, because two kinds of code block are drawn by a component of their own:
+`MarkdownText` is the only code that turns an agent's text into HTML. It splits the text into its blocks. A reply that arrives grows at its end, so the blocks before the last one are taken from the last time, and the page touches only the last one. Two kinds of code block are drawn by a component of their own:
 
 | Block                        | Drawn as                                   |
 | ---------------------------- | ------------------------------------------ |
@@ -494,7 +494,7 @@ Mermaid is loaded with the first diagram. It draws SVG without a DOM, in `drawDi
 
 Every other code block stands in an element of its own, where `Markdown.svelte` puts the Copy button.
 
-The rest `renderMarkdown` draws with marked and cleans with DOMPurify, which allows a short list of tags and no attributes but a link's address and a list's first number.
+The rest `MarkdownText` draws with marked and cleans with DOMPurify, which allows a short list of tags and no attributes but a link's address and a list's first number.
 
 - HTML in a reply is shown as text.
 - A reply that can't be drawn, such as one nested too deep, is shown whole as plain text.
@@ -752,7 +752,7 @@ It takes the token `fake` any number of times. [Operations](operations.md#develo
 
 ## The loading state
 
-`ChatLoading` lies over the thread while a chat loads. It draws on a canvas, hides the messages, and lets them in once they are there. A chat that loads within 150 ms shows none of it. After 4 seconds a line says how long the read has taken.
+`ChatLoading` lies over the thread while a chat loads. It draws on a canvas, hides the messages, and lets them in once they are there. A chat that loads within 400 ms shows none of it, because the effect takes half a second to let the messages in. After 4 seconds a line says how long the read has taken.
 
 | Style | While it loads                                                  | When the messages are there                 |
 | ----- | --------------------------------------------------------------- | ------------------------------------------- |

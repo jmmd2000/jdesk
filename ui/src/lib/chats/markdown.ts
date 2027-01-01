@@ -54,15 +54,15 @@ function wrapCodeBlocks(fragment: DocumentFragment): void {
   }
 }
 
-function drawTokens(tokens: Token[]): string {
+function drawToken(token: Token): string {
   const template = document.createElement("template");
-  template.innerHTML = DOMPurify.sanitize(markdown.parser(tokens), cleaning);
+  template.innerHTML = DOMPurify.sanitize(markdown.parser([token]), cleaning);
   checkLinks(template.content);
   wrapCodeBlocks(template.content);
   return template.innerHTML;
 }
 
-/** A piece of an agent's text: HTML that is safe to put in the page, the source of a Mermaid diagram, or a Markdown document of its own. */
+/** A piece of an agent's text: a block as HTML that is safe to put in the page, the source of a Mermaid diagram, or a Markdown document of its own. */
 export type MarkdownPart = { type: "html"; html: string } | { type: "diagram" | "document"; source: string };
 
 const drawnLanguages: Record<string, "diagram" | "document"> = { mermaid: "diagram", markdown: "document", md: "document" };
@@ -82,31 +82,44 @@ function readPart(token: Token): Exclude<MarkdownPart, { type: "html" }> | null 
   return type && isClosed(code) ? { type, source: code.text } : null;
 }
 
-function splitMarkdown(source: string): MarkdownPart[] {
-  const parts: MarkdownPart[] = [];
-  let run: Token[] = [];
-  const endRun = () => {
-    if (run.length > 0) parts.push({ type: "html", html: drawTokens(run) });
-    run = [];
-  };
-  for (const token of markdown.lexer(source)) {
-    const part = readPart(token);
-    if (part) {
-      endRun();
-      parts.push(part);
-    } else {
-      run.push(token);
+/**
+ * Draws one text of an agent, block by block. A reply grows a few letters at a time, and only its last block is another one then, so the
+ * others are taken from the last time.
+ */
+export class MarkdownText {
+  /** The HTML of each block of the last time, by its source. */
+  private blocks = new Map<string, string>();
+  /** The addresses that the text gives for its links. Another one can change any block. */
+  private addresses = "";
+
+  /** Text that can't be drawn, such as when it is nested too deep, is shown as it is. */
+  draw(source: string): MarkdownPart[] {
+    try {
+      return this.split(source);
+    } catch {
+      return [{ type: "html", html: `<p>${escapeHTML(source).replaceAll("\n", "<br>")}</p>` }];
     }
   }
-  endRun();
-  return parts;
-}
 
-/** Draws an agent's Markdown. Text that can't be drawn, such as when it is nested too deep, is shown as it is. */
-export function renderMarkdown(source: string): MarkdownPart[] {
-  try {
-    return splitMarkdown(source);
-  } catch {
-    return [{ type: "html", html: `<p>${escapeHTML(source).replaceAll("\n", "<br>")}</p>` }];
+  private split(source: string): MarkdownPart[] {
+    const tokens = markdown.lexer(source);
+    const addresses = JSON.stringify(tokens.links);
+    const known = addresses === this.addresses ? this.blocks : new Map<string, string>();
+    const blocks = new Map<string, string>();
+    const parts: MarkdownPart[] = [];
+    for (const token of tokens) {
+      if (token.type === "space" || token.type === "def") continue;
+      const part = readPart(token);
+      if (part) {
+        parts.push(part);
+        continue;
+      }
+      const html = known.get(token.raw) ?? drawToken(token);
+      blocks.set(token.raw, html);
+      parts.push({ type: "html", html });
+    }
+    this.blocks = blocks;
+    this.addresses = addresses;
+    return parts;
   }
 }

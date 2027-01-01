@@ -1,6 +1,9 @@
 // @vitest-environment jsdom
+import fc from "fast-check";
 import { describe, expect, test } from "vitest";
-import { renderMarkdown } from "./markdown";
+import { MarkdownText } from "./markdown";
+
+const renderMarkdown = (source: string) => new MarkdownText().draw(source);
 
 function draw(source: string): HTMLElement {
   const holder = document.createElement("div");
@@ -10,7 +13,7 @@ function draw(source: string): HTMLElement {
   return holder;
 }
 
-describe("renderMarkdown", () => {
+describe("a drawn text", () => {
   test.each([
     ["a script tag", "Hello <script>alert(1)</script>"],
     ["a script tag on its own line", "Hello\n\n<script>alert(1)</script>"],
@@ -53,6 +56,23 @@ describe("renderMarkdown", () => {
     expect(link?.getAttribute("href") === address).toBe(opens);
     expect(draw(`[label](${address})`).textContent.trim()).toBe("label");
   });
+});
+
+test("a text that grows is drawn as the whole of it would be", () => {
+  const piece = fc.constantFrom(
+    ...["Words ", "**bold** ", "\n", "\n\n", "- item\n", "1. first\n", "# Title\n", "```\n", "```mermaid\npie\n```\n", "> quote\n", "| a | b |\n", "|---|---|\n", "    "],
+    ...["[Guide][1] ", "[1]: https://example.com/guide\n", "[1]: https://example.com/other\n", "<b>", "`code` ", "---\n"]
+  );
+  fc.assert(
+    fc.property(fc.array(piece, { maxLength: 25 }), pieces => {
+      const growing = new MarkdownText();
+      let text = "";
+      for (const next of pieces) {
+        text += next;
+        expect(growing.draw(text)).toEqual(renderMarkdown(text));
+      }
+    })
+  );
 });
 
 describe("the parts of a text", () => {
