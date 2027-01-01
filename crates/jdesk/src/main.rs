@@ -38,6 +38,8 @@ mod setup;
 mod skills;
 mod slow;
 mod status;
+#[cfg(test)]
+mod test_program;
 mod trust;
 mod upkeep;
 mod windows;

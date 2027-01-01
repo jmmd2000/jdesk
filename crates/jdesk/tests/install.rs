@@ -6,10 +6,12 @@
 // The lint allows `unwrap` in tests, but it can't tell that the helper functions here are test code.
 #![allow(clippy::unwrap_used)]
 
+#[path = "../src/test_program.rs"]
+mod test_program;
+
 use std::fs;
 use std::io::{BufRead, BufReader, Write};
 use std::net::TcpListener;
-use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -296,8 +298,7 @@ impl Drop for Computer {
 /// Replaces the file instead of writing into it, because Linux refuses a write to a program that is running.
 fn write_program(path: &Path, text: impl AsRef<[u8]>) {
     let _ = fs::remove_file(path);
-    fs::write(path, text).unwrap();
-    fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+    test_program::write_program(path, text);
 }
 
 fn printed(output: &Output) -> String {

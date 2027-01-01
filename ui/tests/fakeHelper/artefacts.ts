@@ -19,8 +19,8 @@ interface FakeArtefact {
   versions: { content: string | Buffer; age: number; turn: string }[];
 }
 
-/** Where the hostile page tries to send things. */
-export const outsideAddress = "http://127.0.0.1:48630";
+/** Where the hostile page tries to send things. Linux gives connections a port from 32768 up, so a lower one is free. */
+export const outsideAddress = "http://127.0.0.1:28630";
 export const hostilePath = hostileFile.replace(".md", ".html");
 export const alertPath = "alert-flow.html";
 export const reportPath = "alert-report.md";

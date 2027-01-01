@@ -4,7 +4,7 @@
 #![allow(dead_code)]
 
 use std::fs;
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
 use std::net::TcpStream;
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
@@ -258,10 +258,14 @@ pub struct Client {
 impl Client {
     /// The next message. `None` when the helper has closed the socket.
     pub fn next(&mut self) -> Option<Value> {
-        match self.socket.read() {
-            Ok(Message::Text(text)) => Some(serde_json::from_str(&text).unwrap()),
-            Ok(Message::Close(_)) | Err(Error::ConnectionClosed) => None,
-            other => panic!("neither a message nor a close: {other:?}"),
+        loop {
+            match self.socket.read() {
+                Ok(Message::Text(text)) => return Some(serde_json::from_str(&text).unwrap()),
+                Ok(Message::Close(_)) | Err(Error::ConnectionClosed) => return None,
+                // Linux ends a read that has a time limit when the process is paused and goes on.
+                Err(Error::Io(problem)) if problem.kind() == ErrorKind::Interrupted => {}
+                other => panic!("neither a message nor a close: {other:?}"),
+            }
         }
     }
 

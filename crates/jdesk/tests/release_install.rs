@@ -4,8 +4,10 @@
 // The lint allows `unwrap` in tests, but it can't tell that the helper functions here are test code.
 #![allow(clippy::unwrap_used)]
 
+#[path = "../src/test_program.rs"]
+mod test_program;
+
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 use std::process::{Command, Output, Stdio};
 
@@ -69,9 +71,7 @@ impl Release {
     }
 
     fn write_program(&self, relative: &str, text: &str) {
-        let path = self.path(relative);
-        fs::write(&path, text).unwrap();
-        fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+        test_program::write_program(&self.path(relative), text);
     }
 
     /// Changes the lockfile that the release holds.

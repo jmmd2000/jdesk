@@ -252,17 +252,17 @@ fn manifest_in(package: &Path) -> Option<Value> {
 
 #[cfg(test)]
 mod tests {
-    use std::os::unix::fs::{PermissionsExt, symlink};
+    use std::os::unix::fs::symlink;
 
     use super::*;
     use crate::environment::Environment;
+    use crate::test_program::write_program;
 
     /// Puts a new file in place of an old one, as an update does.
     fn write(file: &Path, text: &str) {
         fs::create_dir_all(file.parent().unwrap()).unwrap();
         let new = file.with_extension("new");
-        fs::write(&new, text).unwrap();
-        fs::set_permissions(&new, fs::Permissions::from_mode(0o755)).unwrap();
+        write_program(&new, text);
         fs::rename(new, file).unwrap();
     }
 

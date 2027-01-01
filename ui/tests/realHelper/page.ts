@@ -86,3 +86,10 @@ export async function send(page: Page, text: string): Promise<void> {
 export async function expectIdle(page: Page): Promise<void> {
   await expect(page.getByRole("button", { name: "Stop" })).toBeHidden();
 }
+
+/** Takes out what the browser itself reports of each connection that failed while the helper was away. */
+export function dropLostConnections(problems: string[]): void {
+  const others = problems.filter(problem => !/ERR_(CONNECTION_|SOCKET_NOT_CONNECTED)/.test(problem));
+  problems.length = 0;
+  problems.push(...others);
+}

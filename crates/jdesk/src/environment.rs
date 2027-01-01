@@ -225,11 +225,11 @@ fn load(file: &Path) -> Option<Environment> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_program::write_program;
 
     fn fake_shell(directory: &Path, body: &str) -> PathBuf {
         let path = directory.join("fake-shell");
-        fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
-        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+        write_program(&path, format!("#!/bin/sh\n{body}\n"));
         path
     }
 

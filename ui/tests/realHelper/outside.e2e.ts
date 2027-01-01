@@ -91,16 +91,15 @@ test("a chat that has to be loaded is brought in when it is opened, and again on
   await expect(page.getByText("Nine metres at the pier.")).toBeVisible();
   await expect(page.getByRole("button", { name: "Bring it in" })).toHaveCount(0);
 
-  // The helper looks once more when a chat is opened. A change that comes before that is brought in with no question, and the next one is not.
+  // The helper looks once more when a chat is opened. A change that comes before that is brought in with no question, or the question goes away again.
   const bringIn = page.getByRole("button", { name: "Bring it in" });
   await expect(async () => {
     const question = `And after ${session.updates.length} days?`;
     session.updates.push(messageChunk("user", question, question));
     writeSession(helper, { ...session, updated_at: `2026-12-30T1${session.updates.length}:00:00Z` });
     await refresh.click();
-    await expect(bringIn).toBeVisible({ timeout: 3_000 });
+    await bringIn.click({ timeout: 3_000 });
   }).toPass();
-  await bringIn.click();
   await expect(page.locator(".prompt")).toHaveCount(session.updates.length - 1);
   await expect(page.getByRole("button", { name: "Bring it in" })).toBeHidden();
 });

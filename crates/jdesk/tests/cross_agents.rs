@@ -34,11 +34,21 @@ fn desk(home: &Path, limit: &str) -> Desk {
 }
 
 /// The chats that a chat started, oldest first.
+/// The chats that this one started, oldest first. Their times can be in another order, when the PC's clock is put back.
 fn children(desk: &mut Desk, parent: &str) -> Vec<Value> {
-    let mut chats = desk.listed("chat");
-    chats.retain(|chat| chat["parent_chat_id"] == parent);
-    chats.sort_by_key(|chat| chat["created_at"].as_i64());
-    chats
+    let chats = desk.listed("chat");
+    let database = desk.database();
+    let mut query = database
+        .prepare("select id from chat where parent_chat_id = ?1 order by rowid")
+        .unwrap();
+    let ids = query
+        .query_map([parent], |row| row.get::<_, String>(0))
+        .unwrap();
+    ids.filter_map(|id| {
+        let id = id.unwrap();
+        chats.iter().find(|chat| chat["id"] == id).cloned()
+    })
+    .collect()
 }
 
 fn child_statuses(desk: &mut Desk, parent: &str) -> Vec<String> {

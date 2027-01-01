@@ -109,7 +109,7 @@ test("a word is searched for, and a result opens at its place far above the load
   await expect(page.getByText("No matches")).toBeVisible();
   await field.fill("Found 3 callers");
   await messages.click();
-  await expect(page.getByText("Found 3 callers:")).toBeVisible();
+  await expect(page.getByRole("paragraph").filter({ hasText: "Found 3 callers:" })).toBeVisible();
   await expect(page.getByRole("button", { name: /Find callers/ })).toBeInViewport();
   expect(problems).toEqual([]);
 });

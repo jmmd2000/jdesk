@@ -2,7 +2,7 @@ import { writeFileSync } from "node:fs";
 import path from "node:path";
 import { expect } from "@playwright/test";
 import { clickAnswer, expectNoSidewaysScroll } from "../page";
-import { expectIdle, send, sendFirstPrompt, startChat, test } from "./page";
+import { dropLostConnections, expectIdle, send, sendFirstPrompt, startChat, test } from "./page";
 import { asksQuestion, asksToRun, ends, says, types, update, wait } from "./script";
 
 // Chats in the real helper, whose agent does what a script says.
@@ -170,10 +170,7 @@ test("a helper that crashes in a turn comes back with the turn cut short, and th
   await send(page, "Go on.");
   await expect(page.getByText("It is wound.")).toBeVisible();
   await expectIdle(page);
-  // The browser itself reports each connection that failed while the helper was away.
-  const others = problems.filter(problem => !problem.includes("ERR_CONNECTION_"));
-  problems.length = 0;
-  problems.push(...others);
+  dropLostConnections(problems);
 });
 
 test("a message whose reply was lost with the connection is taken once", async ({ page, helper }) => {

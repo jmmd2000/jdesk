@@ -1,15 +1,8 @@
 import { expect } from "@playwright/test";
-import { startChat, test } from "./page";
+import { dropLostConnections, startChat, test } from "./page";
 import { ends, says } from "./script";
 
 // What an open page does when its files are gone, or don't arrive.
-
-/** The browser itself reports each connection that failed. */
-function dropLostConnections(problems: string[]): void {
-  const others = problems.filter(problem => !problem.includes("ERR_CONNECTION_"));
-  problems.length = 0;
-  problems.push(...others);
-}
 
 test("a page of an older build loads the new one with the next link, and keeps what was typed", async ({ page, helper, problems }) => {
   await startChat(page, helper.makeFolder("mill", { prompts: { "Grind the oats.": [says("They are ground."), ends()] } }), "Grind the oats.");
