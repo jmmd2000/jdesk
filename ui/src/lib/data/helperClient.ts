@@ -330,7 +330,7 @@ export class HelperClient {
       const page = await this.request("changes.since", { change: this.syncedChange, limit: changesPerPage });
       const rows = this.readRows(page.rows);
       this.noteRebuilt(rows);
-      for (const { chat_id: chatID } of page.gone) this.rebuiltChats.add(chatID);
+      for (const { chat_id: chatID } of page.gone) if (this.isKnown(chatID)) this.rebuiltChats.add(chatID);
       this.store.apply(rows);
       this.syncedChange = page.change;
       hasMore = page.more || this.isBehind;
@@ -352,6 +352,11 @@ export class HelperClient {
     } finally {
       this.isSynchronising = false;
     }
+  }
+
+  /** A chat that was only prepared is not, so nothing has to be loaded again when it goes. */
+  private isKnown(chatID: string): boolean {
+    return this.store.findChat(chatID) !== undefined || this.openedChats.has(chatID);
   }
 
   private noteRebuilt(rows: TableRow[]): void {
@@ -478,7 +483,7 @@ export class HelperClient {
       }
       case "gone": {
         const gone = this.check(method, goneMessage, params);
-        if (gone) void this.reloadChats([gone.chat_id]);
+        if (gone && this.isKnown(gone.chat_id)) void this.reloadChats([gone.chat_id]);
         return;
       }
       default:

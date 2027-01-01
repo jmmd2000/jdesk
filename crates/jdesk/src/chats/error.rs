@@ -33,6 +33,8 @@ pub enum ChatError {
     Stopping,
     #[error("the chat has work to do. Wait for it or cancel it, then try again")]
     Working,
+    #[error("the agent that was started for the chat no longer runs")]
+    NotPrepared,
     #[error("the chat is archived. Restore it, then try again")]
     Archived,
     #[error("the chat is open in another program, or nothing could tell whether it is")]

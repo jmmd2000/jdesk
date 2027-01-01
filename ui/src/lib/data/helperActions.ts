@@ -32,13 +32,16 @@ interface SentMessage extends NewMessage {
   prompt_id: string;
 }
 
-interface NewChat extends SentMessage {
+/** The model, the effort and the mode are null for the agent's own default. */
+interface ChatChoices {
   folder: string;
   agent: Agent;
-  /** The model, the effort and the mode are null for the agent's own default. */
   model: string | null;
   effort: string | null;
   mode: string | null;
+}
+
+interface NewChat extends SentMessage, ChatChoices {
   /** The summary of a project to send with the first message, or null for none. */
   summary_id: string | null;
 }
@@ -134,6 +137,16 @@ export class HelperActions {
   /** Gives the servers of this name an image that was uploaded. Null takes theirs away. */
   async setServerImage(server: string, hash: string | null): Promise<void> {
     await this.client.request("servers.setImage", { server, hash });
+  }
+
+  /** Starts the agent of a new chat while its first message is typed. `startChat` with the same choices then uses it. */
+  async prepareChat(choices: ChatChoices): Promise<void> {
+    await this.client.request("chat.prepare", choices);
+  }
+
+  /** Starts the agent of a chat that sleeps while a message is typed. */
+  async wakeChat(chatID: string): Promise<void> {
+    await this.client.request("chat.wake", { chat_id: chatID });
   }
 
   /** Starts a chat with its first message and returns the chat's ID. */

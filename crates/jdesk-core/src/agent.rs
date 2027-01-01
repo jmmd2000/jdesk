@@ -60,6 +60,11 @@ pub trait Agent: Send + Sync {
     /// The `_meta` of a session that is only opened to ask about the plan, so it starts without the user's own set-up.
     fn bare_session(&self) -> Option<Value>;
 
+    /// Whether the agent goes on listing a session that never had a prompt.
+    fn keeps_unused_sessions(&self) -> bool {
+        false
+    }
+
     /// How to start the agent for a session that only writes a text, with no tools and none of the user's own set-up, as
     /// far as the agent can leave them out. `own_servers` names the MCP servers in its own config.
     fn text_session(&self, own_servers: &[String]) -> TextSession;

@@ -7,6 +7,7 @@
   import { agentNames } from "$lib/chats/labels";
   import type { PickedModel } from "$lib/chats/models";
   import { agentList } from "$lib/composer/agentList.svelte";
+  import { AheadStart } from "$lib/composer/aheadStart";
   import Composer from "$lib/composer/Composer.svelte";
   import { draftFor } from "$lib/composer/drafts.svelte";
   import ModelPicker from "$lib/composer/ModelPicker.svelte";
@@ -27,6 +28,8 @@
 
   const draftKey = "new";
   const trust = new FolderTrust();
+  const aheadStart = new AheadStart();
+  let isTyping = $state(false);
   let picked = $state.raw<PickedModel | null>(null);
   let pickedEffort = $state<string | null>(null);
   let pickedMode = $state<string | null>(null);
@@ -54,6 +57,17 @@
   $effect(() => {
     if (helper.agentsVersion > 0) void loadAgents();
   });
+
+  // Another choice after the first letter starts another agent.
+  $effect(() => {
+    if (isTyping) startAhead();
+  });
+
+  function startAhead(): void {
+    isTyping = true;
+    const choices = { folder, agent, model, effort, mode };
+    if (folder !== "") aheadStart.ask(JSON.stringify(choices), () => helper.actions.prepareChat(choices));
+  }
 
   async function loadAgents(): Promise<void> {
     problem = (await agentList.load()) ?? problem;
@@ -89,6 +103,7 @@
     const promptID = draftFor(draftKey).promptID({ ...message, folder, picked, pickedEffort, pickedMode, summary_id: chat.summary_id });
     const chatID = await trust.run(folder, agent, () => helper.actions.startChat({ ...chat, prompt_id: promptID }));
     if (chatID === null) return false;
+    isTyping = false;
     await goto(resolve("/chat/[id]", { id: chatID }));
     return true;
   }
@@ -102,7 +117,7 @@
       {#key project.id}<ProjectSummaryCard {project} current={summaryState} remove={() => (removedProjectID = project.id)} />{/key}
     {/if}
     <TrustQuestion {trust} />
-    <Composer {draftKey} placeholder="What should {agentNames[agent]} do?" commands={choice?.commands ?? []} {agent} {folder} hasFocus send={start} bind:problem>
+    <Composer {draftKey} placeholder="What should {agentNames[agent]} do?" commands={choice?.commands ?? []} {agent} {folder} hasFocus send={start} ontyping={startAhead} bind:problem>
       {#snippet pickers()}
         <ModelPicker {agents} chosen={{ agent, model }} hasStarted={false} choose={pickModel} />
         <OptionPicker label="Effort" options={choice?.options.efforts ?? []} chosen={effort} suffix="effort" choose={value => (pickedEffort = value)} />

@@ -191,7 +191,7 @@ impl Reader {
         let mut chats: Vec<Chat> = read_rows(
             &snapshot,
             Table::Chat,
-            "WHERE (activity_change, last_activity_at, id) < (?1, ?5, ?2)
+            "WHERE origin != 'prepared' AND (activity_change, last_activity_at, id) < (?1, ?5, ?2)
              AND (?4 IS NULL OR substr(folder || '/', 1, length(?4) + 1) != ?4 || '/')
              ORDER BY activity_change DESC, last_activity_at DESC, id DESC LIMIT ?3",
             (after.change, &after.id, limit + 1, hidden_folder, after.at),
@@ -578,13 +578,24 @@ impl Reader {
         Ok(found)
     }
 
+    /// The chats that were prepared and never started.
+    pub fn prepared_chats(&self) -> Result<Vec<String>, StoreError> {
+        let mut statement = self
+            .connection
+            .prepare("SELECT id FROM chat WHERE origin = 'prepared'")?;
+        let ids = statement.query_map([], |row| row.get(0))?;
+        Ok(ids.collect::<Result<Vec<String>, rusqlite::Error>>()?)
+    }
+
     /// The segment with a session of the agent that was written last, with its chat. `None` before the first one.
     pub fn last_session(&mut self, agent: Agent) -> Result<Option<(Segment, Chat)>, StoreError> {
         let snapshot = self.connection.transaction()?;
         let segment = read_rows(
             &snapshot,
             Table::Segment,
-            "WHERE agent = ?1 AND options IS NOT NULL ORDER BY change DESC, id LIMIT 1",
+            "WHERE agent = ?1 AND options IS NOT NULL
+             AND chat_id NOT IN (SELECT id FROM chat WHERE origin = 'prepared')
+             ORDER BY change DESC, id LIMIT 1",
             [agent.name()],
         )?
         .pop();

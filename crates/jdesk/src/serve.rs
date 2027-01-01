@@ -179,6 +179,9 @@ pub async fn serve(config: Config) -> Result<(), HelperError> {
     }
     chats.read_older_chats(chosen.reads_older_chats());
     chats.end_agents_left_running().await;
+    if let Err(error) = chats.delete_prepared_left().await {
+        log.warn(&format!("a prepared chat is left: {error}"));
+    }
     if let Err(error) = chats.refresh_stored_offers().await {
         log.warn(&format!("could not go over the stored commands: {error}"));
     }

@@ -68,6 +68,18 @@ pub enum Request {
         into_turn: bool,
         reply: Reply,
     },
+    /// Start the agent of a chat that sleeps, ahead of a prompt that the user types.
+    WakeAhead {
+        reply: Reply,
+    },
+    /// Send the first prompt of a chat that was prepared for it. Refused when its agent no longer runs.
+    StartPrepared {
+        project_id: Option<String>,
+        /// What goes to the agent in front of the prompt.
+        handover: Option<String>,
+        prompt: Prompt,
+        reply: Reply,
+    },
     ReleaseQueue {
         reply: Reply,
     },
@@ -387,6 +399,23 @@ impl ChatTask {
                 }
                 let _ = reply.send(done);
             }
+            Request::WakeAhead { reply } => {
+                let done = self.wake_ahead().await;
+                if done.is_err() && self.state.phase == Phase::Asleep {
+                    // A prepared chat has its place before it is asked to wake.
+                    self.services.places.give_back(&self.id);
+                }
+                let _ = reply.send(done);
+            }
+            Request::StartPrepared {
+                project_id,
+                handover,
+                prompt,
+                reply,
+            } => {
+                let started = self.start_prepared(project_id, handover, prompt).await;
+                let _ = reply.send(started);
+            }
             Request::ReleaseQueue { reply } => {
                 let _ = reply.send(self.release_queue().await);
             }
@@ -485,6 +514,57 @@ impl ChatTask {
             into_turn,
         })
         .await
+    }
+
+    /// Nothing of it shows on the chat. A session that another program may go on with is left alone.
+    async fn wake_ahead(&mut self) -> Result<(), ChatError> {
+        if self.state.phase != Phase::Asleep {
+            self.services.places.note_typing(&self.id);
+            return Ok(());
+        }
+        let source = self.resume_point().await?.segment.source;
+        if self.state.queue_held.is_some() || source != SegmentSource::Live {
+            return Ok(());
+        }
+        self.check_can_run().await?;
+        self.ready().await?;
+        self.services.places.note_ahead(&self.id);
+        Ok(())
+    }
+
+    /// Makes a prepared chat one that the lists have, and sends its first prompt.
+    async fn start_prepared(
+        &mut self,
+        project_id: Option<String>,
+        handover: Option<String>,
+        prompt: Prompt,
+    ) -> Result<(), ChatError> {
+        let Some(awake) = &self.awake else {
+            return Err(ChatError::NotPrepared);
+        };
+        // Before anything is saved, because a chat that takes no prompt stays out of the lists.
+        self.check_can_run().await?;
+        let now = clock::now_milliseconds();
+        let chat = json!({
+            "origin": "jdesk",
+            "project_id": project_id,
+            "created_at": now,
+            "last_activity_at": now,
+        });
+        let segment = json!({
+            "started_at": now,
+            "handover_pending": handover.is_some(),
+            "handover_text": handover,
+        });
+        let rows = vec![
+            patch(Table::Chat, &self.id, chat),
+            patch(Table::Segment, &awake.start.segment.id, segment),
+        ];
+        self.services.writer.write(rows).await?;
+        if let Some(text) = handover {
+            self.step(Event::HandoverReady { text }).await?;
+        }
+        self.prompt(prompt, false).await
     }
 
     /// Makes the chat ready for a prompt that the user sends now: its session is free, the chat has all of it, and its agent

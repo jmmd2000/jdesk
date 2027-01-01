@@ -101,6 +101,7 @@
       {hasFocus}
       lastMessage={lastMessage(chat, rows)}
       send={(message, isOtherWay) => sender.send(message, isOtherWay)}
+      ontyping={() => sender.startAhead()}
       stop={chat.state === "idle" ? null : { isStopping, isDisabled: isStopping || isTurnUnknown, run: () => void run(helper.actions.cancelTurn(chat.id, runningTurnID)) }}
       bind:problem
       bind:this={composer}
