@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use jdesk_core::api::Gone;
 use jdesk_core::change::{RecordWrite, ToolKey};
-use jdesk_core::known::{KnownItems, item_key};
+use jdesk_core::known::{IDs, KnownItems, item_key};
 use jdesk_core::outside::HistoryPlace;
 use jdesk_core::record::{Agent, OutsideSession, Patch, Role, Row, Table};
 use jdesk_core::recorder::EarlierRows;
@@ -326,21 +326,25 @@ impl Reader {
         &mut self,
         chat_id: &str,
         session_id: &str,
+        ids: IDs,
     ) -> Result<KnownItems, StoreError> {
         let mut known = KnownItems::default();
         let snapshot = self.connection.transaction()?;
         let mut messages = snapshot.prepare_cached(
-            "SELECT message.role, message.agent_message_id, message.text, segment.source = 'live', turn.status, segment.id,
-               message.subagent_id IS NULL,
-               EXISTS (SELECT 1 FROM message AS other WHERE other.turn_id = message.turn_id AND other.id != message.id
-                 AND other.role = 'user' AND other.subagent_id IS NULL)
+            "SELECT message.role, message.agent_message_id,
+               CASE WHEN ?3 OR (segment.source = 'live' AND message.role = 'user' AND message.subagent_id IS NULL)
+                 THEN message.text ELSE '' END,
+               segment.source = 'live', turn.status, segment.id, message.subagent_id IS NULL,
+               CASE WHEN segment.source = 'live' AND message.role = 'user' AND message.agent_message_id IS NULL
+                 THEN EXISTS (SELECT 1 FROM message AS other WHERE other.turn_id = message.turn_id AND other.id != message.id
+                   AND other.role = 'user' AND other.subagent_id IS NULL) ELSE 0 END
              FROM message JOIN turn ON turn.id = message.turn_id JOIN segment ON segment.id = turn.segment_id
-             WHERE segment.chat_id = ?1 AND segment.session_id = ?2 AND NOT segment.hidden
+             WHERE message.chat_id = ?1 AND segment.session_id = ?2 AND NOT segment.hidden
              ORDER BY message.position",
         )?;
         // A message can be more than one row, and two copies of a session can both have it.
         let mut segments: BTreeMap<String, String> = BTreeMap::new();
-        let mut rows = messages.query([chat_id, session_id])?;
+        let mut rows = messages.query((chat_id, session_id, ids == IDs::Steps))?;
         while let Some(row) = rows.next()? {
             let role: String = row.get(0)?;
             let role: Role = serde_json::from_value(role.into()).map_err(StoreError::BadRow)?;
@@ -362,13 +366,15 @@ impl Reader {
                     &mut known.read
                 };
                 let key = item_key(&id, role);
-                let segment: String = row.get(5)?;
-                let earlier = segments.insert(key.clone(), segment.clone());
-                let item = items.entry(key).or_default();
-                if earlier.is_some_and(|earlier| earlier != segment) {
-                    item.clear();
+                let item = items.entry(key.clone()).or_default();
+                if ids == IDs::Steps {
+                    let segment: String = row.get(5)?;
+                    let earlier = segments.insert(key, segment.clone());
+                    if earlier.is_some_and(|earlier| earlier != segment) {
+                        item.clear();
+                    }
+                    item.push_str(&text);
                 }
-                item.push_str(&text);
             } else if is_own && is_typed && (is_cut || has_other) {
                 known.bare_prompts.insert(text.trim().to_string());
             }
@@ -627,7 +633,7 @@ mod tests {
         ];
         database.write(&rows).unwrap();
         let mut reader = Reader::open(&folder).unwrap();
-        let known = reader.known_items("one", "s").unwrap();
+        let known = reader.known_items("one", "s", IDs::Steps).unwrap();
         let bare: Vec<&str> = known.bare_prompts.iter().map(String::as_str).collect();
         assert_eq!(bare, ["Sow", "Water"]);
     }
