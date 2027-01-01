@@ -6,7 +6,7 @@ jdesk runs the CLIs you already use: Claude Code, Codex and Antigravity. It uses
 
 ## Installing
 
-To use jdesk, download one file and run it. [The README](../README.md#installing) has the steps. The rest of this page is for building it from the repo, and for sharing what your agents have.
+To use jdesk, download one file and run it. [Installing](installing.md) has the steps. The rest of this page is for building it from the repo, and for sharing what your agents have.
 
 ## Requirements
 
