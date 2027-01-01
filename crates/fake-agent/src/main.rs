@@ -94,6 +94,8 @@ struct Heard {
     servers: Value,
     /// What the agent knows of the session of another program that it has open.
     memory: Option<Vec<Value>>,
+    /// Whether this process has loaded a session.
+    has_loaded: bool,
     /// How many turns this process has added to it.
     turns: usize,
     /// The `_meta` that came with the session.
@@ -234,6 +236,16 @@ impl Agent {
         let script = read_script().unwrap_or_else(|_| self.script.clone());
         let mut sessions = script.sessions.unwrap_or_default();
         sessions.retain(|session| session.agent == self.name);
+        let mut has_loaded = false;
+        self.heard(|heard| has_loaded = heard.has_loaded);
+        if has_loaded {
+            for session in &mut sessions {
+                if let Some(later) = session.later.take() {
+                    session.updated_at = later.updated_at;
+                    session.updates.extend(later.updates);
+                }
+            }
+        }
         sessions
     }
 
@@ -385,6 +397,7 @@ impl Agent {
             for update in &session.updates {
                 send_update(&params["sessionId"], update);
             }
+            self.heard(|heard| heard.has_loaded = true);
             reply(id, &self.options());
         }
     }

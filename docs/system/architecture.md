@@ -94,7 +94,7 @@ flowchart LR
 
 The writer thread writes the record. It takes one command at a time, so each write has its own change number, and every client is told of the writes in that order.
 
-The sweep, the backup and the weekly check run on a thread of their own, which starts each hour and ends when they are done. It has a second connection that writes. SQLite lets one connection write at a time, so the upkeep writes in small steps with a pause between them, and copies the database from one snapshot. A chat never waits for a backup. The sweep looks for unused content files first. It then checks each one again, under the lock, before it deletes it.
+The sweep, the backup and the weekly check run on a thread of their own, which starts each hour and ends when they are done. It has a second connection that writes. SQLite lets one connection write at a time, so the upkeep writes in small steps with a pause between them, and copies the database from one snapshot. A chat never waits for a backup. It waits for one such step at most, however long the disk takes for it, because a write that gives up would cost the chat its turn. The upkeep gives up after 30 seconds, and does the work at its next run. The sweep looks for unused content files first. It then checks each one again, under the lock, before it deletes it.
 
 A stop of the helper asks the upkeep to stop between two steps, and waits 5 seconds at most. A backup that was stopped is made at the next start.
 

@@ -73,6 +73,8 @@ pub struct Session {
     pub updated_at: String,
     #[serde(default)]
     pub updates: Vec<Value>,
+    /// What another program adds to it just after this process has loaded it.
+    pub later: Option<Later>,
     /// What its last reply ran on.
     pub model: Option<String>,
     pub effort: Option<String>,
@@ -88,6 +90,13 @@ pub struct Session {
     /// Is listed but can't be opened or read any more.
     #[serde(default)]
     pub is_gone: bool,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Later {
+    pub updated_at: String,
+    pub updates: Vec<Value>,
 }
 
 /// One thing the agent does for a prompt. Steps after `end` or `fail` run with no prompt open.

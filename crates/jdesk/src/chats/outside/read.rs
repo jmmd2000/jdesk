@@ -19,6 +19,9 @@ use crate::clock;
 use crate::error::HelperError;
 use crate::random;
 
+/// How often a session is loaded at most before what came is taken.
+const MOST_LOADS: usize = 3;
+
 /// A session's history, as the agent sent it.
 struct History {
     updates: Vec<String>,
@@ -540,7 +543,10 @@ async fn read_from(
     })
 }
 
-/// Opens the session, which makes the agent send its history, and closes it again.
+/// Opens the session for its history, and gives the time that the agent has for it then.
+///
+/// The time can move meanwhile: another program adds to the session, or the agent counts the opening as a change. Only
+/// another load tells which it was. What was added would otherwise count as read.
 async fn load(
     services: &Services,
     lease: &mut Lease,
@@ -553,6 +559,37 @@ async fn load(
     if !services.trust.allows(lease.agent.clone(), folder).await? {
         return Err(ChatError::FolderNotTrusted);
     }
+    let mut before = listed_time(lease, session).await?;
+    let mut updates = load_once(services, lease, session).await?;
+    let mut updated_at = listed_time(lease, session).await?;
+    for _ in 1..MOST_LOADS {
+        if updated_at == before {
+            break;
+        }
+        before = updated_at;
+        let again = load_once(services, lease, session).await?;
+        updated_at = listed_time(lease, session).await?;
+        let is_same = again == updates;
+        updates = again;
+        if is_same {
+            break;
+        }
+    }
+    Ok(History {
+        updates,
+        source: SegmentSource::Load,
+        cursor: None,
+        updated_at,
+        messages_only: false,
+    })
+}
+
+/// Opens the session, which makes the agent send its history, and closes it again.
+async fn load_once(
+    services: &Services,
+    lease: &mut Lease,
+    session: &OutsideSession,
+) -> Result<Vec<String>, ChatError> {
     let params = json!({
         "sessionId": session.session_id,
         "cwd": session.folder,
@@ -563,14 +600,7 @@ async fn load(
     let close = json!({ "sessionId": session.session_id });
     // The history is here already, so a refusal loses nothing.
     lease.ask("session/close", close).await?;
-    let updated_at = listed_time(lease, session).await?;
-    Ok(History {
-        updates,
-        source: SegmentSource::Load,
-        cursor: None,
-        updated_at,
-        messages_only: false,
-    })
+    Ok(updates)
 }
 
 /// The updates and the reply. A session that is gone is hidden, unless it is a chat.
