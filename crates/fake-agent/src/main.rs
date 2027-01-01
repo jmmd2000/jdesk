@@ -651,7 +651,8 @@ fn add_line(file: &str, line: &str) {
     let file = Path::new(&home).join(file);
     let opened = fs::OpenOptions::new().create(true).append(true).open(file);
     if let Ok(mut file) = opened {
-        let _ = writeln!(file, "{line}");
+        // In one write, because several agents add to the file at the same time.
+        let _ = file.write_all(format!("{line}\n").as_bytes());
     }
 }
 
