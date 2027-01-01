@@ -329,7 +329,7 @@ mod tests {
 
     #[test]
     fn a_process_that_is_gone_counts_as_inside() {
-        assert!(!holds_process(std::process::id() as i32));
+        assert!(!holds_process(1));
         assert!(holds_process(i32::MAX));
     }
 }
