@@ -1,5 +1,6 @@
 import DOMPurify, { type Config } from "dompurify";
 import { Marked, type Token, type Tokens } from "marked";
+import { codeLanguage } from "./codeColour";
 
 const allowedTags = [
   ...["p", "br", "hr", "h1", "h2", "h3", "h4", "h5", "h6", "blockquote", "ul", "ol", "li", "pre", "code"],
@@ -8,7 +9,7 @@ const allowedTags = [
 
 const cleaning: Config = {
   ALLOWED_TAGS: allowedTags,
-  ALLOWED_ATTR: ["href", "start"],
+  ALLOWED_ATTR: ["href", "start", "data-code-language"],
   ALLOW_DATA_ATTR: false,
   ALLOW_ARIA_ATTR: false,
 };
@@ -25,6 +26,11 @@ const markdown = new Marked({
     html: ({ text }) => escapeHTML(text),
     // A picture from another address would tell that address that the reply was read.
     image: ({ text }) => escapeHTML(text),
+    code: token => {
+      const language = isClosed(token) ? codeLanguage(token.lang) : undefined;
+      const attribute = language ? ` data-code-language="${language}"` : "";
+      return `<pre><code${attribute}>${escapeHTML(token.text.replace(/\n$/, ""))}\n</code></pre>\n`;
+    },
     checkbox: ({ checked }) => (checked ? "☑ " : "☐ "),
   },
 });

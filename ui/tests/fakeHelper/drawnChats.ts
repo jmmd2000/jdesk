@@ -38,9 +38,16 @@ pie title Alerts in December
   "Gave up" : 1
 \`\`\`
 
+\`\`\`typescript
+// Wait before trying again.
+function retryAfter(attempt: number) {
+  return attempt < 3 ? "retry" : "stop";
+}
+\`\`\`
+
 A draft for the handbook:
 
-\`\`\`markdown
+\`\`\`\`markdown
 # When an alert fails
 
 1. Read the last line of the **log**.
@@ -50,7 +57,15 @@ A draft for the handbook:
 | --- | --- |
 | 2 | 2 s |
 | 3 | 8 s |
-\`\`\``;
+
+\`\`\`typescript
+// Wait before trying again.
+function retryAfter(attempt: number) {
+  return attempt < 3 ? "retry" : "stop";
+}
+\`\`\`
+
+\`\`\`\``;
 
 const faulty = `This one has a fault:
 

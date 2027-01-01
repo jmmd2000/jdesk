@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- Code blocks have syntax colours in replies, documents and Markdown artefacts.
+
 ### Fixed
 
 - Messages sent into a running turn share one heading. A chat shows when its agent starts and when a prompt is being sent.

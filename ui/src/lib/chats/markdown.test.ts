@@ -99,3 +99,18 @@ describe("the parts of a text", () => {
     expect(first).toMatchObject({ html: expect.stringContaining('href="https://example.com/guide"') as string });
   });
 });
+
+test("only a closed, known fence is coloured, and its HTML stays text", async () => {
+  const source = 'const tag = "<img src=x onerror=alert(1)>"; // <script>';
+  const drawn = draw(`~~~TS\n${source}\n~~~\n\n\`\`\`unknown\n${source}\n\`\`\`\n\n\`\`\`js\n${source}`);
+  const blocks = [...drawn.querySelectorAll<HTMLElement>("pre code")];
+  const { colourCode } = await import("./codeColour");
+  await Promise.all(blocks.map(colourCode));
+  expect(blocks.map(block => block.textContent?.trimEnd())).toEqual([source, source, source]);
+  expect(blocks[0].querySelector(".hljs-keyword")?.textContent).toBe("const");
+  expect(blocks.slice(1).every(block => !block.firstElementChild)).toBe(true);
+  for (const element of blocks[0].querySelectorAll("*")) {
+    expect(element.tagName).toBe("SPAN");
+    expect(element.getAttributeNames()).toEqual(["class"]);
+  }
+});

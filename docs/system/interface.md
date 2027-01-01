@@ -496,7 +496,7 @@ Each has a button that shows its source. A block is drawn once its closing fence
 
 Mermaid is loaded with the first diagram. It draws SVG without a DOM, in `drawDiagram`, and DOMPurify then takes out links, pictures, styles, classes and IDs. The colours are CSS properties, so a diagram follows the theme.
 
-Every other code block stands in an element of its own, where `Markdown.svelte` puts the Copy button.
+Every other code block stands in an element of its own, where `Markdown.svelte` puts the Copy button. Replies, documents and Markdown artefacts share the same colours. The highlighter and its grammars load when a closed fence first names a supported language. Its output is cleaned to classed spans before it replaces the escaped text.
 
 The rest `MarkdownText` draws with marked and cleans with DOMPurify, which allows a short list of tags and no attributes but a link's address and a list's first number.
 
