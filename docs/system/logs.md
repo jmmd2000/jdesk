@@ -30,7 +30,7 @@ A line has the time in UTC, `info`, `warn` or `error`, and the text. The first l
 ## The lines of a page
 
 ```
-2026-12-31T23:59:59Z warn page /chat: an error that nothing caught, TypeError "is not a function" at /_app/immutable/chunks/a.js:1:200, 3 times (2026-12-31T23:59:58Z, Edge 143, build 1798756319858)
+2026-12-31T23:59:59Z warn page /chat: an error that nothing caught, TypeError "is not a function" at /_app/immutable/bundle.a1.js:1:200, 3 times (2026-12-31T23:59:58Z, Edge 143, build 1798756319858)
 ```
 
 The page is named without its chat. In brackets are the time in the page, the browser and the build of the interface. The window of jdesk shows as Edge.
@@ -63,7 +63,7 @@ flowchart LR
 2026-12-31T23:59:59.120Z found the helper in 812 ms
 ```
 
-- "no helper after" has the time, the problem and what the failed program said.
+- "shows a problem" has what the window tells the user, and what the failed program said.
 - "a page starts to load" with no "the page has loaded" after it is a page that did not get through. Tauri passes on no reason for a failed load, so none is there.
 - A crash has its place in the code.
 
