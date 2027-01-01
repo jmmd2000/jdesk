@@ -263,7 +263,7 @@ Each message has an ID, a UUID made in the interface. It goes as `prompt_id` wit
 
 At the first letter of a message `AheadStart` asks the helper to [start the agent](chat-states.md#a-start-ahead-of-a-prompt), and once a minute while the user goes on typing. In a new chat another choice after the first letter asks again. A draft that is only opened asks for nothing.
 
-The helper holds the queue. A message sent while a turn runs shows over the box until it is in the thread. By the setting "While an agent works" it goes into the turn or waits for its end, and Alt+Enter does the other. The browser keeps the setting, in `lib/preferences.svelte.ts`. An agent that takes no message in a turn gets each one after it. [Chat states](chat-states.md#a-message-for-the-turn-that-runs) has the rules.
+The helper holds the queue. A message sent while a turn runs shows over the box until it is in the thread. Messages sent into the turn share one heading with the agent's name. By the setting "While an agent works" it goes into the turn or waits for its end, and Alt+Enter does the other. The browser keeps the setting, in `lib/preferences.svelte.ts`. An agent that takes no message in a turn gets each one after it. [Chat states](chat-states.md#a-message-for-the-turn-that-runs) has the rules.
 
 ```mermaid
 stateDiagram-v2

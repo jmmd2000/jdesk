@@ -668,6 +668,41 @@ fn typing_in_an_asleep_shared_chat_leaves_its_session_alone() {
 }
 
 #[test]
+fn typing_in_an_awake_chat_does_not_wait_for_a_history_read() {
+    let home = Home::new();
+    home.write(&[session("claude", "Pond", &home.folder(), 3)]);
+    let mut desk = home.open();
+    refresh(&mut desk);
+    let id = open_chat_of(&mut desk, "Pond");
+    send(&mut desk, &id, "And the middle?");
+    wait_for_answer(&mut desk, &id, "Three metres.");
+
+    let hold = home.parent.path().join("hold-read");
+    let session_id = listed(&mut desk, "Pond").unwrap()["id"].clone();
+    let mut reader = desk.helper.connect();
+    let mut typing = desk.helper.connect();
+    let before = home.times_read("Pond");
+    fs::write(&hold, "").unwrap();
+
+    let wake = thread::scope(|scope| {
+        let read = scope.spawn(move || reader.result("outside.read", json!({ "id": session_id })));
+        desk.wait_until(|_| home.times_read("Pond") > before);
+        let (finished, answer) = std::sync::mpsc::channel();
+        scope.spawn(move || {
+            let wake = typing.ask("chat.wake", json!({ "chat_id": id }));
+            let _ = finished.send(wake);
+        });
+        let wake = answer.recv_timeout(Duration::from_secs(2));
+        fs::remove_file(hold).unwrap();
+        read.join().unwrap();
+        wake
+    });
+
+    assert!(wake.unwrap()["error"].is_null());
+    desk.close();
+}
+
+#[test]
 fn an_agent_that_is_awake_starts_again_when_another_program_has_added_a_turn() {
     let home = Home::new();
     home.write(&[session("claude", "Pond", &home.folder(), 3)]);

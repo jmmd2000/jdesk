@@ -523,10 +523,9 @@ fn prompt_submitted() {
         assert_eq!(step.effects, []);
     }
 
-    // The chat works from here on, because something waits for the start.
     let step = take(&starting(), submitted, 1);
     assert_eq!(step.effects, [Effect::Report(step.state.report())]);
-    assert_eq!(step.state.report().status, ChatStatus::Working);
+    assert_eq!(step.state.report().status, ChatStatus::Starting);
 }
 
 #[test]

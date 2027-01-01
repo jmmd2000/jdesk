@@ -38,8 +38,11 @@ test("a message goes into the turn that runs, and Alt Enter lets it wait", async
   const waiting = page.getByRole("region", { name: "Waiting to send" });
   await box.fill("Ring the bell too.");
   await page.keyboard.press("Enter");
-  await expect(waiting).toContainText(/Goes in at the next step:\s*Ring the bell too\./);
-  await expect(waiting.getByRole("button", { name: "Remove" })).toHaveCount(0);
+  const sentLabel = "Sent. Claude reads these after this step.";
+  const sent = page.getByRole("region", { name: sentLabel });
+  await expect(sent.getByRole("heading", { name: sentLabel })).toHaveCount(1);
+  await expect(sent.getByRole("listitem")).toHaveText("Ring the bell too.");
+  await expect(sent.getByRole("button", { name: "Remove" })).toHaveCount(0);
   await expect(page.locator("main .prompt").last()).toContainText("Ring the bell too.");
 
   await box.fill("Then sweep the stairs.");

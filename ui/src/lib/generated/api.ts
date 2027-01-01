@@ -1340,7 +1340,7 @@ export type WaitingPrompt = {
 };
 
 /** What the chat does now. `approval` and `question` are a turn that waits for the user. */
-export type ChatStatus = "idle" | "working" | "stopping" | "approval" | "question";
+export type ChatStatus = "idle" | "starting" | "working" | "stopping" | "approval" | "question";
 
 /** Why the waiting prompts are held. */
 export type HoldReason = "turn_failed" | "cancelled" | "start_failed" | "agent_stopped" | "open_elsewhere" | "no_place";

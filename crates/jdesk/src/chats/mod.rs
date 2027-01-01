@@ -565,6 +565,13 @@ impl Chats {
 
     /// Starts the agent of a chat that sleeps, ahead of a prompt that the user types.
     pub async fn wake(&self, chat_id: &str) -> Result<(), ChatError> {
+        if self.services.places.note_typing(chat_id) {
+            return Ok(());
+        }
+        self.wake_ahead(chat_id).await
+    }
+
+    async fn wake_ahead(&self, chat_id: &str) -> Result<(), ChatError> {
         self.ask(chat_id, |reply| Request::WakeAhead { reply })
             .await
     }

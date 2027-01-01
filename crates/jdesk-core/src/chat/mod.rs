@@ -168,6 +168,8 @@ impl ChatState {
             ChatStatus::Approval
         } else if asks(RequestKind::Question) || !self.standing_questions.is_empty() {
             ChatStatus::Question
+        } else if matches!(self.phase, Phase::Starting { .. }) && self.is_wanted() {
+            ChatStatus::Starting
         } else if self.is_working() || self.look == Look::Wanted {
             ChatStatus::Working
         } else {

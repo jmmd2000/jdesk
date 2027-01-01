@@ -1,6 +1,6 @@
 import type { ChatRows } from "$lib/data/rowStore";
 import type { ChatRow, QueuedPrompt, TurnRow } from "$lib/messages/rows";
-import { findRunningTurn, newestTurn } from "./turns";
+import { newestTurn } from "./turns";
 
 export interface WaitingMessages {
   /** They stay until they are sent by hand. */
@@ -24,14 +24,13 @@ export function isOpenElsewhere(chat: ChatRow): boolean {
 }
 
 /** The message that an agent is started for. It is sent as soon as the agent is there, so it is drawn as sent. */
-export function startingPrompt(chat: ChatRow, rows: ChatRows): QueuedPrompt | null {
-  const isStarting = chat.state === "working" && !chat.queue_held && findRunningTurn(rows) === undefined;
-  return isStarting ? (chat.queue[0] ?? null) : null;
+export function startingPrompt(chat: ChatRow): QueuedPrompt | null {
+  return chat.state === "starting" && !chat.queue_held ? (chat.queue[0] ?? null) : null;
 }
 
 /** The messages that wait to be sent, in order, and what they wait for. Null when there are none. */
 export function waitingMessages(chat: ChatRow, rows: ChatRows): WaitingMessages | null {
-  const starting = startingPrompt(chat, rows);
+  const starting = startingPrompt(chat);
   const prompts = chat.queue.filter(prompt => prompt !== starting);
   if (prompts.length === 0) return null;
   // The notice over the message box says why, and has the ways on.

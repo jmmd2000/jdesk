@@ -72,6 +72,8 @@ A client that connects in the middle of a reply reads the text saved so far. The
 
 ## A chat that wakes
 
+Typing in a chat that already has an agent marks it as in use without waiting for a history check. Send shows the message straight away. The status changes to “Starting” when the helper starts an agent for it.
+
 | The segment has                      | What `acp` sends | Where the chat goes on                                |
 | ------------------------------------ | ---------------- | ----------------------------------------------------- |
 | No session                           | `session/new`    | The same segment                                      |

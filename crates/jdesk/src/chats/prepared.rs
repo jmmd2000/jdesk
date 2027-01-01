@@ -55,7 +55,7 @@ impl Chats {
             self.drop_prepared(chat.id);
         }
         if let Some(chat) = prepared.as_ref() {
-            return self.wake(&chat.id).await;
+            return self.wake_ahead(&chat.id).await;
         }
         let id = random::uuid()?;
         self.services.places.take(&id).await?;
@@ -65,7 +65,7 @@ impl Chats {
             return Err(error);
         }
         let chat = prepared.insert(PreparedChat { id, set_up });
-        self.wake(&chat.id).await
+        self.wake_ahead(&chat.id).await
     }
 
     /// Sends the first prompt to the agent that was prepared, and gives the ID of its chat. `None` when there is none with this

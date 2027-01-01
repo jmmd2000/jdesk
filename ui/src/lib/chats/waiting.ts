@@ -23,6 +23,7 @@ export function describeActivity(chat: ChatRow, request: OpenRequest | undefined
   if (request?.type === "approval") return { state: "Needs you.", detail: request.row.command ?? request.row.title };
   if (request?.type === "question") return { state: "Needs you.", detail: request.row.message };
   if (chat.state === "stopping") return { state: "Stopping.", detail: "" };
+  if (chat.state === "starting") return { state: "Starting.", detail: "" };
   if (chat.state === "working") return { state: "Working.", detail: chat.activity ?? "" };
   if (chat.queue_held) return { state: "Held.", detail: chat.queue[0]?.text ?? "" };
   return { state: null, detail: chat.activity ?? "" };

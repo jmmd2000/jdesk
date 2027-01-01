@@ -38,6 +38,7 @@ test("a reply lost before admission keeps the prompt ID and the newer draft acro
   await page.getByRole("button", { name: "Send", exact: true }).click();
   await expect.poll(() => requests.length).toBe(1);
   await expect(sent).toBeVisible();
+  await expect(page.getByText("Sending", { exact: true })).toBeVisible();
   await expect(column).toHaveCSS("opacity", "1");
   await expect(box).toHaveValue("");
   await box.fill(next);

@@ -261,6 +261,8 @@ pub struct WaitingPrompt {
 pub enum ChatStatus {
     /// It may also be asleep, with no agent running. The next prompt wakes it.
     Idle,
+    /// A process is starting for a prompt or summary.
+    Starting,
     Working,
     /// A cancel is under way. A prompt that comes now waits, and is held once the turn has ended.
     Stopping,
