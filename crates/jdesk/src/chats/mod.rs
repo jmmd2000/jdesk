@@ -597,10 +597,16 @@ impl Chats {
 
     /// Starts the agent of a chat that sleeps, ahead of a prompt that the user types.
     pub async fn wake(&self, chat_id: &str) -> Result<(), ChatError> {
-        if self.services.places.note_typing(chat_id) {
-            return Ok(());
+        if !self.services.places.note_typing(chat_id) {
+            return self.wake_ahead(chat_id).await;
         }
-        self.wake_ahead(chat_id).await
+        // A chat keeps its place until it sleeps, so its task hears of the typing too. An answer can take a while in a chat that works.
+        let task = lock(&self.tasks).get(chat_id).cloned();
+        if let Some(task) = task {
+            let (reply, _) = oneshot::channel();
+            let _ = task.try_send(Request::WakeAhead { reply });
+        }
+        Ok(())
     }
 
     async fn wake_ahead(&self, chat_id: &str) -> Result<(), ChatError> {
