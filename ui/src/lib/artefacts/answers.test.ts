@@ -60,6 +60,13 @@ describe("the message to the chat", () => {
     const written = linesOf(text)[3].slice(2);
     expect(JSON.parse(`{${written}}`)).toEqual({ Direction: answers.Direction });
   });
+
+  test("names no file and no skill that an agent would read by itself, and is no command", () => {
+    const { text } = writeMessage("a @b.html", 1, { "See @/etc/hosts": "Look at @notes.txt", Skill: ["$deploy", " $deploy"], Command: "/clear" });
+    expect(text).not.toMatch(/[@$]/);
+    expect(linesOf(text).slice(2)).toEqual(['- "See \\u0040/etc/hosts": "Look at \\u0040notes.txt"', '- "Skill": ["\\u0024deploy"," \\u0024deploy"]', '- "Command": "/clear"']);
+    expect(text).toMatch(/^My answers/);
+  });
 });
 
 test("answers are the same in any order of their names", () => {

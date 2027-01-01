@@ -119,7 +119,7 @@ sequenceDiagram
 
 **Only the user sends.** Nothing that a page posts sends a message, and "Send" is only in the interface's own dialog. The text on show stays as it is when the page changes its answers. The dialog then says so and offers the newer text.
 
-**The message** names the file and the version, and says that the names are the page's own words. Each answer is one line, with the name and the value as JSON. A character that can't be seen is written out, such as `\u202e`.
+**The message** names the file and the version, and says that the names are the page's own words. Each answer is one line, with the name and the value as JSON. A character that can't be seen is written out, such as `\u202e`. So are `@` and `$`, as `\u0040` and `\u0024`. Claude Code puts a file in the prompt by itself when the text has `@` and its path, and Codex does the same with a skill for `$` and its name. A `/` or a `!` in an answer runs nothing, because the message starts with its own fixed line.
 
 **What is heard.** Only the window of the frame itself, so not a frame inside the page. The answers are a flat list of names, each with a text, a number, yes or no, or a list of texts. There are at most 200 names and 8 KB as they are sent. Anything else is passed over, and the helper checks the answers again.
 

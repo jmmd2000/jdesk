@@ -32,12 +32,15 @@ function repairText(answers: Answers): Answers {
   return Object.fromEntries(repaired);
 }
 
-/** Characters that draw nothing, turn the text around them or start a new line. */
-const unseenCharacters = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]/gu;
+/**
+ * Characters that draw nothing, turn the text around them or start a new line. Also `@`, for which Claude Code puts the file it names in the
+ * prompt, and `$`, for which Codex does the same with a skill.
+ */
+const unsafeCharacters = /[@$\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}]/gu;
 
-/** A value as JSON on one line, with each unseen character written out. */
+/** A value as JSON on one line, with each unsafe character written out. */
 function writeValue(value: Answers[string]): string {
-  return JSON.stringify(value).replace(unseenCharacters, character =>
+  return JSON.stringify(value).replace(unsafeCharacters, character =>
     character
       .split("")
       .map(unit => `\\u${unit.charCodeAt(0).toString(16).padStart(4, "0")}`)
