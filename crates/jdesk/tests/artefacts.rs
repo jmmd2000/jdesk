@@ -15,7 +15,7 @@ use std::path::PathBuf;
 
 use agent::{Desk, ends, rows_of};
 use browser::{HTTPReply, send};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 const PAGE: &str = "<h1>Tides</h1><script>go()</script>";
 
@@ -210,6 +210,48 @@ fn a_page_is_shown_once_and_shut_off_from_everything() {
     };
     assert_eq!(policy_at(&made_before), with_scripts);
     assert_eq!(policy_at(&open(&mut desk, &artefact)), without_scripts);
+    desk.close();
+}
+
+#[test]
+fn answers_are_kept_over_a_new_version_and_only_when_they_are_flat_and_small() {
+    let mut desk = Desk::open();
+    let (id, artefact) = chat_with(&mut desk, "form.html", PAGE);
+    let kept = json!({ "Colour": "blue\n", "Size": 0.425_000_000_000_000_04, "Lid": true, "Extras": ["rope", "tar"] });
+    let sent = json!({ "Colour": "red" });
+    for (field, answers) in [("answers", &kept), ("sent_answers", &sent)] {
+        let params = json!({ "artefact_id": artefact, field: answers });
+        desk.client.result("artefact.saveAnswers", params);
+    }
+
+    let many: Map<String, Value> = (0..201).map(|n| (n.to_string(), json!(1))).collect();
+    for refused in [
+        json!({ "a": { "b": 1 } }),
+        json!({ "a": [1] }),
+        json!({ "a": null }),
+        json!(["a"]),
+        json!("a"),
+        json!({ "a": "é".repeat(4096) }),
+        json!(many),
+    ] {
+        for field in ["answers", "sent_answers"] {
+            let params = json!({ "artefact_id": artefact, field: refused });
+            let reply = desk.client.ask("artefact.saveAnswers", params);
+            assert_eq!(error_code(&reply), "bad_params", "{field}: {refused}");
+        }
+    }
+    let (_, text) = chat_with(&mut desk, "tide.txt", PAGE);
+    let params = json!({ "artefact_id": text, "answers": kept });
+    let reply = desk.client.ask("artefact.saveAnswers", params);
+    assert_eq!(error_code(&reply), "bad_params");
+
+    fs::write(folder(&desk, &id).join("form.html"), "<h1>Second</h1>").unwrap();
+    desk.wait_until(|desk| counts(desk, &id) == [("form.html".to_string(), 2)]);
+    let reply = desk
+        .client
+        .result("chat.artefacts", json!({ "chat_id": id }));
+    let row = &rows_of(&reply, "artefact")[0];
+    assert_eq!((&row["answers"], &row["sent_answers"]), (&kept, &sent));
     desk.close();
 }
 

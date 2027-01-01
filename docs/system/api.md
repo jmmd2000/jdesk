@@ -43,6 +43,7 @@ The first message must be `hello`. After an error to it, the helper closes the s
 | `artefacts.list`        | `after`, `limit`, both optional                                                                             | `change`, `rows`, `next`                                          |
 | `artefact.open`         | `artefact_id`, `position`                                                                                   | `address`                                                         |
 | `artefact.setScripts`   | `artefact_id`, `allowed`                                                                                    | Nothing                                                           |
+| `artefact.saveAnswers`  | `artefact_id`, and optional `answers`, `sent_answers`                                                       | Nothing                                                           |
 | `changes.since`         | `change`, and optional `limit`                                                                              | `change`, `rows`, `gone`, `more`                                  |
 | `search.find`           | `text`, optional `limit`, `project_id`, `agent`, `since`                                                    | `results`, `total`                                                |
 | `usage.get`             | `chat_id` or null                                                                                           | `quota`, `chat`                                                   |
@@ -114,6 +115,8 @@ The first message must be `hello`. After an error to it, the helper closes the s
 `chat.subagents` gives every subagent of a chat, however old, with the turns that started a subagent or a chat, and the chat's segments. What a subagent said and did comes with `chat.history`. Until then `prompt_start` and `answer_start` on its row, and `prompt_start` on its turn's row, say how each text begins, with 300 characters at most.
 
 `chat.artefacts` and `artefacts.list` give artefacts with all their versions. The first gives those of one chat, and the second those of every chat in pages, the one found last first.
+
+`artefact.saveAnswers` keeps what the user filled in on a page, what of it went to the chat, or both. One that is left out stays as it is. Each is a flat list of names with a text, a number, yes or no, or a list of texts. It has at most 200 names and 8 KB of JSON. Anything else gets `bad_params`. See [Answers](artefacts.md#answers).
 
 `changes.since` gives the rows written after a change number, the oldest change first. `change` in the reply is the number to ask from next. While `more` is true, there is another page. One write is never split, so a page can hold more rows than its limit. A number higher than the helper's own gets the helper's own number back with no rows. A client asks only with a number from the same `run_id`.
 

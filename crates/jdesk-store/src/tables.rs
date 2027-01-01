@@ -240,6 +240,8 @@ pub(crate) fn columns(table: Table) -> &'static [Column] {
             ("path", Text),
             ("kind", Text),
             ("scripts_allowed", Boolean),
+            ("answers", Json),
+            ("sent_answers", Json),
             ("created_at", Integer),
             ("extra", Json),
         ],

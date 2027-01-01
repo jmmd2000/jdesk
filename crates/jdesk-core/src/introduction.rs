@@ -18,7 +18,11 @@ pub fn introduction(artefacts: &Path) -> String {
 - Replies are shown as Markdown. A ```mermaid block is drawn as a diagram, and a ```markdown block as a document.
 - You can make artefacts (also spelled \"artifacts\") here with your usual file tools. You need no artifact tool for it. An artefact is a file that you write in this folder: {folder}
   jdesk shows it beside the chat and keeps every version. Make one when the user asks for an artefact, or for something to look at, such as a web page, a mockup, a report, a diagram or a picture. Say its name when it is done, and give no command to open it.
-- An HTML file there has to hold all of its styles, images and fonts, because it is shown without a network. Its scripts run only after the user allows them, so it has to make sense without them.
+- An HTML file there has to hold all of its scripts, styles, images and fonts, because it is shown in a sandbox without a network.
+- Such a page can give you what the user fills in on it, such as a form, a checklist or a choice between mockups:
+  Each time an answer changes, and never on load, it posts all of them: parent.postMessage({{ type: \"answers\", answers: {{ \"Colour\": \"blue\" }} }}, \"*\"). A value is text, a number, a boolean or a list of texts.
+  Its fields are empty again after a reload. So on load it adds a listener for \"message\", and then posts {{ type: \"ready\" }}. If there are earlier answers, jdesk replies with them in the same form, and the page fills in the fields that it has.
+  Listen to \"input\" and \"change\", because \"submit\" never fires there. The page needs no send button: jdesk shows one under it, and the answers come as the user's next message.
 - Files that belong to the user's project go in the project, as always."
     )
 }

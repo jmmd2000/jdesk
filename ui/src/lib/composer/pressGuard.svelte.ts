@@ -1,5 +1,10 @@
 import { Pause } from "$lib/requests/pause.svelte";
 
+/** A key that is held down would press a button again after the pause. */
+export function ignoreHeldKey(event: KeyboardEvent): void {
+  if (event.repeat && (event.key === "Enter" || event.key === " ")) event.preventDefault();
+}
+
 /** Holds back a press on a button that has just become another one, because the press can be meant for the one before. */
 export class PressGuard {
   private readonly pause = new Pause();
