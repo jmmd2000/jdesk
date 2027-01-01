@@ -43,7 +43,6 @@ test("a project's section is dragged by its header or moved with its menu, and s
 
   await page.reload();
   await expect(sections(page)).toHaveText(["orchard", "paper-boats", "lighthouse", "Unfiled"]);
-  await askHelper(page, "layout.set", { layout: savedPart(firstLayout) });
   expect(problems).toEqual([]);
 });
 

@@ -52,7 +52,6 @@ test("a message goes into the turn that runs, and Alt Enter lets it wait", async
   await page.waitForTimeout(pause);
   await page.getByRole("button", { name: "Stop", exact: true }).click();
   await expect(page.getByRole("button", { name: "Stopping" })).toBeVisible();
-  // The next test finds the chat with nothing running.
   await expect(page.getByRole("button", { name: "Stopping" })).toHaveCount(0);
 });
 
@@ -85,6 +84,5 @@ test("a press that starts on Stop doesn't send when it ends on Send", async ({ p
   await expect(page.getByRole("button", { name: "Stopping" })).toHaveCount(0);
   await page.getByRole("button", { name: "Stop", exact: true }).click();
   await expect(page.getByRole("button", { name: "Stopping" })).toBeVisible();
-  // The next test finds the chat with nothing running.
   await expect(page.getByRole("button", { name: "Stopping" })).toHaveCount(0);
 });

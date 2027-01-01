@@ -1,6 +1,6 @@
-import { expect, test } from "@playwright/test";
+import { expect } from "@playwright/test";
 import { startPath } from "./fakeHelper/signIns";
-import { watchProblems } from "./page";
+import { signedOutTest as test, watchProblems } from "./page";
 
 test("the start address signs the browser in, and its secret leaves the address", async ({ page }) => {
   const problems = watchProblems(page);

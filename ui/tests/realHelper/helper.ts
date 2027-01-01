@@ -2,9 +2,9 @@ import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { findFreePort } from "../freePort.ts";
 import { writeFolder, type Script } from "./script.ts";
 
 // Runs `jdesk serve` as a test instance, with the helper's fake agent in place of a real one.
@@ -26,28 +26,6 @@ esac
 /** Builds the helper and its fake agent. It takes a moment when nothing changed. */
 export function buildHelper(): void {
   execFileSync("cargo", ["build", "--locked", "--package", "jdesk", "--package", "fake-agent"], { cwd: repo, stdio: ["ignore", "ignore", "inherit"] });
-}
-
-const firstPort = 20_000;
-const portCount = 12_000;
-// Another run of these tests at the same time starts elsewhere.
-let portsTried = process.pid * 10;
-
-/** Linux gives a program that asks for any port one from 32768 up, so a lower one is still free when the helper starts. */
-async function findFreePort(): Promise<number> {
-  for (;;) {
-    const port = firstPort + (portsTried % portCount);
-    portsTried += 1;
-    const server = createServer().listen(port, "127.0.0.1");
-    try {
-      await once(server, "listening");
-    } catch {
-      continue;
-    }
-    server.close();
-    await once(server, "close");
-    return port;
-  }
 }
 
 function wait(milliseconds: number): Promise<void> {

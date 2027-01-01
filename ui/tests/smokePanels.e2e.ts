@@ -11,7 +11,7 @@ test.beforeEach(({ page }) => {
   problems = watchProblems(page);
 });
 
-/** Puts the panels where they are at the start. The fake helper keeps the layout from one test to the next. */
+/** Puts the panels where they are at the start. */
 async function resetLayout(page: Page): Promise<void> {
   await page.goto("/desk");
   await askHelper(page, "layout.set", { layout: savedPart(firstLayout) });

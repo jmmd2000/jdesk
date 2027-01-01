@@ -24,7 +24,7 @@ export class FakeOutside {
   private followTimer: ReturnType<typeof setInterval> | undefined;
   private writtenLines = 0;
   private hasRefreshed = false;
-  /** How often "Mooring rope" is still open in another program when a message is sent. */
+  /** How often "Mooring rope" is still open in a program that works when a message is sent. */
   private refusals = 2;
   /** "Mooring rope" is open in a program that does nothing. A message about the frost finds it so. */
   private hasIdleHolder = false;
@@ -102,19 +102,23 @@ export class FakeOutside {
   goOn(chatID: string, text: string): void {
     const chat = this.record.findChat(chatID);
     if (!chat.is_shared) return;
-    if (chatID === outsideChatIDs.mooringRope && text.includes("frost") && !this.isHolderClosed) {
-      this.hasIdleHolder = true;
-      throw new ApiError("open_elsewhere");
-    }
-    if (chatID === outsideChatIDs.mooringRope && this.refusals > 0) {
-      this.refusals -= 1;
-      throw new ApiError("open_elsewhere");
-    }
+    if (chatID === outsideChatIDs.mooringRope && this.isOpenElsewhere(text)) throw new ApiError("open_elsewhere");
     const previous = this.record.findSegment(chatID);
     if (previous.source === "live") return;
     const position = previous.position + 1;
     this.record.save({ table: "segment", row: { ...previous, id: `${chatID}-segment-${position}`, position, source: "live", read_short: false, started_at: Date.now() } });
     this.record.updateChat(chatID, { source: "live" });
+  }
+
+  /** Whether "Mooring rope" is open in another program when this message is sent. */
+  private isOpenElsewhere(text: string): boolean {
+    if (text.includes("frost")) {
+      this.hasIdleHolder = !this.isHolderClosed;
+      return this.hasIdleHolder;
+    }
+    if (this.refusals === 0) return false;
+    this.refusals -= 1;
+    return true;
   }
 
   findHolder(chatID: string): string | null {
