@@ -1,6 +1,5 @@
 //! Takes the connections to the port, with a limit on how many are open and on how long a request's headers may take.
 
-use std::fmt::Display;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -63,8 +62,8 @@ async fn answer(stream: TcpStream, router: Router, header_limit: Duration) {
 }
 
 /// Taking a connection fails when the process has no file descriptors left. Trying again at once would fail again.
-pub async fn pause_after_failed_accept(log: &Log, error: &impl Display) {
-    log.error(&format!("could not take a connection: {error}"));
+pub async fn pause_after_failed_accept(log: &Log, error: &std::io::Error) {
+    log.failure("could not take a connection", &error);
     tokio::time::sleep(PAUSE_AFTER_FAILED_ACCEPT).await;
 }
 

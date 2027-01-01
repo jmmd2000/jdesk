@@ -15,9 +15,8 @@ pub async fn health(State(api): State<Arc<Api>>) -> Response {
     let (code, status) = match answer {
         Ok(()) => (StatusCode::OK, "ok"),
         Err(error) => {
-            api.log.error(&format!(
-                "the health check could not read the database: {error}"
-            ));
+            api.log
+                .failure("the health check could not read the database", &error);
             (StatusCode::SERVICE_UNAVAILABLE, "unhealthy")
         }
     };

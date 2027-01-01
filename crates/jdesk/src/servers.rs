@@ -211,9 +211,8 @@ impl Servers {
         let mut servers = match self.list().await {
             Ok(list) => list,
             Err(error) => {
-                self.log.error(&format!(
-                    "no agent gets the MCP servers of jdesk's own list: {error}"
-                ));
+                self.log
+                    .failure("no agent gets the MCP servers of jdesk's own list", &error);
                 Vec::new()
             }
         };
@@ -348,8 +347,9 @@ fn read_user_servers(agent: &dyn Agent, environment: &Environment, log: &Log) ->
 }
 
 fn warn_unreadable(log: &Log, file: &Path) {
-    let file = file.display();
-    log.warn(&format!("could not read the MCP servers in {file}"));
+    // The agent chose the name, and the folder can be a chat's.
+    let name = file.file_name().unwrap_or_default().display();
+    log.warn(&format!("could not read the MCP servers in a {name}"));
 }
 
 fn read_config(file: &Path) -> std::io::Result<String> {

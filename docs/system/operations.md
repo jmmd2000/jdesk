@@ -41,9 +41,13 @@ It works once, within 5 minutes. The installed copy's command is `JDESK_INSTANCE
 
 `status` prints the address, the size of the database and its tables, the backups and the logs, the free space, the last backup and check, `node` and the agents with their paths and versions, the adapters with theirs and the version of the agent each was tested with, the chats that are awake and whether each is working, and any warnings, such as why alerts can't be sent. It needs a running helper.
 
+In WSL, the free space is that of the Windows drive that holds WSL's disk file. WSL itself doesn't know it, so `status` asks Windows, which takes about a second. The line is left out when Windows can't tell. Under 20 GB there is a warning.
+
 When the backup folder is on a Windows drive, `status` also reads the folder's permissions and warns if another account can open it.
 
 For the installed copy, use `JDESK_INSTANCE=daily jdesk status`.
+
+[Logs](logs.md) says what jdesk writes down, how to read it, and how to make a report.
 
 ## Installing
 

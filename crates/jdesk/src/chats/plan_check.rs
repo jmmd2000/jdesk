@@ -86,7 +86,7 @@ fn check(services: &Arc<Services>, agents: Vec<Agent>, oldest: Duration) {
             }
             if let Err(error) = check_one(&services, agent, oldest).await {
                 let log = &services.log;
-                log.error(&format!("could not keep the figures of a plan: {error}"));
+                log.failure("could not keep the figures of a plan", &error);
             }
         }
         let is_asking = &services.plan_checks.is_asking;
@@ -126,10 +126,10 @@ async fn check_one(
             let earlier = checks.tries().failed_at.insert(kind.name(), Instant::now());
             if earlier.is_none() {
                 let log = &services.log;
-                log.warn(&format!(
-                    "{} did not tell how much of its plan is used: {error}",
-                    kind.title()
-                ));
+                log.trouble(
+                    &format!("{} did not tell how much of its plan is used", kind.title()),
+                    &error,
+                );
             }
             Ok(())
         }

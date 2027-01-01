@@ -26,7 +26,7 @@ pub fn follow(chats: Arc<Chats>, chat_id: String) -> Following {
                 Err(error) if !has_failed => {
                     has_failed = true;
                     let log = &chats.services.log;
-                    log.warn(&format!("could not follow chat {chat_id}: {error}"));
+                    log.trouble(&format!("could not follow chat {chat_id}"), &error);
                 }
                 Err(_) => {}
             }

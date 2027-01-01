@@ -63,7 +63,7 @@ async fn ask(
         }),
         Err(error) => {
             api.log
-                .warn(&format!("could not ask Windows for the task: {error}"));
+                .trouble("could not ask Windows for the task", &error);
             Err(ApiError::new(
                 ErrorCode::BackgroundFailed,
                 error.to_string(),

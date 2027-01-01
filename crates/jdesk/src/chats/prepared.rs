@@ -110,7 +110,7 @@ impl Chats {
         tokio::spawn(async move {
             if let Err(error) = chats.delete(&chat_id).await {
                 let log = &chats.services.log;
-                log.warn(&format!("could not delete a prepared chat: {error}"));
+                log.trouble("could not delete a prepared chat", &error);
             }
         });
     }

@@ -1,3 +1,4 @@
+import type { ErrorSource } from "$lib/generated/api";
 import { envelope } from "$lib/messages/envelope";
 
 /** The helper answered a request with an error. `code` names the problem, when the helper gave it a name. */
@@ -24,6 +25,12 @@ export class ConnectionLostError extends Error {
   }
 }
 
+/** Says what the page went on without. `problem` and `detail` can hold text of a chat, and `from` can't. */
+export type Report = (from: ErrorSource, problem: string, detail: unknown) => void;
+
+/** What a browser gives for a connection that ended with no word. */
+const endedWithNoWord = 1006;
+
 interface PendingRequest {
   resolve: (result: unknown) => void;
   reject: (error: Error) => void;
@@ -34,8 +41,8 @@ interface RpcSocketOptions {
   onOpen: () => void;
   onNotification: (method: string, params: unknown) => void;
   /** `wasOpen` is false when the connection was never made. */
-  onClose: (wasOpen: boolean) => void;
-  report: (problem: string, detail: unknown) => void;
+  onClose: (wasOpen: boolean, code: number) => void;
+  report: Report;
 }
 
 function parseJSON(text: unknown): unknown {
@@ -64,7 +71,7 @@ export class RpcSocket {
     socket.addEventListener("message", event => {
       if (!this.isClosed) this.receive(event.data);
     });
-    socket.addEventListener("close", () => this.close());
+    socket.addEventListener("close", event => this.close(event.code));
   }
 
   request(method: string, params: object): Promise<unknown> {
@@ -80,19 +87,19 @@ export class RpcSocket {
   }
 
   /** A socket can look open long after the other end is gone, so this ends it at once and doesn't wait for the browser to agree. */
-  close(): void {
+  close(code = endedWithNoWord): void {
     if (this.isClosed) return;
     this.isClosed = true;
     this.options.socket.close();
     for (const request of this.pending.values()) request.reject(new ConnectionLostError("The connection closed", true));
     this.pending.clear();
-    this.options.onClose(this.isOpen);
+    this.options.onClose(this.isOpen, code);
   }
 
   private receive(data: unknown): void {
     const message = envelope.safeParse(parseJSON(data));
     if (!message.success) {
-      this.options.report("A message from the helper is not valid", message.error);
+      this.options.report("a message of the helper is not valid", "A message from the helper is not valid", message.error);
       return;
     }
     if ("method" in message.data) {

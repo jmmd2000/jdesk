@@ -12,12 +12,13 @@
     <!-- A browser asks for a manifest without cookies unless it is told to send them. -->
     <link rel="manifest" href="%sveltekit.assets%/manifest.webmanifest" crossorigin="use-credentials" />
     <script>
-      // Before the first paint, so that a page never flashes in the other colours or another size.
-      const theme = localStorage.getItem("theme");
-      if (theme === "light" || theme === "dark") document.documentElement.dataset.theme = theme;
-      for (const name of ["textSize", "density", "motion", "codeLines"]) {
-        const picked = localStorage.getItem(name);
-        if (picked !== null) document.documentElement.dataset[name] = picked;
+      /** Keeps what goes wrong for the helper's log, until `watchPage.ts` is there to do it. That reads what is kept, on this page or on the next. */
+      function keepProblem(problem) {
+        const mostKept = 20;
+        const kept = JSON.parse(localStorage.getItem("start_problems") ?? "[]");
+        if (window.isPageWatched || kept.length >= mostKept) return;
+        kept.push({ at: Date.now(), path: location.pathname, ...problem });
+        localStorage.setItem("start_problems", JSON.stringify(kept));
       }
 
       // The script or the stylesheet can fail to load, or belong to another build by now. The page is loaded again, once.
@@ -26,10 +27,15 @@
       let isLeaving = false;
       addEventListener(
         "error",
-        event => {
-          const isPart = event.target instanceof HTMLLinkElement && ["stylesheet", "modulepreload"].includes(event.target.rel);
+        ({ target, error, filename, lineno, colno }) => {
+          if (!(target instanceof HTMLElement)) {
+            keepProblem({ name: error?.name, file: filename, line: lineno, column: colno });
+            return;
+          }
+          keepProblem({ element: target.localName, file: target.src ?? target.href });
+          const isPart = target instanceof HTMLLinkElement && ["stylesheet", "modulepreload"].includes(target.rel);
           if (!isPart) return;
-          failed.add(event.target.rel);
+          failed.add(target.rel);
           if (isLeaving || sessionStorage.getItem(loadedAgain) !== null) return;
           sessionStorage.setItem(loadedAgain, "yes");
           isLeaving = true;
@@ -37,6 +43,7 @@
         },
         true
       );
+      addEventListener("unhandledrejection", ({ reason }) => keepProblem({ name: reason?.name }));
       addEventListener("load", () => {
         if (failed.size === 0) sessionStorage.removeItem(loadedAgain);
         if (isLeaving || !failed.has("modulepreload")) return;
@@ -45,6 +52,14 @@
         button.addEventListener("click", () => location.reload());
         document.querySelector(".app").append("jdesk did not load. ", button);
       });
+
+      // Before the first paint, so that a page never flashes in the other colours or another size.
+      const theme = localStorage.getItem("theme");
+      if (theme === "light" || theme === "dark") document.documentElement.dataset.theme = theme;
+      for (const name of ["textSize", "density", "motion", "codeLines"]) {
+        const picked = localStorage.getItem(name);
+        if (picked !== null) document.documentElement.dataset[name] = picked;
+      }
     </script>
     %sveltekit.head%
   </head>

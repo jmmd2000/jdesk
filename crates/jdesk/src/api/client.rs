@@ -11,12 +11,13 @@ use jdesk_core::api::{
     ChatChangesParams, ChatHistoryParams, ChatHistoryReply, ChatServersParams, ChatSubagentsParams,
     ChatsListParams, Done, ErrorBody, ErrorCode, ErrorData, ErrorMessage, HelloParams, HelloReply,
     HelperEvent, HelperMessage, LayoutGetParams, LayoutGetReply, LayoutSetParams, METHODS, Method,
-    OutsideFollowParams, ProjectSummaryParams, ProjectUpdateCostParams, Protocol, ReplyMessage,
-    RequestID, RequestMessage, ScreenSetParams, SearchFindParams, ServersFoundParams,
-    ServersImagesParams, ServersListParams, ServersRemoveParams, ServersSaveParams,
-    ServersSetImageParams, ServersShareParams, SettingsGetParams, SettingsSetParams,
-    SummaryWorkParams, UsageGetParams, UsageGetReply,
+    OutsideFollowParams, PageLogParams, ProjectSummaryParams, ProjectUpdateCostParams, Protocol,
+    ReplyMessage, ReportGetParams, ReportGetReply, RequestID, RequestMessage, ScreenSetParams,
+    SearchFindParams, ServersFoundParams, ServersImagesParams, ServersListParams,
+    ServersRemoveParams, ServersSaveParams, ServersSetImageParams, ServersShareParams,
+    SettingsGetParams, SettingsSetParams, SummaryWorkParams, UsageGetParams, UsageGetReply,
 };
+use jdesk_core::page_log::{PAGE_LINES_A_MINUTE, check_page_lines};
 use jdesk_core::record::{Layout, Patch, Table};
 use jdesk_store::{ListPlace, SearchScope};
 use serde::Serialize;
@@ -35,7 +36,9 @@ use super::servers;
 use super::settings;
 use super::sign_in::Session;
 use crate::chats::Following;
+use crate::clock;
 use crate::error::HelperError;
+use crate::slow;
 use crate::windows::OnScreen;
 
 /// What the requests of one client share.
@@ -46,6 +49,32 @@ struct Client {
     followed: Mutex<Newest<Following>>,
     /// The chat that the user looks at.
     looked_at: Mutex<Newest<OnScreen>>,
+    page_lines: Mutex<PageAllowance>,
+}
+
+/// How many lines of the page still go in the log in the minute that started at `since`.
+struct PageAllowance {
+    since: Instant,
+    left: usize,
+}
+
+impl PageAllowance {
+    fn new() -> PageAllowance {
+        PageAllowance {
+            since: Instant::now(),
+            left: PAGE_LINES_A_MINUTE,
+        }
+    }
+
+    /// How many of these lines may go in.
+    fn take(&mut self, asked: usize) -> usize {
+        if self.since.elapsed() >= MINUTE {
+            *self = PageAllowance::new();
+        }
+        let taken = asked.min(self.left);
+        self.left -= taken;
+        taken
+    }
 }
 
 /// What the newest request of its kind chose. It ends when it is dropped.
@@ -77,6 +106,7 @@ fn replace<Chosen>(
     }
 }
 
+const MINUTE: Duration = Duration::from_secs(60);
 const HEARTBEAT_EVERY: Duration = Duration::from_secs(5);
 /// How many requests of one client run at the same time. One more waits.
 const MOST_REQUESTS: usize = 32;
@@ -110,6 +140,7 @@ pub async fn talk(mut socket: WebSocket, api: Arc<Api>, sessions: Vec<Session>) 
         sessions,
         followed: Mutex::default(),
         looked_at: Mutex::default(),
+        page_lines: Mutex::new(PageAllowance::new()),
     });
     let mut request_number = 0;
     let mut requests = JoinSet::new();
@@ -221,7 +252,16 @@ async fn answer(api: &Api, client: &Client, number: u64, text: &str) -> String {
     let answered = match request.method.as_str() {
         OutsideFollowParams::NAME => follow(api, client, number, &request),
         ScreenSetParams::NAME => set_screen(api, client, number, &request),
-        _ => call(api, &client.sessions, &request).await,
+        PageLogParams::NAME => log_page_lines(api, client, &request),
+        method => {
+            let work = call(api, &client.sessions, &request);
+            // Any other text can hold anything, and has its answer at once.
+            if METHODS.contains(&method) {
+                slow::measure(&api.log, method, work).await
+            } else {
+                work.await
+            }
+        }
     };
     match answered {
         Ok(result) => reply_text(request.id, result),
@@ -254,6 +294,29 @@ fn set_screen(
         chat_id.map(|id| api.windows.show_on_screen(id))
     });
     result::<ScreenSetParams>(api, &Done {})
+}
+
+fn log_page_lines(api: &Api, client: &Client, request: &RequestMessage) -> Result<Value, ApiError> {
+    let PageLogParams { source, lines } = params(request)?;
+    let checked = source
+        .check()
+        .and_then(|()| check_page_lines(&lines, &METHODS));
+    checked.map_err(|error| ApiError::new(ErrorCode::BadParams, error.to_string()))?;
+    let mut allowance = client
+        .page_lines
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    let taken = allowance.take(lines.len());
+    for line in &lines[..taken] {
+        let load = if line.is_slow_moment() {
+            format!(". {}", slow::load_text())
+        } else {
+            String::new()
+        };
+        let at = clock::text_of(line.at);
+        api.log.warn(&format!("page {line}{load} ({at}, {source})"));
+    }
+    result::<PageLogParams>(api, &Done {})
 }
 
 fn read_request(text: &str) -> Result<RequestMessage, ApiError> {
@@ -384,6 +447,14 @@ async fn call(
         | BackupAccessParams::NAME => settings::call(api, request).await,
         BackgroundGetParams::NAME | BackgroundSetParams::NAME => {
             background::call(api, request).await
+        }
+        ReportGetParams::NAME => {
+            let ReportGetParams { source } = params(request)?;
+            source
+                .check()
+                .map_err(|error| ApiError::new(ErrorCode::BadParams, error.to_string()))?;
+            let text = api.report(Some(source)).await;
+            result::<ReportGetParams>(api, &ReportGetReply { text })
         }
         LayoutGetParams::NAME => {
             let LayoutGetParams {} = params(request)?;
@@ -544,7 +615,7 @@ where
 
 /// Logs a failure of the helper itself. The client learns only that it failed.
 pub(super) fn failed(api: &Api, error: &HelperError) -> ApiError {
-    api.log.error(&format!("a request failed: {error}"));
+    api.log.failure("a request failed", &error);
     ApiError::new(
         ErrorCode::Internal,
         "the helper failed. Its log has the reason",

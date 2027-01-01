@@ -134,8 +134,7 @@ fn arguments<Arguments: DeserializeOwned>(params: &Value) -> Result<Arguments, C
 /// The agent reads why something was refused. A fault of the helper also goes in the log.
 fn note_fault(api: &Api, error: &ChildError) {
     if let ChildError::Chat(error) = error {
-        api.log
-            .error(&format!("a call for a subagent failed: {error}"));
+        api.log.failure("a call for a subagent failed", &error);
     }
 }
 

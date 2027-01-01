@@ -121,6 +121,7 @@ With the interface open, only the fragment of the address changes. The page goes
 | `connect.rs`  | Finds the helper, starts it and gets an address                               |
 | `address.rs`  | Reads the start address and refuses any other                                 |
 | `links.rs`    | What each address does                                                        |
+| `log.rs`      | [`window.log`](logs.md#the-lines-of-the-window)                               |
 | `place.rs`    | Reads a link to the Desk or to a chat                                         |
 | `count.rs`    | Reads the number of chats that wait from a title                              |
 | `setup.rs`    | Compares the versions, and puts the helper in WSL                             |

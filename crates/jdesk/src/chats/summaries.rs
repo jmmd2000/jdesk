@@ -121,7 +121,7 @@ pub fn after_sleep(services: &Arc<Services>, chat_id: &str) {
             Ok(false) => {}
             Err(error) => {
                 let log = &services.log;
-                log.error(&format!("could not look for a new turn to sum up: {error}"));
+                log.failure("could not look for a new turn to sum up", &error);
             }
         }
     });
@@ -191,7 +191,7 @@ async fn work_through(services: Arc<Services>) {
             let mut work = services.summaries.lock();
             if let Err(error) = result {
                 let log = &services.log;
-                log.warn(&format!("a summary was not written: {error}"));
+                log.trouble("a summary was not written", &error);
                 work.failed.insert(job, error.to_string());
             }
             work.asked.pop_front();

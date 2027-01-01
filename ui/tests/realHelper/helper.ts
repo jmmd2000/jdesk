@@ -143,13 +143,14 @@ export class RealHelper {
   }
 
   /** Stops the helper as a crash would, and starts it on the same ports. */
-  async crashAndStart(): Promise<void> {
+  async crashAndStart(whileDown?: () => Promise<void>): Promise<void> {
     const running = this.process;
     if (running) {
       const exit = once(running, "exit");
       running.kill("SIGKILL");
       await exit;
     }
+    await whileDown?.();
     await this.run();
   }
 

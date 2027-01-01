@@ -82,16 +82,16 @@ async fn ask_one(services: &Services, kind: Agent) -> bool {
         Ok(offer) => services.writer.save_offer(kind, offer).await,
         Err(error) => {
             services.asked.lock().insert(kind.name());
-            log.warn(&format!(
-                "{} did not tell what it offers: {error}",
-                kind.title()
-            ));
+            log.trouble(
+                &format!("{} did not tell what it offers", kind.title()),
+                &error,
+            );
             return true;
         }
     };
     match saved {
         Ok(()) => log.info(&format!("asked {} what it offers", kind.title())),
-        Err(error) => log.error(&format!("could not save what an agent offers: {error}")),
+        Err(error) => log.failure("could not save what an agent offers", &error),
     }
     true
 }

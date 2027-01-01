@@ -1,4 +1,4 @@
-//! The helper's own log. It never holds chat text.
+//! The helper's own log. It never holds chat text, a title, or a file or folder of the user's.
 
 use std::fs::{self, File, OpenOptions};
 use std::io::Write;
@@ -7,22 +7,32 @@ use std::sync::Mutex;
 
 use crate::clock;
 use crate::error::HelperError;
+use crate::log_words::{Hidden, LogWords};
+
+/// Starts each file and each run. The lines before the first one of a file can be of an older jdesk, which named folders.
+pub const FIRST_WORDS: &str = " info the log of jdesk ";
 
 /// One line per event, in `helper.log`. When the file reaches the size limit it becomes `helper.log.1`,
 /// replacing the last one, so the two together never pass twice the limit.
 pub struct Log {
     path: PathBuf,
+    /// The data folder.
+    data: PathBuf,
     limit: u64,
+    hidden: Hidden,
     file: Mutex<File>,
 }
 
 impl Log {
     pub fn open(directory: &Path, limit: u64) -> Result<Log, HelperError> {
         let path = directory.join("helper.log");
-        let file = open_for_append(&path)?;
+        let mut file = open_for_append(&path)?;
+        write_first_line(&mut file, &path)?;
         Ok(Log {
+            data: directory.parent().unwrap_or(directory).to_path_buf(),
             path,
             limit,
+            hidden: Hidden::read(),
             file: Mutex::new(file),
         })
     }
@@ -39,8 +49,19 @@ impl Log {
         self.write("error", message);
     }
 
+    /// A warning with its reason, without what the reason says of the user's files and chats.
+    pub fn trouble(&self, what: &str, reason: &impl LogWords) {
+        self.warn(&format!("{what}: {}", reason.log_words(&self.data)));
+    }
+
+    /// An error with its reason, as in `trouble`.
+    pub fn failure(&self, what: &str, reason: &impl LogWords) {
+        self.error(&format!("{what}: {}", reason.log_words(&self.data)));
+    }
+
     /// A failure to write the log is printed and otherwise ignored: the log must never stop the helper.
     fn write(&self, level: &str, message: &str) {
+        let message = self.hidden.hide(message);
         let line = format!("{} {level} {message}\n", clock::now_text());
         eprint!("{line}");
 
@@ -61,10 +82,18 @@ impl Log {
             let older = self.path.with_extension("log.1");
             fs::rename(&self.path, &older).map_err(HelperError::io("rename", &self.path))?;
             *file = open_for_append(&self.path)?;
+            write_first_line(file, &self.path)?;
         }
         file.write_all(line.as_bytes())
             .map_err(HelperError::io("write", &self.path))
     }
+}
+
+fn write_first_line(file: &mut File, path: &Path) -> Result<(), HelperError> {
+    let version = env!("JDESK_VERSION");
+    let line = format!("{}{FIRST_WORDS}{version}\n", clock::now_text());
+    file.write_all(line.as_bytes())
+        .map_err(HelperError::io("write", path))
 }
 
 fn open_for_append(path: &Path) -> Result<File, HelperError> {

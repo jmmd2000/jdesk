@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { expect, type Page } from "@playwright/test";
 import { chatIDs } from "./fakeHelper/chats";
 import { drawTideChart } from "./fakeHelper/pictures";
@@ -203,4 +204,16 @@ test("the background goes on, says why when Windows can't do it, and goes off", 
   await expectNoSidewaysScroll(page);
   await page.reload();
   await expect(page.getByRole("alert")).toContainText("WSL_E_DISTRO_NOT_FOUND");
+});
+
+test("a report is shown before it is saved as a file", async ({ page }) => {
+  await openSettings(page);
+  await page.getByRole("button", { name: "Show", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Report" });
+  await expect(dialog).toContainText("the log of jdesk 1.2.3");
+  const download = page.waitForEvent("download");
+  await dialog.getByRole("button", { name: "Save" }).click();
+  const file = await (await download).path();
+  expect(await readFile(file, "utf8")).toMatch(/^jdesk report/);
+  await expect(dialog).toBeHidden();
 });

@@ -166,7 +166,7 @@ impl ArtefactWatch {
             Ok(search) => search,
             Err(error) => {
                 let log = &self.log;
-                log.error(&format!("could not look for artefacts: {error}"));
+                log.failure("could not look for artefacts", &error);
                 return;
             }
         };
@@ -179,9 +179,10 @@ impl ArtefactWatch {
         for file in search.found {
             if let Err(error) = self.writer.keep_version(file).await {
                 let log = &self.log;
-                log.error(&format!(
-                    "could not keep an artefact of chat {chat_id}: {error}"
-                ));
+                log.failure(
+                    &format!("could not keep an artefact of chat {chat_id}"),
+                    &error,
+                );
             }
         }
     }

@@ -816,10 +816,10 @@ impl ChatTask {
             if let Err(error) = self.note_told_options().await {
                 // The session goes on with what its agent chooses then.
                 let log = &self.services.log;
-                log.warn(&format!(
-                    "chat {} has no model from its session: {error}",
-                    self.id
-                ));
+                log.trouble(
+                    &format!("chat {} has no model from its session", self.id),
+                    &error,
+                );
             }
             outside::go_on(&self.services, &chat, &session).await?;
         }
@@ -858,7 +858,7 @@ impl ChatTask {
         if let Err(error) = is_clear {
             if !matches!(error, ChatError::OpenElsewhere) {
                 let log = &self.services.log;
-                log.warn(&format!("chat {} holds its prompts: {error}", self.id));
+                log.trouble(&format!("chat {} holds its prompts", self.id), &error);
             }
             self.step_or_log(Event::SessionTaken { process }).await;
             return;
@@ -869,7 +869,7 @@ impl ChatTask {
         }
         if let Err(error) = self.wake().await {
             let log = &self.services.log;
-            log.warn(&format!("chat {} holds its prompts: {error}", self.id));
+            log.trouble(&format!("chat {} holds its prompts", self.id), &error);
             return;
         }
         if !was_held {
@@ -1297,7 +1297,7 @@ impl ChatTask {
     fn log_refusal(&self, done: Result<(), ChatError>) {
         if let Err(error) = done {
             let log = &self.services.log;
-            log.error(&format!("chat {} refused an event: {error}", self.id));
+            log.failure(&format!("chat {} refused an event", self.id), &error);
         }
     }
 
@@ -1498,10 +1498,10 @@ impl ChatTask {
         }
         if let Err(error) = self.send_into_turn(&prompt_id).await {
             let log = &self.services.log;
-            log.warn(&format!(
-                "a message for the turn of chat {} waits: {error}",
-                self.id
-            ));
+            log.trouble(
+                &format!("a message for the turn of chat {} waits", self.id),
+                &error,
+            );
             self.step_or_log(Event::MessageNotSent { prompt_id }).await;
         }
     }
@@ -1610,16 +1610,16 @@ impl ChatTask {
 
     fn log_failure(&self, action: &str, error: &HelperError) {
         let log = &self.services.log;
-        log.error(&format!("could not {action}, in chat {}: {error}", self.id));
+        log.failure(&format!("could not {action}, in chat {}", self.id), &error);
     }
 
     /// The connection has closed. The agent's exit follows and ends the turn.
     fn log_refused_send(&self, error: &agent_client_protocol::Error) {
         let log = &self.services.log;
-        log.warn(&format!(
-            "a message to the agent of chat {} was not sent: {}",
-            self.id, error.message
-        ));
+        log.trouble(
+            &format!("a message to the agent of chat {} was not sent", self.id),
+            error,
+        );
     }
 }
 

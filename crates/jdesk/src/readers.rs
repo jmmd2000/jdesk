@@ -1,11 +1,13 @@
 //! The read-only connections, shared by every client.
 
 use std::sync::{Mutex, PoisonError};
+use std::time::Instant;
 
 use jdesk_store::{DataFolder, Reader, StoreError};
 use tokio::sync::Semaphore;
 
 use crate::error::HelperError;
+use crate::slow::Waits;
 
 const MOST_CONNECTIONS: usize = 4;
 
@@ -29,10 +31,14 @@ impl Readers {
         &self,
         read: impl FnOnce(&mut Reader) -> Result<Answer, StoreError> + Send + 'static,
     ) -> Result<Answer, HelperError> {
+        let (waits, asked) = (Waits::current(), Instant::now());
         let _permit = self.permits.acquire().await;
         let idle = self.idle().pop();
         let folder = self.folder.clone();
         let (reader, answer) = tokio::task::spawn_blocking(move || {
+            if let Some(waits) = waits {
+                waits.add_reader(asked.elapsed());
+            }
             let mut reader = match idle {
                 Some(reader) => reader,
                 None => Reader::open(&folder)?,

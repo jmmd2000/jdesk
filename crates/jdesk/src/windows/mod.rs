@@ -1,6 +1,7 @@
 //! What jdesk asks of Windows. `Windows` shows the alerts of a running helper and keeps the PC awake. `scripts` and
 //! `folders` are for the installer and for the backup folder.
 
+mod about;
 mod alerts;
 mod awake;
 mod folders;
@@ -20,12 +21,13 @@ use crate::config::Instance;
 use crate::log::Log;
 use crate::readers::Readers;
 
+pub use self::about::{About, about};
 pub use self::alerts::Links;
 pub use self::folders::{
     BackupFolder, has_windows_drives, holds_only_backups, is_folder_on_a_drive, is_on_a_drive,
     linux_path, windows_path,
 };
-pub use self::power_shell::PowerShell;
+pub use self::power_shell::{PowerShell, PowerShellError};
 pub use self::screens::OnScreen;
 pub use self::scripts::{Scripts, TASK_NAME, is_plain_name, start_error};
 

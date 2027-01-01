@@ -60,6 +60,15 @@ impl PowerShell {
         }
     }
 
+    /// The name of this WSL distro. Empty when nothing tells it.
+    pub fn distribution(&self) -> String {
+        let variables = self.environment.for_agent(&self.session_file);
+        variables
+            .get("WSL_DISTRO_NAME")
+            .cloned()
+            .unwrap_or_default()
+    }
+
     pub fn find(&self) -> Result<&Path, PowerShellError> {
         let place = self.places.iter().find(|place| place.is_file());
         place.map(PathBuf::as_path).ok_or(PowerShellError::Missing)

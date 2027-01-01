@@ -24,6 +24,7 @@ use crate::clock;
 use crate::error::HelperError;
 use crate::log::Log;
 use crate::random;
+use crate::slow::Waits;
 
 /// How many messages a client may be behind before it has to catch up with `changes.since`.
 const BROADCAST_ROOM: usize = 256;
@@ -115,6 +116,14 @@ enum Command {
     Stop,
 }
 
+/// A command on its way to the thread.
+struct Sent {
+    command: Command,
+    at: Instant,
+    /// Those of the request that sent it.
+    waits: Option<Arc<Waits>>,
+}
+
 /// What the thread owns.
 struct Work {
     database: Database,
@@ -127,7 +136,7 @@ struct Work {
 /// Sends commands to the writer thread, which carries them out one at a time.
 #[derive(Clone)]
 pub struct Writer {
-    commands: mpsc::Sender<Command>,
+    commands: mpsc::Sender<Sent>,
     events: broadcast::Sender<Arc<HelperMessage>>,
 }
 
@@ -363,33 +372,42 @@ impl Writer {
     }
 
     fn send(&self, command: Command) -> Result<(), HelperError> {
+        let sent = Sent {
+            command,
+            at: Instant::now(),
+            waits: Waits::current(),
+        };
         self.commands
-            .send(command)
+            .send(sent)
             .map_err(|_| HelperError::WriterStopped)
     }
 }
 
 impl Work {
-    fn run(mut self, commands: &mpsc::Receiver<Command>) -> Database {
+    fn run(mut self, commands: &mpsc::Receiver<Sent>) -> Database {
         let mut text_saved_at = Instant::now();
         loop {
-            let command = if self.record.has_unsaved_text() {
+            let sent = if self.record.has_unsaved_text() {
                 let wait = SAVE_TEXT_EVERY.saturating_sub(text_saved_at.elapsed());
                 match commands.recv_timeout(wait) {
-                    Ok(command) => Some(command),
+                    Ok(sent) => Some(sent),
                     Err(RecvTimeoutError::Timeout) => None,
                     Err(RecvTimeoutError::Disconnected) => break,
                 }
             } else {
                 match commands.recv() {
-                    Ok(command) => Some(command),
+                    Ok(sent) => Some(sent),
                     Err(mpsc::RecvError) => break,
                 }
             };
-            match command {
-                Some(Command::Stop) => break,
-                Some(command) => self.carry_out(command),
-                None => {}
+            if let Some(Sent { command, at, waits }) = sent {
+                if let Some(waits) = waits {
+                    waits.add_writer(at.elapsed());
+                }
+                if matches!(command, Command::Stop) {
+                    break;
+                }
+                self.carry_out(command);
             }
             if text_saved_at.elapsed() >= SAVE_TEXT_EVERY {
                 self.save_text();
@@ -535,7 +553,7 @@ impl Work {
             Ok(written) => written.into_iter().for_each(|one| self.announce(one)),
             Err(error) => {
                 self.log
-                    .error(&format!("could not save the text of a message: {error}"));
+                    .failure("could not save the text of a message", &error);
             }
         }
     }

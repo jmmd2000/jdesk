@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test, vi, type Mock } from "vitest";
-import { API_VERSION } from "$lib/generated/api";
+import type { Report } from "./rpcSocket";
+import { API_VERSION, type PageEvent } from "$lib/generated/api";
 import { chatRow } from "$lib/messages/testRows";
 import { HelperClient } from "./helperClient";
 import { RowStore } from "./rowStore";
@@ -51,7 +52,8 @@ let sockets: TestSocket[];
 let store: RowStore;
 let client: HelperClient;
 let isSignedOut: Mock<() => Promise<boolean>>;
-let report: Mock<(problem: string, detail: unknown) => void>;
+let report: Mock<Report>;
+let note: Mock<(event: PageEvent) => void>;
 
 function latestSocket(): TestSocket {
   const socket = sockets.at(-1);
@@ -79,10 +81,12 @@ beforeEach(() => {
   sockets = [];
   store = new RowStore();
   report = vi.fn();
+  note = vi.fn();
   isSignedOut = vi.fn(() => Promise.resolve(false));
   client = new HelperClient({
     store,
     report,
+    note,
     isSignedOut,
     readSecret: () => pageSecret,
     createSocket: () => {
@@ -423,4 +427,23 @@ describe("a helper that refuses", () => {
     await vi.advanceTimersByTimeAsync(2_000);
     expect(sockets).toHaveLength(3);
   });
+});
+
+test("a slow request and a connection that is lost and made again are noted, and a quick start is not", async () => {
+  const socket = await connectWithChat();
+  expect(note).not.toHaveBeenCalled();
+
+  const asked = client.request("usage.get", {});
+  await vi.advanceTimersByTimeAsync(1_500);
+  await socket.answer("usage.get", { quota: [], chat: null });
+  await asked;
+  expect(note).toHaveBeenLastCalledWith({ kind: "slow_request", method: "usage.get", milliseconds: 1_500 });
+
+  // Nothing came since the start, and the page gives up after 15 seconds.
+  await vi.advanceTimersByTimeAsync(13_500);
+  expect(note).toHaveBeenLastCalledWith({ kind: "socket_closed", code: 4000 });
+  await vi.advanceTimersByTimeAsync(3_000);
+  const second = await connect();
+  await second.answer("changes.since", { change: 10, rows: [], gone: [], more: false });
+  expect(note).toHaveBeenLastCalledWith({ kind: "socket_back", after_milliseconds: 3_000 });
 });

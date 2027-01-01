@@ -59,8 +59,7 @@ impl Windows {
                         // `jdesk status` says so.
                         Err(PowerShellError::Missing) => {}
                         Err(error) => {
-                            self.log
-                                .warn(&format!("could not keep the PC awake: {error}"));
+                            self.log.trouble("could not keep the PC awake", &error);
                         }
                     }
                 }
