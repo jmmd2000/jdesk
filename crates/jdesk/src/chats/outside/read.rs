@@ -340,10 +340,17 @@ async fn compare(
     } else {
         load(services, lease, session).await?
     };
-    let (chat_id, session_id) = (chat.chat.id.clone(), session.session_id.clone());
-    let read = move |reader: &mut jdesk_store::Reader| reader.known_items(&chat_id, &session_id);
-    let known = services.readers.read(read).await?;
+    if history.updates.is_empty() {
+        return Ok(Found {
+            read: Some(history),
+            ..Found::default()
+        });
+    }
     let ids = if can_read { IDs::Unique } else { IDs::Steps };
+    let (chat_id, session_id) = (chat.chat.id.clone(), session.session_id.clone());
+    let read =
+        move |reader: &mut jdesk_store::Reader| reader.known_items(&chat_id, &session_id, ids);
+    let known = services.readers.read(read).await?;
     let agent = agents::reader(session.agent);
     let news = leave_out_known(
         agent.as_ref(),
@@ -534,7 +541,11 @@ async fn read_from(
         "cwd": session.folder,
         "replayFrom": from,
     });
-    let answered = lease.ask("_session/read", params).await?;
+    let has_history: Filter =
+        Box::new(|message| message["params"]["update"]["sessionUpdate"] != "cursor_update");
+    let answered = lease
+        .ask_and_keep("_session/read", params, Some(has_history))
+        .await?;
     let (updates, reply) = opened(services, lease, session, answered).await?;
     Ok(History {
         updates,

@@ -83,7 +83,7 @@ A chat, a segment, a project, an artefact and a version get a random UUID.
 | `artefact_version` | Content that such a file has had                                                                                               |
 | `layout`           | Layout of the interface's panels. There is one                                                                                 |
 | `account`          | Agent, with the name of the plan its account is on, and whether its stored sign-in worked when it was last used                |
-| `offer`            | Agent that was asked what it offers before its first chat                                                                      |
+| `offer`            | Agent, with the last options it offered and when it was checked                                                                |
 | `quota`            | Meter of an agent's plan, with its newest figure                                                                               |
 | `settings`         | What the user has chosen for every window, as JSON. There is one                                                               |
 | `folder_trust`     | Folder and agent, with a hash of what the user allowed it to run                                                               |

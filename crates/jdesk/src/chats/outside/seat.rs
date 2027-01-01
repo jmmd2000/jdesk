@@ -177,6 +177,11 @@ impl Lease {
         let reply = seated.agent.ask_raw(method, params).await;
         seated.used_at = Instant::now();
         let updates = seated.agent.take_updates();
+        if matches!(method, "session/load" | "session/resume")
+            && let Ok(Ok(opened)) = &reply
+        {
+            let _ = seated.agent.note_opened(opened).await;
+        }
         let is_closed = matches!(&reply, Ok(Err(error))
             if agent_client_protocol::is_incoming_transport_closed(error));
         match reply {

@@ -2,13 +2,19 @@ import { z } from "zod";
 import { showUnseen } from "$lib/chats/approvals";
 import { checkFile, sizeLimit, type FileCheck } from "$lib/chats/attachments";
 import { uploadContent } from "$lib/data/content";
+import type { NewMessage } from "$lib/data/helperActions";
 import { describeProblem } from "$lib/data/problems";
 import { attachment, type Attachment } from "$lib/messages/rows";
+
+const attempt = z.object({ id: z.string(), text: z.string(), attachments: z.array(attachment) });
+type Attempt = z.infer<typeof attempt>;
 
 const keptDraft = z.object({
   text: z.string(),
   attachments: z.array(attachment),
   lastTry: z.object({ contents: z.string(), promptID: z.string() }).nullable(),
+  sending: attempt.nullish(),
+  uncertain: attempt.nullish(),
 });
 type KeptDraft = z.infer<typeof keptDraft>;
 
@@ -17,18 +23,22 @@ export class Draft {
   text = $state("");
   attachments = $state.raw<Attachment[]>([]);
   private filesOnTheirWay = $state(0);
+  sending = $state.raw<Attempt | null>(null);
+  uncertain = $state.raw<Attempt | null>(null);
   private lastTry: KeptDraft["lastTry"] = null;
 
-  static restore({ text, attachments, lastTry }: KeptDraft): Draft {
+  static restore({ text, attachments, lastTry, sending, uncertain }: KeptDraft): Draft {
     const draft = new Draft();
     draft.text = text;
     draft.attachments = attachments;
     draft.lastTry = lastTry;
+    draft.uncertain = uncertain ?? null;
+    if (sending) draft.putBack(sending, true);
     return draft;
   }
 
   toJSON(): KeptDraft {
-    return { text: this.text, attachments: this.attachments, lastTry: this.lastTry };
+    return { text: this.text, attachments: this.attachments, lastTry: this.lastTry, sending: this.sending, uncertain: this.uncertain };
   }
 
   /** A message can't be sent yet, because it would go without a file that was just added. */
@@ -46,6 +56,55 @@ export class Draft {
   /** The message was sent, so the same words are a new message from now on. */
   forgetPromptID(): void {
     this.lastTry = null;
+  }
+
+  /** A retry sends just the unconfirmed message. Text added since stays in the box. */
+  beginSending(message: NewMessage): Attempt {
+    const earlier = this.uncertain;
+    const retry = earlier && this.hasMessage(earlier) ? earlier : null;
+    const sending = retry ?? { ...message, id: this.promptID(message) };
+    if (retry) this.takeMessage(retry);
+    else {
+      this.text = "";
+      this.attachments = [];
+    }
+    this.uncertain = null;
+    this.sending = sending;
+    return sending;
+  }
+
+  /** Restores the sent part ahead of any new text. A lost reply leaves the ID available for a retry. */
+  putBack(message: Attempt, isUncertain: boolean): void {
+    this.sending = null;
+    this.uncertain = isUncertain ? message : null;
+    this.text = [message.text, this.text].filter(Boolean).join("\n\n");
+    this.attachments = [...message.attachments, ...this.attachments.filter(file => !hasAttachment(message, file))];
+  }
+
+  refuse(message: Attempt): void {
+    if (this.sending?.id === message.id) this.putBack(message, false);
+    else if (this.uncertain?.id === message.id) this.uncertain = null;
+  }
+
+  /** The queue or the thread can confirm a send whose reply the tab never saw. */
+  confirm(promptID: string): void {
+    if (this.sending?.id === promptID) this.sending = null;
+    if (this.uncertain?.id !== promptID) return;
+    if (this.hasMessage(this.uncertain)) this.takeMessage(this.uncertain);
+    this.uncertain = null;
+  }
+
+  private hasMessage(message: Attempt): boolean {
+    const text = this.text.trim();
+    const hasText = message.text === "" || text === message.text || text.startsWith(`${message.text}\n\n`);
+    return hasText && message.attachments.every(file => hasAttachment(this, file));
+  }
+
+  private takeMessage(message: Attempt): void {
+    if (message.text !== "") {
+      this.text = this.text.trimStart().slice(message.text.length).replace(/^\n\n/, "");
+    }
+    this.attachments = this.attachments.filter(file => !hasAttachment(message, file));
   }
 
   /** Adds the files that can be sent. Returns what is wrong with the others, or null. */
@@ -78,6 +137,10 @@ export class Draft {
       return `was not added. ${describeProblem(error)}`;
     }
   }
+}
+
+function hasAttachment(message: NewMessage, file: Attachment): boolean {
+  return message.attachments.some(attachment => attachment.hash === file.hash && attachment.name === file.name);
 }
 
 /** Reads no more than it takes to see that a file is too large. Null for a folder, or a file that is gone. */

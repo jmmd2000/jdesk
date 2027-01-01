@@ -107,7 +107,7 @@ flowchart TD
 
 `Agent::open_check` in `crates/jdesk-core/src/agent.rs` says which way is used, and `outside/open_check.rs` in the helper does it. The helper knows its own processes by their scope. A look that fails or takes more than 5 seconds counts as open.
 
-- A prompt that the user sends is looked at before it is saved. When the session is open elsewhere, `chat.prompt` fails with `open_elsewhere` and the client keeps the text.
+- A prompt that the user sends is looked at before it is saved. When the session is open elsewhere, `chat.prompt` fails with `open_elsewhere` and the sending tab puts the draft back.
 - When the agent has to start for it, there is a second look once the agent is ready.
 - A prompt that waits in the queue is looked at when its turn comes. The queue is then held as `open_elsewhere`.
 - A message for the turn that runs is looked at before it is handed over. It waits in the queue when the session is open elsewhere.
@@ -150,7 +150,7 @@ A session holds the turns of jdesk and those of other programs. jdesk's own were
 - Claude writes `[Request interrupted by user]` after a cancelled turn, and `No response requested.` once the session is opened again. After a turn of jdesk's these are left out. `marks_cancel` and `fills_gap` of the agent trait know them.
 - A history that ends with the prompt jdesk sent last, and no answer, is left for a later read. The agent may still be writing the turn down.
 
-`segment.read_cursor` of a `live` segment is the place up to which the session is known. What is new goes in a `read` segment after it, and the next prompt starts another `live` one. The thread shows no line between them.
+`segment.read_cursor` of a `live` segment is the place up to which the session is known. A read with no history updates needs no comparison with the saved thread. A comparison for Claude or Codex uses their stable IDs and reads text only where a prompt needs it. What is new goes in a `read` segment after it, and the next prompt starts another `live` one. The thread shows no line between them.
 
 A turn that jdesk recorded stays in the chat, also when the session no longer has it.
 

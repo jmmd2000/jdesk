@@ -30,12 +30,10 @@
   {#if choice.version}<small>{choice.version}</small>{/if}
   <span class="state">{describeState(choice)}</span>
   {#if choice.tested_version}<small class="tested">Tested with {choice.tested_version}</small>{/if}
-  {#if !isReady}
-    <div class="help">
-      {#if command}<code>{command}</code>{/if}
-      <Button disabled={agentList.checking !== null} onclick={check}>{agentList.checking === choice.agent ? "Checking" : "Check"}</Button>
-    </div>
-  {/if}
+  <div class="help">
+    {#if command}<code>{command}</code>{/if}
+    <Button disabled={agentList.checking !== null} onclick={check}>{agentList.checking === choice.agent ? "Checking" : isReady ? "Check again" : "Check"}</Button>
+  </div>
 </li>
 
 <style>

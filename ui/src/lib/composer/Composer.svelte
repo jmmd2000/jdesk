@@ -6,6 +6,7 @@
   import AttachmentChip from "$lib/components/AttachmentChip.svelte";
   import type { NewMessage } from "$lib/data/helperActions";
   import { describeSendProblem } from "$lib/data/problems";
+  import { ConnectionLostError } from "$lib/data/rpcSocket";
   import type { Agent, SlashCommand } from "$lib/messages/rows";
   import { sendKey } from "$lib/preferences.svelte";
   import { isShortcut } from "$lib/shortcuts";
@@ -32,7 +33,8 @@
      * Returns false when the message was not sent and there is nothing to say about it. `isOtherWay` asks for what the setting for a message to
      * a working agent does not say.
      */
-    send: (message: NewMessage, isOtherWay: boolean) => Promise<boolean>;
+    send: (message: NewMessage, isOtherWay: boolean, promptID?: string) => Promise<boolean>;
+    showSending?: boolean;
     /** Called while a message is typed, and not for a draft that was only opened. */
     ontyping?: () => void;
     pickers?: Snippet;
@@ -40,7 +42,7 @@
     stop?: StopAction | null;
   }
 
-  let { draftKey, placeholder, commands, agent, folder, hasFocus, lastMessage = null, problem = $bindable(null), send, ontyping, pickers, stop = null }: Props = $props();
+  let { draftKey, placeholder, commands, agent, folder, hasFocus, lastMessage = null, problem = $bindable(null), send, showSending = false, ontyping, pickers, stop = null }: Props = $props();
 
   // A box belongs to one chat for as long as it exists.
   // svelte-ignore state_referenced_locally
@@ -77,6 +79,10 @@
     isSending = true;
     problem = null;
     try {
+      if (showSending) {
+        await sendFromChat({ text, attachments }, isOtherWay);
+        return;
+      }
       const isSent = await send({ text, attachments }, isOtherWay);
       if (!isSent) return;
       draft.forgetPromptID();
@@ -88,6 +94,24 @@
       problem = describeSendProblem(error);
     } finally {
       isSending = false;
+    }
+  }
+
+  async function sendFromChat(message: NewMessage, isOtherWay: boolean): Promise<void> {
+    const attempt = draft.beginSending(message);
+    recalled = null;
+    if (!isTouch) box.focus();
+    try {
+      if (await send({ text: attempt.text, attachments: attempt.attachments }, isOtherWay, attempt.id)) {
+        draft.confirm(attempt.id);
+        draft.forgetPromptID();
+      } else {
+        draft.refuse(attempt);
+      }
+    } catch (error) {
+      // A row that already came back proves the send even when the reply is lost.
+      if (draft.sending?.id === attempt.id) draft.putBack(attempt, error instanceof ConnectionLostError && error.wasSent);
+      throw error;
     }
   }
 

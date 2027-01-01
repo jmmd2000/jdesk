@@ -54,7 +54,7 @@ test("the page fits a phone, with a server's form open and an agent that is not 
 
   const agents = page.getByRole("region", { name: "Agents" });
   await expect(agents.getByText("codex login")).toBeVisible();
-  await agents.getByRole("button", { name: "Check" }).click();
+  await agents.getByRole("listitem").filter({ hasText: "Codex" }).getByRole("button").click();
   await expect(agents.getByText("codex login")).toBeHidden();
   // A variable of the helper sets this one.
   await expect(page.getByRole("spinbutton", { name: "Sleep after" })).toHaveCount(0);

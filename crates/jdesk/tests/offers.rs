@@ -101,3 +101,79 @@ fn an_agent_is_asked_only_when_a_place_is_free() {
     assert_eq!(desk.scopes().len(), 1);
     desk.close();
 }
+
+fn codex_choice(desk: &mut Desk) -> Value {
+    choices(desk)
+        .into_iter()
+        .find(|choice| choice["agent"] == "codex")
+        .unwrap()
+}
+
+fn script_for_plan(plan: &str, extra_model: Option<&str>) -> Value {
+    json!({
+        "sign_in": "authenticated",
+        "plan": plan,
+        "extra_model": extra_model,
+        "commands": [],
+        "other_prompts": [ends()],
+    })
+}
+
+#[test]
+fn an_old_check_refreshes_the_plan_and_offer_even_after_a_chat() {
+    let home = tempfile::Builder::new().suffix("_test").tempdir().unwrap();
+    let mut desk = Desk::open_with_script(home.path(), &script_for_plan("Meadow", None), "3");
+    let id = desk.start_chat_with("codex", &script_for_plan("Meadow", None), "First");
+    desk.wait_until(|desk| desk.statuses(&id) == ["ended"]);
+    choices(&mut desk);
+    desk.wait_until(|desk| model_counts(desk) == [3, 3, 3]);
+    desk.wait_until(|desk| desk.times_logged(ASKED) >= 2);
+    std::fs::write(
+        home.path().join("fake-agent.json"),
+        script_for_plan("Orchard", Some("wide")).to_string(),
+    )
+    .unwrap();
+    desk.database()
+        .execute("UPDATE offer SET seen_at = 0 WHERE agent = 'codex'", [])
+        .unwrap();
+    desk.helper.restart();
+    desk.client = desk.helper.connect();
+
+    let old = codex_choice(&mut desk);
+    assert_eq!(old["options"]["models"].as_array().unwrap().len(), 3);
+    desk.wait_until(|desk| {
+        let choice = codex_choice(desk);
+        choice["plan"] == "Orchard" && choice["options"]["models"].as_array().unwrap().len() == 4
+    });
+    desk.close();
+}
+
+#[test]
+fn a_chat_session_updates_the_saved_offer_only_when_it_changes() {
+    let home = tempfile::Builder::new().suffix("_test").tempdir().unwrap();
+    let mut desk = Desk::open_with_script(home.path(), &script_for_plan("Meadow", None), "3");
+    choices(&mut desk);
+    desk.wait_until(|desk| model_counts(desk) == [3, 3, 3]);
+    desk.wait_until(|desk| desk.times_logged(ASKED) == 3);
+    let mut script = script_for_plan("Orchard", Some("wide"));
+    script["other_prompts"] = json!(["wait_for_cancel", ends()]);
+    let first = desk.start_chat_with("codex", &script, "First");
+    desk.wait_until(|desk| desk.statuses(&first) == ["running"]);
+
+    let database = desk.database();
+    let read = || -> (String, i64) {
+        database
+            .query_row(
+                "SELECT options, seen_at FROM offer WHERE agent = 'codex'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap()
+    };
+    let changed = read();
+    assert!(changed.0.contains("wide"));
+    let next = desk.start_chat_with("codex", &script, "Next");
+    desk.wait_until(|desk| desk.statuses(&next) == ["running"]);
+    assert_eq!(read(), changed);
+    desk.close();
+}

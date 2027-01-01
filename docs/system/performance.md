@@ -65,6 +65,12 @@ These are from January 2027, in headless Chromium in WSL, on a quiet PC with 20 
 
 The requests of the longest chat that take longest are `chat.changes`, `chat.subagents` and `chat.servers`, with 50 to 65 ms. They read the whole chat, and only the panels wait for them. A search takes 23 ms and a page of the chat list 13 ms.
 
+## Large sessions from outside
+
+A send in an open chat draws one preview in the sending tab. It uses the same request as any other send. The helper still checks whether another program has the session and catches up before it accepts the prompt. After that, it sends only the history cursor to the adapter for a later read when the adapter supports cursors. A reply with no history updates needs no read of the saved thread.
+
+A debug helper with a 301 MB fake session took about 43 seconds to bring in the whole history. Later prompt requests took about 3 seconds, waking an asleep chat took 2.4 seconds, and setting the effort immediately after wake took 3.5 seconds while the session opened. The fake adapter reads its source file to serve each cursor. The helper can avoid processing the old text, but the cost of the adapter opening or reading its own session stays with the adapter. A messages-only import or a rejected cursor can still require the whole history.
+
 ## What keeps it fast
 
 - **One script and one stylesheet.** The browser keeps them for good, so a page that is opened later fetches nothing but its rows.

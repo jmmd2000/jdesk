@@ -144,7 +144,13 @@ impl Agent {
                 }),
             ),
             "auth/status" => match &self.script.sign_in {
-                Some(state) => reply(id, &json!({ "state": state })),
+                Some(state) => {
+                    let mut status = json!({ "state": state });
+                    if let Some(plan) = &self.script.plan {
+                        status["accounts"] = json!([{ "active": true, "label": plan }]);
+                    }
+                    reply(id, &status);
+                }
                 None => refuse(id, METHOD_NOT_FOUND, "Method not found"),
             },
             "authenticate" if self.script.refuses_sign_in => {
@@ -165,7 +171,7 @@ impl Agent {
                 let mut session = self.options();
                 session["sessionId"] = json!(format!("session-{}", std::process::id()));
                 reply(id, &session);
-                self.send_commands(&session["sessionId"]);
+                self.send_session_news(&session["sessionId"]);
             }
             "session/set_mode" if self.script.refuses_mode => {
                 refuse(id, -32602, "There is no such mode");
@@ -175,7 +181,7 @@ impl Agent {
                 let session = self.session_of(params);
                 self.heard(|heard| heard.memory = session.map(|session| session.updates));
                 reply(id, &self.options());
-                self.send_commands(&params["sessionId"]);
+                self.send_session_news(&params["sessionId"]);
             }
             "session/set_config_option" if self.script.ignores_options => {}
             "session/set_config_option" => {
@@ -438,7 +444,9 @@ impl Agent {
                 "options": choices,
             })
         };
-        let mut options = vec![option("model", "model", &["small", "large", "tiny"])];
+        let mut models = vec!["small", "large", "tiny"];
+        models.extend(self.script.extra_model.as_deref());
+        let mut options = vec![option("model", "model", &models)];
         if options[0]["currentValue"] != "tiny" {
             options.push(option(
                 "reasoning_effort",
@@ -464,7 +472,14 @@ impl Agent {
             .any(|choice| choice["value"] == *value)
     }
 
-    fn send_commands(&self, session_id: &Value) {
+    fn send_session_news(&self, session_id: &Value) {
+        if let Some(plan) = &self.script.plan {
+            send(&json!({
+                "jsonrpc": "2.0",
+                "method": "auth/status_update",
+                "params": { "state": "authenticated", "accounts": [{ "active": true, "label": plan }] },
+            }));
+        }
         if let Some(commands) = &self.script.commands {
             let update = json!({ "sessionUpdate": "available_commands_update", "availableCommands": commands });
             send_update(session_id, &update);

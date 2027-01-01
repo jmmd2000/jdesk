@@ -257,7 +257,9 @@ The section "Set-up" of the settings shows what each agent works with: its instr
 
 Enter sends and Shift+Enter starts a new line. With "Send with" set to Ctrl Enter, Enter starts a new line too. On a touch screen Enter starts a new line. Escape leaves the box. In an empty box the up arrow brings back the last message that is loaded, to change and send as a new one. The down arrow empties the box again while that text is unchanged. The text and the files of a message box are kept while another screen is open and when the page loads again, and lost when the tab closes.
 
-Each message has an ID, a UUID made in the interface. It goes as `prompt_id` with `chat.prompt` and `chat.start`, and is the same when the message is sent again. A message that was changed, or that is sent after one that arrived, gets a new one. For a new chat only what was typed and picked counts, because the defaults can change between two tries. The helper leaves out a repeat: `chat.prompt` answers as it did before, and `chat.start` answers with the chat that the first try started. When the connection is lost before the answer, the box keeps the message and says that it may not have been sent.
+In an open chat, Send clears the box and draws the message in the thread while the helper checks it. Once it is accepted, the queue or the thread shows the saved copy. A refusal restores the draft ahead of anything typed since. See [One turn](flows/one-turn.md#a-prompt-in-an-open-chat).
+
+Each message has an ID, a UUID made in the interface. It goes as `prompt_id` with `chat.prompt` and `chat.start`. A retry after a lost reply uses the same ID. The helper leaves out a repeat: `chat.prompt` answers as it did before, and `chat.start` answers with the chat that the first try started. For a new chat only what was typed and picked counts, because the defaults can change between two tries.
 
 At the first letter of a message `AheadStart` asks the helper to [start the agent](chat-states.md#a-start-ahead-of-a-prompt), and once a minute while the user goes on typing. In a new chat another choice after the first letter asks again. A draft that is only opened asks for nothing.
 

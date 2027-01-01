@@ -253,6 +253,16 @@ pub struct Account {
     pub plan: Option<String>,
 }
 
+/// An inconclusive status leaves a known plan in place.
+pub fn account_from_status(status: &Value) -> Option<Account> {
+    let plan = status["accounts"]
+        .as_array()
+        .and_then(|accounts| accounts.iter().find(|account| account["active"] == true))
+        .and_then(|account| account["label"].as_str())
+        .map(str::to_string);
+    (plan.is_some() || status["state"] == "unauthenticated").then_some(Account { plan })
+}
+
 /// What is sent to put a session in a mode.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ModeSetting<'a> {
@@ -427,15 +437,7 @@ impl Agent for StandardAgent {
         if line.message["method"] != "auth/status_update" {
             return None;
         }
-        let status = &line.message["params"];
-        let active = status["accounts"]
-            .as_array()
-            .and_then(|accounts| accounts.iter().find(|account| account["active"] == true));
-        Some(Account {
-            plan: active
-                .and_then(|account| account["label"].as_str())
-                .map(str::to_string),
-        })
+        account_from_status(&line.message["params"])
     }
 
     fn quota_command(&self) -> Option<&str> {

@@ -18,12 +18,13 @@ export class FolderTrust {
    * Runs an action that can start an agent. If the folder is not trusted it shows what the folder would run, and tries again
    * after a yes. Returns null after a no.
    */
-  async run<Result>(folder: string, agent: Agent, action: () => Promise<Result>): Promise<Result | null> {
+  async run<Result>(folder: string, agent: Agent, action: () => Promise<Result>, onRefused?: () => void): Promise<Result | null> {
     try {
       return await action();
     } catch (error) {
       if (!hasCode(error, "folder_not_trusted")) throw error;
     }
+    onRefused?.();
     const inspection = await helper.actions.inspectFolder(folder, agent);
     if (!(await this.ask(inspection, agent))) return null;
     try {
@@ -32,7 +33,7 @@ export class FolderTrust {
       // The list changed while it was on screen. The next try shows the new one.
       if (!hasCode(error, "folder_changed")) throw error;
     }
-    return this.run(folder, agent, action);
+    return this.run(folder, agent, action, onRefused);
   }
 
   /** An open question is answered with a no, because the new one takes its place. */

@@ -15,6 +15,7 @@ use agent_client_protocol::{
 use futures_channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use futures_util::{SinkExt, StreamExt};
 use jdesk_core::agent::{Agent, AgentCommand};
+use jdesk_core::line::{LinePlace, RawLine};
 use serde_json::{Map, Value, json};
 use tokio::process::{ChildStderr, ChildStdin, ChildStdout};
 use tokio::sync::{Notify, oneshot};
@@ -25,6 +26,7 @@ use super::greeting::{AgentError, greet, refused, try_sign_in};
 use super::process::{self, AgentProcess, ExitWatch, LineReader};
 use crate::error::HelperError;
 use crate::scope;
+use crate::writer::Writer;
 
 /// How long the agent may take to answer one request, or to start.
 const ANSWER_LIMIT: Duration = Duration::from_secs(60);
@@ -38,6 +40,7 @@ pub struct SideStart {
     pub environment: HashMap<String, String>,
     pub folder: PathBuf,
     pub scope: String,
+    pub writer: Writer,
 }
 
 pub struct SideAgent {
@@ -48,6 +51,7 @@ pub struct SideAgent {
     client: ConnectionTo<AgentRole>,
     /// The agent's reply to `initialize`.
     pub initialized: Value,
+    writer: Writer,
     /// The agent's input stays open until this is dropped.
     keep_open: oneshot::Sender<()>,
 }
@@ -73,6 +77,7 @@ impl SideAgent {
             environment,
             folder,
             scope,
+            writer,
         } = start;
         let mut child = process::start(&command, environment, &folder, &scope)?;
         let pipes = (child.stdin.take(), child.stdout.take(), child.stderr.take());
@@ -91,6 +96,8 @@ impl SideAgent {
             to_client,
             process.exit(),
             Arc::clone(&heard),
+            Arc::clone(&agent),
+            writer.clone(),
         ));
         tokio::spawn(drop_errors(errors, process.exit()));
         let (tell_client, client) = oneshot::channel();
@@ -99,7 +106,7 @@ impl SideAgent {
 
         let greeted = timeout(ANSWER_LIMIT, async {
             let client = client.await.map_err(|_| AgentError::Closed)?;
-            let initialized = greet(agent.as_ref(), &client).await?;
+            let initialized = greet(agent.as_ref(), &client, &writer).await?;
             try_sign_in(agent.as_ref(), &client).await?;
             Ok((client, initialized))
         });
@@ -114,6 +121,7 @@ impl SideAgent {
                 heard,
                 client,
                 initialized,
+                writer,
                 keep_open,
             }),
             Err(error) => {
@@ -121,6 +129,12 @@ impl SideAgent {
                 Err(error)
             }
         }
+    }
+
+    pub async fn note_opened(&self, opened: &Value) -> Result<(), HelperError> {
+        self.writer
+            .observe_offer(self.agent.as_ref(), &opened["configOptions"])
+            .await
     }
 
     /// `what` completes "The agent refused ..." when it does.
@@ -232,6 +246,8 @@ async fn read_output(
     to_client: UnboundedSender<io::Result<String>>,
     exit: ExitWatch,
     heard: Arc<Heard>,
+    agent: Arc<dyn Agent>,
+    writer: Writer,
 ) {
     let mut reader = LineReader::new(output, exit);
     while let Some(text) = reader.next().await {
@@ -240,6 +256,16 @@ async fn read_output(
             continue;
         };
         let message = Value::Object(message);
+        if message["method"] == "auth/status_update" {
+            let place = LinePlace {
+                segment_id: String::new(),
+                number: 0,
+            };
+            if let Some(account) = agent.account(&RawLine { place, message }) {
+                let _ = writer.save_account(agent.kind(), account);
+            }
+            continue;
+        }
         if message["method"] == "session/update" {
             // The crate has no use for it.
             if heard.keeps(&message) {

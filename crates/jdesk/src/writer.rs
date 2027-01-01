@@ -5,9 +5,10 @@ use std::sync::Arc;
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
+use jdesk_core::agent::{Account, Agent as AgentRules};
 use jdesk_core::api::{Changed, HelperEvent, HelperMessage};
 use jdesk_core::change::RecordWrite;
-use jdesk_core::options::Offer;
+use jdesk_core::options::{Offer, chosen_options, session_options};
 use jdesk_core::project_summary::ProjectSummary;
 use jdesk_core::quota::MeterNews;
 use jdesk_core::record::{Agent, Patch};
@@ -54,7 +55,12 @@ enum Command {
     SaveOffer {
         agent: Agent,
         offer: Offer,
+        is_check: bool,
         reply: oneshot::Sender<Result<(), StoreError>>,
+    },
+    SaveAccount {
+        agent: Agent,
+        account: Account,
     },
     SaveMeters {
         agent: Agent,
@@ -204,16 +210,45 @@ impl Writer {
         Ok(())
     }
 
-    /// Keeps what an agent offers, and tells every client that `agents.list` is new.
-    pub async fn save_offer(&self, agent: Agent, offer: Offer) -> Result<(), HelperError> {
+    /// Keeps what an agent offers, and tells every client when it changes.
+    pub async fn save_offer(
+        &self,
+        agent: Agent,
+        offer: Offer,
+        is_check: bool,
+    ) -> Result<(), HelperError> {
         let (reply, saved) = oneshot::channel();
         self.send(Command::SaveOffer {
             agent,
             offer,
+            is_check,
             reply,
         })?;
         saved.await.map_err(|_| HelperError::WriterStopped)??;
         Ok(())
+    }
+
+    /// A session that gives no config options leaves the last offer alone.
+    pub async fn observe_offer(
+        &self,
+        agent: &dyn AgentRules,
+        config: &serde_json::Value,
+    ) -> Result<(), HelperError> {
+        if !config.is_array() {
+            return Ok(());
+        }
+        let mut options = session_options(config);
+        agent.complete_modes(&mut options.modes);
+        let offer = Offer {
+            options,
+            commands: Vec::new(),
+            chosen: chosen_options(config),
+        };
+        self.save_offer(agent.kind(), offer, false).await
+    }
+
+    pub fn save_account(&self, agent: Agent, account: Account) -> Result<(), HelperError> {
+        self.send(Command::SaveAccount { agent, account })
     }
 
     /// Keeps the figures of a plan that an agent gave outside any chat, and tells every client that they are new.
@@ -436,6 +471,7 @@ impl Work {
                         match one {
                             Applied::Written(written) => self.announce(written),
                             Applied::Streamed(stream) => self.send(HelperEvent::Stream(stream)),
+                            Applied::AccountChanged => self.send(HelperEvent::AgentsChanged),
                         }
                     }
                 });
@@ -458,14 +494,26 @@ impl Work {
             Command::SaveOffer {
                 agent,
                 offer,
+                is_check,
                 reply,
             } => {
                 let at = clock::now_milliseconds();
-                let saved = self.database.save_offer(agent, &offer, at);
-                if saved.is_ok() {
-                    self.send(HelperEvent::AgentsChanged);
+                let saved = self.database.save_offer(agent, &offer, is_check, at);
+                let _ = reply.send(saved.map(|changed| {
+                    if changed {
+                        self.send(HelperEvent::AgentsChanged);
+                    }
+                }));
+            }
+            Command::SaveAccount { agent, account } => {
+                match self
+                    .database
+                    .save_agent_account(agent, &account, clock::now_milliseconds())
+                {
+                    Ok(true) => self.send(HelperEvent::AgentsChanged),
+                    Ok(false) => {}
+                    Err(error) => self.log.failure("could not save an agent's plan", &error),
                 }
-                let _ = reply.send(saved);
             }
             Command::SaveMeters {
                 agent,

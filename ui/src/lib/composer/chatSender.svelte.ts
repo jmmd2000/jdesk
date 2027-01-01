@@ -27,16 +27,21 @@ export class ChatSender {
   }
 
   /** Sending can wake a sleeping chat, and its folder is checked again at each start. */
-  async startTurn(action: () => Promise<void>): Promise<boolean> {
+  async startTurn(action: () => Promise<void>, onRefused?: () => void): Promise<boolean> {
     const { folder, agent } = this.findChat();
     if (agent === null) {
       await action();
       return true;
     }
-    const isDone = await this.trust.run(folder, agent, async () => {
-      await action();
-      return true;
-    });
+    const isDone = await this.trust.run(
+      folder,
+      agent,
+      async () => {
+        await action();
+        return true;
+      },
+      onRefused
+    );
     return isDone !== null;
   }
 
@@ -44,11 +49,17 @@ export class ChatSender {
    * Returns false when the message was not sent and there is nothing to say about it. `isOtherWay` asks for what the setting for a message to a
    * working agent does not say.
    */
-  async send(message: NewMessage, isOtherWay = false): Promise<boolean> {
+  async send(message: NewMessage, isOtherWay = false, promptID = this.draft.promptID(message)): Promise<boolean> {
     this.isRefused = false;
     const into_turn = (whileWorking.current === "now") !== isOtherWay;
     try {
-      return await this.startTurn(() => helper.actions.sendPrompt(this.findChat().id, { ...message, prompt_id: this.draft.promptID(message), into_turn }));
+      return await this.startTurn(
+        () => helper.actions.sendPrompt(this.findChat().id, { ...message, prompt_id: promptID, into_turn }),
+        () => {
+          const attempt = this.draft.sending;
+          if (attempt?.id === promptID) this.draft.putBack(attempt, true);
+        }
+      );
     } catch (error) {
       if (!hasCode(error, "open_elsewhere")) throw error;
       this.isRefused = true;

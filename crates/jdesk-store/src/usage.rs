@@ -77,14 +77,30 @@ impl Database {
         segment_id: &str,
         account: &Account,
         at: i64,
-    ) -> Result<(), StoreError> {
-        self.connection.execute(
+    ) -> Result<bool, StoreError> {
+        let changed = self.connection.execute(
             "INSERT INTO account (agent, plan, seen_at)
              SELECT agent, ?2, ?3 FROM segment WHERE id = ?1
-             ON CONFLICT (agent) DO UPDATE SET plan = excluded.plan, seen_at = excluded.seen_at",
+             ON CONFLICT (agent) DO UPDATE SET plan = excluded.plan, seen_at = excluded.seen_at
+             WHERE account.plan IS NOT excluded.plan",
             (segment_id, &account.plan, at),
         )?;
-        Ok(())
+        Ok(changed > 0)
+    }
+
+    pub fn save_agent_account(
+        &self,
+        agent: Agent,
+        account: &Account,
+        at: i64,
+    ) -> Result<bool, StoreError> {
+        let changed = self.connection.execute(
+            "INSERT INTO account (agent, plan, seen_at) VALUES (?1, ?2, ?3)
+             ON CONFLICT (agent) DO UPDATE SET plan = excluded.plan, seen_at = excluded.seen_at
+             WHERE account.plan IS NOT excluded.plan",
+            (agent.name(), &account.plan, at),
+        )?;
+        Ok(changed > 0)
     }
 
     /// Keeps whether the agent's stored sign-in works. Gives whether that is news.
