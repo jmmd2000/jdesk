@@ -67,9 +67,13 @@ The requests of the longest chat that take longest are `chat.changes`, `chat.sub
 
 ## Large sessions from outside
 
-A send in an open chat draws one preview in the sending tab. It uses the same request as any other send. The helper still checks whether another program has the session and catches up before it accepts the prompt. After that, it sends only the history cursor to the adapter for a later read when the adapter supports cursors. A reply with no history updates needs no read of the saved thread.
+The sending tab draws the message at once. The helper checks whether another program has the session open before it sends the prompt. For Claude, an unchanged transcript can skip the history read. The check costs a directory listing, file metadata reads and the existing open-session check. See [Chats from outside](flows/outside-chats.md#a-prompt).
 
-A debug helper with a 301 MB fake session took about 43 seconds to bring in the whole history. Later prompt requests took about 3 seconds, waking an asleep chat took 2.4 seconds, and setting the effort immediately after wake took 3.5 seconds while the session opened. The fake adapter reads its source file to serve each cursor. The helper can avoid processing the old text, but the cost of the adapter opening or reading its own session stays with the adapter. A messages-only import or a rejected cursor can still require the whole history.
+A debug helper with a 301 MB fake session took 42.7 seconds to bring in the whole history. With a history check for every send, the prompt requests took 2.25 to 3.01 seconds. Typing in a sleeping shared chat started a check that took 2.44 seconds. Typing now leaves that check to Send.
+
+On a made-up 303 MB Claude transcript, a fresh Claude adapter took 0.99 to 1.02 seconds to answer an unchanged cursor, with no history updates. The same adapter answered the cursor again in 1.6 ms while its own checkpoint was still in memory.
+
+A second test used the real reader on a 303 MB transcript and sent prompts to a fake agent. Send to agent receipt took 1.37 to 1.41 seconds on a warm chat when metadata could not confirm the history. With a matching mark it took 21 to 25 ms. If a write changes the mark, Send needs the reader until a new mark is confirmed.
 
 ## What keeps it fast
 

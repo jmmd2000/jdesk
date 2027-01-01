@@ -24,6 +24,7 @@ use jdesk_core::subagent_tools::SERVER_NAME;
 use jdesk_store::{ResumePoint, Trace, TraceFiles, mark_trace_lost};
 use serde_json::{Map, Value, json};
 use tokio::sync::{mpsc, oneshot};
+use tokio::task::JoinHandle;
 
 use super::callers::CallerPass;
 use super::error::ChatError;
@@ -180,12 +181,20 @@ pub struct ChatTask {
     to_hand_over: VecDeque<String>,
     /// The number of the last process that started after a look at the session's history.
     looked_process: u32,
+    checked_transcript: Option<(String, outside::Transcript)>,
+    transcript_look: Option<TranscriptLook>,
     /// The agent's last line that the chat has taken in.
     last_line: Option<LinePlace>,
     news: mpsc::Sender<FromAgent>,
     from_agent: mpsc::Receiver<FromAgent>,
     option_answers: mpsc::Sender<OptionAnswer>,
     answered_options: mpsc::Receiver<OptionAnswer>,
+}
+
+struct TranscriptLook {
+    segment_id: String,
+    cursor: Option<String>,
+    result: JoinHandle<(Result<outside::Found, ChatError>, outside::Transcript)>,
 }
 
 /// What a chat has only while its agent runs.
@@ -250,6 +259,8 @@ impl ChatTask {
             has_looked: false,
             to_hand_over: VecDeque::new(),
             looked_process: 0,
+            checked_transcript: None,
+            transcript_look: None,
             last_line: None,
             news,
             from_agent,
@@ -299,6 +310,7 @@ impl ChatTask {
                 self.log_refusal(done);
                 if let Some(awake) = self.awake.as_ref().filter(|_| has_ended) {
                     plan_check::after_turn(&self.services, awake.agent.kind());
+                    self.look_after_turn().await;
                 }
             }
             FromAgent::NewSegment {
@@ -523,11 +535,14 @@ impl ChatTask {
             return Ok(());
         }
         let source = self.resume_point().await?.segment.source;
-        if self.state.queue_held.is_some() || source != SegmentSource::Live {
+        if self.state.queue_held.is_some()
+            || source != SegmentSource::Live
+            || self.shared().await?.is_some()
+        {
             return Ok(());
         }
         self.check_can_run().await?;
-        self.ready().await?;
+        self.wake().await?;
         self.services.places.note_ahead(&self.id);
         Ok(())
     }
@@ -759,13 +774,13 @@ impl ChatTask {
         if chat.segment.source != SegmentSource::Live {
             return self.bring_in_read(&chat, &session, is_forced).await;
         }
-        let found = outside::find_news(&self.services, &chat, &session).await?;
+        let (found, mark) = self.live_news(&chat, &session, is_forced).await?;
         let is_behind = found.has_messages() || found.is_other_history();
         // With a command of a turn left running, the news waits.
         if is_behind && self.rest().await.is_err() {
             return Ok(());
         }
-        found.save(&self.services, &chat, &session).await
+        self.save_live_news(&chat, &session, found, mark).await
     }
 
     async fn bring_in_read(
@@ -834,15 +849,103 @@ impl ChatTask {
         if chat.segment.source != SegmentSource::Live {
             return self.bring_in_read(chat, session, false).await;
         }
-        let found = outside::find_news(&self.services, chat, session).await?;
+        let (found, mark) = self.live_news(chat, session, false).await?;
         // An agent that has just started knows the history as it is now.
         let has_just_started = self.looked_process != self.state.process;
         let is_behind = found.has_messages() || found.is_other_history() && !has_just_started;
         if is_behind {
             self.rest().await?;
         }
-        found.save(&self.services, chat, session).await?;
+        self.save_live_news(chat, session, found, mark).await?;
         self.looked_process = self.state.process;
+        Ok(())
+    }
+
+    /// A turn can finish before its own writes finish. A fresh mark needs another history read.
+    async fn look_after_turn(&mut self) {
+        if self.checked_transcript.is_none() || self.wants_look {
+            return;
+        }
+        let Ok(Some((chat, session))) = self.shared().await else {
+            return;
+        };
+        if chat.segment.source != SegmentSource::Live
+            || !self.services.outside.can_read(session.agent)
+        {
+            return;
+        }
+        let Some(mark) = outside::Transcript::of(&self.services, &session).await else {
+            return;
+        };
+        if self.has_checked(&chat, Some(&mark)) {
+            return;
+        }
+        let segment_id = chat.segment.id.clone();
+        let cursor = chat.segment.read_cursor.clone();
+        let services = Arc::clone(&self.services);
+        let result = tokio::spawn(async move {
+            let found = outside::find_news(&services, &chat, &session).await;
+            (found, mark)
+        });
+        self.transcript_look = Some(TranscriptLook {
+            segment_id,
+            cursor,
+            result,
+        });
+    }
+
+    fn has_checked(&self, chat: &ResumePoint, current: Option<&outside::Transcript>) -> bool {
+        self.checked_transcript
+            .as_ref()
+            .is_some_and(|(segment_id, mark)| {
+                *segment_id == chat.segment.id && Some(mark) == current
+            })
+    }
+
+    async fn live_news(
+        &mut self,
+        chat: &ResumePoint,
+        session: &OutsideSession,
+        is_forced: bool,
+    ) -> Result<(outside::Found, Option<outside::Transcript>), ChatError> {
+        let mut current = outside::Transcript::of(&self.services, session).await;
+        if !is_forced && self.has_checked(chat, current.as_ref()) {
+            return Ok((outside::Found::default(), current));
+        }
+        self.checked_transcript = None;
+        if let Some(look) = self.transcript_look.take().filter(|look| {
+            !is_forced
+                && look.segment_id == chat.segment.id
+                && look.cursor == chat.segment.read_cursor
+        }) && let Ok((Ok(found), before)) = look.result.await
+        {
+            current = outside::Transcript::of(&self.services, session).await;
+            if current.as_ref() == Some(&before) {
+                return Ok((found, current));
+            }
+        }
+        let found = outside::find_news(&self.services, chat, session).await?;
+        if current.is_some()
+            && !found.has_messages()
+            && current != outside::Transcript::of(&self.services, session).await
+        {
+            current = None;
+        }
+        Ok((found, current))
+    }
+
+    async fn save_live_news(
+        &mut self,
+        chat: &ResumePoint,
+        session: &OutsideSession,
+        found: outside::Found,
+        mark: Option<outside::Transcript>,
+    ) -> Result<(), ChatError> {
+        let confirms_history = found.confirms_history();
+        found.save(&self.services, chat, session).await?;
+        if confirms_history {
+            self.checked_transcript = mark.map(|mark| (chat.segment.id.clone(), mark));
+        }
         Ok(())
     }
 

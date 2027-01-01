@@ -5,7 +5,7 @@
 ### Fixed
 
 - A sent message shows at once while the chat gets ready. A refused send puts the draft back.
-- Chats from outside take less work to check for new messages.
+- Chats from outside take less work to check for new messages. An unchanged Claude chat can send without reading its history again.
 - The agents list refreshes old models and plan names. Settings can check a signed-in agent again.
 
 ## [0.2.0] - 2027-01-01

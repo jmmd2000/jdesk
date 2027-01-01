@@ -260,6 +260,16 @@ impl Found {
         self.is_other_history
     }
 
+    /// Whether this read settled the history without adding a segment.
+    pub fn confirms_history(&self) -> bool {
+        self.read
+            .as_ref()
+            .is_some_and(|history| history.source == SegmentSource::Read)
+            && !self.news.is_unsettled
+            && !self.has_messages()
+            && !self.is_other_history()
+    }
+
     /// Adds the news as a part of its own after the chat's newest one. With no news only the place is kept.
     pub async fn save(
         self,
