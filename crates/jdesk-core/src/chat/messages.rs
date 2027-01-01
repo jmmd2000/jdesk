@@ -155,7 +155,8 @@ impl Chat<'_> {
         prompt_ids.iter().map(|id| self.waits(id)).collect()
     }
 
-    /// Holds the queue when the agent never says whether it took a message. To send it again could be a second time.
+    /// Holds the queue when the agent never says whether it took a message. To send it again could be a second time. An answer
+    /// to a question that waited for that is sent now, because it is never held.
     pub(super) fn give_up_on_answers(&mut self) {
         let is_late = self.state.going_in.values().any(|message| {
             matches!(message.stage, Stage::Overtaken { since, .. } if self.has_passed(ANSWER_LIMIT, since))
@@ -164,6 +165,7 @@ impl Chat<'_> {
             let changes = self.keep_messages();
             self.write(None, changes);
             self.hold_queue(HoldReason::TurnFailed);
+            self.send_next_prompt();
         }
     }
 

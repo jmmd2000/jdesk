@@ -1,0 +1,5 @@
+# The window builds with the Rust of Windows.
+[toolchain]
+channel = "1.100.1"
+profile = "minimal"
+components = ["clippy"]

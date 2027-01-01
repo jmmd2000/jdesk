@@ -83,6 +83,9 @@ pub enum HelperError {
     )]
     NoUserSystemd,
 
+    #[error("the login shell did not answer")]
+    NoLoginShell,
+
     #[error("the thread that writes to the database has stopped")]
     WriterStopped,
 

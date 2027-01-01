@@ -7,7 +7,7 @@ tags: [ai_made, jdesk, docs]
 
 ## Local set-up
 
-You need Rust 1.97, Node 26 and pnpm 11.
+You need Rust 1.97, Node 26 and pnpm 11. `rust-toolchain.toml` names the exact Rust, and `desktop/rust-toolchain.toml` the one for the window. rustup fetches them by itself.
 
 ```bash
 pnpm install
@@ -49,7 +49,7 @@ For the installed copy, use `JDESK_INSTANCE=daily jdesk status`.
 
 Two ways lead to the same installer, `jdesk install`:
 
-- **From a release:** the README has [the steps](../../README.md#installing). The archive holds the program, the interface, the list of the adapters and the script `install`. The script checks Node and systemd, and that WSL can start Windows programs. It then fetches the adapters from npm and starts the installer. pnpm checks each package against its checksum in the list. The packages are fetched into a folder in `~/.cache`, which is deleted at the end. When the installed adapters have the same list, the script uses those and fetches nothing.
+- **From a release:** [the window](window.md#setup) does it by itself, and the README has [the steps](../../README.md#without-the-window) for a terminal. The archive holds the program, the interface, the list of the adapters and the script `install`. The script checks Node and systemd, and that WSL can start Windows programs. It then fetches the adapters from npm and starts the installer. pnpm checks each package against its checksum in the list. The packages are fetched into a folder in `~/.cache`, which is deleted at the end. When the installed adapters have the same list, the script uses those and fetches nothing.
 - **From the repo:** `make install` builds everything first. Run it in a WSL terminal, as a normal user:
 
 ```bash
@@ -128,14 +128,14 @@ The [window](window.md) is a Windows program with an installer, `jdesk-window-x6
 make install WINDOW=yes
 ```
 
-This builds the installer after the helper is in place, and starts it. `pnpm build:window` only builds it and prints where it is. The build copies `desktop/` and `package.json` to `%LOCALAPPDATA%\jdesk-window-build` and works there. On its first run, Tauri downloads the installer maker NSIS to `%LOCALAPPDATA%\tauri`.
+This builds the installer after the helper is in place, and starts it. `pnpm build:window` only builds it and prints where it is. It also builds the archive for WSL, which goes into the installer. The build copies `desktop/` and `package.json` to `%LOCALAPPDATA%\jdesk-window-build` and works there. On its first run, Tauri downloads the installer maker NSIS to `%LOCALAPPDATA%\tauri`.
 
 - The installer is for the current Windows user, and needs no administrator.
 - It is not signed. Windows SmartScreen can warn that the publisher is unknown. "More info" then "Run anyway" starts it. Smart App Control, when it is on, blocks it with no way past.
 - It puts the program in `%LOCALAPPDATA%\jdesk` and an entry in the Start menu, and adds the program to the user's list of installed apps. It registers `jdesk:` links for the user, which a click on an [alert](alerts.md) uses. When Windows has no WebView2, it downloads it.
-- A newer installer replaces the program.
+- A newer installer replaces the program. The window then [updates the helper](window.md#setup).
 
-To remove the window, open Settings in Windows, then Apps, then Installed apps, and uninstall jdesk. Its uninstaller asks whether to delete the window's data too, which is its sign-in, size and place. `make uninstall` leaves the window alone and says this.
+To remove the window, open Settings in Windows, then Apps, then Installed apps, and uninstall jdesk. Its uninstaller asks whether to delete the window's data too, which is its sign-in, size and place. It asks whether to [remove jdesk from WSL](window.md#uninstall) too. `make uninstall` leaves the window alone and says this.
 
 ### Going back
 
@@ -242,11 +242,9 @@ flowchart LR
   tag["A tag v1.2.3"] --> checks[The checks of CI]
   tag --> notes[The tag, package.json and the changelog agree]
   checks --> linux[The archive for Linux]
-  checks --> window[The installer of the window]
+  linux --> window[The installer of the window, with the archive in it]
   notes --> linux
-  notes --> window
-  linux --> draft[A draft release]
-  window --> draft
+  window --> draft[A draft release]
   draft --> publish[Published by hand]
 ```
 

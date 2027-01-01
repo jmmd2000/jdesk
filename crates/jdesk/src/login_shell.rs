@@ -8,7 +8,7 @@ use tokio::sync::Mutex;
 
 use crate::environment::{self, Environment, Source};
 
-const SHELL_LIMIT: Duration = Duration::from_secs(20);
+pub const SHELL_LIMIT: Duration = Duration::from_secs(20);
 
 pub struct LoginShell {
     shell: PathBuf,

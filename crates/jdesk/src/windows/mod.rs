@@ -39,7 +39,7 @@ pub struct Windows {
     news: UnboundedSender<News>,
     /// Why the last alert was not shown.
     problem: Mutex<Option<String>>,
-    /// Whether Windows knows jdesk as an app with alerts. `None` for an instance that leaves the registration alone.
+    /// Whether this helper has registered jdesk as an app with alerts. `None` for an instance that leaves the registration alone.
     is_registered: tokio::sync::Mutex<Option<bool>>,
 }
 
@@ -55,7 +55,7 @@ impl Windows {
     ) -> (Windows, UnboundedReceiver<News>) {
         let (news, received) = unbounded_channel();
         // The daily copy and the development copy would share it.
-        let is_registered = (instance != Instance::Dev).then_some(chosen.alerts.has_any());
+        let is_registered = (instance != Instance::Dev).then_some(false);
         let windows = Windows {
             readers,
             log,

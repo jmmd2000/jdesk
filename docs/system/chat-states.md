@@ -96,7 +96,7 @@ The message stays in the queue until the agent has surely taken it, with `goes_i
 - **The next step** is a message of the main agent with another ID, or whatever it does after one of its tool calls has ended. The message gets its place in the thread just before that. What a subagent does is no step.
 - **An open request.** An agent can keep a message that comes while a request waits until it has finished its present work. The next step then counts only after the agent's mark for the end of that work.
 - **The end of the turn.** With `end_turn`, the agent has taken what it accepted. After any other end the message stays in the queue, which is held or goes on by the rules above.
-- **A turn that ends before the agent has answered.** No prompt goes out until the answer is there. A message that was accepted belongs to the turn that has ended, and one that was refused is the next prompt. With no answer after 10 s the queue is held, because sending the message again could be a second time.
+- **A turn that ends before the agent has answered.** No prompt goes out until the answer is there. A message that was accepted belongs to the turn that has ended, and one that was refused is the next prompt. With no answer after 10 s the queue is held, because sending the message again could be a second time. The answer to a question that stands goes out then, before the message.
 - **A command.** A prompt that starts with `/` is never handed to a turn, because an agent knows a command only as the start of a prompt.
 - **A shared session** is looked at first. While another program has it open, the message waits.
 - **Taking it back.** A message that was handed over can't be removed from the queue.

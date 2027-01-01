@@ -2,15 +2,17 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+use std::fs;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, PoisonError};
 use std::thread;
 
 use jdesk_window::{
-    Destination, Place, Problem, Session, Windows, connect, destination, is_interface,
-    waiting_count,
+    Destination, Need, Place, Problem, Session, Windows, connect, destination, is_interface, need,
+    page, set_up, waiting_count,
 };
 use tauri::image::Image;
+use tauri::path::BaseDirectory;
 use tauri::webview::NewWindowResponse;
 use tauri::{
     AppHandle, Manager, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, include_image,
@@ -18,6 +20,10 @@ use tauri::{
 use tauri_plugin_deep_link::DeepLinkExt;
 use tauri_plugin_window_state::StateFlags;
 
+/// The helper for WSL, of the same release as the window.
+const ARCHIVE: &str = "jdesk-linux-x64.tar.gz";
+/// What "Open without updating" adds to the address of the start page.
+const KEEP: &str = "keep";
 const WINDOW: &str = "main";
 /// The pictures for the taskbar icon, for one chat that waits up to ten and more.
 const COUNTS: [Image<'_>; 10] = [
@@ -104,7 +110,7 @@ fn main() -> tauri::Result<()> {
                     start_opening(&for_links, place);
                 }
             });
-            start_connecting(app.handle());
+            start_connecting(app.handle(), Update::Wanted);
             Ok(())
         })
         .run(tauri::generate_context!())
@@ -171,7 +177,7 @@ fn open_place(app: &AppHandle, place: Place) -> tauri::Result<()> {
         return window.navigate(place.asked_of(&page));
     }
     app.state::<Helper>().set_place(place);
-    start_connecting(app);
+    start_connecting(app, Update::Wanted);
     Ok(())
 }
 
@@ -191,7 +197,15 @@ fn may_open_here(app: &AppHandle, url: &Url) -> bool {
         Destination::StartPage => {
             // While the window is made, `setup` starts the search itself.
             if app.get_webview_window(WINDOW).is_some() {
-                start_connecting(app);
+                let is_kept = url.query() == Some(KEEP);
+                start_connecting(
+                    app,
+                    if is_kept {
+                        Update::NotNow
+                    } else {
+                        Update::Wanted
+                    },
+                );
             }
             return true;
         }
@@ -208,7 +222,7 @@ fn open_in_browser(url: &Url) {
 }
 
 /// Looks for the helper on a thread of its own, because it can take a minute. A second call meanwhile does nothing.
-fn start_connecting(app: &AppHandle) {
+fn start_connecting(app: &AppHandle, update: Update) {
     if app
         .state::<Helper>()
         .is_connecting
@@ -218,7 +232,7 @@ fn start_connecting(app: &AppHandle) {
     }
     let app = app.clone();
     thread::spawn(move || {
-        if let Err(error) = show_helper(&app) {
+        if let Err(error) = show_helper(&app, update) {
             eprintln!("could not open the page: {error}");
         }
         app.state::<Helper>()
@@ -227,22 +241,65 @@ fn start_connecting(app: &AppHandle) {
     });
 }
 
-/// Opens the helper's start address, or the page that says what is wrong.
-fn show_helper(app: &AppHandle) -> tauri::Result<()> {
+/// Whether an older helper is updated before it is opened.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Update {
+    Wanted,
+    /// The user has pressed "Open without updating".
+    NotNow,
+}
+
+/// Opens the helper's start address, or the page that says what is wrong. It first puts the helper in WSL when it is not
+/// there, or is older than the window.
+fn show_helper(app: &AppHandle, update: Update) -> tauri::Result<()> {
     let Some(window) = app.get_webview_window(WINDOW) else {
         return Ok(());
     };
     app.state::<Helper>().hold_session();
+    if update == Update::Wanted
+        && let Err((problem, can_keep)) = bring_up_to_date(app, &window)
+    {
+        return show_problem(&window, &problem, can_keep);
+    }
     match connect(&Windows) {
         Ok(address) => {
             app.state::<Helper>().set_port(address.port());
             let place = app.state::<Helper>().take_place();
             window.navigate(address.url_to(place.as_ref()))
         }
-        Err(problem) => show_problem(&window, &problem),
+        Err(problem) => show_problem(&window, &problem, false),
     }
 }
 
-fn show_problem(window: &WebviewWindow, problem: &Problem) -> tauri::Result<()> {
-    window.navigate(problem.notice().page().map_err(tauri::Error::InvalidUrl)?)
+/// Fails with the problem, and with whether the helper that is there can be opened as it is.
+fn bring_up_to_date(app: &AppHandle, window: &WebviewWindow) -> Result<(), (Problem, bool)> {
+    let own = app.package_info().version.to_string();
+    let need = need(&Windows, &own).map_err(|problem| (problem, false))?;
+    if need == Need::Nothing {
+        return Ok(());
+    }
+    let archive = app.path().resolve(ARCHIVE, BaseDirectory::Resource);
+    // A window that was built alone has none, and then tells of a missing helper itself.
+    let Some(archive) = archive.ok().and_then(|path| fs::read(path).ok()) else {
+        return Ok(());
+    };
+    let show = |step| {
+        let shown = page(step, &need, &own)
+            .map_err(tauri::Error::InvalidUrl)
+            .and_then(|page| window.navigate(page));
+        if let Err(error) = shown {
+            eprintln!("could not show a step of the setup: {error}");
+        }
+    };
+    set_up(&Windows, &archive, &need, show)
+        .map_err(|problem| (problem, matches!(need, Need::Update { .. })))
+}
+
+fn show_problem(window: &WebviewWindow, problem: &Problem, can_keep: bool) -> tauri::Result<()> {
+    window.navigate(
+        problem
+            .notice()
+            .page(can_keep)
+            .map_err(tauri::Error::InvalidUrl)?,
+    )
 }

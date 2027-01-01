@@ -4,6 +4,9 @@
 
 ### Added
 
+- One installer for both sides. The window puts the helper in WSL by itself and shows each step. A newer installer updates both.
+- When something stops the setup, such as a missing Node, the page says what to do and tries again.
+- Uninstalling jdesk in Windows can remove it from WSL too. The chats and the backups stay.
 - A message that you send while an agent works goes into its turn. It can wait for the turn to end instead.
 - An MCP server that you have in one agent can be used in every agent, with one switch.
 - "Use it here" closes an idle Claude that still has a chat from outside open, so that the chat can go on in jdesk.
@@ -25,6 +28,7 @@
 - A chat from outside goes on with the model that it last had in Claude or Codex.
 - The pickers of the message box no longer overlap in a narrow chat.
 - The kinds, the filters and the results of a search line up with the search field.
+- Alerts carry the name and the icon of jdesk again after an uninstall and a new install with the chats kept.
 
 ## [0.1.0] - 2026-12-31
 

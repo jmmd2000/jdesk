@@ -187,6 +187,7 @@ test("a new chat asks before it starts in a folder that would run something", as
   await expect(question).toContainText("node scripts/count-baskets.js");
   await expectNoSidewaysScroll(page);
   await clickAnswer(question.getByRole("button", { name: "Cancel" }));
+  await expect(question).toBeHidden();
   await expect(page).toHaveURL("/new");
   await expect(page.getByLabel("Message")).toHaveValue("Count the baskets.");
 
