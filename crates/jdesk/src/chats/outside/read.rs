@@ -21,6 +21,8 @@ use crate::random;
 
 /// How often a session is loaded at most before what came is taken.
 const MOST_LOADS: usize = 3;
+/// How far the clock may have jumped back during a load.
+const CLOCK_JUMP_MILLISECONDS: i64 = 60_000;
 
 /// A session's history, as the agent sent it.
 struct History {
@@ -543,10 +545,11 @@ async fn read_from(
     })
 }
 
-/// Opens the session for its history, and gives the time that the agent has for it then.
+/// Opens the session for its history, and gives the time that the agent has for it then. What another program added
+/// meanwhile would count as read, so the session is then loaded again.
 ///
-/// The time can move meanwhile: another program adds to the session, or the agent counts the opening as a change. Only
-/// another load tells which it was. What was added would otherwise count as read.
+/// Antigravity moves the time of a session by itself when it is first loaded, to a time just after its last turn. That is
+/// before the load began, and a change that another program made is not.
 async fn load(
     services: &Services,
     lease: &mut Lease,
@@ -560,21 +563,18 @@ async fn load(
         return Err(ChatError::FolderNotTrusted);
     }
     let mut before = listed_time(lease, session).await?;
-    let mut updates = load_once(services, lease, session).await?;
-    let mut updated_at = listed_time(lease, session).await?;
-    for _ in 1..MOST_LOADS {
-        if updated_at == before {
-            break;
+    let mut loads = 0;
+    let (updates, updated_at) = loop {
+        let began_at = clock::now_milliseconds() - CLOCK_JUMP_MILLISECONDS;
+        let updates = load_once(services, lease, session).await?;
+        loads += 1;
+        let after = listed_time(lease, session).await?;
+        let has_changed = after != before && after.is_some_and(|after| after >= began_at);
+        if !has_changed || loads == MOST_LOADS {
+            break (updates, after);
         }
-        before = updated_at;
-        let again = load_once(services, lease, session).await?;
-        updated_at = listed_time(lease, session).await?;
-        let is_same = again == updates;
-        updates = again;
-        if is_same {
-            break;
-        }
-    }
+        before = after;
+    };
     Ok(History {
         updates,
         source: SegmentSource::Load,

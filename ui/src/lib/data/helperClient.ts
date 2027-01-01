@@ -85,6 +85,8 @@ export class HelperClient {
   private readonly openedChats = new Set<string>();
   /** The chats with a new generation whose rows are not loaded again yet. */
   private readonly rebuiltChats = new Set<string>();
+  /** The newest reload of each chat that is under way. */
+  private readonly reloads = new Map<string, symbol>();
   /** The chats that each part is wanted of. */
   private readonly wantedParts: Record<ChatPart, Set<string>> = { changes: new Set(), artefacts: new Set(), subagents: new Set() };
   private isGalleryWanted = false;
@@ -535,22 +537,38 @@ export class HelperClient {
   }
 
   /**
-   * Drops the rows of chats that were rebuilt or deleted, and loads them again. The list brings what a page of a chat may not have: its older
-   * approvals and its summary. A chat stays noted until all of it is in, so a lost connection doesn't leave it half loaded.
+   * Loads chats again that were rebuilt or deleted. A chat stays noted until all of it is in, so a lost connection doesn't leave it half
+   * loaded.
    */
   private async reloadChats(chatIDs: string[]): Promise<void> {
-    for (const chatID of chatIDs) {
-      this.rebuiltChats.add(chatID);
-      this.store.dropChatRows(chatID);
-      if (this.openedChats.has(chatID)) this.store.setHistory(chatID, { status: "loading", before: null });
-    }
+    for (const chatID of chatIDs) this.rebuiltChats.add(chatID);
     try {
-      for (const chatID of chatIDs) await this.loadNewestPage(chatID);
-      await this.loadChatList();
-      for (const chatID of chatIDs) this.rebuiltChats.delete(chatID);
+      for (const chatID of chatIDs) {
+        await this.reloadChat(chatID);
+        this.rebuiltChats.delete(chatID);
+      }
       this.loadWanted();
     } catch (error) {
-      if (!(error instanceof ConnectionLostError)) this.options.report("the chats could not be loaded", "The chats could not be loaded", error);
+      if (!(error instanceof ConnectionLostError)) this.options.report("a chat could not be loaded", "A chat could not be loaded again", error);
+    }
+  }
+
+  /** Puts the newest page in the place of what is held of the chat, except what changed after the page was read. That comes before the page. */
+  private async reloadChat(chatID: string): Promise<void> {
+    const reload = Symbol(chatID);
+    this.reloads.set(chatID, reload);
+    try {
+      const page = await this.request("chat.history", { chat_id: chatID, before: null, limit: rowsPerPage });
+      // The chat was rebuilt once more meanwhile, so the page may hold rows that no longer exist.
+      if (this.reloads.get(chatID) !== reload) return;
+      this.store.dropChatRows(chatID, page.change);
+      if (this.openedChats.has(chatID)) this.store.setHistory(chatID, { status: "ready", before: page.before });
+      this.store.apply(this.readRows(page.rows));
+    } catch (error) {
+      if (!hasCode(error, "unknown_chat")) throw error;
+      this.forgetChat(chatID);
+    } finally {
+      if (this.reloads.get(chatID) === reload) this.reloads.delete(chatID);
     }
   }
 

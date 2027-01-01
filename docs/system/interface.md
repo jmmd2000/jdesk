@@ -151,7 +151,7 @@ When the script or the stylesheet doesn't load, the start script in `app.html` l
 - `chat.subagents` brings every subagent of a chat, however old, with its place and without its messages and calls. `chat.history` brings the subagents of the turns in its page.
 - `chat.artefacts` brings a chat's artefacts with all their versions, and `artefacts.list` those of every chat, page by page. Neither has a file's content.
 - `stream` adds text to a reply at an offset. Text already held is ignored. Text past the end of the copy held is dropped, and the next `changed` brings the whole row.
-- A chat's `generation` goes up when the chat is rebuilt or deleted. `gone` says so, or `changes.since` in the row of a rebuilt chat and in `gone` for a deleted one, which is acted on after the last page. The chat's rows are dropped except its own, which holds the messages that wait. Then `chat.history` is asked for again, and after it `chats.list`, for older open approvals and the summary. `unknown_chat` means that the chat was deleted, and its own row goes too.
+- A chat's `generation` goes up when the chat is rebuilt or deleted. `gone` says so, or `changes.since` in the row of a rebuilt chat and in `gone` for a deleted one, which is acted on after the last page. `chat.history` is then asked for again. Its newest page also has the older open approvals and the summary. The page takes the place of all the chat's rows but its own, which holds the messages that wait. What is on screen stays until the page is there. `unknown_chat` means that the chat was deleted, and its own row goes too.
 
 ## Thread
 
@@ -483,7 +483,7 @@ An open chat is marked as seen up to its latest change or activity, when its tur
 
 ## Markdown
 
-`renderMarkdown` is the only code that turns an agent's text into HTML. It splits the text into parts, because two kinds of code block are drawn by a component of their own:
+`MarkdownText` is the only code that turns an agent's text into HTML. It splits the text into its blocks. A reply that arrives grows at its end, so the blocks before the last one are taken from the last time, and the page touches only the last one. Two kinds of code block are drawn by a component of their own:
 
 | Block                        | Drawn as                                   |
 | ---------------------------- | ------------------------------------------ |
@@ -496,7 +496,7 @@ Mermaid is loaded with the first diagram. It draws SVG without a DOM, in `drawDi
 
 Every other code block stands in an element of its own, where `Markdown.svelte` puts the Copy button.
 
-The rest `renderMarkdown` draws with marked and cleans with DOMPurify, which allows a short list of tags and no attributes but a link's address and a list's first number.
+The rest `MarkdownText` draws with marked and cleans with DOMPurify, which allows a short list of tags and no attributes but a link's address and a list's first number.
 
 - HTML in a reply is shown as text.
 - A reply that can't be drawn, such as one nested too deep, is shown whole as plain text.
@@ -754,7 +754,7 @@ It takes the token `fake` any number of times. [Operations](operations.md#develo
 
 ## The loading state
 
-`ChatLoading` lies over the thread while a chat loads. It draws on a canvas, hides the messages, and lets them in once they are there. A chat that loads within 150 ms shows none of it. After 4 seconds a line says how long the read has taken.
+`ChatLoading` lies over the thread while a chat loads. It draws on a canvas, hides the messages, and lets them in once they are there. A chat that loads within 400 ms shows none of it, because the effect takes half a second to let the messages in. After 4 seconds a line says how long the read has taken.
 
 | Style | While it loads                                                  | When the messages are there                 |
 | ----- | --------------------------------------------------------------- | ------------------------------------------- |

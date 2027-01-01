@@ -38,6 +38,9 @@ export type OpenRequest = { type: "approval"; row: ApprovalRow } | { type: "ques
 export const chatParts = ["changes", "artefacts", "subagents"] as const;
 export type ChatPart = (typeof chatParts)[number];
 
+/** How long new text waits at most before it is drawn, in milliseconds. */
+const textPause = 50;
+
 type LoadStatus = "loading" | "ready" | "failed";
 
 function isChild(chat: ChatRow): chat is ChildChat {
@@ -75,6 +78,8 @@ export class RowStore {
   private currentGalleryStatus: LoadStatus | undefined;
   private savedLayout: LayoutRow | null | undefined;
   private readonly listeners = new Listeners();
+  private textTimer: ReturnType<typeof setTimeout> | undefined;
+  private textToldAt = 0;
 
   subscribe(callback: () => void): () => void {
     return this.listeners.add(callback);
@@ -215,7 +220,18 @@ export class RowStore {
     const isAlreadyHeld = offset + text.length <= message.text.length;
     if (isAheadOfCopy || isAlreadyHeld) return;
     this.messages.set(id, { ...message, text: message.text.slice(0, offset) + text });
-    this.listeners.notify();
+    this.tellOfText();
+  }
+
+  /** An agent can send its text in fifty pieces a second, and each time it is drawn costs the same. */
+  private tellOfText(): void {
+    if (this.textTimer !== undefined) return;
+    const wait = Math.max(0, this.textToldAt + textPause - performance.now());
+    this.textTimer = setTimeout(() => {
+      this.textTimer = undefined;
+      this.textToldAt = performance.now();
+      this.listeners.notify();
+    }, wait);
   }
 
   /** A row before the pages loaded so far can arrive when it changes. It is held, and left out until its page is loaded. */
@@ -317,21 +333,25 @@ export class RowStore {
     this.listeners.notify();
   }
 
-  /** Drops what is held of a chat, except its own row, which has the messages that wait in it. */
-  dropChatRows(chatID: string): void {
+  /**
+   * Drops what is held of a chat, except its own row, which has the messages that wait in it. A row that changed after `upToChange` stays.
+   */
+  dropChatRows(chatID: string, upToChange = Infinity): void {
     const isOwn = (row: { chat_id: string }) => row.chat_id === chatID;
+    const isOld = (row: { change: number }) => row.change <= upToChange;
+    const isDropped = (row: { chat_id: string; change: number }) => isOwn(row) && isOld(row);
     const segmentIDs = new Set([...this.segments.values()].filter(isOwn).map(segment => segment.id));
     const artefactIDs = new Set([...this.artefacts.values()].filter(isOwn).map(artefact => artefact.id));
-    removeRows(this.turns, turn => segmentIDs.has(turn.segment_id));
-    removeRows(this.artefactVersions, version => artefactIDs.has(version.artefact_id));
-    removeRows(this.segments, isOwn);
-    removeRows(this.messages, isOwn);
-    removeRows(this.toolCalls, isOwn);
-    removeRows(this.subagents, isOwn);
-    removeRows(this.summaries, isOwn);
-    removeRows(this.approvals, isOwn);
-    removeRows(this.questions, isOwn);
-    removeRows(this.artefacts, isOwn);
+    removeRows(this.turns, turn => isOld(turn) && segmentIDs.has(turn.segment_id));
+    removeRows(this.artefactVersions, version => isOld(version) && artefactIDs.has(version.artefact_id));
+    removeRows(this.segments, isDropped);
+    removeRows(this.messages, isDropped);
+    removeRows(this.toolCalls, isDropped);
+    removeRows(this.subagents, isDropped);
+    removeRows(this.summaries, isDropped);
+    removeRows(this.approvals, isDropped);
+    removeRows(this.questions, isDropped);
+    removeRows(this.artefacts, isDropped);
     this.histories.delete(chatID);
     for (const part of chatParts) this.partStatuses[part].delete(chatID);
     // A chat that was rebuilt still has its artefacts, so the gallery is read again.

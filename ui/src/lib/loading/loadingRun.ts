@@ -1,7 +1,7 @@
 import type { LoadingStyle } from "./loadingChoice.svelte";
 
 /** A chat that loads faster shows no loading state. */
-export const quietTime = 150;
+export const quietTime = 400;
 
 /** One wait for a chat. */
 export interface LoadingRun {

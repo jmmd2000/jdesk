@@ -1,13 +1,18 @@
 <script lang="ts">
   import { mount, unmount } from "svelte";
   import type { Attachment } from "svelte/attachments";
-  import { renderMarkdown } from "$lib/chats/markdown";
+  import { MarkdownText } from "$lib/chats/markdown";
   import CopyButton from "$lib/components/CopyButton.svelte";
   import Diagram from "./Diagram.svelte";
   import MarkdownDocument from "./MarkdownDocument.svelte";
 
   /** A document has larger headings than a reply. */
   let { text, isDocument = false }: { text: string; isDocument?: boolean } = $props();
+
+  const markdown = new MarkdownText();
+  const parts = $derived(markdown.draw(text));
+  /** The blocks that have a button to copy them. */
+  const code = $derived(parts.map(part => (part.type === "html" && part.html.includes("<pre>") ? part.html : "")).join(""));
 
   /** A line break at the end would run a command as soon as it is pasted in a terminal. */
   const codeOf = (block: HTMLElement) => block.textContent.replace(/\n$/, "");
@@ -23,10 +28,10 @@
   }
 </script>
 
-<div class={{ isDocument }} {@attach addCopyButtons(text)}>
-  {#each renderMarkdown(text) as part, index (index)}
+<div class={{ isDocument }} {@attach addCopyButtons(code)}>
+  {#each parts as part, index (index)}
     {#if part.type === "html"}
-      <!-- eslint-disable-next-line svelte/no-at-html-tags -- renderMarkdown cleans the HTML -->
+      <!-- eslint-disable-next-line svelte/no-at-html-tags -- MarkdownText cleans the HTML -->
       {@html part.html}
     {:else if part.type === "diagram"}
       <Diagram source={part.source} />

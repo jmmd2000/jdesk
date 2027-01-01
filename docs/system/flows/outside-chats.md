@@ -52,7 +52,7 @@ A session that its agent no longer lists is hidden, unless it is a chat.
 
 After each list the helper goes over the sessions that are not chats yet, the one that changed last first, and one at a time. It keeps only what the user and the main agent said. Tool calls, their output, thoughts, subagents and images are left out as the lines come in, so a large session takes little memory. The session is then a chat. It can be renamed and archived, and `search.find` finds its text.
 
-- `segment.messages_only` marks such a part. The rest comes when the chat is opened.
+- `segment.messages_only` marks such a part. The rest comes when the chat is opened. The messages show at once, and a line says after a second that the rest is being read.
 - A session that changes while it has messages only is read this way again.
 - A session that can't be read is left alone until it changes. `outside_session.updated_when_failed` says so.
 - The reads have a process of their own for each agent, apart from the one that answers the user. No read starts while the user asks that agent for something, or while too little memory is free.
@@ -81,7 +81,7 @@ The history comes as `session/update` lines, and `HistoryReader` in `crates/jdes
 - The rows are made in a scratch database and put in the record in one write. A read that fails leaves nothing.
 - The chat's place in the list is by its time. See [Reads](../data-model.md#reads).
 
-A later read starts at `segment.read_cursor` and adds to the last turn. When the agent refuses that place, the whole history is read again as a new copy, as after a load. After a load, a session is loaded again when it is opened or gets a prompt, if the agent's time for it has changed. That time is asked for before and after the load. When it has moved, the session is loaded again at once, three times at most, until the history stays the same. Otherwise a message that another program added meanwhile would count as read. The new copy is a segment of its own and the chat's generation goes up. The old copy is hidden, unless it holds more than the new one. Once jdesk has run a turn in the session there are no more new copies. See [Turns of both programs](#turns-of-both-programs).
+A later read starts at `segment.read_cursor` and adds to the last turn. When the agent refuses that place, the whole history is read again as a new copy, as after a load. After a load, a session is loaded again when it is opened or gets a prompt, if the agent's time for it has changed. That time is asked for before and after the load. When it has moved to a time after the load began, another program has added something, and the session is loaded again, three times at most. Antigravity also moves the time by itself at the first load, to just after the last turn. That does not count. The new copy is a segment of its own and the chat's generation goes up. The old copy is hidden, unless it holds more than the new one. Once jdesk has run a turn in the session there are no more new copies. See [Turns of both programs](#turns-of-both-programs).
 
 ## A prompt
 

@@ -20,6 +20,8 @@ mod outside;
 mod project_summary;
 mod projects;
 mod read;
+#[cfg(test)]
+mod read_cost;
 mod rebuild;
 mod record_writer;
 mod search;

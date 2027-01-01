@@ -243,7 +243,6 @@ describe("a chat with a new generation", () => {
   const gone = { method: "gone", params: { chat_id: "chat-1", generation: 1, change: 20 } };
   const rebuiltChat = { table: "chat", row: { ...chat, change: 20, generation: 1, queue: [{ id: "prompt-1", text: "Then prune", attachments: [], goes_in: false }] } };
   const rebuiltPage = { change: 20, rows: [{ table: "message", row: { ...message, id: "rebuilt", change: 19 } }], before: null };
-  const listPage = { change: 20, rows: [rebuiltChat], next: null };
   const messageIDs = () => store.chatRows("chat-1").messages.map(row => row.id);
 
   async function refuse(socket: TestSocket, method: string, code: string): Promise<void> {
@@ -251,16 +250,34 @@ describe("a chat with a new generation", () => {
     await socket.say({ id: request?.id, error: { code: -32000, message: code, data: { code } } });
   }
 
-  test("keeps its own row and loads its history again", async () => {
+  test("keeps what is on screen until its new history is there", async () => {
     const socket = await connectWithChat();
     await socket.say(gone);
-    expect(store.findChat("chat-1")).toBeDefined();
-    expect(messageIDs()).toEqual([]);
+    expect(messageIDs()).toEqual(["message-1"]);
+    expect(store.findHistory("chat-1")?.status).toBe("ready");
     await socket.say({ method: "changed", params: { change: 20, rows: [rebuiltChat] } });
     await socket.answer("chat.history", rebuiltPage);
-    await socket.answer("chats.list", listPage);
     expect(messageIDs()).toEqual(["rebuilt"]);
+    expect(socket.requests.at(-1)?.method).toBe("chat.history");
     expect(store.findChat("chat-1")?.queue).toHaveLength(1);
+  });
+
+  test("keeps a row that changed after its page was read", async () => {
+    const socket = await connectWithChat();
+    await socket.say(gone);
+    await socket.say({ method: "changed", params: { change: 21, rows: [{ table: "message", row: { ...message, id: "newer", change: 21, position: 2 } }] } });
+    await socket.answer("chat.history", rebuiltPage);
+    expect(messageIDs()).toEqual(["rebuilt", "newer"]);
+  });
+
+  test("that is rebuilt twice has the rows of the last time, whichever page comes first", async () => {
+    const socket = await connectWithChat();
+    await socket.say(gone);
+    const first = socket.requests.at(-1);
+    await socket.say({ ...gone, params: { ...gone.params, generation: 2, change: 21 } });
+    await socket.answer("chat.history", rebuiltPage);
+    await socket.say({ id: first?.id, result: { ...rebuiltPage, rows: [] } });
+    expect(messageIDs()).toEqual(["rebuilt"]);
   });
 
   test("is known by its row after a lost connection, and is loaded again after the last page", async () => {
@@ -272,7 +289,6 @@ describe("a chat with a new generation", () => {
     await next.answer("changes.since", { change: 20, rows: [rebuiltChat], gone: [], more: true });
     expect(next.requests.at(-1)?.method).toBe("changes.since");
     await next.answer("changes.since", { change: 30, rows: [], gone: [], more: false });
-    expect(messageIDs()).toEqual([]);
     await next.answer("chat.history", rebuiltPage);
     expect(messageIDs()).toEqual(["rebuilt"]);
   });
@@ -292,15 +308,13 @@ describe("a chat with a new generation", () => {
       next: null,
     });
     await socket.say(gone);
-    expect(store.openRequests("chat-1")).toEqual([]);
     socket.close();
     await vi.advanceTimersByTimeAsync(0);
     // The connection was lost before the chat was loaded again, so that is still to do.
     const next = await connect(20);
     await next.answer("changes.since", { change: 20, rows: [rebuiltChat], gone: [], more: false });
-    await next.answer("chat.history", { change: 20, rows: [], before: null });
-    await next.answer("chats.list", { ...listPage, rows: [rebuiltChat, { table: "approval", row: approval }] });
-    expect(store.openRequests("chat-1")).toHaveLength(1);
+    await next.answer("chat.history", { change: 20, rows: [{ table: "approval", row: { ...approval, id: "approval-2", change: 20 } }], before: null });
+    expect(store.openRequests("chat-1").map(request => request.row.id)).toEqual(["approval-2"]);
     expect(store.findHistory("chat-1")).toBeUndefined();
   });
 
@@ -309,7 +323,6 @@ describe("a chat with a new generation", () => {
     await socket.say(gone);
     await refuse(socket, "chat.history", "unknown_chat");
     expect(store.findChat("chat-1")).toBeUndefined();
-    await socket.answer("chats.list", { change: 20, rows: [], next: null });
     expect(report).not.toHaveBeenCalled();
 
     socket.close();
@@ -326,7 +339,6 @@ describe("a chat with a new generation", () => {
     expect(store.findPartStatus("changes", "chat-1")).toBe("ready");
     await socket.say(gone);
     await socket.answer("chat.history", rebuiltPage);
-    await socket.answer("chats.list", listPage);
     expect(store.findPartStatus("changes", "chat-1")).toBe("loading");
     await socket.answer("chat.changes", { change: 20, rows: [] });
     expect(store.findPartStatus("changes", "chat-1")).toBe("ready");
@@ -341,9 +353,8 @@ describe("a chat with a new generation", () => {
     await socket.answer("artefacts.list", { change: 10, rows: [{ table: "artefact_version", row: version }], next: null });
     expect(store.listArtefacts().map(({ row, versions }) => [row.path, versions.length])).toEqual([["flow.html", 1]]);
     await socket.say(gone);
-    expect(store.listArtefacts()).toEqual([]);
     await refuse(socket, "chat.history", "unknown_chat");
-    await socket.answer("chats.list", { change: 20, rows: [], next: null });
+    expect(store.listArtefacts()).toEqual([]);
     await socket.answer("artefacts.list", { change: 20, rows: [], next: null });
     expect(store.galleryStatus).toBe("ready");
   });
@@ -354,9 +365,9 @@ describe("a chat with a new generation", () => {
     client.openChat("chat-1");
     const historyRequest = socket.requests.at(-1);
     await socket.say(gone);
+    await socket.answer("chat.history", rebuiltPage);
     await socket.say({ id: historyRequest?.id, result: { change: 10, rows: [{ table: "message", row: message }], before: null } });
-    expect(messageIDs()).toEqual([]);
-    expect(store.findHistory("chat-1")?.status).toBe("loading");
+    expect(messageIDs()).toEqual(["rebuilt"]);
   });
 });
 

@@ -20,8 +20,8 @@
 
   /** The next page is asked for this far before the top. */
   const loadDistance = 600;
-  /** How long the messages wait for the rest of a chat, in milliseconds. */
-  const longestWait = 4_000;
+  /** The rest of a chat takes longer than this, in milliseconds, before a line says that it is being read. */
+  const quietWait = 1_000;
   /** Within this of the end, the view follows new text. */
   const followDistance = 40;
 
@@ -51,14 +51,13 @@
 
   // A new chat gets a new component.
   // svelte-ignore state_referenced_locally
-  let isArriving = $state(history?.status !== "ready" || hasRun(chat.id) || isPartial);
+  let isArriving = $state(history?.status !== "ready" || hasRun(chat.id));
   let column = $state<HTMLElement>();
 
-  /** A large chat takes long to read, so its messages show before the rest is there. */
-  let isTooLong = $state(false);
+  let isSlow = $state(false);
 
   $effect(() => {
-    const timer = setTimeout(() => (isTooLong = true), longestWait);
+    const timer = setTimeout(() => (isSlow = true), quietWait);
     return () => clearTimeout(timer);
   });
 
@@ -206,12 +205,12 @@
           <TurnStatus label="Starting {chat.agent ? agentNames[chat.agent] : 'the agent'}" tone="accent" />
         </div>
       {/if}
-      {#if isPartial && isTooLong}<div class="starting"><TurnStatus label="Reading the rest of the chat" tone="accent" /></div>{/if}
+      {#if isPartial && isSlow}<div class="starting"><TurnStatus label="Reading the rest of the chat" tone="accent" /></div>{/if}
       {#if chat.last_error}<div class="error"><Notice title="The agent didn't start">{chat.last_error}</Notice></div>{/if}
     </div>
   </div>
   {#if isArriving && chat.agent && history?.status !== "failed"}
-    <ChatLoading id={chat.id} agent={chat.agent} content={column} isReady={history?.status === "ready" && (!isPartial || isTooLong)} onend={() => (isArriving = false)} />
+    <ChatLoading id={chat.id} agent={chat.agent} content={column} isReady={history?.status === "ready"} onend={() => (isArriving = false)} />
   {:else if leftAtChange !== null}
     <div class="newest">
       <Button aria-label={hasNewBelow ? "Newest, with new text" : undefined} onclick={showNewest}

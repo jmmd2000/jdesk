@@ -28,6 +28,8 @@ export interface Session {
   updated_at: string;
   /** Its history. */
   updates: JsonValue[];
+  /** The agent can't read it, for a reason of its own. */
+  is_broken?: boolean;
 }
 
 /** A message of a session's history. */

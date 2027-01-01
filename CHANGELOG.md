@@ -22,6 +22,7 @@
 
 - The logs name no folder and no file of yours, and leave out the words of an agent.
 - An agent starts while you type, so its first answer comes sooner. A chat with Codex also skips a wait of two seconds.
+- A long reply takes half the work to draw as it arrives, and a chat that loads within 0.4 seconds shows with no effect before it.
 - On a new install the models of each agent show as soon as that agent has answered.
 - A Windows alert comes within a second. Only the news of the 3 seconds after it is put together.
 - The scripts of an HTML artefact run unless you turn them off. It still has no network.
@@ -32,6 +33,7 @@
 
 ### Fixed
 
+- A chat from outside shows its messages at once when it is first opened. They stayed hidden for up to 4 seconds while its tool calls were read.
 - `jdesk status` shows the free space of the Windows drive under WSL's disk, and warns when it is under 20 GB. WSL itself doesn't know that space.
 - A message that is added to an Antigravity chat outside jdesk, in the moment in which jdesk reads that chat, is brought in too.
 - A turn is no longer cut short when the disk is so slow that a backup holds its write up for more than 5 seconds.

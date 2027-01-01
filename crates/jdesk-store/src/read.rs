@@ -37,8 +37,6 @@ pub struct ResumePoint {
     pub next_queue_position: i64,
     /// The IDs of the questions that stand until they are answered.
     pub standing_questions: Vec<String>,
-    /// One more than the highest line number that a row of the segment was made from.
-    pub line_after_rows: i64,
 }
 
 /// What a summary of a chat is made from.
@@ -229,7 +227,8 @@ impl Reader {
         })
     }
 
-    /// A page of one chat's thread below the position `before`, newest first. `None` when there is no such chat.
+    /// A page of one chat's thread below the position `before`, newest first. The newest page also has what the chat's state
+    /// is read from, as the chat list does. `None` when there is no such chat.
     pub fn history(
         &mut self,
         chat_id: &str,
@@ -241,6 +240,10 @@ impl Reader {
             return Ok(None);
         }
 
+        let state = match before {
+            None => state_of_chat(&snapshot, chat_id)?,
+            Some(_) => Vec::new(),
+        };
         let before = before.unwrap_or(i64::MAX);
         // Rows that share a position stay on one page, so the page is cut at a position and not at a row.
         let positions = union_of(&THREAD_TABLES, |table| {
@@ -273,6 +276,11 @@ impl Reader {
             None => None,
         };
         rows.extend(turns_of_rows(&snapshot, &rows)?);
+        for row in state {
+            if !rows.contains(&row) {
+                rows.push(row);
+            }
+        }
         Ok(Some(ChatHistoryReply {
             change: change_number(&snapshot)?,
             rows,
@@ -426,8 +434,9 @@ impl Reader {
             return Ok(None);
         };
 
+        // One `MAX` for each table, because SQLite finds that at the end of an index.
         let positions = union_of(&THREAD_TABLES, |table| {
-            format!("SELECT position FROM {table} WHERE chat_id = ?1")
+            format!("SELECT MAX(position) AS position FROM {table} WHERE chat_id = ?1")
         });
         let last_in_thread: i64 = snapshot.query_row(
             &format!("SELECT COALESCE(MAX(position), 0) FROM ({positions})"),
@@ -471,10 +480,14 @@ impl Reader {
             queue,
             next_queue_position: last_in_queue + 1,
             standing_questions,
-            line_after_rows: line_after_rows(&snapshot, &segment.id)?,
             chat,
             segment,
         }))
+    }
+
+    /// One more than the highest line number that a row of the segment was made from. It reads the ID of every such row.
+    pub fn line_after_rows(&mut self, segment_id: &str) -> Result<i64, StoreError> {
+        line_after_rows(&self.connection, segment_id)
     }
 
     /// The number of turns in the chat, without those that wrote a summary, and its calls that may be to a tool of an MCP
@@ -594,7 +607,7 @@ impl Reader {
             &snapshot,
             Table::Segment,
             "WHERE agent = ?1 AND options IS NOT NULL
-             AND chat_id NOT IN (SELECT id FROM chat WHERE origin = 'prepared')
+             AND (SELECT origin FROM chat WHERE id = segment.chat_id) IS NOT 'prepared'
              ORDER BY change DESC, id LIMIT 1",
             [agent.name()],
         )?
@@ -718,8 +731,11 @@ fn state_of_chat(connection: &Connection, chat_id: &str) -> Result<Vec<Row>, Sto
     let turn = read_rows(
         connection,
         Table::Turn,
-        "JOIN segment ON segment.id = turn.segment_id WHERE segment.chat_id = ?1
-         ORDER BY segment.position DESC, turn.position DESC LIMIT 1",
+        "WHERE id = (SELECT id FROM turn WHERE segment_id = (
+           SELECT segment.id FROM segment
+           WHERE chat_id = ?1 AND EXISTS (SELECT 1 FROM turn WHERE segment_id = segment.id)
+           ORDER BY position DESC LIMIT 1
+         ) ORDER BY position DESC LIMIT 1)",
         [chat_id],
     )?;
     let segment_of_turn = match turn.first() {
@@ -1101,6 +1117,26 @@ mod tests {
     }
 
     #[test]
+    fn the_newest_page_of_history_brings_what_still_waits_for_an_answer() {
+        let waits = json!({
+            "chat_id": "one", "turn_id": "t1", "position": 1, "request_id": 1, "kind": "execute",
+            "title": "Run it", "options": [], "asked_at": 1,
+        });
+        let (_parent, _database, mut reader) = store_with(&[
+            chat("one", 1),
+            segment("s", "one", 1),
+            turn("t1", "s", 1),
+            patch(Table::Approval, "open", waits),
+            message("m2", "one", "t1", 2),
+            message("m3", "one", "t1", 3),
+        ]);
+        let newest = reader.history("one", None, 1).unwrap().unwrap();
+        assert_eq!(ids(&newest.rows), ["m3", "s", "t1", "open"]);
+        let older = reader.history("one", newest.before, 1).unwrap().unwrap();
+        assert_eq!(ids(&older.rows), ["m2", "s", "t1"]);
+    }
+
+    #[test]
     fn a_subagent_names_the_one_that_started_it() {
         let subagent = |id: &str, chat_id: &str, turn_id: &str, session_id: &str, extra: Value| {
             patch(
@@ -1293,8 +1329,7 @@ mod tests {
             message("s2-70-message", "one", "s-9-turn", 2),
             message("prompt-message", "one", "s-9-turn", 3),
         ]);
-        let resume = reader.resume_point("one").unwrap().unwrap();
-        assert_eq!(resume.line_after_rows, 11);
+        assert_eq!(reader.line_after_rows("s").unwrap(), 11);
     }
 
     #[test]

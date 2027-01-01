@@ -1143,10 +1143,12 @@ mod tests {
                 }
             }
 
-            let resume = Reader::open(&run.store.folder).unwrap().resume_point("one").unwrap().unwrap();
+            let mut reader = Reader::open(&run.store.folder).unwrap();
+            let resume = reader.resume_point("one").unwrap().unwrap();
+            let line_after_rows = reader.line_after_rows(&resume.segment.id).unwrap();
             let waiting: Vec<String> = resume.queue.into_iter().map(|prompt| prompt.id).collect();
             prop_assert_eq!(waiting, run.state.queue);
-            prop_assert!(resume.line_after_rows <= run.line);
+            prop_assert!(line_after_rows <= run.line);
         }
     }
 }
