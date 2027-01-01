@@ -36,6 +36,7 @@
 - A chat from outside shows its messages at once when it is first opened. They stayed hidden for up to 4 seconds while its tool calls were read.
 - `jdesk status` shows the free space of the Windows drive under WSL's disk, and warns when it is under 20 GB. WSL itself doesn't know that space.
 - A message that is added to an Antigravity chat outside jdesk, in the moment in which jdesk reads that chat, is brought in too.
+- Messages that wait say why also when the PC's clock was put back a moment before.
 - A turn is no longer cut short when the disk is so slow that a backup holds its write up for more than 5 seconds.
 - A page no longer opens without its styles, and an open page takes up a new version of jdesk with the next click.
 - A chat from outside goes on with the model that it last had in Claude or Codex.

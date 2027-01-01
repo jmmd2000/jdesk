@@ -135,6 +135,7 @@ export type OutsideSessionRow = z.infer<typeof outsideSessionRow>;
  */
 const turnRow = rowColumns.extend({
   segment_id: z.string(),
+  position: z.number().int(),
   kind: z.enum(["prompt", "late", "answer", "summary"]),
   status: turnStatus,
   stalled: z.boolean(),

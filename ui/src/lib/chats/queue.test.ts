@@ -14,6 +14,7 @@ function rowsWithTurns(...turns: Partial<TurnRow>[]): ChatRows {
     id: `turn-${index}`,
     change: 1,
     segment_id: "segment",
+    position: index,
     kind: "prompt",
     status: "ended",
     stalled: false,
@@ -62,8 +63,8 @@ test("the first message is not waiting while its agent starts, and the ones afte
   expect(startingPrompt({ ...chat, queue_held: true }, rows)).toBeNull();
 });
 
-test("held messages name the end of this chat's newest turn", () => {
-  const rows = rowsWithTurns({ status: "cancelled", started_at: 9 }, { status: "failed", started_at: 5 }, { status: "cut_short", started_at: 20, segment_id: "another-chat" });
+test("held messages name the end of this chat's newest turn, also when the clock was put back before it", () => {
+  const rows = rowsWithTurns({ status: "failed", started_at: 9 }, { status: "cancelled", started_at: 5 }, { status: "cut_short", started_at: 20, segment_id: "another-chat" });
   expect(waitingMessages(chatRow({ queue, queue_held: true }), rows)?.label).toBe("Held because the turn was cancelled");
 });
 

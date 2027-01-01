@@ -18,7 +18,7 @@ const segment = {
 } as const;
 
 function turn(id: string, status: TurnRow["status"], startedAt: number, segmentID = "segment-1"): { table: "turn"; row: TurnRow } {
-  return { table: "turn", row: { id, change: 1, segment_id: segmentID, kind: "prompt", status, stalled: false, error: null, started_at: startedAt } };
+  return { table: "turn", row: { id, change: 1, segment_id: segmentID, position: startedAt, kind: "prompt", status, stalled: false, error: null, started_at: startedAt } };
 }
 
 test("the turn that runs is the chat's own, and not one that ended or one of another chat", () => {

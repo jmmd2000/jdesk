@@ -24,7 +24,7 @@ function segment(id: string, position: number, agent: Agent, columns: Partial<Se
 }
 
 function turn(id: string, segmentID: string, columns: Partial<TurnRow> = {}): TurnRow {
-  return { id, change: 1, segment_id: segmentID, kind: "prompt", status: "ended", stalled: false, error: null, started_at: 0, ...columns };
+  return { id, change: 1, segment_id: segmentID, position: 0, kind: "prompt", status: "ended", stalled: false, error: null, started_at: 0, ...columns };
 }
 
 function message(id: string, turnID: string, position: number, columns: Partial<MessageRow> = {}): MessageRow {

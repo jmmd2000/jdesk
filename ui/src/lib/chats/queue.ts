@@ -1,6 +1,6 @@
 import type { ChatRows } from "$lib/data/rowStore";
 import type { ChatRow, QueuedPrompt, TurnRow } from "$lib/messages/rows";
-import { findRunningTurn, newestTurn, ownTurns } from "./turns";
+import { findRunningTurn, newestTurn } from "./turns";
 
 export interface WaitingMessages {
   /** They stay until they are sent by hand. */
@@ -36,5 +36,5 @@ export function waitingMessages(chat: ChatRow, rows: ChatRows): WaitingMessages 
   if (prompts.length === 0) return null;
   // The notice over the message box says why, and has the ways on.
   if (!chat.queue_held || isOpenElsewhere(chat)) return { isHeld: false, label: "Waiting to send", prompts };
-  return { isHeld: true, label: heldLabel(chat, newestTurn(ownTurns(rows))), prompts };
+  return { isHeld: true, label: heldLabel(chat, newestTurn(rows)), prompts };
 }
