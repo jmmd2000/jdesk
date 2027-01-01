@@ -1,7 +1,6 @@
 //! Asks each agent what it offers before its first chat, so that a new chat has models to pick from.
 
 use std::collections::BTreeSet;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -9,6 +8,7 @@ use futures_util::future::join_all;
 use jdesk_core::agent::Agent as AgentRules;
 use jdesk_core::options::{Offer, chosen_options, session_options, slash_commands};
 use jdesk_core::record::Agent;
+use tokio::sync::Mutex as AsyncMutex;
 
 use super::Services;
 use super::beside::{Opening, SideSession};
@@ -23,7 +23,8 @@ const COMMANDS_LIMIT: Duration = Duration::from_secs(2);
 /// What has been asked since the helper started.
 #[derive(Default)]
 pub struct Asked {
-    is_asking: AtomicBool,
+    /// Held while agents are asked, because they can take every place that is free.
+    asking: AsyncMutex<()>,
     /// The agents that did not tell. They are asked again only after the helper's next start.
     failed: Mutex<BTreeSet<&'static str>>,
 }
@@ -46,18 +47,20 @@ pub fn ask_in_background(services: &Arc<Services>, agents: Vec<Agent>) {
         .into_iter()
         .filter(|agent| !asked.has_failed(*agent))
         .collect();
-    if agents.is_empty() || asked.is_asking.swap(true, Ordering::Relaxed) {
+    if agents.is_empty() {
         return;
     }
     let services = Arc::clone(services);
     tokio::spawn(async move {
+        let Ok(_asking) = services.asked.asking.try_lock() else {
+            return;
+        };
         let asked = join_all(agents.iter().map(|kind| ask_one(&services, *kind))).await;
         for (kind, has_asked) in agents.into_iter().zip(asked) {
             if !has_asked {
                 ask_one(&services, kind).await;
             }
         }
-        services.asked.is_asking.store(false, Ordering::Relaxed);
     });
 }
 
@@ -103,6 +106,7 @@ pub async fn check(services: &Services, kind: Agent) -> Result<(), ChatError> {
         Err(ChatError::AgentUnavailable(..)) => return Ok(()),
         agent => agent?,
     };
+    let _asking = services.asked.asking.lock().await;
     let place = services.places.take_free(&format!("offer-{}", kind.name()));
     let place = place.ok_or_else(|| {
         ChatError::AgentFailed("Too many chats are awake. Try again when one sleeps".to_string())
