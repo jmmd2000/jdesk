@@ -7,6 +7,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use crate::log::Log;
+use crate::status::format_bytes;
 
 /// A request that takes longer than this is logged.
 const SLOW: Duration = Duration::from_millis(500);
@@ -66,12 +67,29 @@ pub async fn measure<Answer>(
     answer
 }
 
-/// How busy the PC is, as `load 3.20 on 8 cores`. It is the load of the last minute.
+/// How busy the PC is, as `load 3.20 on 8 cores, 12.50% of the time waiting for a disk, 7.0 GB of memory free`. The load is
+/// that of the last minute, and the wait that of the last 10 seconds.
 pub fn load_text() -> String {
-    let text = fs::read_to_string("/proc/loadavg").unwrap_or_default();
-    let load = text.split(' ').next().unwrap_or_default();
+    let read = |file| fs::read_to_string(file).unwrap_or_default();
+    let (loads, pressure, memory) = (
+        read("/proc/loadavg"),
+        read("/proc/pressure/io"),
+        read("/proc/meminfo"),
+    );
+    let load = loads.split(' ').next().unwrap_or_default();
     let cores = thread::available_parallelism().map_or(1, usize::from);
-    format!("load {load} on {cores} cores")
+    let waiting = value_after(&pressure, "avg10=").unwrap_or("?");
+    let free = value_after(&memory, "MemAvailable:").and_then(|free| free.parse::<u64>().ok());
+    let free = free.map_or("?".to_string(), |kilobytes| format_bytes(kilobytes * 1024));
+    format!(
+        "load {load} on {cores} cores, {waiting}% of the time waiting for a disk, {free} of memory free"
+    )
+}
+
+/// The word that follows the first `name`.
+fn value_after<'text>(text: &'text str, name: &str) -> Option<&'text str> {
+    let (_, rest) = text.split_once(name)?;
+    rest.split_whitespace().next()
 }
 
 #[cfg(test)]
@@ -94,5 +112,6 @@ mod tests {
         assert_eq!(text.matches("slow request").count(), 1, "{text}");
         assert!(text.contains("slow request chats.list: "), "{text}");
         assert!(text.contains("400 ms waiting for a reader, 0 ms waiting for the writer"));
+        assert!(!text.contains('?'), "{text}");
     }
 }

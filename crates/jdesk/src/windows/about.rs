@@ -15,6 +15,8 @@ pub struct About {
     pub wsl: String,
     /// The version of jdesk's window.
     pub window: String,
+    /// The free space of the drive that holds WSL's disk file. `None` when Windows can't tell.
+    pub disk_free_bytes: Option<u64>,
     pub window_log: String,
     pub start_log: String,
 }
@@ -27,7 +29,9 @@ impl Windows {
 }
 
 pub async fn about(power_shell: &PowerShell) -> Result<About, String> {
-    let ran = power_shell.run(READ_ABOUT, "").await;
+    let ran = power_shell
+        .run(READ_ABOUT, &power_shell.distribution())
+        .await;
     let output = ran.map_err(|error| error.to_string())?;
     if !output.status.success() {
         return Err(format!("the script failed with {}", output.status));

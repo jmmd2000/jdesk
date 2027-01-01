@@ -18,13 +18,14 @@ The first two are in the [data folder](config.md). `window.log` is in Windows, i
 ## The helper's lines
 
 ```
-2026-12-31T23:59:59Z warn slow request chats.list: 812 ms, of which 300 ms waiting for a reader, 0 ms waiting for the writer and 512 ms at work. load 17.20 on 20 cores
+2026-12-31T23:59:59Z warn slow request chats.list: 812 ms, of which 300 ms waiting for a reader, 0 ms waiting for the writer and 512 ms at work. load 17.20 on 20 cores, 41.07% of the time waiting for a disk, 7.0 GB of memory free
 ```
 
 A line has the time in UTC, `info`, `warn` or `error`, and the text. The first line of each file and of each run names the version of jdesk.
 
 - **A slow request** took over half a second. `slow.rs` measures it. The time that it waited for one of the four [readers](data-model.md) or for the thread that writes is apart from the rest. A request that starts an agent or asks Windows takes long by itself.
 - **The load** is that of the last minute. One that is higher than the number of cores means that other programs kept the PC busy.
+- **The wait for a disk** is the part of the last 10 seconds in which some program in WSL waited for one. From about 40% on, jdesk takes seconds to open.
 
 ## The lines of a page
 
@@ -68,7 +69,7 @@ flowchart LR
 
 ## The report
 
-`jdesk report` prints one text for someone who looks into a problem:
+"Report" in the settings, under "About", shows one text for someone who looks into a problem, and saves it as a file. `jdesk report` prints the same when no page opens:
 
 ```bash
 JDESK_INSTANCE=daily ~/.local/bin/jdesk report > report.txt

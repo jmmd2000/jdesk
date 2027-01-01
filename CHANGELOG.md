@@ -4,7 +4,7 @@
 
 ### Added
 
-- `jdesk report` prints the versions, the settings and the logs for someone who looks into a problem. It names no chat and no folder of yours.
+- A report has the versions, the settings and the logs for someone who looks into a problem. It names no chat and no folder of yours. The Settings page shows it and saves it, and `jdesk report` prints it.
 - The window writes a log, `window.log`.
 - What goes wrong in a page and what is slow is in the helper's log, also when a page could not start.
 - One installer for both sides. The window puts the helper in WSL by itself and shows each step. A newer installer updates both.
@@ -30,6 +30,7 @@
 
 ### Fixed
 
+- `jdesk status` shows the free space of the Windows drive under WSL's disk, and warns when it is under 20 GB. WSL itself doesn't know that space.
 - A page no longer opens without its styles, and an open page takes up a new version of jdesk with the next click.
 - A chat from outside goes on with the model that it last had in Claude or Codex.
 - The pickers of the message box no longer overlap in a narrow chat.

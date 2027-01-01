@@ -2,7 +2,7 @@
 //! and the logs. It names no chat and no folder of the user's.
 
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use jdesk_core::page_log::PageSource;
 use jdesk_core::settings::Settings;
@@ -36,22 +36,26 @@ pub struct Parts {
 
 /// Makes the report without a helper that answers. `reason` says why there is none.
 pub async fn without_helper(config: Config, reason: String) -> String {
-    let own = Environment::own();
-    let power_shell = PowerShell::new(
-        config.instance,
-        config.fake_power_shell,
-        own,
-        Path::new("").to_path_buf(),
-    );
     let folder = DataFolder::open(&config.data);
     let settings = folder.as_ref().ok().and_then(read_settings);
     let parts = Parts {
         source: None,
         status: Err(reason),
         settings,
-        windows: about(&power_shell).await,
+        windows: ask_windows(&config).await,
     };
     write(parts, &config.data)
+}
+
+/// Asks Windows from a program that is no helper.
+pub async fn ask_windows(config: &Config) -> Result<About, String> {
+    let power_shell = PowerShell::new(
+        config.instance,
+        config.fake_power_shell.clone(),
+        Environment::own(),
+        PathBuf::new(),
+    );
+    about(&power_shell).await
 }
 
 fn read_settings(folder: &DataFolder) -> Option<Settings> {
@@ -73,7 +77,10 @@ pub fn write(parts: Parts, data: &Path) -> String {
         sections.push(section("Windows", &format!("It did not answer: {reason}")));
     }
     let status = match parts.status {
-        Ok(status) => status.for_others().report(clock::now_milliseconds(), None),
+        Ok(status) => status
+            .with_free_space(about.disk_free_bytes)
+            .for_others()
+            .report(clock::now_milliseconds(), None),
         Err(reason) => reason,
     };
     sections.push(section("Status", &status));

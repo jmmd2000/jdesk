@@ -246,6 +246,11 @@ fn status() -> Result<(), HelperError> {
     } else {
         None
     };
+    let about = match status.data_free_bytes {
+        Some(_) => None,
+        None => runtime()?.block_on(report::ask_windows(&config)).ok(),
+    };
+    let status = status.with_free_space(about.and_then(|about| about.disk_free_bytes));
     println!(
         "{}",
         status.report(clock::now_milliseconds(), access_warning)

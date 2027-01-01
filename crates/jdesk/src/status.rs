@@ -23,7 +23,8 @@ pub struct Status {
     pub tables: Vec<Table>,
     pub backups_bytes: u64,
     pub logs_bytes: u64,
-    pub data_free_bytes: u64,
+    /// `None` in WSL until Windows is asked, because a distro can't see how full the drive under its disk file is.
+    pub data_free_bytes: Option<u64>,
     pub backup_folder: String,
     /// False when the backups sit inside the data folder, where one disk failure takes both.
     pub backup_is_elsewhere: bool,
@@ -136,7 +137,11 @@ impl Status {
             tables,
             backups_bytes: folder_bytes(&folder.backups())?,
             logs_bytes: folder_bytes(&folder.logs())?,
-            data_free_bytes: free_bytes(folder.root())?,
+            data_free_bytes: if is_in_wsl() {
+                None
+            } else {
+                Some(free_bytes(folder.root())?)
+            },
             backup_folder: backup.folder,
             backup_is_elsewhere: backup.is_elsewhere,
             // A folder that is missing has none to report, and has a warning of its own.
@@ -154,6 +159,14 @@ impl Status {
         })
     }
 
+    /// The same with what Windows says of the drive under WSL's disk file, when it says something.
+    pub fn with_free_space(self, free: Option<u64>) -> Status {
+        Status {
+            data_free_bytes: free.or(self.data_free_bytes),
+            ..self
+        }
+    }
+
     /// The same without the folders of the user's.
     pub fn for_others(mut self) -> Status {
         for chat in &mut self.chats {
@@ -169,11 +182,9 @@ impl Status {
     /// Everything the user should act on. `now` is in UTC milliseconds.
     pub fn warnings(&self, now: i64) -> Vec<String> {
         let mut warnings = Vec::new();
-        if self.data_free_bytes < LOW_SPACE_BYTES {
-            warnings.push(format!(
-                "The data folder's disk has {} free.",
-                format_bytes(self.data_free_bytes)
-            ));
+        if let Some(free) = self.data_free_bytes.filter(|free| *free < LOW_SPACE_BYTES) {
+            let free = format_bytes(free);
+            warnings.push(format!("The data folder's disk has {free} free."));
         }
         if self.backup_is_on {
             self.warn_about_backups(now, &mut warnings);
@@ -270,16 +281,15 @@ impl Status {
             format_bytes(self.backups_bytes)
         ));
         lines.push(format!("Logs           {}", format_bytes(self.logs_bytes)));
-        lines.push(format!(
-            "Free space     {}",
-            format_bytes(self.data_free_bytes)
-        ));
+        if let Some(free) = self.data_free_bytes {
+            lines.push(format!("Free space     {}", format_bytes(free)));
+        }
         lines.push(String::new());
         lines.push(format!("Backup folder  {}", self.backup_folder));
-        lines.push(format!(
-            "Free space     {}",
-            format_bytes(self.backup_free_bytes)
-        ));
+        if self.backup_is_elsewhere {
+            let free = format_bytes(self.backup_free_bytes);
+            lines.push(format!("Free space     {free}"));
+        }
         lines.push(format!(
             "Last backup    {}{}",
             format_time(self.last_backup_at),
@@ -322,7 +332,12 @@ impl Status {
     }
 }
 
-fn format_bytes(bytes: u64) -> String {
+fn is_in_wsl() -> bool {
+    let kernel = std::fs::read_to_string("/proc/sys/kernel/osrelease").unwrap_or_default();
+    kernel.to_lowercase().contains("microsoft")
+}
+
+pub fn format_bytes(bytes: u64) -> String {
     const UNITS: [&str; 4] = ["KB", "MB", "GB", "TB"];
     if bytes < 1024 {
         return format!("{bytes} bytes");
@@ -371,7 +386,7 @@ mod tests {
             }],
             backups_bytes: 0,
             logs_bytes: 0,
-            data_free_bytes: 100 * GIGABYTE,
+            data_free_bytes: Some(100 * GIGABYTE),
             backup_folder: "/backups".to_string(),
             backup_is_elsewhere: true,
             backup_free_bytes: 100 * GIGABYTE,
@@ -400,13 +415,25 @@ mod tests {
     #[test]
     fn warns_about_low_space_on_either_disk() {
         let status = Status {
-            data_free_bytes: 19 * GIGABYTE,
+            data_free_bytes: Some(19 * GIGABYTE),
             backup_free_bytes: GIGABYTE,
             ..healthy()
         };
         let warnings = status.warnings(NOW);
         assert_eq!(warnings.len(), 2);
         assert!(warnings[0].contains("19.0 GB"));
+    }
+
+    #[test]
+    fn a_free_space_that_nobody_knows_is_left_out_and_that_of_windows_counts() {
+        let unknown = Status {
+            data_free_bytes: None,
+            backup_is_elsewhere: false,
+            ..healthy()
+        };
+        assert!(!unknown.report(NOW, None).contains("Free space"));
+        let told = unknown.with_free_space(Some(GIGABYTE));
+        assert!(told.warnings(NOW)[0].contains("disk has 1.0 GB free"));
     }
 
     #[test]
