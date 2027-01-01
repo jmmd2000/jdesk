@@ -77,6 +77,11 @@
     margin-top: var(--gap-turn);
   }
 
+  /* The room is the prompt's own. A step that comes in between would change the margin of the next one a frame late. */
+  .prompt:not(.isInTurn) {
+    margin-bottom: var(--gap-prompt);
+  }
+
   /* A message that went into a turn starts no new one. */
   .prompt.isInTurn {
     margin-top: var(--gap-prompt);
@@ -119,8 +124,8 @@
     }
   }
 
-  /* Work on either side of an in-turn message uses the same gaps. */
-  .prompt.isInTurn + :is(.thoughts, .tools, .lanes, .artefact, .runningTool, .working) {
+  /* A step has the same margin after a prompt as after another step. */
+  .prompt + :is(.thoughts, .tools, .lanes, .artefact, .runningTool, .working) {
     margin-top: 6px;
   }
 
