@@ -1357,7 +1357,8 @@ mod tests {
             .kill_on_drop(true)
             .spawn()
             .unwrap();
-        while !crate::scope::holds_process(agent.id().unwrap() as i32) {
+        let cgroup = format!("/proc/{}/cgroup", agent.id().unwrap());
+        while !std::fs::read_to_string(&cgroup).unwrap().contains(&scope) {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
 
