@@ -240,6 +240,39 @@ fn chats_that_fill_every_place_still_get_their_subagents_done() {
 }
 
 #[test]
+fn a_child_start_checks_again_when_its_model_is_missing_from_the_saved_offer() {
+    let home = tempfile::Builder::new().suffix("_test").tempdir().unwrap();
+    let path = home.path().join("fake-agent.json");
+    fs::write(&path, json!({ "commands": [] }).to_string()).unwrap();
+    let mut desk = desk(home.path(), "3");
+    desk.client
+        .result("agents.check", json!({ "agent": "codex" }));
+
+    fs::write(
+        &path,
+        json!({ "commands": [], "extra_model": "wide" }).to_string(),
+    )
+    .unwrap();
+    let script = json!({ "extra_model": "wide", "prompts": {
+        "Ask": [
+            { "call_tool": { "tool": "start_subagent", "arguments": {
+                "agent": "codex", "model": "wide", "title": "The water", "prompt": "Take a sample."
+            } } },
+            waits_for(&["$1"]),
+            ends()
+        ],
+        "Take a sample.": [says("I took one."), ends()]
+    } });
+    let parent = desk.start_chat(&script, "Ask");
+    desk.wait_until(|desk| desk.statuses(&parent) == ["ended"]);
+    let children = children(&mut desk, &parent);
+    assert_eq!(children.len(), 1);
+    assert_eq!(children[0]["model"], "wide");
+    assert!(last_answer(&mut desk, &parent).contains("I took one."));
+    desk.close();
+}
+
+#[test]
 fn a_turn_starts_four_at_most_and_a_subagent_starts_none() {
     let home = tempfile::tempdir().unwrap();
     let mut desk = desk(home.path(), "20");

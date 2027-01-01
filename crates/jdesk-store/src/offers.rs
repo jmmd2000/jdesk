@@ -8,7 +8,8 @@ use serde_json::json;
 use crate::{Database, Reader, StoreError};
 
 impl Database {
-    /// An ordinary session supplies its options. A check also supplies its commands and resets the age.
+    /// An ordinary session supplies its options. An empty model list leaves a saved offer with models in place.
+    /// A check also supplies the commands and resets the age.
     pub fn save_offer(
         &self,
         agent: Agent,
@@ -22,9 +23,10 @@ impl Database {
              ON CONFLICT (agent) DO UPDATE SET
                options = excluded.options, commands = CASE WHEN ?7 THEN excluded.commands ELSE offer.commands END,
                model = excluded.model, effort = excluded.effort, seen_at = excluded.seen_at
-             WHERE offer.options != excluded.options
-               OR (?7 AND (offer.commands != excluded.commands OR offer.model IS NOT excluded.model
-                 OR offer.effort IS NOT excluded.effort))",
+             WHERE (?8 OR coalesce(json_array_length(offer.options, '$.models'), 0) = 0)
+               AND (offer.options != excluded.options
+                 OR (?7 AND (offer.commands != excluded.commands OR offer.model IS NOT excluded.model
+                   OR offer.effort IS NOT excluded.effort)))",
             (
                 agent.name(),
                 json!(offer.options).to_string(),
@@ -33,6 +35,7 @@ impl Database {
                 &offer.chosen.effort,
                 at,
                 is_check,
+                !offer.options.models.is_empty(),
             ),
         )? > 0;
         if is_check && !changed {

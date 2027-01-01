@@ -76,3 +76,9 @@ test("a chat's own session wins over what its agent offered last", () => {
   ]);
   expect(names([])).toEqual([["claude", "Haiku"]]);
 });
+
+test("an empty session model list leaves the agent's models available", () => {
+  const { options } = agentChoice("claude", {});
+  const [choice] = withSession([claude], "claude", options);
+  expect(choice.options.models).toEqual(claude.options.models);
+});

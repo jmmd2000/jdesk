@@ -34,6 +34,8 @@ pub struct Script {
     pub ignores_options: bool,
     pub plan: Option<String>,
     pub extra_model: Option<String>,
+    #[serde(default)]
+    pub empty_models: bool,
     /// The slash commands, which are sent once a session is open.
     pub commands: Option<Value>,
     /// What becomes of a message for the turn that runs. An agent without it does not know the request.

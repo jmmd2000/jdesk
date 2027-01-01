@@ -453,6 +453,9 @@ impl Agent {
         let mut models = vec!["small", "large", "tiny"];
         models.extend(self.script.extra_model.as_deref());
         let mut options = vec![option("model", "model", &models)];
+        if self.script.empty_models {
+            options[0]["options"] = json!([]);
+        }
         if options[0]["currentValue"] != "tiny" {
             options.push(option(
                 "reasoning_effort",

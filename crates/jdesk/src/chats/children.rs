@@ -205,7 +205,9 @@ impl Chats {
             .agent(kind)
             .await
             .map_err(|_| ChildError::Unavailable(kind))?;
-        if let (Some(model), Some(offer)) = (&wanted.model, self.services.offer(kind).await?) {
+        if let Some(model) = &wanted.model
+            && let Some(offer) = self.services.offer_for_model(kind, model).await?
+        {
             let models = offer.options.choices(OptionKind::Model);
             if !models.iter().any(|choice| choice.value == *model) {
                 let names: Vec<&str> = models.iter().map(|choice| choice.value.as_str()).collect();
