@@ -52,7 +52,7 @@ const chatRow = rowColumns.extend({
   folder: z.string(),
   title: z.string().nullable(),
   title_by_user: z.string().nullable(),
-  origin: z.enum(["jdesk", "outside"]),
+  origin: z.enum(["jdesk", "prepared", "outside"]),
   archived_at: z.number().nullable(),
   last_error: z.string().nullable(),
   last_activity_at: z.number(),

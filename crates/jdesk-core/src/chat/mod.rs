@@ -132,7 +132,12 @@ impl ChatState {
         self.turn.is_some()
             || !self.open_requests.is_empty()
             || self.has_background_work()
-            || matches!(self.phase, Phase::Starting { .. })
+            || (matches!(self.phase, Phase::Starting { .. }) && self.is_wanted())
+    }
+
+    /// Whether something waits for the agent. A start with nothing that waits is ahead of a prompt that the user types.
+    fn is_wanted(&self) -> bool {
+        !self.queue.is_empty() || self.summary.is_some()
     }
 
     /// Whether everything waits for an answer of the user's.

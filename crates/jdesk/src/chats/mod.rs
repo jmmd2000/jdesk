@@ -13,6 +13,7 @@ mod offers;
 mod outside;
 mod places;
 mod plan_check;
+mod prepared;
 mod prompt;
 mod quota_reply;
 mod rebuild;
@@ -40,7 +41,7 @@ use jdesk_core::chat::{Alert, CancelTarget, Event, Refused};
 use jdesk_core::mcp_use::chat_servers;
 use jdesk_core::options::{ChosenOptions, Offer, OptionKind, SessionOptions, stored_commands};
 use jdesk_core::project_summary::project_text;
-use jdesk_core::record::{Agent, ChatStatus, HoldReason, OutsideSession, Patch, Table};
+use jdesk_core::record::{Agent, ChatStatus, HoldReason, Origin, OutsideSession, Patch, Table};
 use jdesk_core::shared_server::FoundServer;
 use jdesk_core::standing_question::{answer_prompt_id, answer_text};
 use jdesk_store::{ContentStore, DataFolder, ResumePoint};
@@ -55,6 +56,7 @@ use self::offers::Asked;
 use self::outside::{Opened, Outside};
 use self::places::Places;
 use self::plan_check::PlanChecks;
+use self::prepared::{Prepared, SetUp};
 use self::prompt::Prompt;
 use self::summaries::Summaries;
 use self::task::{ChatTask, Reply, Request};
@@ -274,6 +276,7 @@ pub struct Chats {
     tasks: Tasks,
     /// Held while a chat is made, so that a start and its repeat can't both make one.
     starting: AsyncMutex<()>,
+    prepared: Prepared,
     /// Held while a chat starts a subagent in another agent, and while those of a turn are cancelled.
     starting_children: AsyncMutex<()>,
 }
@@ -324,6 +327,7 @@ impl Chats {
             idle: Mutex::new(settings.idle),
             tasks,
             starting: AsyncMutex::new(()),
+            prepared: Prepared::default(),
             starting_children: AsyncMutex::new(()),
         }
     }
@@ -337,6 +341,7 @@ impl Chats {
             let idle = *self.idle.lock().unwrap_or_else(PoisonError::into_inner);
             self.services.places.sleep_idle(idle);
             outside::keep_time(&self.services);
+            self.drop_prepared_that_sleeps();
             let awake = self.awake();
             let tasks = lock(&self.tasks);
             for chat in awake {
@@ -428,12 +433,24 @@ impl Chats {
             Some(id) => Some(self.summary_text(id).await?),
             None => None,
         };
+        let set_up = SetUp {
+            folder,
+            agent: params.agent,
+            model: params.model,
+            effort: params.effort,
+            mode: params.mode,
+        };
+        let project_id = self.project_of(&set_up.folder).await?;
+        let prepared = self.start_prepared(&set_up, &project_id, &handover, &prompt);
+        if let Some(chat_id) = prepared.await {
+            return Ok(chat_id);
+        }
 
         let chat_id = random::uuid()?;
         // The place comes first, because a chat that can't start is not saved.
         self.services.places.take(&chat_id).await?;
         let saved = self
-            .save_new_chat(&chat_id, &folder, &params, handover)
+            .save_new_chat(&chat_id, &set_up, Origin::Jdesk, project_id, handover)
             .await;
         if let Err(error) = saved {
             self.services.places.give_back(&chat_id);
@@ -466,34 +483,39 @@ impl Chats {
         }))
     }
 
+    /// The project of the repo that the folder is in. `None` for a folder outside any repo.
+    async fn project_of(&self, folder: &Path) -> Result<Option<String>, HelperError> {
+        match projects::repo_of(folder).await {
+            Some(repo) => Ok(Some(self.services.writer.project_of(repo).await?)),
+            None => Ok(None),
+        }
+    }
+
     /// Writes the rows of a chat and starts its task. `handover` goes to the agent in front of the first prompt.
     async fn save_new_chat(
         &self,
         chat_id: &str,
-        folder: &Path,
-        params: &ChatStartParams,
+        set_up: &SetUp,
+        origin: Origin,
+        project_id: Option<String>,
         handover: Option<String>,
     ) -> Result<(), ChatError> {
-        let project_id = match projects::repo_of(folder).await {
-            Some(repo) => Some(self.services.writer.project_of(repo).await?),
-            None => None,
-        };
         let segment_id = random::uuid()?;
         let now = clock::now_milliseconds();
         let chat = json!({
             "project_id": project_id,
-            "folder": folder,
-            "origin": "jdesk",
-            "mode": params.mode,
-            "model": params.model,
-            "effort": params.effort,
+            "folder": set_up.folder,
+            "origin": origin,
+            "mode": set_up.mode,
+            "model": set_up.model,
+            "effort": set_up.effort,
             "created_at": now,
             "last_activity_at": now,
         });
         let segment = json!({
             "chat_id": chat_id,
             "position": 1,
-            "agent": params.agent,
+            "agent": set_up.agent,
             "source": "live",
             "started_at": now,
             "handover_pending": handover.is_some(),
@@ -523,6 +545,12 @@ impl Chats {
             reply,
         })
         .await
+    }
+
+    /// Starts the agent of a chat that sleeps, ahead of a prompt that the user types.
+    pub async fn wake(&self, chat_id: &str) -> Result<(), ChatError> {
+        self.ask(chat_id, |reply| Request::WakeAhead { reply })
+            .await
     }
 
     pub async fn release_queue(&self, chat_id: &str) -> Result<(), ChatError> {

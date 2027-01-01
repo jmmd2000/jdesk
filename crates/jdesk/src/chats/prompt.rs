@@ -28,6 +28,7 @@ pub struct NewPrompt {
 }
 
 /// A prompt whose attachments are in the store and of a kind that an agent takes.
+#[derive(Clone)]
 pub struct Prompt {
     pub id: String,
     pub text: String,

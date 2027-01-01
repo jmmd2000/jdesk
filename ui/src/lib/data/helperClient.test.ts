@@ -230,6 +230,15 @@ test("the agents, the plans, the settings and the summaries count as new when th
   expect(versions()).toEqual([3, 3, 3, 3]);
 });
 
+test("a prepared chat is not one to show, and nothing is loaded again when it goes", async () => {
+  const socket = await connectWithChat();
+  await socket.say({ method: "changed", params: { change: 11, rows: [{ table: "chat", row: { ...chat, id: "chat-2", change: 11, origin: "prepared" } }] } });
+  expect(store.listChats().map(row => row.id)).toEqual(["chat-1"]);
+  const count = socket.requests.length;
+  await socket.say({ method: "gone", params: { chat_id: "chat-2", generation: 1, change: 12 } });
+  expect(socket.requests).toHaveLength(count);
+});
+
 describe("a chat with a new generation", () => {
   const gone = { method: "gone", params: { chat_id: "chat-1", generation: 1, change: 20 } };
   const rebuiltChat = { table: "chat", row: { ...chat, change: 20, generation: 1, queue: [{ id: "prompt-1", text: "Then prune", attachments: [], goes_in: false }] } };

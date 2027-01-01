@@ -134,6 +134,10 @@ impl Agent for AntigravityAgent {
         self.standard.sign_in(status)
     }
 
+    fn keeps_unused_sessions(&self) -> bool {
+        true
+    }
+
     fn sign_in_call(&self) -> Option<SignInCall> {
         self.standard.sign_in_call()
     }

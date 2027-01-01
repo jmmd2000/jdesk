@@ -365,8 +365,27 @@ fn agent_ready() {
 fn agent_ready_with_nothing_to_send() {
     let step = take(&starting(), Event::AgentReady { process: PROCESS }, 1);
     assert_eq!(step.state.phase, Phase::Idle);
-    assert_eq!(step.effects, [Effect::Report(step.state.report())]);
+    assert_eq!(step.effects, []);
     assert!(!step.state.is_working());
+}
+
+#[test]
+fn a_start_with_nothing_that_waits_is_no_work_and_fails_without_a_word() {
+    let ahead = starting();
+    assert_eq!(ahead.report().status, ChatStatus::Idle);
+    assert_eq!(
+        actions(&take(&ahead, Event::SleepAsked, 1)),
+        [Effect::CloseSession, Effect::CloseInput, END_SCOPE]
+    );
+    let failed = Event::AgentFailed {
+        process: PROCESS,
+        reason: "No such program.".to_string(),
+    };
+    let step = take(&ahead, failed, 1);
+    assert_cleaned_up(&step);
+    assert_eq!(actions(&step), [END_SCOPE]);
+    let is_error = |change: &Change| matches!(change, Change::LastError(_));
+    assert!(!changes(&step).iter().any(is_error));
 }
 
 #[test]
@@ -403,7 +422,7 @@ fn sleep_asked_in_any_other_case() {
     };
     for state in [
         ChatState::asleep(Vec::new(), HoldReason::AgentStopped),
-        starting(),
+        with_queue(starting(), false),
         running(),
         busy,
     ] {
@@ -425,7 +444,7 @@ fn agent_exited() {
     assert!(actions(&step).contains(&Effect::Alert(Alert::AgentStopped)));
 
     // While it starts, the exit is why the start failed.
-    let step = take(&starting(), exited, 1);
+    let step = take(&with_queue(starting(), false), exited, 1);
     assert_cleaned_up(&step);
     let reason = "The agent stopped with exit code 1.".to_string();
     assert!(changes(&step).contains(&Change::LastError(Some(reason))));
@@ -496,7 +515,6 @@ fn prompt_submitted() {
 
     for state in [
         ChatState::asleep(Vec::new(), HoldReason::AgentStopped),
-        starting(),
         running(),
         stopping(CancelStep::CancelSent),
     ] {
@@ -504,6 +522,11 @@ fn prompt_submitted() {
         assert_eq!(step.state.queue, ["new"]);
         assert_eq!(step.effects, []);
     }
+
+    // The chat works from here on, because something waits for the start.
+    let step = take(&starting(), submitted, 1);
+    assert_eq!(step.effects, [Effect::Report(step.state.report())]);
+    assert_eq!(step.state.report().status, ChatStatus::Working);
 }
 
 #[test]
@@ -1196,8 +1219,9 @@ fn tick_when_closing_the_input_did_nothing() {
 
 #[test]
 fn tick_when_a_start_takes_too_long() {
-    assert_eq!(tick(&starting(), 59, 0, &LIMITS).effects, []);
-    let step = tick(&starting(), 60, 0, &LIMITS);
+    let state = with_queue(starting(), false);
+    assert_eq!(tick(&state, 59, 0, &LIMITS).effects, []);
+    let step = tick(&state, 60, 0, &LIMITS);
     assert_cleaned_up(&step);
     assert!(actions(&step).contains(&Effect::Alert(Alert::StartFailed)));
 }

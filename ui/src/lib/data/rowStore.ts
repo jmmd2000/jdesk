@@ -169,6 +169,8 @@ export class RowStore {
   private keep(entry: TableRow): void {
     switch (entry.table) {
       case "chat":
+        // It has no message yet, and is no chat for the user until it has.
+        if (entry.row.origin === "prepared") return;
         return keepNewer(this.chats, entry.row);
       case "project":
         return keepNewer(this.projects, entry.row);

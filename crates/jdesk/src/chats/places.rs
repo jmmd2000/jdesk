@@ -18,6 +18,8 @@ use super::error::ChatError;
 const CHAT_BYTES: u64 = 300 * 1024 * 1024;
 /// What stays free for everything else.
 const RESERVE_BYTES: u64 = 1024 * 1024 * 1024;
+/// How long an agent that was started ahead of a prompt waits for it.
+const AHEAD_LIMIT: Duration = Duration::from_secs(2 * 60);
 
 /// Counts the chats that are awake. A chat takes a place before it wakes, and gives it back when it is asleep.
 pub struct Places {
@@ -41,6 +43,8 @@ struct Awake {
     /// It is work beside the chats, which ends by itself.
     is_beside: bool,
     sleeps_once_idle: bool,
+    /// Its agent was started while the user types, and has had no work since.
+    is_ahead: bool,
     /// The chat that started this one, for a subagent that works for it.
     parent: Option<String>,
 }
@@ -54,6 +58,7 @@ impl Awake {
             is_asked_to_sleep: false,
             is_beside: false,
             sleeps_once_idle: false,
+            is_ahead: false,
             parent: parent.map(str::to_string),
         }
     }
@@ -286,10 +291,29 @@ impl Places {
         if let Some(chat) = self.lock().get_mut(chat_id) {
             chat.is_working = is_working;
             chat.is_waiting = is_waiting;
+            chat.is_ahead &= !is_working;
             chat.used_at = Instant::now();
             chat.is_asked_to_sleep = false;
         }
         self.changed.notify_waiters();
+    }
+
+    /// Has a chat that was started ahead of a prompt sleep soon when none comes.
+    pub fn note_ahead(&self, chat_id: &str) {
+        if let Some(chat) = self.lock().get_mut(chat_id) {
+            chat.is_ahead = true;
+        }
+    }
+
+    /// The user types a prompt for the chat, so it stays awake for longer.
+    pub fn note_typing(&self, chat_id: &str) {
+        if let Some(chat) = self.lock().get_mut(chat_id) {
+            chat.used_at = Instant::now();
+        }
+    }
+
+    pub fn is_awake(&self, chat_id: &str) -> bool {
+        self.lock().contains_key(chat_id)
     }
 
     pub fn give_back(&self, chat_id: &str) {
@@ -301,6 +325,11 @@ impl Places {
     pub fn sleep_idle(&self, limit: Duration) {
         for (id, chat) in self.lock().iter_mut() {
             let is_due = !chat.is_working && !chat.is_asked_to_sleep;
+            let limit = if chat.is_ahead {
+                limit.min(AHEAD_LIMIT)
+            } else {
+                limit
+            };
             if is_due && chat.used_at.elapsed() >= limit {
                 chat.is_asked_to_sleep = (self.ask_to_sleep)(id);
             }
@@ -520,6 +549,28 @@ mod tests {
         assert!(asked.lock().unwrap().is_empty());
         places.report("one", report(false, false));
         assert_eq!(*asked.lock().unwrap(), ["one"]);
+    }
+
+    #[tokio::test]
+    async fn a_chat_that_was_started_ahead_sleeps_before_the_others_until_it_works() {
+        let (places, asked) = places(PLENTY);
+        for id in ["one", "ahead"] {
+            places.take(id).await.unwrap();
+            places.report(id, report(false, false));
+        }
+        places.note_ahead("ahead");
+        let since = Instant::now().checked_sub(AHEAD_LIMIT).unwrap();
+        for chat in places.lock().values_mut() {
+            chat.used_at = since;
+        }
+        places.sleep_idle(2 * AHEAD_LIMIT);
+        assert_eq!(*asked.lock().unwrap(), ["ahead"]);
+
+        places.report("ahead", report(false, true));
+        places.report("ahead", report(false, false));
+        places.lock().get_mut("ahead").unwrap().used_at = since;
+        places.sleep_idle(2 * AHEAD_LIMIT);
+        assert_eq!(asked.lock().unwrap().len(), 1);
     }
 
     #[tokio::test]

@@ -24,7 +24,9 @@ export interface Methods {
   "folder.inspect": { params: FolderInspectParams; result: FolderInspectReply };
   "folder.trust": { params: FolderTrustParams; result: Done };
   "folder.files": { params: FolderFilesParams; result: FolderFilesReply };
+  "chat.prepare": { params: ChatPrepareParams; result: Done };
   "chat.start": { params: ChatStartParams; result: ChatStartReply };
+  "chat.wake": { params: ChatWakeParams; result: Done };
   "chat.prompt": { params: ChatPromptParams; result: Done };
   "chat.removePrompt": { params: ChatRemovePromptParams; result: Done };
   "chat.releaseQueue": { params: ChatReleaseQueueParams; result: Done };
@@ -402,6 +404,12 @@ export type FolderFilesReply = {
   more: boolean;
 };
 
+/**
+ * Starts the agent of a new chat while the user types its first prompt. A `chat.start` with the same folder, agent and options
+ * then uses it. It is ended when none comes. Send it again as the user goes on typing, and after a new choice.
+ */
+export type ChatPrepareParams = { folder: string; agent: Agent; model?: string | null; effort?: string | null; mode?: string | null };
+
 /** Makes a chat and sends its first prompt. */
 export type ChatStartParams = {
   /** The working folder: a full path, or one that starts with `~`. */
@@ -419,6 +427,12 @@ export type ChatStartParams = {
   /** Makes a repeat safe: a second start with the same ID makes no chat, and gives the first one. See `chat.prompt`. */
   prompt_id?: string | null;
 };
+
+/**
+ * Starts the agent of a chat that sleeps while the user types a prompt. The chat goes to sleep again when none comes. Send
+ * it again as the user goes on typing.
+ */
+export type ChatWakeParams = { chat_id: string };
 
 /** The chat's rows have gone out in a `changed` before this. */
 export type ChatStartReply = { chat_id: string };
@@ -1331,7 +1345,7 @@ export type ChatStatus = "idle" | "working" | "stopping" | "approval" | "questio
 /** Why the waiting prompts are held. */
 export type HoldReason = "turn_failed" | "cancelled" | "start_failed" | "agent_stopped" | "open_elsewhere" | "no_place";
 
-export type Origin = "jdesk" | "outside";
+export type Origin = "jdesk" | "prepared" | "outside";
 
 /** One stretch of a chat in one agent session. */
 export type Segment = {

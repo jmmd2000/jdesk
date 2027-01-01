@@ -212,6 +212,8 @@ function builtMethods(record: FakeRecord, turns: FakeTurns, artefactServer: Arte
       return done;
     },
     "folder.files": ({ folder }) => ({ files: listFiles(checkFolder(folder)), more: false }),
+    "chat.prepare": () => done,
+    "chat.wake": () => done,
     "chat.start": params => ({ chat_id: startChat(record, turns, params) }),
     "chat.removePrompt": ({ chat_id: chatID, prompt_id: promptID }) => {
       turns.removePrompt(chatID, promptID);

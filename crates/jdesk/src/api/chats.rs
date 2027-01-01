@@ -4,14 +4,14 @@ use std::sync::Arc;
 
 use jdesk_core::api::{
     AgentProblem, AgentsCheckParams, AgentsListParams, AgentsListReply, ApprovalAnswerParams,
-    ChatArchiveParams, ChatCancelParams, ChatDeleteParams, ChatHandoverParams,
+    ChatArchiveParams, ChatCancelParams, ChatDeleteParams, ChatHandoverParams, ChatPrepareParams,
     ChatPreviewHandoverParams, ChatPromptParams, ChatReleaseQueueParams, ChatRemovePromptParams,
-    ChatRenameParams, ChatSeenParams, ChatSetOptionParams, ChatStartParams, ChatStartReply, Done,
-    ErrorCode, FolderFilesParams, FolderFilesReply, FolderInspectParams, FolderTrustParams, Method,
-    OutsideArchiveParams, OutsideCloseParams, OutsideForkParams, OutsideHolderParams,
-    OutsideHolderReply, OutsideReadParams, OutsideReadReply, OutsideRefreshParams,
-    OutsideRefreshReply, ProjectUpdateSummaryParams, QuestionAnswer, QuestionAnswerParams,
-    RequestMessage, SetupGetParams, SetupGetReply, SummaryWriteParams,
+    ChatRenameParams, ChatSeenParams, ChatSetOptionParams, ChatStartParams, ChatStartReply,
+    ChatWakeParams, Done, ErrorCode, FolderFilesParams, FolderFilesReply, FolderInspectParams,
+    FolderTrustParams, Method, OutsideArchiveParams, OutsideCloseParams, OutsideForkParams,
+    OutsideHolderParams, OutsideHolderReply, OutsideReadParams, OutsideReadReply,
+    OutsideRefreshParams, OutsideRefreshReply, ProjectUpdateSummaryParams, QuestionAnswer,
+    QuestionAnswerParams, RequestMessage, SetupGetParams, SetupGetReply, SummaryWriteParams,
 };
 use jdesk_core::change::Answer;
 use jdesk_core::chat::Refused;
@@ -63,6 +63,11 @@ pub async fn call(api: &Api, request: &RequestMessage) -> Result<Value, ApiError
             let started = chats.start(params(request)?).await;
             let chat_id = started.map_err(|error| refusal(api, &error))?;
             return result::<ChatStartParams>(api, &ChatStartReply { chat_id });
+        }
+        ChatPrepareParams::NAME => chats.prepare(params(request)?).await,
+        ChatWakeParams::NAME => {
+            let ChatWakeParams { chat_id } = params(request)?;
+            chats.wake(&chat_id).await
         }
         ChatPromptParams::NAME => {
             let params: ChatPromptParams = params(request)?;
@@ -239,8 +244,10 @@ fn refusal(api: &Api, error: &ChatError) -> ApiError {
         ChatError::Refused(Refused::RequestNotOpen) => ErrorCode::AlreadyAnswered,
         ChatError::Refused(Refused::PromptNotQueued) => ErrorCode::NotQueued,
         ChatError::Refused(Refused::AnswerDoesNotFit) => ErrorCode::BadParams,
-        // The chat's own task asks for these two, never a client.
-        ChatError::Refused(Refused::AlreadyAwake | Refused::NotIdle) => ErrorCode::Internal,
+        // The helper itself asks for these, never a client.
+        ChatError::NotPrepared | ChatError::Refused(Refused::AlreadyAwake | Refused::NotIdle) => {
+            ErrorCode::Internal
+        }
         ChatError::Working => ErrorCode::TurnRunning,
         ChatError::SummariesOff => ErrorCode::SummariesOff,
         ChatError::NothingSaid => ErrorCode::NothingSaid,

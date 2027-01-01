@@ -65,6 +65,16 @@ fn an_agent_with_no_chat_tells_what_it_offers_once_and_leaves_nothing_behind() {
 }
 
 #[test]
+fn agents_that_have_one_place_between_them_are_all_asked() {
+    let home = tempfile::tempdir().unwrap();
+    let mut desk = Desk::open_with_script(home.path(), &command_script(), "1");
+    model_counts(&mut desk);
+    desk.wait_until(|desk| desk.times_logged(ASKED) == 3);
+    assert_eq!(model_counts(&mut desk), [3, 3, 3]);
+    desk.close();
+}
+
+#[test]
 fn an_agent_that_does_not_tell_is_asked_once_and_logged_once() {
     let home = tempfile::tempdir().unwrap();
     let mut desk = Desk::open_with_script(home.path(), &json!({ "exit_at_start": 4 }), "3");
