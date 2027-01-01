@@ -8,6 +8,8 @@
 
 ### Fixed
 
+- A slash after whitespace in a message offers your own skills.
+
 - Messages sent into a running turn share one heading. A chat shows when its agent starts and when a prompt is being sent.
 - A sent message shows at once while the chat gets ready. A refused send puts the draft back.
 - Chats from outside take less work to check for new messages. An unchanged Claude chat can send without reading its history again.

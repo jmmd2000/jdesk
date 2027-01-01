@@ -2,7 +2,7 @@ import type { SlashCommand } from "$lib/messages/rows";
 import { shortcutLabel } from "$lib/shortcuts";
 import { showUnseen } from "./approvals";
 
-/** The word at the cursor, when it asks for a list: a command at the start of the message, or a file anywhere in it. */
+/** The word at the cursor, when it asks for a list: a command, skill or file name. */
 export interface TypedWord {
   type: "command" | "file";
   /** What was typed after the `/` or the `@`, up to the cursor. */
@@ -27,8 +27,9 @@ export function findTypedWord(text: string, cursor: number): TypedWord | null {
   const before = text.slice(0, cursor);
   const rest = text.slice(cursor).match(/^\S*/)?.[0] ?? "";
   const end = cursor + rest.length;
-  const command = before.match(new RegExp(`^${shortcutLabel("commands")}(\\S*)$`));
-  if (command) return { type: "command", query: command[1], start: 0, end };
+  const slash = shortcutLabel("commands");
+  const command = before.match(new RegExp(`(?:^|\\s)${slash}([^\\s${slash}]*)$`));
+  if (command && !rest.includes(slash)) return { type: "command", query: command[1], start: cursor - command[1].length - 1, end };
   const file = before.match(new RegExp(`(?:^|\\s)${shortcutLabel("files")}(\\S*)$`));
   if (file) return { type: "file", query: file[1], start: cursor - file[1].length - 1, end };
   return null;
@@ -44,9 +45,10 @@ function rank<Item>(items: Item[], tests: ((item: Item) => boolean)[]): Item[] {
 const sources: SlashCommand["source"][] = ["user", "project", "skill", "plugin", "account", "agent"];
 
 /** The commands with the query in their name. Names that start with it come first. With no query they are sorted by where they come from. */
-export function suggestCommands(commands: SlashCommand[], query: string): Suggestion[] {
+export function suggestCommands(commands: SlashCommand[], query: string, isInMessage = false): Suggestion[] {
   const wanted = query.toLowerCase();
-  const sorted = commands.toSorted((first, second) => sources.indexOf(first.source) - sources.indexOf(second.source));
+  const available = isInMessage ? commands.filter(command => command.source === "user") : commands;
+  const sorted = available.toSorted((first, second) => sources.indexOf(first.source) - sources.indexOf(second.source));
   const found = rank(sorted, [command => command.name.toLowerCase().startsWith(wanted), command => command.name.toLowerCase().includes(wanted)]);
   return found.map(({ name, description, source, input }) => ({
     label: showUnseen(input ? `/${name} ${input.hint}` : `/${name}`),

@@ -9,11 +9,15 @@ function wordAt(marked: string) {
 }
 
 describe("the typed word", () => {
-  test("is a command only at the start of the message", () => {
+  test("finds commands at the start or after whitespace, except in paths", () => {
     expect(wordAt("/com|")).toEqual({ type: "command", query: "com", start: 0, end: 4 });
     expect(wordAt("|/com")).toBeNull();
     expect(wordAt("/compact now|")).toBeNull();
-    expect(wordAt("see /com|")).toBeNull();
+    expect(wordAt("see /co|m later")).toEqual({ type: "command", query: "co", start: 4, end: 8 });
+    expect(wordAt("see\n/|")).toMatchObject({ type: "command", query: "", start: 4 });
+    expect(wordAt("see path/co|")).toBeNull();
+    expect(wordAt("see /home/x|")).toBeNull();
+    expect(wordAt("see /ho|me/x")).toBeNull();
   });
 
   test("is a file after a space or a new line, and not inside another word", () => {
@@ -65,6 +69,7 @@ describe("the commands", () => {
       ["/compact", "agent"],
     ]);
     expect(suggestCommands(mixed, "comp")[0].text).toBe("/compact");
+    expect(suggestCommands(mixed, "comp", true).map(suggestion => suggestion.text)).toEqual(["/tide-compare"]);
   });
 
   test("show the characters that would turn the text around", () => {

@@ -375,7 +375,7 @@ An agent can start a whole chat in another agent. The chat it starts is a child:
 
 ## Commands and file names
 
-`findTypedWord` reads the word at the cursor. A `/` at the start of the message lists the agent's commands, and an `@` after a space lists the files in the chat's folder.
+`findTypedWord` reads the word at the cursor. A `/` at the start of the message lists the agent's commands. A `/` after whitespace lists only the user's own skills and puts the chosen name in the message as text. Another slash closes the list for paths. An `@` after a space lists the files in the chat's folder.
 
 - With only `/` typed, the commands are sorted by where they come from: the user's own skills, the project's, plain skills, plugins, those of the account, and what is built into the agent. Once more is typed the best match comes first. The user's own skills, the project's and a plugin's each have an icon, and any other command has the agent's logo. The helper reads the source from the marks an agent leaves. Claude marks a skill's source, Codex marks only that it is a skill, and Antigravity marks nothing.
 - The arrow keys move, Enter and Tab pick, and Escape closes the list until the next letter.
