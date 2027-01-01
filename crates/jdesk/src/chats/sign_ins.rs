@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 use std::process::Stdio;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use futures_util::future::join_all;
 use jdesk_core::record::Agent;
@@ -13,6 +13,8 @@ use super::{Services, agents, offers};
 use crate::environment::Environment;
 
 const CHECK_EVERY: Duration = Duration::from_secs(20);
+/// A check starts the agent, so one that fails is not tried again at every look.
+const RETRY_AFTER: Duration = Duration::from_secs(5 * 60);
 const STATUS_LIMIT: Duration = Duration::from_secs(5);
 
 #[derive(PartialEq, Eq)]
@@ -29,6 +31,7 @@ async fn watch_one(services: &Services, kind: Agent) {
     let mut timer = interval(CHECK_EVERY);
     timer.set_missed_tick_behavior(MissedTickBehavior::Delay);
     let mut checked = None;
+    let mut failed: Option<(SignIn, Instant)> = None;
     loop {
         timer.tick().await;
         if services.places.is_closed() {
@@ -40,10 +43,18 @@ async fn watch_one(services: &Services, kind: Agent) {
         if checked.as_ref() == Some(&current) {
             continue;
         }
+        let has_just_failed = failed
+            .as_ref()
+            .is_some_and(|(sign_in, at)| *sign_in == current && at.elapsed() < RETRY_AFTER);
+        if has_just_failed {
+            continue;
+        }
         if (checked.is_none() && current.was_checked(services, kind).await)
             || offers::check(services, kind).await.is_ok()
         {
             checked = Some(current);
+        } else {
+            failed = Some((current, Instant::now()));
         }
     }
 }
@@ -79,34 +90,43 @@ impl SignIn {
 
 async fn sample(services: &Services, kind: Agent) -> Option<SignIn> {
     let environment = services.environment();
-    let file = credential_file(&environment, kind)?;
-    if let Ok(info) = tokio::fs::metadata(&file).await
-        && info.is_file()
-        && let Ok(modified) = info.modified()
-    {
-        return Some(SignIn::File(file, modified));
+    for file in credential_files(&environment, kind) {
+        if let Ok(info) = tokio::fs::metadata(&file).await
+            && info.is_file()
+            && let Ok(modified) = info.modified()
+        {
+            return Some(SignIn::File(file, modified));
+        }
     }
     sign_in_status(services, &environment, kind)
         .await
         .map(SignIn::Status)
 }
 
-fn credential_file(environment: &Environment, kind: Agent) -> Option<PathBuf> {
-    let folder = |variable, default| {
-        environment
-            .variables()
-            .get(variable)
-            .map(PathBuf::from)
-            .or_else(|| environment.home().map(|home| home.join(default)))
+/// Where the agent can keep its sign-in, the newest name first.
+fn credential_files(environment: &Environment, kind: Agent) -> Vec<PathBuf> {
+    let Some(home) = environment.home() else {
+        return Vec::new();
     };
-    let path = match kind {
-        Agent::Claude => folder("CLAUDE_CONFIG_DIR", ".claude")?.join(".credentials.json"),
-        Agent::Codex => folder("CODEX_HOME", ".codex")?.join("auth.json"),
-        Agent::Antigravity => environment
-            .home()?
-            .join(".gemini/antigravity-cli/antigravity-oauth-token"),
+    let folder = |variable, default| match environment.variables().get(variable) {
+        Some(folder) => PathBuf::from(folder),
+        None => home.join(default),
     };
-    path.is_absolute().then_some(path)
+    let files = match kind {
+        Agent::Claude => vec![folder("CLAUDE_CONFIG_DIR", ".claude").join(".credentials.json")],
+        Agent::Codex => vec![folder("CODEX_HOME", ".codex").join("auth.json")],
+        Agent::Antigravity => {
+            let folder = home.join(".gemini/antigravity-cli");
+            vec![
+                folder.join("antigravity-oauth-token-unified"),
+                folder.join("antigravity-oauth-token"),
+            ]
+        }
+    };
+    files
+        .into_iter()
+        .filter(|file| file.is_absolute())
+        .collect()
 }
 
 /// A keyring has no file time. Only the status command's exit code is kept.

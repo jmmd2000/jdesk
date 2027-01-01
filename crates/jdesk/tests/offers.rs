@@ -231,7 +231,7 @@ fn a_new_codex_sign_in_is_seen_from_its_file_time() {
 fn a_new_antigravity_sign_in_is_seen_from_its_file_time() {
     checks_sign_in_after_change(
         "antigravity",
-        Some(".gemini/antigravity-cli/antigravity-oauth-token"),
+        Some(".gemini/antigravity-cli/antigravity-oauth-token-unified"),
     );
 }
 
