@@ -1,9 +1,35 @@
+import { once } from "node:events";
+import path from "node:path";
+import { Worker } from "node:worker_threads";
 import { expect, test as base, type ConsoleMessage, type FrameLocator, type Locator, type Page } from "@playwright/test";
 import { API_VERSION } from "../src/lib/generated/api";
+import type { FakeHelperPorts } from "./fakeHelper/server";
 import { startPath } from "./fakeHelper/signIns";
+import { findFreePort } from "./freePort";
 
-/** A test in a browser that is signed in. */
-export const test = base.extend({
+const fakeHelper = path.join(import.meta.dirname, "fakeHelper/main.ts");
+
+/** A test with a fake helper of its own, in a browser that is not signed in. */
+export const signedOutTest = base.extend<object, { helperPorts: FakeHelperPorts }>({
+  helperPorts: [
+    // eslint-disable-next-line no-empty-pattern -- Playwright reads the names of the fixtures from the pattern
+    async ({}, use) => {
+      await use({ interface: await findFreePort(), artefacts: await findFreePort(), outside: await findFreePort() });
+    },
+    { scope: "worker" },
+  ],
+  baseURL: async ({ helperPorts }, use) => {
+    const { interface: port, artefacts, outside } = helperPorts;
+    // A thread starts with nothing that an earlier test changed, and it ends with its worker.
+    const helper = new Worker(fakeHelper, { argv: [port, artefacts, outside] });
+    await once(helper, "message");
+    await use(`http://127.0.0.1:${port}`);
+    await helper.terminate();
+  },
+});
+
+/** A test in a browser that is signed in to the fake helper. */
+export const test = signedOutTest.extend({
   context: async ({ context }, use) => {
     const page = await context.newPage();
     await page.goto(startPath);

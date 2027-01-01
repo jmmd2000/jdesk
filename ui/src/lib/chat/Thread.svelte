@@ -62,7 +62,7 @@
     {:else if item.type === "question"}
       <RequestView request={{ type: "question", row: item.question }} {chat} />
     {:else if item.type === "working"}
-      <TurnStatus label={statusLabels[item.status]} startedAt={item.startedAt} tone={item.status === "stalled" ? "warning" : "accent"} />
+      {#if item.status !== "lanesWorking"}<TurnStatus label={statusLabels[item.status]} startedAt={item.startedAt} tone={item.status === "stalled" ? "warning" : "accent"} />{/if}
     {:else if item.status === "failed"}
       <Notice title="The turn failed">{item.error}</Notice>
     {:else}
@@ -119,6 +119,11 @@
     }
   }
 
+  /* Work on either side of an in-turn message uses the same gaps. */
+  .prompt.isInTurn + :is(.thoughts, .tools, .lanes, .artefact, .runningTool, .working) {
+    margin-top: 6px;
+  }
+
   .reply {
     position: relative;
   }
@@ -155,18 +160,29 @@
     background: var(--fill);
   }
 
+  /* A call and the status that takes its place use the same room. */
+  .working,
+  .runningTool {
+    --running-height: 34px;
+
+    height: var(--running-height);
+    display: grid;
+    align-items: center;
+
+    @media (width < 720px) {
+      --running-height: 44px;
+    }
+  }
+
   .box {
+    min-width: 0;
     padding: 0 10px;
     border: 1px solid var(--border);
     border-radius: var(--radius-medium);
 
     /* The border is part of the row's height. */
     & > :global(div) {
-      height: 32px;
-
-      @media (width < 720px) {
-        height: 42px;
-      }
+      height: calc(var(--running-height) - 2px);
     }
   }
 </style>

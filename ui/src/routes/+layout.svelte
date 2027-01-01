@@ -4,6 +4,7 @@
   import "@fontsource-variable/geist-mono/wght.css";
   import "$lib/styles/tokens.css";
   import "$lib/styles/base.css";
+  import "$lib/styles/codeBlocks.css";
   import { onMount } from "svelte";
   import { beforeNavigate, goto, onNavigate } from "$app/navigation";
   import { resolve } from "$app/paths";

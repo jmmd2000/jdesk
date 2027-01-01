@@ -22,7 +22,7 @@
   <figcaption>
     {#if problem}<span>{problem}</span>{:else}<CopyButton text={source} /><Button variant="quiet" isSmall onclick={() => (isSource = !isSource)}>{isSource ? name : "Source"}</Button>{/if}
   </figcaption>
-  {#if isSource || problem}<pre class="source"><code>{source}</code></pre>{:else}<div>{@render children()}</div>{/if}
+  {#if isSource || problem}<div class="code-block source"><pre><code>{source}</code></pre></div>{:else}<div class="body">{@render children()}</div>{/if}
 </figure>
 
 <style>
@@ -48,16 +48,12 @@
     color: var(--text-secondary);
   }
 
-  div {
+  .body {
     padding: 4px 16px 20px;
     overflow: auto hidden;
   }
 
-  /* Named twice, to come before the code blocks of a reply. */
-  figure .source.source {
-    margin: 0;
-    padding: 4px 16px 14px;
-    border: 0;
-    background: none;
+  .source {
+    margin: 4px 16px 14px;
   }
 </style>

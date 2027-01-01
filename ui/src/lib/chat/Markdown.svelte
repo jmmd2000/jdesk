@@ -1,6 +1,7 @@
 <script lang="ts">
   import { mount, unmount } from "svelte";
   import type { Attachment } from "svelte/attachments";
+  import { colourCode } from "$lib/chats/codeColour";
   import { MarkdownText } from "$lib/chats/markdown";
   import CopyButton from "$lib/components/CopyButton.svelte";
   import Diagram from "./Diagram.svelte";
@@ -22,13 +23,17 @@
     return element => {
       void source;
       const blocks = [...element.querySelectorAll<HTMLElement>("div > pre")].filter(block => block.closest("figure") === element.closest("figure"));
-      const buttons = blocks.map(block => mount(CopyButton, { target: block.parentElement ?? element, props: { text: codeOf(block), variant: "plain" } }));
+      for (const block of blocks) {
+        const code = block.querySelector("code");
+        if (code) void colourCode(code);
+      }
+      const buttons = blocks.map(block => mount(CopyButton, { target: block.parentElement ?? element, props: { text: codeOf(block), variant: "quiet" } }));
       return () => buttons.forEach(button => void unmount(button));
     };
   }
 </script>
 
-<div class={{ isDocument }} {@attach addCopyButtons(code)}>
+<div class="markdown" class:isDocument {@attach addCopyButtons(code)}>
   {#each parts as part, index (index)}
     {#if part.type === "html"}
       <!-- eslint-disable-next-line svelte/no-at-html-tags -- MarkdownText cleans the HTML -->
@@ -128,51 +133,6 @@
 
         @media (width < 720px) {
           font-size: calc(13.5px * var(--text-scale));
-        }
-      }
-
-      pre {
-        padding: 14px 16px;
-        border-radius: var(--radius-medium);
-        background: var(--background-subtle);
-        overflow: auto hidden;
-        white-space: var(--code-space);
-        overflow-wrap: var(--code-break);
-
-        & code {
-          padding: 0;
-          background: none;
-          font: 400 calc(13px * var(--text-scale)) / calc(22px * var(--text-scale)) var(--mono);
-        }
-      }
-
-      div:has(> pre) {
-        position: relative;
-
-        & > button {
-          position: absolute;
-          top: 13px;
-          right: 12px;
-          opacity: 0;
-          transition: opacity 120ms var(--ease);
-
-          @media (pointer: coarse) {
-            top: 7px;
-            right: 8px;
-            opacity: 1;
-          }
-        }
-
-        /* The end of a long line can be scrolled clear of the button. */
-        @media (pointer: coarse) {
-          & > pre {
-            padding-right: 80px;
-          }
-        }
-
-        &:hover > button,
-        & > button:focus-visible {
-          opacity: 1;
         }
       }
 

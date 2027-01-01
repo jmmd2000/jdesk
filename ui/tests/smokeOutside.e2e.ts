@@ -15,7 +15,6 @@ test.beforeEach(({ page }) => {
 
 test("a chat from outside is opened and sent a message, and its menu continues it in a copy", async ({ page }) => {
   await page.goto("/");
-  // The tests before this one can have opened it.
   await page
     .getByRole("region", { name: "Chats" })
     .getByRole("link", { name: /Net repairs/ })

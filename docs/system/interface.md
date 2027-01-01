@@ -263,7 +263,7 @@ Each message has an ID, a UUID made in the interface. It goes as `prompt_id` wit
 
 At the first letter of a message `AheadStart` asks the helper to [start the agent](chat-states.md#a-start-ahead-of-a-prompt), and once a minute while the user goes on typing. In a new chat another choice after the first letter asks again. A draft that is only opened asks for nothing.
 
-The helper holds the queue. A message sent while a turn runs shows over the box until it is in the thread. Messages sent into the turn share one heading with the agent's name. By the setting "While an agent works" it goes into the turn or waits for its end, and Alt+Enter does the other. The browser keeps the setting, in `lib/preferences.svelte.ts`. An agent that takes no message in a turn gets each one after it. [Chat states](chat-states.md#a-message-for-the-turn-that-runs) has the rules.
+The helper holds the queue. A message sent while a turn runs shows over the box until it is in the thread. Messages sent into the turn share one heading with the agent's name. The first waiting message makes room above the composer. That space stays until the turn ends, so clearing the list does not move the thread down. By the setting "While an agent works" it goes into the turn or waits for its end, and Alt+Enter does the other. The browser keeps the setting, in `lib/preferences.svelte.ts`. An agent that takes no message in a turn gets each one after it. [Chat states](chat-states.md#a-message-for-the-turn-that-runs) has the rules.
 
 ```mermaid
 stateDiagram-v2
@@ -373,9 +373,11 @@ An agent can start a whole chat in another agent. The chat it starts is a child:
 - The Usage panel names the agents of a chat's children. Their tokens are in the usage of their own chats.
 - An answer is the last reply of the child's first turn. What is asked in the child later doesn't change it.
 
+A running call and the turn's status use the same height at the end of the thread. When a subagent already shows the status, the space stays empty. A lane row also keeps space for its detail line when the line is empty.
+
 ## Commands and file names
 
-`findTypedWord` reads the word at the cursor. A `/` at the start of the message lists the agent's commands, and an `@` after a space lists the files in the chat's folder.
+`findTypedWord` reads the word at the cursor. A `/` at the start of the message lists the agent's commands. A `/` after whitespace lists only the user's own skills and puts the chosen name in the message as text. Another slash closes the list for paths. An `@` after a space lists the files in the chat's folder.
 
 - With only `/` typed, the commands are sorted by where they come from: the user's own skills, the project's, plain skills, plugins, those of the account, and what is built into the agent. Once more is typed the best match comes first. The user's own skills, the project's and a plugin's each have an icon, and any other command has the agent's logo. The helper reads the source from the marks an agent leaves. Claude marks a skill's source, Codex marks only that it is a skill, and Antigravity marks nothing.
 - The arrow keys move, Enter and Tab pick, and Escape closes the list until the next letter.
@@ -496,7 +498,7 @@ Each has a button that shows its source. A block is drawn once its closing fence
 
 Mermaid is loaded with the first diagram. It draws SVG without a DOM, in `drawDiagram`, and DOMPurify then takes out links, pictures, styles, classes and IDs. The colours are CSS properties, so a diagram follows the theme.
 
-Every other code block stands in an element of its own, where `Markdown.svelte` puts the Copy button.
+Every other code block stands in an element of its own, where `Markdown.svelte` puts the Copy button. Replies, documents and Markdown artefacts share the same colours. The highlighter and its grammars load in a worker when a closed fence first names a supported language. Its output is cleaned to classed spans before it replaces the escaped text.
 
 The rest `MarkdownText` draws with marked and cleans with DOMPurify, which allows a short list of tags and no attributes but a link's address and a list's first number.
 

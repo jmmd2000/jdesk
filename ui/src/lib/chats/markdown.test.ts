@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import fc from "fast-check";
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
+import { colourCode, type ColourRequest, type ColourResult } from "./codeColour";
+import { codeHighlighter } from "./codeHighlighter";
 import { MarkdownText } from "./markdown";
 
 const renderMarkdown = (source: string) => new MarkdownText().draw(source);
@@ -98,4 +100,32 @@ describe("the parts of a text", () => {
     const [first] = renderMarkdown("[Guide][1]\n\n```mermaid\npie\n```\n\n[1]: https://example.com/guide");
     expect(first).toMatchObject({ html: expect.stringContaining('href="https://example.com/guide"') as string });
   });
+});
+
+test("only a closed, known fence is coloured, and its HTML stays text", async () => {
+  const source = 'const tag = "<img src=x onerror=alert(1)>"; // <script>';
+  const drawn = draw(`~~~TS\n${source}\n~~~\n\n\`\`\`unknown\n${source}\n\`\`\`\n\n\`\`\`js\n${source}`);
+  const blocks = [...drawn.querySelectorAll<HTMLElement>("pre code")];
+  class FakeWorker {
+    onmessage: ((event: MessageEvent<ColourResult>) => void) | null = null;
+
+    postMessage({ id, source, language }: ColourRequest): void {
+      const markup = codeHighlighter.highlight(source, { language }).value;
+      queueMicrotask(() => this.onmessage?.(new MessageEvent("message", { data: { id, markup } })));
+    }
+  }
+
+  vi.stubGlobal("Worker", FakeWorker);
+  try {
+    await Promise.all(blocks.map(colourCode));
+  } finally {
+    vi.unstubAllGlobals();
+  }
+  expect(blocks.map(block => block.textContent?.trimEnd())).toEqual([source, source, source]);
+  expect(blocks[0].querySelector(".hljs-keyword")?.textContent).toBe("const");
+  expect(blocks.slice(1).every(block => !block.firstElementChild)).toBe(true);
+  for (const element of blocks[0].querySelectorAll("*")) {
+    expect(element.tagName).toBe("SPAN");
+    expect(element.getAttributeNames()).toEqual(["class"]);
+  }
 });

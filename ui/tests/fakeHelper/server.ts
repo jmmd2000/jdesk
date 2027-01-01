@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
+import { once } from "node:events";
 import { readFile } from "node:fs/promises";
-import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import path from "node:path";
 import { WebSocketServer, type WebSocket } from "ws";
 import { API_VERSION, type ErrorCode } from "../../src/lib/generated/api.ts";
@@ -109,15 +110,23 @@ function findRefusal(method: string, params: Request["params"], hasSecret: boole
   return hasSecret ? null : "not_signed_in";
 }
 
-/** HTML artefacts are served from the port after the one given. */
-export function startFakeHelper(port: number): Server {
+export interface FakeHelperPorts {
+  /** The interface and the API. */
+  interface: number;
+  /** HTML artefacts. */
+  artefacts: number;
+  /** Where the hostile page tries to send things. The fake helper doesn't listen on it. */
+  outside: number;
+}
+
+/** Resolves once both of its ports answer. */
+export async function startFakeHelper({ interface: port, artefacts: artefactPort, outside }: FakeHelperPorts): Promise<void> {
   const interfaceOrigin = `http://127.0.0.1:${port}`;
   const record = new FakeRecord();
   fillRecord(record, Date.now());
   fillSummaries(record, Date.now());
-  fillArtefacts(record, Date.now(), interfaceOrigin);
-  const artefactServer = new ArtefactServer(port + 1, [interfaceOrigin, ...developmentOrigins]);
-  artefactServer.listen();
+  fillArtefacts(record, Date.now(), { interfaceOrigin, outsideOrigin: `http://127.0.0.1:${outside}` });
+  const artefactServer = new ArtefactServer(artefactPort, [interfaceOrigin, ...developmentOrigins]);
 
   const signIns = new FakeSignIns(port);
   /** The connections that said hello. The others are sent nothing. */
@@ -194,5 +203,6 @@ export function startFakeHelper(port: number): Server {
   // The turn stays running when the text is all there.
   sockets.once("connection", () => turns.type(chatIDs.liveTurn, liveReply, () => undefined));
   setInterval(() => broadcast("heartbeat"), heartbeatInterval);
-  return server.listen(port, "127.0.0.1");
+  const servers = [server.listen(port, "127.0.0.1"), artefactServer.listen()];
+  await Promise.all(servers.map(started => once(started, "listening")));
 }

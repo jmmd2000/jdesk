@@ -45,7 +45,7 @@
 
 <style>
   section {
-    max-height: 30dvh;
+    max-height: var(--waiting-height, 30dvh);
     margin-bottom: 8px;
     border: 1px dashed var(--border-strong);
     border-radius: var(--radius-medium);

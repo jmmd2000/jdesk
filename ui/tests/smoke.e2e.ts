@@ -389,6 +389,19 @@ test("a slash command and a file name are picked with the keys", async ({ page }
   expect(problems).toEqual([]);
 });
 
+test("in the middle of a message only personal skills can be picked", async ({ page }) => {
+  await page.goto(`/chat/${chatIDs.guide}`);
+  const box = page.getByLabel("Message");
+  await box.pressSequentially("Use /");
+  const list = page.getByRole("listbox", { name: "Commands" });
+  await expect(list.getByRole("option")).toHaveText([/^\/log-tide/], { timeout: 3_000 });
+  await box.pressSequentially("log-tide");
+  await box.press("Enter");
+  await expect(box).toHaveValue("Use /log-tide ");
+  await box.pressSequentially("from /home/x");
+  await expect(list).toBeHidden();
+});
+
 test("files are attached, refused, removed and sent", async ({ page }) => {
   await page.goto(`/chat/${chatIDs.guide}`);
   await page.locator("input[type=file]").setInputFiles([

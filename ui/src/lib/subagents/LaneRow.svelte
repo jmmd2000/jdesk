@@ -30,7 +30,7 @@
     <span class="top"
       ><b>{showUnseen(title)}</b>{#if model}<span class="model">{model}</span>{/if}</span
     >
-    {#if line}<span class="line">{showUnseen(line)}</span>{/if}
+    <span class="line">{showUnseen(line)}</span>
   </span>
   <span class="time"><LaneTime {status} /></span>
   <span class={["arrow", { isOpen }]}><Icon name="right" /></span>
@@ -98,6 +98,7 @@
   }
 
   .line {
+    min-height: 1.5em;
     font-size: calc(13px * var(--text-scale));
     color: var(--text-secondary);
   }

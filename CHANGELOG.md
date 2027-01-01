@@ -2,7 +2,15 @@
 
 ## [Unreleased]
 
+### Added
+
+- Code blocks have syntax colours in replies, documents and Markdown artefacts.
+
 ### Fixed
+
+- A running chat keeps its place as calls finish and waiting messages join the turn.
+
+- A slash after whitespace in a message offers your own skills.
 
 - Messages sent into a running turn share one heading. A chat shows when its agent starts and when a prompt is being sent.
 - A sent message shows at once while the chat gets ready. A refused send puts the draft back.

@@ -25,3 +25,19 @@ test("a diagram and a document in a reply are drawn, and a diagram's own scripts
   await expect(page.getByText("# When an alert fails")).toBeVisible();
   expect(problems).toEqual([]);
 });
+
+test("the highlighter is fetched when the first known code fence is drawn", async ({ page }) => {
+  const requests: string[] = [];
+  page.on("request", request => {
+    if (/\/_app\/immutable\/workers\/codeWorker-[^/]+\.js$/.test(new URL(request.url()).pathname)) requests.push(request.url());
+  });
+
+  await page.goto(`/chat/${chatIDs.long}`);
+  await expect(page.getByText("Station 60 is spelled the same in both lists.")).toBeVisible();
+  expect(requests).toHaveLength(0);
+
+  await page.goto(`/chat/${chatIDs.diagrams}`);
+  await expect(page.locator("pre .hljs-keyword").first()).toHaveText("function");
+  expect(requests).toHaveLength(1);
+  expect(problems).toEqual([]);
+});

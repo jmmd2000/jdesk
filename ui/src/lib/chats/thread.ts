@@ -29,7 +29,7 @@ export type ThreadItem =
   | { type: "runningTool"; key: string; toolCall: ToolCallRow; writes: ArtefactWrites }
   | { type: "approval"; key: string; approval: ApprovalRow }
   | { type: "question"; key: string; question: QuestionRow }
-  | { type: "working"; key: string; startedAt: number; status: "working" | "stalled" | "stopping" }
+  | { type: "working"; key: string; startedAt: number; status: "working" | "stalled" | "stopping" | "lanesWorking" }
   | { type: "ending"; key: string; status: "cancelled" | "cut_short" | "failed"; error: string | null };
 
 /** The rows of one turn that are loaded. A turn cut by the edge of a page has only its later ones. */
@@ -93,11 +93,11 @@ function isAnswered(item: ThreadItem): boolean {
 }
 
 /** What a running turn says about itself. A call in progress has its own clock, and a request waits, so nothing more is said. */
-function runningStatus(turn: TurnRow, isExplained: boolean, isStopping: boolean): ThreadItem[] {
+function runningStatus(turn: TurnRow, isExplained: boolean, hasRunningLane: boolean, isStopping: boolean): ThreadItem[] {
   const item = { type: "working", key: `${turn.id}-end`, startedAt: turn.started_at } as const;
   if (isStopping) return [{ ...item, status: "stopping" }];
   if (turn.stalled) return [{ ...item, status: "stalled" }];
-  return isExplained ? [] : [{ ...item, status: "working" }];
+  return isExplained ? [] : [{ ...item, status: hasRunningLane ? "lanesWorking" : "working" }];
 }
 
 /** One line for each artefact that a turn made or changed, in the order it did. */
@@ -197,7 +197,7 @@ function turnItems(loaded: LoadedTurn, rows: ChatRows, { isStopping, keptIDs }: 
 
   if (!turn || turn.status === "ended") return items;
   const hasRunningLane = lanes.some(lane => laneStatus(lane).endedAt === null);
-  if (turn.status === "running") items.push(...runningStatus(turn, running.length + openRequests.length > 0 || hasRunningLane, isStopping));
+  if (turn.status === "running") items.push(...runningStatus(turn, running.length + openRequests.length > 0, hasRunningLane, isStopping));
   else items.push({ type: "ending", key: `${id}-end`, status: turn.status, error: turn.error });
   return items;
 }

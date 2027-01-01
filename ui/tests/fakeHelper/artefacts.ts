@@ -19,8 +19,6 @@ interface FakeArtefact {
   versions: { content: string | Buffer; age: number; turn: string }[];
 }
 
-/** Where the hostile page tries to send things. Linux gives connections a port from 32768 up, so a lower one is free. */
-export const outsideAddress = "http://127.0.0.1:28630";
 export const hostilePath = hostileFile.replace(".md", ".html");
 export const alertPath = "alert-flow.html";
 export const reportPath = "alert-report.md";
@@ -70,7 +68,13 @@ const waits = [2, 8, 30];
 const readings = ["station,hour,height", ...Array.from({ length: 48 }, (_, index) => `${1 + (index % 4)},${index % 24},${(2 + Math.sin(index / 3)).toFixed(2)}`)].join("\r\n");
 const sensorLog = Array.from({ length: 60_000 }, (_, index) => `${String(index).padStart(6, "0")} lamp steady, oil ${100 - (index % 100)}`).join("\n");
 
-const artefacts = (interfaceOrigin: string): FakeArtefact[] => [
+interface HostileTargets {
+  interfaceOrigin: string;
+  /** A server that has nothing to do with the helper. */
+  outsideOrigin: string;
+}
+
+const artefacts = ({ interfaceOrigin, outsideOrigin }: HostileTargets): FakeArtefact[] => [
   {
     ...{ chatID: chatIDs.tideAlerts, path: alertPath, kind: "html" },
     versions: alertPages.map((content, index) => ({ content, age: (80 - index * 18) * minute, turn: "segment-0-turn-0" })),
@@ -92,7 +96,7 @@ const artefacts = (interfaceOrigin: string): FakeArtefact[] => [
   { chatID: chatIDs.guide, path: "readings.csv", kind: "text", versions: [{ content: readings, age: 100 * minute, turn: "segment-0-turn-0" }] },
   { chatID: chatIDs.planLimit, path: "a-year-of-lamp-readings-with-a-name-that-is-far-too-long-to-fit.log", kind: "text", versions: [{ content: sensorLog, age: 2 * day, turn: "segment-0-turn-1" }] },
   { chatID: chatIDs.planLimit, path: "baskets.zip", kind: "other", versions: [{ content: Buffer.from("PK\u0003\u0004\u0000"), age: 2 * day, turn: "segment-0-turn-1" }] },
-  { chatID: chatIDs.hostile, path: hostilePath, kind: "html", versions: [{ content: hostilePage(interfaceOrigin, outsideAddress), age: 13 * minute, turn: "segment-0-turn-0" }] },
+  { chatID: chatIDs.hostile, path: hostilePath, kind: "html", versions: [{ content: hostilePage(interfaceOrigin, outsideOrigin), age: 13 * minute, turn: "segment-0-turn-0" }] },
   { chatID: "markdown", path: "lamps.md", kind: "markdown", versions: [{ content: "# Lamps\n\nThe first lamp is brighter.", age: 5 * day, turn: "segment-0-turn-0" }] },
   { chatID: "markdown", path: "empty.txt", kind: "text", versions: [{ content: "", age: 5 * day, turn: "segment-0-turn-0" }] },
   {
@@ -103,8 +107,8 @@ const artefacts = (interfaceOrigin: string): FakeArtefact[] => [
   { chatID: chatIDs.archived, path: guidePath, kind: "html", versions: [{ content: guidePages[1], age: 21 * day, turn: "segment-0-turn-0" }] },
 ];
 
-export function fillArtefacts(record: FakeRecord, now: number, interfaceOrigin: string): void {
-  artefacts(interfaceOrigin).forEach(({ chatID, path, kind, versions }, index) => {
+export function fillArtefacts(record: FakeRecord, now: number, targets: HostileTargets): void {
+  artefacts(targets).forEach(({ chatID, path, kind, versions }, index) => {
     const id = `artefact-${index}`;
     record.save({ table: "artefact", row: { id, chat_id: chatID, path, kind, scripts_allowed: true, answers: null, sent_answers: null, created_at: now - versions[0].age } });
     versions.forEach(({ content, age, turn }, versionIndex) => {

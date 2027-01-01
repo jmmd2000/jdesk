@@ -33,10 +33,11 @@
   const word = $derived(findTypedWord(text, cursor));
   const wordType = $derived(word?.type);
   const query = $derived(word?.query);
+  const wordStart = $derived(word?.start);
   const isFileList = $derived(wordType === "file" && folder !== "");
   const suggestions = $derived.by(() => {
     if (!word || dismissedText === text) return [];
-    if (word.type === "command") return suggestCommands(commands, word.query);
+    if (word.type === "command") return suggestCommands(commands, word.query, word.start > 0);
     return isFileList ? suggestFiles(files, word.query) : [];
   });
   /** The sources with an icon of their own. A command of any other source has the agent's logo. */
@@ -54,6 +55,7 @@
   $effect(() => {
     void wordType;
     void query;
+    void wordStart;
     activeIndex = 0;
   });
 
@@ -88,7 +90,7 @@
   /** Returns true when the key was for the list. A command that is typed in full is ready to send, so Enter is left to the box. */
   export function handleKey(event: KeyboardEvent): boolean {
     if (suggestions.length === 0 || event.isComposing || event.shiftKey || event.altKey) return false;
-    const isTypedInFull = word?.type === "command" && suggestions[activeIndex].text === `/${word.query}`;
+    const isTypedInFull = word?.type === "command" && word.start === 0 && suggestions[activeIndex].text === `/${word.query}`;
     if (event.key === "ArrowDown") move(1);
     else if (event.key === "ArrowUp") move(-1);
     else if (event.key === "Escape") dismissedText = text;

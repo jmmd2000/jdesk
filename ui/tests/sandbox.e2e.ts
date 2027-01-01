@@ -1,7 +1,7 @@
 import { createSocket, type Socket } from "node:dgram";
 import { createServer, type Server } from "node:http";
 import { expect, type FrameLocator, type Page } from "@playwright/test";
-import { hostilePath, outsideAddress } from "./fakeHelper/artefacts";
+import { hostilePath } from "./fakeHelper/artefacts";
 import { chatIDs, hostileTitle } from "./fakeHelper/chats";
 import { openFrame, setScripts, test } from "./page";
 
@@ -9,21 +9,20 @@ import { openFrame, setScripts, test } from "./page";
 
 /** What the browser keeps for the interface. */
 let stored: Record<string, string>;
-/** What reached the outside address. */
+/** What reached the outside port. */
 let outsideRequests: string[];
 let outside: Server;
 /** Listens for a call, which goes over UDP and not HTTP. */
 let outsideCalls: Socket;
 
-test.beforeAll(async () => {
+test.beforeAll(async ({ helperPorts }) => {
   outside = createServer((request, response) => {
     outsideRequests.push(request.url ?? "");
     response.writeHead(200, { "access-control-allow-origin": "*" }).end("Outside");
   });
   outsideCalls = createSocket("udp4", () => outsideRequests.push("call"));
-  const port = Number(new URL(outsideAddress).port);
-  await new Promise<void>(resolve => outside.listen(port, "127.0.0.1", resolve));
-  await new Promise<void>(resolve => outsideCalls.bind(port, "127.0.0.1", resolve));
+  await new Promise<void>(resolve => outside.listen(helperPorts.outside, "127.0.0.1", resolve));
+  await new Promise<void>(resolve => outsideCalls.bind(helperPorts.outside, "127.0.0.1", resolve));
 });
 
 test.afterAll(() => {
