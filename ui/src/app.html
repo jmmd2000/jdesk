@@ -19,6 +19,32 @@
         const picked = localStorage.getItem(name);
         if (picked !== null) document.documentElement.dataset[name] = picked;
       }
+
+      // The script or the stylesheet can fail to load, or belong to another build by now. The page is loaded again, once.
+      const loadedAgain = "loadedAgain";
+      const failed = new Set();
+      let isLeaving = false;
+      addEventListener(
+        "error",
+        event => {
+          const isPart = event.target instanceof HTMLLinkElement && ["stylesheet", "modulepreload"].includes(event.target.rel);
+          if (!isPart) return;
+          failed.add(event.target.rel);
+          if (isLeaving || sessionStorage.getItem(loadedAgain) !== null) return;
+          sessionStorage.setItem(loadedAgain, "yes");
+          isLeaving = true;
+          location.reload();
+        },
+        true
+      );
+      addEventListener("load", () => {
+        if (failed.size === 0) sessionStorage.removeItem(loadedAgain);
+        if (isLeaving || !failed.has("modulepreload")) return;
+        const button = document.createElement("button");
+        button.textContent = "Reload";
+        button.addEventListener("click", () => location.reload());
+        document.querySelector(".app").append("jdesk did not load. ", button);
+      });
     </script>
     %sveltekit.head%
   </head>

@@ -202,6 +202,16 @@ fn every_unknown_path_gets_the_page_with_its_content_policy() {
 }
 
 #[test]
+fn a_file_of_another_build_is_not_found() {
+    let helper = Helper::start();
+    for path in ["/_app/immutable/none.css", "/_app/immutable/start.js/none"] {
+        let reply = helper.get(path, &[]);
+        assert_eq!(reply.status, 404, "{path}");
+        assert_eq!(reply.header("cache-control"), Some("no-store"), "{path}");
+    }
+}
+
+#[test]
 fn another_way_to_write_the_page_s_path_does_not_lose_the_content_policy() {
     let helper = Helper::start();
     for path in [

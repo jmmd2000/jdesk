@@ -40,7 +40,7 @@ pub enum AgentError {
     Closed,
 }
 
-/// Says hello and signs in. Gives the agent's reply to `initialize`.
+/// Says hello. Gives the agent's reply to `initialize`. Fails when the agent says that the user has to sign in first.
 pub async fn greet(
     agent: &dyn Agent,
     client: &ConnectionTo<AgentRole>,
@@ -56,16 +56,19 @@ pub async fn greet(
     if reply["protocolVersion"] != PROTOCOL_VERSION {
         return Err(AgentError::WrongProtocol(reply["protocolVersion"].clone()));
     }
-    sign_in(agent, client).await?;
-    Ok(reply)
-}
-
-/// Fails when the user has to sign in first. It never starts a new sign-in.
-async fn sign_in(agent: &dyn Agent, client: &ConnectionTo<AgentRole>) -> Result<(), AgentError> {
     let status = ask(client, "auth/status", json!({})).await.ok();
     if agent.sign_in(status.as_ref()) == SignIn::Needed {
         return Err(not_signed_in(agent));
     }
+    Ok(reply)
+}
+
+/// Fails when the stored sign-in no longer works. It never starts a new one. An agent may ask its vendor, which takes
+/// seconds.
+pub async fn try_sign_in(
+    agent: &dyn Agent,
+    client: &ConnectionTo<AgentRole>,
+) -> Result<(), AgentError> {
     let Some(call) = agent.sign_in_call() else {
         return Ok(());
     };

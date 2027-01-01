@@ -72,10 +72,17 @@ test("a chat that has to be loaded is brought in when it is opened, and again on
   await expect(page.getByText("Nine metres at the pier.")).toBeVisible();
   await expect(page.getByRole("button", { name: "Bring it in" })).toHaveCount(0);
 
-  session.updates.push(messageChunk("user", "3", "In winter too?"));
-  writeSession(helper, { ...session, updated_at: "2026-12-30T11:00:00Z" });
-  await refresh.click();
-  await page.getByRole("button", { name: "Bring it in" }).click();
-  await expect(page.locator(".prompt")).toHaveText(["How deep is the lake?", "In winter too?"]);
+  // The helper looks once more when a chat is opened. A change that comes before that is brought in with no question, and the next one is not.
+  const added = ["In winter too?", "And in spring?"];
+  const bringIn = page.getByRole("button", { name: "Bring it in" });
+  await expect(async () => {
+    const question = added[session.updates.length - 2];
+    session.updates.push(messageChunk("user", question, question));
+    writeSession(helper, { ...session, updated_at: `2026-12-30T1${session.updates.length}:00:00Z` });
+    await refresh.click();
+    await expect(bringIn).toBeVisible({ timeout: 10_000 });
+  }).toPass();
+  await bringIn.click();
+  await expect(page.locator(".prompt")).toHaveText(["How deep is the lake?", ...added.slice(0, session.updates.length - 2)]);
   await expect(page.getByRole("button", { name: "Bring it in" })).toBeHidden();
 });

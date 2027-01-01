@@ -39,7 +39,7 @@ pub struct AlertText {
     pub chat_id: Option<String>,
 }
 
-/// The one alert for all the news of a few seconds. `None` when nobody has to be told. `on_screen` has the chats that
+/// The one alert for news that came close together. `None` when nobody has to be told. `on_screen` has the chats that
 /// are on screen in a focused window now.
 pub fn alert_text(
     chats: &[ChatNews],
@@ -103,15 +103,18 @@ fn is_seen(chat: &Chat, on_screen: &BTreeSet<String>) -> bool {
 }
 
 fn is_wanted(alert: &Alert, chat: &Chat, settings: &AlertSettings) -> bool {
+    let tells_that_it_waits =
+        settings.needs_answer && matches!(chat.state, ChatStatus::Approval | ChatStatus::Question);
     if let Alert::AnswerNeeded(_) = alert {
-        let still_waits = matches!(chat.state, ChatStatus::Approval | ChatStatus::Question);
-        return settings.needs_answer && still_waits;
+        return tells_that_it_waits;
     }
     if chat.parent_chat_id.is_some() {
         return false;
     }
     match alert {
-        Alert::TurnEnded(TurnStatus::Ended) | Alert::BackgroundCommandEnded => settings.finished,
+        // A question that outlives its turn has an alert of its own.
+        Alert::TurnEnded(TurnStatus::Ended) => settings.finished && !tells_that_it_waits,
+        Alert::BackgroundCommandEnded => settings.finished,
         Alert::TurnEnded(TurnStatus::Cancelled) => false,
         _ => settings.failed,
     }
@@ -293,6 +296,8 @@ mod tests {
         let news = [QUESTION, ENDED];
         let stands = with_news(chat("a", ChatStatus::Question), &news);
         assert_eq!(line(&stands, &ALL_ON).as_deref(), Some("Has a question"));
+        let told_before = with_news(chat("a", ChatStatus::Question), &[ENDED]);
+        assert_eq!(line(&told_before, &ALL_ON), None);
         let answered = with_news(chat("a", ChatStatus::Idle), &news);
         assert_eq!(line(&answered, &ALL_ON).as_deref(), Some("Finished"));
     }

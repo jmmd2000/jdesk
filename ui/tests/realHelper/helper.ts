@@ -1,7 +1,7 @@
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -80,7 +80,7 @@ export class RealHelper {
     const { XDG_RUNTIME_DIR: runtimeFolder } = process.env;
     this.environment = {
       ...{ JDESK_INSTANCE: "test", JDESK_DATA: this.data, JDESK_PORT: String(port), JDESK_ARTEFACT_PORT: String(artefactPort) },
-      ...{ JDESK_INTERFACE: builtInterface, JDESK_FAKE_AGENT: path.join(programs, "fake-agent"), JDESK_FAKE_POWERSHELL: this.powerShell },
+      ...{ JDESK_INTERFACE: this.interface, JDESK_FAKE_AGENT: path.join(programs, "fake-agent"), JDESK_FAKE_POWERSHELL: this.powerShell },
       ...{ HOME: path.join(parent, "home"), FAKE_AGENT_HOME: path.join(parent, "home"), SHELL: path.join(parent, "programs/shell"), PATH: usualPath },
       // systemd's own instance for the user is found through it.
       ...(runtimeFolder && { XDG_RUNTIME_DIR: runtimeFolder }),
@@ -91,6 +91,7 @@ export class RealHelper {
     const parent = realpathSync(mkdtempSync(path.join(tmpdir(), "jdesk-")));
     mkdirSync(path.join(parent, "home"));
     writePrograms(parent);
+    symlinkSync(builtInterface, path.join(parent, "interface"));
     writeFileSync(path.join(parent, "powershell"), powerShell, { mode: 0o755 });
     const helper = new RealHelper(parent, await findFreePort(), await findFreePort());
     helper.setOpenSessions([]);
@@ -100,6 +101,10 @@ export class RealHelper {
 
   get data(): string {
     return path.join(this.parent, "jdesk_test");
+  }
+
+  private get interface(): string {
+    return path.join(this.parent, "interface");
   }
 
   private get powerShell(): string {
@@ -146,6 +151,20 @@ export class RealHelper {
       await exit;
     }
     await this.run();
+  }
+
+  /** Puts another build of the interface in place, as an update does. No file that the page loads has the name it had. */
+  replaceInterface(): void {
+    rmSync(this.interface);
+    cpSync(builtInterface, this.interface, { recursive: true });
+    const immutable = path.join(this.interface, "_app/immutable");
+    const script = readdirSync(immutable).find(name => name.endsWith(".js")) ?? "";
+    const versionFile = path.join(this.interface, "_app/version.json");
+    const { version } = JSON.parse(readFileSync(versionFile, "utf8")) as { version: string };
+    renameSync(path.join(immutable, script), path.join(immutable, "bundle.other.js"));
+    for (const file of [versionFile, path.join(immutable, "bundle.other.js"), path.join(this.interface, "index.html")]) {
+      writeFileSync(file, readFileSync(file, "utf8").replaceAll(version, "other").replaceAll(script, "bundle.other.js"));
+    }
   }
 
   /** Runs `jdesk open`, which prints an address that signs a browser in once. */

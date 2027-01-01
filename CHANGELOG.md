@@ -16,6 +16,7 @@
 
 ### Changed
 
+- A Windows alert comes within a second. Only the news of the 3 seconds after it is put together.
 - The scripts of an HTML artefact run unless you turn them off. It still has no network.
 - The set-up check is on the Settings page, and no longer looks for a push guard.
 - jdesk's MCP servers and those of the agents are in one list.
@@ -24,6 +25,7 @@
 
 ### Fixed
 
+- A page no longer opens without its styles, and an open page takes up a new version of jdesk with the next click.
 - A chat from outside goes on with the model that it last had in Claude or Codex.
 - The pickers of the message box no longer overlap in a narrow chat.
 - The kinds, the filters and the results of a search line up with the search field.

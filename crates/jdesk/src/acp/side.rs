@@ -21,7 +21,7 @@ use tokio::sync::{Notify, oneshot};
 use tokio::time::{Instant, timeout, timeout_at};
 
 use super::connection::ask;
-use super::greeting::{AgentError, greet, refused};
+use super::greeting::{AgentError, greet, refused, try_sign_in};
 use super::process::{self, AgentProcess, ExitWatch, LineReader};
 use crate::error::HelperError;
 use crate::scope;
@@ -100,6 +100,7 @@ impl SideAgent {
         let greeted = timeout(ANSWER_LIMIT, async {
             let client = client.await.map_err(|_| AgentError::Closed)?;
             let initialized = greet(agent.as_ref(), &client).await?;
+            try_sign_in(agent.as_ref(), &client).await?;
             Ok((client, initialized))
         });
         match greeted

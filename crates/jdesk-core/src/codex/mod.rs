@@ -134,7 +134,7 @@ impl Agent for CodexAgent {
         with_cursors(self.standard.client_capabilities())
     }
 
-    /// Codex answers `unknown` until the sign-in call has been made.
+    /// Codex answers `unknown` when it needs more than a tenth of a second, which is usual at a start.
     fn sign_in(&self, status: Option<&Value>) -> SignIn {
         self.standard.sign_in(status)
     }
