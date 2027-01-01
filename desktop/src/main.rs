@@ -5,15 +5,17 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, PoisonError};
 use std::thread;
+use std::time::Instant;
 
 use jdesk_window::{
-    Destination, Place, Problem, Session, Windows, connect, destination, is_interface,
+    Destination, Place, Problem, Session, Windows, connect, destination, is_interface, log,
     waiting_count,
 };
 use tauri::image::Image;
-use tauri::webview::NewWindowResponse;
+use tauri::webview::{NewWindowResponse, PageLoadEvent};
 use tauri::{
-    AppHandle, Manager, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, include_image,
+    AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
+    include_image,
 };
 use tauri_plugin_deep_link::DeepLinkExt;
 use tauri_plugin_window_state::StateFlags;
@@ -66,7 +68,7 @@ impl Helper {
         }
         match Session::open() {
             Ok(opened) => *session = Some(opened),
-            Err(error) => eprintln!("could not keep WSL running: {error}"),
+            Err(error) => log::note(&format!("could not keep WSL running: {error}")),
         }
     }
 
@@ -83,7 +85,7 @@ fn main() -> tauri::Result<()> {
         // that start on to the plugin for links.
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
             if let Err(error) = bring_to_front(app) {
-                eprintln!("could not bring the window to the front: {error}");
+                log::note(&format!("could not bring the window to the front: {error}"));
             }
         }))
         .plugin(
@@ -94,6 +96,9 @@ fn main() -> tauri::Result<()> {
         .plugin(tauri_plugin_deep_link::init())
         .manage(Helper::default())
         .setup(|app| {
+            // The window works without it.
+            let _ = log::open(&app.path().app_log_dir()?);
+            log::note(&format!("started: version {}", app.package_info().version));
             open_window(app.handle())?;
             if let Some(place) = app.deep_link().get_current()?.and_then(first_place) {
                 app.state::<Helper>().set_place(place);
@@ -107,7 +112,13 @@ fn main() -> tauri::Result<()> {
             start_connecting(app.handle());
             Ok(())
         })
-        .run(tauri::generate_context!())
+        .build(tauri::generate_context!())?
+        .run(|_, event| {
+            if matches!(event, RunEvent::Exit) {
+                log::note("stopped");
+            }
+        });
+    Ok(())
 }
 
 fn open_window(app: &AppHandle) -> tauri::Result<()> {
@@ -121,6 +132,11 @@ fn open_window(app: &AppHandle) -> tauri::Result<()> {
         .zoom_hotkeys_enabled(true)
         // Tauri's own handler keeps dropped files and dragged panels from the page.
         .disable_drag_drop_handler()
+        // WebView2 tells only the engine itself why a load failed. One that has no end here did not get through.
+        .on_page_load(|_, load| match load.event() {
+            PageLoadEvent::Started => log::note("a page starts to load"),
+            PageLoadEvent::Finished => log::note("the page has loaded"),
+        })
         .on_navigation(move |url| may_open_here(&for_links, url))
         .on_new_window(|url, _| {
             // No helper has a page here, so a web address goes to the browser.
@@ -131,10 +147,10 @@ fn open_window(app: &AppHandle) -> tauri::Result<()> {
         })
         .on_document_title_changed(|window, title| {
             if let Err(error) = window.set_title(&title) {
-                eprintln!("could not change the title: {error}");
+                log::note(&format!("could not change the title: {error}"));
             }
             if let Err(error) = window.set_overlay_icon(count_picture(waiting_count(&title))) {
-                eprintln!("could not change the taskbar icon: {error}");
+                log::note(&format!("could not change the taskbar icon: {error}"));
             }
         })
         .build()?;
@@ -157,7 +173,7 @@ fn start_opening(app: &AppHandle, place: Place) {
     let app = app.clone();
     thread::spawn(move || {
         if let Err(error) = open_place(&app, place) {
-            eprintln!("could not open the page of an alert: {error}");
+            log::note(&format!("could not open the page of an alert: {error}"));
         }
     });
 }
@@ -203,7 +219,7 @@ fn may_open_here(app: &AppHandle, url: &Url) -> bool {
 
 fn open_in_browser(url: &Url) {
     if let Err(error) = tauri_plugin_opener::open_url(url, None::<&str>) {
-        eprintln!("could not open the browser: {error}");
+        log::note(&format!("could not open the browser: {error}"));
     }
 }
 
@@ -219,7 +235,7 @@ fn start_connecting(app: &AppHandle) {
     let app = app.clone();
     thread::spawn(move || {
         if let Err(error) = show_helper(&app) {
-            eprintln!("could not open the page: {error}");
+            log::note(&format!("could not open the page: {error}"));
         }
         app.state::<Helper>()
             .is_connecting
@@ -233,13 +249,21 @@ fn show_helper(app: &AppHandle) -> tauri::Result<()> {
         return Ok(());
     };
     app.state::<Helper>().hold_session();
-    match connect(&Windows) {
+    let start = Instant::now();
+    let found = connect(&Windows);
+    let took = start.elapsed().as_millis();
+    match found {
         Ok(address) => {
+            log::note(&format!("found the helper in {took} ms"));
             app.state::<Helper>().set_port(address.port());
             let place = app.state::<Helper>().take_place();
             window.navigate(address.url_to(place.as_ref()))
         }
-        Err(problem) => show_problem(&window, &problem),
+        Err(problem) => {
+            let details = problem.notice().details;
+            log::note(&format!("no helper after {took} ms: {problem}. {details}"));
+            show_problem(&window, &problem)
+        }
     }
 }
 

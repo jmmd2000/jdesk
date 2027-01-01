@@ -4,6 +4,7 @@
 
 ### Added
 
+- The window writes a log, `window.log`.
 - What goes wrong in a page and what is slow is in the helper's log, also when a page could not start.
 - A message that you send while an agent works goes into its turn. It can wait for the turn to end instead.
 - An MCP server that you have in one agent can be used in every agent, with one switch.

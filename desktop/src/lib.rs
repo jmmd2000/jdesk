@@ -6,6 +6,7 @@ mod computer;
 mod connect;
 mod count;
 mod links;
+pub mod log;
 mod place;
 mod problem;
 

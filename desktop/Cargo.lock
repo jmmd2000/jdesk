@@ -1699,6 +1699,7 @@ dependencies = [
  "tauri-plugin-single-instance",
  "tauri-plugin-window-state",
  "thiserror 2.0.27",
+ "time",
  "url",
 ]
 

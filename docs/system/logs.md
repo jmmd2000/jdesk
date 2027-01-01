@@ -11,8 +11,9 @@ jdesk writes down what goes wrong and what is slow. A log is a file on this PC, 
 | --------------------- | ------------------------------------------------------------------------ | ----------------- |
 | `logs/helper.log`     | The helper's starts, failures and slow requests, and what its pages tell | 5 MB, two files   |
 | `crashes/<time>.json` | A fault in the helper: its place in the code and its message             | One file for each |
+| `window.log`          | The window's starts and stops, how it found the helper, and what failed  | 5 MB, two files   |
 
-Both are in the [data folder](config.md). A file that is full becomes `helper.log.1`, in place of the one before.
+The first two are in the [data folder](config.md). `window.log` is in Windows, in `%LOCALAPPDATA%\dev.jdesk.desktop\logs`. A log that is full gets `.1` after its name, in place of the one before.
 
 ## The helper's lines
 
@@ -55,6 +56,16 @@ flowchart LR
 - `PageLog` waits a second and sends what came together. While the helper can't be reached, 20 lines wait at most. A page with nothing to tell sends nothing.
 - A line that comes again within a minute goes out once more after it, with a count. A page gets 60 lines in the log in a minute.
 
+## The lines of the window
+
+```
+2026-12-31T23:59:59.120Z found the helper in 812 ms
+```
+
+- "no helper after" has the time, the problem and what the failed program said.
+- "a page starts to load" with no "the page has loaded" after it is a page that did not get through. Tauri passes on no reason for a failed load, so none is there.
+- A crash has its place in the code.
+
 ## What is left out
 
 A log can be shown to someone who looks into a problem. So no log names a chat, a file or a folder of the user's.
@@ -62,4 +73,5 @@ A log can be shown to someone who looks into a problem. So no log names a chat, 
 - **Errors of the helper** go through `log_words.rs`. A file in the data folder is named by its folder there, and any other is "a file outside the data folder". The words of an agent, the output of a program and the values that an error quotes are left out. The trace of the chat has the words of the agent.
 - **The home folder** is `~` in every line, and the user's name is left out.
 - **The lines of a page** are made of listed words. `page_log.rs` in `jdesk-core` has them, with the types of errors and what browsers say themselves. A page has no field for a text of its own. The helper refuses a line that names anything but one of jdesk's own files.
+- **The window** leaves out addresses, because one can sign a browser in, and the names of users in a path.
 - **The page of an artefact** has another address and no sign-in, so it can't use `page.log`.
