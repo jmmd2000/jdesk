@@ -56,6 +56,14 @@ sequenceDiagram
 
 The chat task takes one event at a time and carries out its effects in order. The writer confirms a write before the next effect. So a prompt is saved before it is sent, and a client has a message's row before its first `stream`.
 
+## A prompt in an open chat
+
+The sending tab takes the message out of its draft and shows it at the end of the chat before `chat.prompt` answers. For a chat that is ready to start a turn, the line below it says which agent is starting. Another tab sees the prompt once the helper has accepted it. The saved queue or the message in the turn then takes the place of the preview, by prompt ID.
+
+A refusal puts the text and files back with what the user added meanwhile. The tab keeps the same prompt ID when the outcome is uncertain, including when the page reloads during a send. If the prompt arrives in the chat after reconnecting, the restored part leaves the draft. A retry of an unchanged prompt with an unknown outcome sends only that prompt and leaves newer text in the box.
+
+The helper saves a prompt once it has passed the checks needed to accept it. If the agent fails to start after acceptance, the queue keeps the prompt and the chat gives the reason.
+
 ## The text of a reply
 
 The writer holds the whole text of a message that is still being written. It sends each new piece to every client at once as `stream`, and saves the row about four times a second. The row is saved a last time when the message ends.

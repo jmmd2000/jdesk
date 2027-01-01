@@ -5,13 +5,15 @@
   import { agentNames } from "$lib/chats/labels";
   import { startingPrompt } from "$lib/chats/queue";
   import { buildThread } from "$lib/chats/thread";
+  import { findRunningTurn } from "$lib/chats/turns";
   import Button from "$lib/components/Button.svelte";
   import Icon from "$lib/components/Icon.svelte";
   import Notice from "$lib/components/Notice.svelte";
   import ChatComposer from "$lib/composer/ChatComposer.svelte";
+  import { draftFor } from "$lib/composer/drafts.svelte";
   import { helper } from "$lib/helper.svelte";
   import ChatLoading from "$lib/loading/ChatLoading.svelte";
-  import { hasRun } from "$lib/loading/loadingRun";
+  import { endRun, hasRun } from "$lib/loading/loadingRun";
   import { lateAnswers } from "$lib/requests/lateAnswers";
   import type { ChatRow } from "$lib/messages/rows";
   import Prompt from "./Prompt.svelte";
@@ -44,7 +46,20 @@
   const hasSummary = $derived(rows.messages.some(message => message.role === "handover" && rows.turns.get(message.turn_id)?.segment_id === rows.segments[0]?.id));
   const items = $derived(history?.status === "ready" ? buildThread(rows, hasOlder, { isStopping: chat.state === "stopping", keptIDs: lateAnswers }) : []);
 
-  const starting = $derived(history?.status === "ready" ? startingPrompt(chat, rows) : null);
+  // svelte-ignore state_referenced_locally
+  const draft = draftFor(chat.id);
+  const ownPrompt = $derived(draft.sending && !hasPrompt(draft.sending.id) ? draft.sending : null);
+  const starting = $derived(startingPrompt(chat, rows));
+  const isStarting = $derived(!starting && !chat.queue_held && (chat.state === "idle" || (chat.state === "working" && !findRunningTurn(rows))));
+
+  function hasPrompt(promptID: string): boolean {
+    return chat.queue.some(prompt => prompt.id === promptID) || rows.messages.some(message => message.id === `${promptID}-message`);
+  }
+
+  $effect(() => {
+    const attempt = draft.sending ?? draft.uncertain;
+    if (attempt && hasPrompt(attempt.id)) untrack(() => draft.confirm(attempt.id));
+  });
 
   /** Only the messages are there. The helper reads the rest now that the chat is open. */
   const isPartial = $derived(rows.segments.some(segment => segment.messages_only && !segment.hidden));
@@ -121,6 +136,15 @@
     scrollToEnd();
     checkFollowing();
   }
+
+  $effect(() => {
+    if (!ownPrompt) return;
+    if (isArriving) {
+      endRun(chat.id);
+      isArriving = false;
+    }
+    untrack(showNewest);
+  });
 
   function loadOlderNearTop(): void {
     if (hasOlder && scroller.scrollTop < loadDistance) void helper.loadOlder(chat.id);
@@ -203,6 +227,12 @@
         <div class="starting">
           <Prompt text={starting.text} attachments={starting.attachments} />
           <TurnStatus label="Starting {chat.agent ? agentNames[chat.agent] : 'the agent'}" tone="accent" />
+        </div>
+      {/if}
+      {#if ownPrompt}
+        <div class="starting">
+          <Prompt text={ownPrompt.text} attachments={ownPrompt.attachments} />
+          <TurnStatus label={isStarting ? `Starting ${chat.agent ? agentNames[chat.agent] : "the agent"}` : "Sending"} tone="accent" />
         </div>
       {/if}
       {#if isPartial && isSlow}<div class="starting"><TurnStatus label="Reading the rest of the chat" tone="accent" /></div>{/if}

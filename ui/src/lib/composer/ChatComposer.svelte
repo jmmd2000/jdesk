@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onDestroy } from "svelte";
   import { agentNames } from "$lib/chats/labels";
   import { lastMessage } from "$lib/chats/lastMessage";
   import { modeOptions } from "$lib/chats/modes";
@@ -48,6 +49,8 @@
   $effect(() => {
     if (helper.agentsVersion > 0) void loadAgents();
   });
+
+  onDestroy(() => sender.trust.request?.answer(false));
 
   async function loadAgents(): Promise<void> {
     problem = (await agentList.load()) ?? problem;
@@ -100,7 +103,8 @@
       folder={chat.folder}
       {hasFocus}
       lastMessage={lastMessage(chat, rows)}
-      send={(message, isOtherWay) => sender.send(message, isOtherWay)}
+      showSending
+      send={(message, isOtherWay, promptID) => sender.send(message, isOtherWay, promptID)}
       ontyping={() => sender.startAhead()}
       stop={chat.state === "idle" ? null : { isStopping, isDisabled: isStopping || isTurnUnknown, run: () => void run(helper.actions.cancelTurn(chat.id, runningTurnID)) }}
       bind:problem
