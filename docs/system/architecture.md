@@ -275,7 +275,7 @@ The daily copies kept are the three newest and one weekly copy. The weekly copy 
 
 ## Interface
 
-`ui/` is a pnpm workspace package. It is a single-page app: `src/routes/+layout.ts` turns server rendering off, and the static adapter writes a fallback page for every path. The helper has no Node server, so nothing renders on a server. [Interface](interface.md) describes its parts.
+`ui/` is a pnpm workspace package. It is a single-page app: `src/routes/+layout.ts` turns server rendering off, and the static adapter writes a fallback page for every path. The helper has no Node server, so nothing renders on a server. A path under `/_app/` with no file answers 404, because a browser can't use the page as a script or a stylesheet. [Interface](interface.md) describes its parts.
 
 `ui/src/lib/generated/api.ts` is made from the Rust types. See [API](api.md#types).
 

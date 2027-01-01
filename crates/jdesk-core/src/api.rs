@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use ts_rs::TS;
 
+use crate::artefact::Answers;
 use crate::attachment::Attachment;
 use crate::mcp_server::McpServer;
 use crate::mcp_use::ChatServer;
@@ -28,7 +29,7 @@ pub trait Method {
 }
 
 /// Every method that the helper answers. One that is not in the list is an unknown one.
-pub const METHODS: [&str; 64] = [
+pub const METHODS: [&str; 65] = [
     HelloParams::NAME,
     ChatsListParams::NAME,
     ChatHistoryParams::NAME,
@@ -38,6 +39,7 @@ pub const METHODS: [&str; 64] = [
     ArtefactsListParams::NAME,
     ArtefactOpenParams::NAME,
     ArtefactSetScriptsParams::NAME,
+    ArtefactSaveAnswersParams::NAME,
     ChangesSinceParams::NAME,
     UsageGetParams::NAME,
     LayoutGetParams::NAME,
@@ -471,6 +473,22 @@ pub struct ArtefactSetScriptsParams {
 
 impl Method for ArtefactSetScriptsParams {
     const NAME: &'static str = "artefact.setScripts";
+    type Reply = Done;
+}
+
+/// Keeps what the user filled in on an HTML artefact, what of it went to the chat, or both. One that is left out stays as it is.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct ArtefactSaveAnswersParams {
+    pub artefact_id: String,
+    #[ts(optional = nullable)]
+    pub answers: Option<Answers>,
+    #[ts(optional = nullable)]
+    pub sent_answers: Option<Answers>,
+}
+
+impl Method for ArtefactSaveAnswersParams {
+    const NAME: &'static str = "artefact.saveAnswers";
     type Reply = Done;
 }
 

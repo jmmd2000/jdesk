@@ -36,7 +36,7 @@ function describeStartProblem({ element, file, name, line, column }: StartProble
 
 /** Takes over from the script of `app.html`. */
 function noteStartProblems(): void {
-  window.startWatch?.abort();
+  window.isPageWatched = true;
   const kept = localStorage.getItem(storageKey);
   if (kept === null) return;
   localStorage.removeItem(storageKey);

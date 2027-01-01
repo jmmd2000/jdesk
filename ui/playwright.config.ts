@@ -6,6 +6,9 @@ export default defineConfig({
   testDir: "tests",
   testMatch: "**/*.e2e.ts",
   workers: 1,
+  // The tests look at what happens, not at how fast. A busy PC or a runner of GitHub can take several seconds for a step.
+  timeout: 60_000,
+  expect: { timeout: 15_000 },
   use: { contextOptions: { reducedMotion: "reduce" } },
   projects: [
     {

@@ -14,7 +14,11 @@ It is a crate of its own, outside the workspace, because it builds only with the
 ```mermaid
 flowchart TD
   start[The window opens with a waiting page] --> session[Hold a WSL session]
-  session --> ask["wsl.exe runs jdesk open, which starts the helper"]
+  session --> version{Is the helper in WSL, and as new as the window?}
+  version -- no --> setup[Set it up]
+  setup -- done --> ask
+  setup -- stopped --> problem
+  version -- yes --> ask["wsl.exe runs jdesk open, which starts the helper"]
   ask -- an address --> reach{Does the port answer in Windows?}
   ask -- no answer yet --> task[Start the Windows task, if there is one]
   task --> again["jdesk open, each second for a minute"]
@@ -31,14 +35,56 @@ flowchart TD
 - `jdesk open` starts the service when the helper doesn't run.
 - A second start of the program brings the open window to the front.
 
-| Problem                                     | What the page says to run                        |
-| ------------------------------------------- | ------------------------------------------------ |
-| Windows has no `wsl.exe`                    | `wsl --install`                                  |
-| WSL fails, or gives no answer in 60 seconds | `wsl --status`                                   |
-| The program is not there                    | The address of the README's steps                |
-| The service does not start                  | `journalctl --user -u jdesk.service -n 50`       |
-| The address is not the helper's own         | The same, for a window and helper of one version |
-| Windows can't reach the port                | `JDESK_INSTANCE=daily jdesk status`              |
+| Problem                                                     | What the page says to run                        |
+| ----------------------------------------------------------- | ------------------------------------------------ |
+| WSL is not installed                                        | `wsl --install`                                  |
+| WSL has no distro                                           | `wsl --install`                                  |
+| WSL fails, or gives no answer in 60 seconds                 | `wsl --status`                                   |
+| The program is not there, and the window carries no archive | The address of the README's steps                |
+| The service does not start                                  | `journalctl --user -u jdesk.service -n 50`       |
+| The address is not the helper's own                         | The same, for a window and helper of one version |
+| Windows can't reach the port                                | `JDESK_INSTANCE=daily jdesk status`              |
+
+## Setup
+
+The window's installer carries `jdesk-linux-x64.tar.gz` of the same release. When the helper isn't in WSL, or is older than the window, the window sets it up by itself. A helper that is as new or newer stays. `setup.rs` compares the output of `jdesk --version` with the window's own version.
+
+```mermaid
+sequenceDiagram
+  participant Window
+  participant WSL as wsl.exe
+  participant Install as the install script
+  Window->>WSL: the archive, through the input of tar
+  Window->>WSL: run the script install of the archive
+  WSL->>Install: start
+  Install-->>Window: "==> Check", "==> Fetch", "==> Install"
+  Install-->>Window: an exit code
+  Window->>WSL: jdesk open
+```
+
+- **The script** is the one that a terminal runs, so both ways install the same.
+- **The archive** goes in through the input, so WSL needs no Windows drive for it. It is unpacked in `~/.cache/jdesk-setup`, which is deleted at the end.
+- **Node** can come from a version manager, which only a login shell knows. With no terminal, the script takes the `PATH` that `jdesk login-path` reads from the login shell.
+- **The page** is `setup.html`. A step changes only what comes after the `#` of its address.
+- **A stop** gives an exit code of its own, and each has a page. After "Try again" the setup starts from the first step. It fetches the adapters again only when they are not in place yet.
+- **An update that stops** also offers "Open without updating".
+- **Five minutes with nothing printed** end the setup.
+
+| Code      | Why it stopped                   |
+| --------- | -------------------------------- |
+| 11        | systemd is off                   |
+| 12        | There is no Node                 |
+| 13        | Node is too old                  |
+| 14        | WSL can't start Windows programs |
+| 15        | npm didn't send the adapters     |
+| 16        | A chat works                     |
+| Any other | The page shows the last lines    |
+
+## Uninstall
+
+`nsis/hooks.nsh` adds a question to the uninstaller: whether to remove jdesk from WSL too. A yes runs `jdesk uninstall`, which keeps the chats and the backups. It asks only when `~/.local/bin/jdesk` is there.
+
+An update must not ask. Tauri's installer can run the uninstaller of the old version first, and does so without its `/UPDATE` flag when the user starts it by hand. It runs `uninstall.exe` where it is. When the user uninstalls jdesk, the uninstaller first copies itself to a temporary folder under another name. So a program named `uninstall.exe` leaves WSL alone. A silent uninstall does too.
 
 ## Links
 
@@ -78,8 +124,9 @@ With the interface open, only the fragment of the address changes. The page goes
 | `log.rs`      | [`window.log`](logs.md#the-lines-of-the-window)                               |
 | `place.rs`    | Reads a link to the Desk or to a chat                                         |
 | `count.rs`    | Reads the number of chats that wait from a title                              |
+| `setup.rs`    | Compares the versions, and puts the helper in WSL                             |
 | `problem.rs`  | Each problem, with what to run                                                |
 | `computer.rs` | Runs a program of Windows with no terminal and a time limit, and tries a port |
-| `pages/`      | The waiting page and the problem page                                         |
+| `pages/`      | The waiting page, the setup page and the problem page                         |
 
 [Operations](operations.md#the-window) says how to build, install and remove it.

@@ -23,7 +23,7 @@ It works with the helper, and shows only what that helper has. See [Parts the he
 | `lib/agents`       | The row of an agent with what it lacks, and the notice of a new chat                                                                                                                                                                                                              |
 | `lib/mcp`          | The MCP panel                                                                                                                                                                                                                                                                     |
 | `lib/changes`      | The Changes panel, the full view and the reader of diffs                                                                                                                                                                                                                          |                            |
-| `lib/artefacts`    | The Artefacts panel, the card in the thread, the pane that shows one, the frame for HTML, the small pictures and the gallery                                                                                                                                                      |                            |
+| `lib/artefacts`    | The Artefacts panel, the card in the thread, the pane that shows one, the frame for HTML and the answers from it, the small pictures and the gallery                                                                                                                              |                            |
 | `lib/chat`         | The chat view and what it draws                                                                                                                                                                                                                                                   |                            |
 | `lib/composer`     | The message box, its pickers and lists, and the messages that wait                                                                                                                                                                                                                |                            |
 | `lib/requests`     | The cards for an approval and a question                                                                                                                                                                                                                                          |                            |
@@ -117,6 +117,19 @@ sequenceDiagram
 - `run_id` in the reply to `hello` is new each time the helper starts. When it is not the one held, every row is dropped and everything is loaded again, because an older database may have been put back.
 
 Each message is checked with its schema. A message or a row that fails is reported to the browser's console and dropped, and the other rows in the same message are kept. Rows of a table the interface doesn't draw are skipped.
+
+### Builds
+
+The interface is one script and one stylesheet, by `bundleStrategy` in `vite.config.ts`. The browser keeps both, so no later screen has anything to fetch but fonts. With a file for each screen, Vite shows a screen before its stylesheet has arrived. When that request fails, the screen stays without its styles.
+
+An update replaces the files while a page is open. The page then has all it needs, and goes on until the next click:
+
+- After each new connection `lookForOtherBuild` compares the version of the page with `/_app/version.json`.
+- When they differ, the next click on a link loads the page that it leads to from the helper. A file that is on its way to a message box puts that off.
+- After `wrong_version` the page loads again at once, unless it was loaded in the last 10 seconds.
+- `keepDrafts` saves the text and the files of the message boxes in `sessionStorage` when a page goes, and brings them back.
+
+When the script or the stylesheet doesn't load, the start script in `app.html` loads the page again, once. When the script then fails again, the page says that jdesk did not load, with a button to reload.
 
 ### Sign-in
 
@@ -240,7 +253,7 @@ The section "Set-up" of the settings shows what each agent works with: its instr
 
 ## Messages
 
-Enter sends and Shift+Enter starts a new line. With "Send with" set to Ctrl Enter, Enter starts a new line too. On a touch screen Enter starts a new line. Escape leaves the box. In an empty box the up arrow brings back the last message that is loaded, to change and send as a new one. The down arrow empties the box again while that text is unchanged. The text and the files of a message box are kept while another screen is open, and lost with the page.
+Enter sends and Shift+Enter starts a new line. With "Send with" set to Ctrl Enter, Enter starts a new line too. On a touch screen Enter starts a new line. Escape leaves the box. In an empty box the up arrow brings back the last message that is loaded, to change and send as a new one. The down arrow empties the box again while that text is unchanged. The text and the files of a message box are kept while another screen is open and when the page loads again, and lost when the tab closes.
 
 Each message has an ID, a UUID made in the interface. It goes as `prompt_id` with `chat.prompt` and `chat.start`, and is the same when the message is sent again. A message that was changed, or that is sent after one that arrived, gets a new one. For a new chat only what was typed and picked counts, because the defaults can change between two tries. The helper leaves out a repeat: `chat.prompt` answers as it did before, and `chat.start` answers with the chat that the first try started. When the connection is lost before the answer, the box keeps the message and says that it may not have been sent.
 
@@ -261,6 +274,8 @@ stateDiagram-v2
 ```
 
 While a turn runs and there is nothing to send, the box has one button, Stop. With text or a file in the box, Send is the main button and a quiet Stop is beside it. `PressGuard` takes no press for half a second after the main button changed, and none that started before that, so a click meant for one is never taken by the other.
+
+`ChatSender` sends every message of the user to a chat. It asks about the folder, puts the message into the turn or in the queue as the settings say. A message that is sent again keeps its ID, so the helper takes it once. `SendObstacles` shows what holds a message up: the question about the folder, or the notice that another program has the chat open.
 
 Stop asks the helper to cancel the turn on screen, by its ID, so a click that comes late can't stop the next turn. With no turn running it sends null, which stops what a turn left in the background. The chat shows "Stopping" until the turn has ended, then "Cancelled".
 
@@ -654,6 +669,15 @@ Scripts run until they are turned off for that artefact. The choice covers all i
 - A page over 1 MB has none, and a plain sheet stands in its place.
 
 [Artefacts](artefacts.md#html-pages) has the full headers. `ui/tests/sandbox.e2e.ts` opens a hostile page with scripts off, with scripts on, as a small picture and in its own tab, and checks that nothing gets out.
+
+### Answers from a page
+
+`ArtefactPage` is the frame with what comes out of it. It takes an artefact and a version and needs no open chat. [Artefacts](artefacts.md#answers) says what a page can post.
+
+- `PageFrame` listens to the window of its own frame, and `readPageMessage` checks what it hears.
+- `AnswersBar` is the line under the page: the number of answers, "Sent" or "Changed since you sent them", and "View".
+- `AnswersView` is a dialog with the exact message and "Send". It sends with `ChatSender`, as the message box does. `PressGuard` holds "Send" back for half a second after the text appears or changes.
+- `KeptAnswers` saves the answers half a second after the last change, and when the page closes.
 
 ## Look
 

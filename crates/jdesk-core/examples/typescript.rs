@@ -34,6 +34,7 @@ fn main() {
     print_method::<ArtefactsListParams>(&config);
     print_method::<ArtefactOpenParams>(&config);
     print_method::<ArtefactSetScriptsParams>(&config);
+    print_method::<ArtefactSaveAnswersParams>(&config);
     print_method::<ChangesSinceParams>(&config);
     print_method::<UsageGetParams>(&config);
     print_method::<SearchFindParams>(&config);
@@ -106,6 +107,7 @@ fn main() {
     print_type::<ArtefactOpenParams>(&config);
     print_type::<ArtefactOpenReply>(&config);
     print_type::<ArtefactSetScriptsParams>(&config);
+    print_type::<ArtefactSaveAnswersParams>(&config);
     print_type::<ChangesSinceParams>(&config);
     print_type::<ChangesSinceReply>(&config);
     print_type::<SearchFindParams>(&config);
@@ -288,6 +290,7 @@ fn main() {
     print_type::<OutsideSession>(&config);
     print_type::<Usage>(&config);
     print_type::<Artefact>(&config);
+    print_type::<Answer>(&config);
     print_type::<ArtefactKind>(&config);
     print_type::<ArtefactVersion>(&config);
     print_type::<Layout>(&config);

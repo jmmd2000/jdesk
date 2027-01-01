@@ -14,7 +14,9 @@ use crate::config::Instance;
 use crate::error::HelperError;
 
 const SHOW_ALERT: &str = include_str!("../../../../packaging/windows/show-alert.ps1");
-/// The news of this long becomes one alert.
+/// A chat's new state, and the title that an agent gives a new chat, are saved just after the news.
+const SETTLE_FOR: Duration = Duration::from_millis(750);
+/// The news that comes this soon after an alert becomes one alert.
 const JOIN_FOR: Duration = Duration::from_secs(3);
 const LONGEST_REASON: usize = 100;
 
@@ -80,26 +82,34 @@ impl Windows {
     /// Shows the alerts, one at a time, until the helper stops.
     pub async fn show_alerts(self: Arc<Self>, mut received: UnboundedReceiver<News>) {
         while let Some(first) = received.recv().await {
-            tokio::time::sleep(JOIN_FOR).await;
+            tokio::time::sleep(SETTLE_FOR).await;
             let mut all = vec![first];
             while let Ok(next) = received.try_recv() {
                 all.push(next);
             }
-            let text = match self.text_of(all).await {
-                Ok(Some(text)) => text,
-                Ok(None) => continue,
-                Err(error) => {
-                    self.log
-                        .failure("could not read what an alert is about", &error);
-                    continue;
-                }
-            };
-            let problem = self.show(&text).await.err();
-            if let Some(problem) = &problem {
-                self.log.trouble("an alert was not shown", &problem);
+            if self.show_news(all).await {
+                tokio::time::sleep(JOIN_FOR).await;
             }
-            *self.problem.lock().unwrap_or_else(PoisonError::into_inner) = problem;
         }
+    }
+
+    /// Returns whether the news became an alert.
+    async fn show_news(&self, all: Vec<News>) -> bool {
+        let text = match self.text_of(all).await {
+            Ok(Some(text)) => text,
+            Ok(None) => return false,
+            Err(error) => {
+                self.log
+                    .failure("could not read what an alert is about", &error);
+                return false;
+            }
+        };
+        let problem = self.show(&text).await.err();
+        if let Some(problem) = &problem {
+            self.log.trouble("an alert was not shown", problem);
+        }
+        *self.problem.lock().unwrap_or_else(PoisonError::into_inner) = problem;
+        true
     }
 
     async fn text_of(&self, all: Vec<News>) -> Result<Option<AlertText>, HelperError> {

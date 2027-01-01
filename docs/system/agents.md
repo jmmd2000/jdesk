@@ -37,8 +37,8 @@ Each of the three agents holds a standard agent and asks it for everything it do
 | ----------------------------- | ------------------------------------------------------------------- | ----------------------------------------------------------- | ------------------------------------------------------------- |
 | Command                       | `node` with the adapter `claude-agent-acp`                          | `node` with the adapter `codex-acp`                         | `agy acp`                                                     |
 | Declared in `initialize`      | Question forms, subagents and session cursors                       | The same                                                    | None of these                                                 |
-| Sign-in                       | Uses its stored sign-in, with no step to do                         | Needs `authenticate` before a session opens                 | Uses its stored sign-in, with no step to do                   |
-| `auth/status`                 | Tells whether it is signed in                                       | Says `unknown` until `authenticate` has been sent           | Not there                                                     |
+| Sign-in                       | Uses its stored sign-in, with no step to do                         | Uses its stored sign-in. `authenticate` only tries it       | Uses its stored sign-in, with no step to do                   |
+| `auth/status`                 | Tells whether it is signed in                                       | Says `unknown` when it needs over 0.1 s, as at a start      | Not there                                                     |
 | Mode that asks first          | `default`                                                           | `read-only`                                                 | `default`                                                     |
 | Settings a chat can change    | `model`, `effort`, `mode`                                           | `model`, `reasoning_effort`, `mode`                         | `model`, `thought_level`, `mode`                              |
 | Settings left as they are     | `agent`, `ultracode`                                                | `collaboration_mode`                                        | None                                                          |
@@ -77,7 +77,7 @@ Codex takes the message at its next step, also with an approval open. Claude doe
 
 ## Sign-in
 
-The helper uses the sign-in that the agent has stored, and never starts a new one. It asks `auth/status` after `initialize`, then sends the agent's sign-in call if it has one.
+The helper uses the sign-in that the agent has stored, and never starts a new one. It asks `auth/status` after `initialize`. An agent that works beside the chats then gets the agent's sign-in call, if it has one. A chat goes without that call, because it can take seconds.
 
 When the user has to sign in again, `chat.last_error` or the error of the turn says so and names the command: `claude auth login`, `codex login` or `agy`. That covers an answer of `unauthenticated`, a sign-in call that fails or gets no reply in time, and the error code -32000 from any request.
 
@@ -201,7 +201,9 @@ Claude sends its thoughts only when `CLAUDE_CODE_THINKING_DISPLAY` is `summarize
 
 ### Sign-in
 
-`session/new` fails until `authenticate` has been sent. `CodexAgent` names the method `chat-gpt-device-code` and a limit of 15 seconds.
+`session/new` looks at the stored sign-in by itself, and gives the error code -32000 when there is none. A sign-in that was taken back shows with the first prompt.
+
+`authenticate` has Codex renew its sign-in with OpenAI, which takes two to four seconds. Only an agent that works beside the chats is asked for it, so that "Check" in the settings tells whether the sign-in still works. `CodexAgent` names the method `chat-gpt-device-code` and a limit of 15 seconds.
 
 ```mermaid
 flowchart TD
@@ -301,7 +303,7 @@ Some of what the helper reads belongs to the adapters and not to ACP, so a new v
 
 ## The introduction
 
-An agent knows nothing of jdesk by itself, and Claude Code takes the session for one with nobody there. So each request that opens a chat's session adds a short text to the agent's own instructions. `introduction` in `crates/jdesk-core/src/introduction.rs` has it. It says that the user is there, what the interface can draw, and that artefacts are files in a folder of the chat. A session that only [writes a text](#writing-a-text) gets none.
+An agent knows nothing of jdesk by itself, and Claude Code takes the session for one with nobody there. So each request that opens a chat's session adds a short text to the agent's own instructions. `introduction` in `crates/jdesk-core/src/introduction.rs` has it. It says that the user is there, what the interface can draw, that artefacts are files in a folder of the chat, and how a page [gives what the user filled in](artefacts.md#answers). A session that only [writes a text](#writing-a-text) gets none.
 
 | Agent            | Where the text goes                                                    |
 | ---------------- | ---------------------------------------------------------------------- |

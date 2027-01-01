@@ -50,6 +50,7 @@ export const replySchemas = {
   "artefacts.list": artefactsListReply,
   "artefact.open": artefactOpenReply,
   "artefact.setScripts": doneReply,
+  "artefact.saveAnswers": doneReply,
   "changes.since": changesSinceReply,
   "usage.get": usageGetReply,
   "layout.get": layoutGetReply,

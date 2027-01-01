@@ -5,12 +5,12 @@ use std::time::Duration;
 
 use axum::extract::ws::{CloseFrame, Message, WebSocket, close_code};
 use jdesk_core::api::{
-    API_VERSION, ArtefactOpenParams, ArtefactSetScriptsParams, ArtefactsListParams,
-    BackgroundGetParams, BackgroundSetParams, BackupAccessParams, BackupRunParams,
-    BackupSetFolderParams, ChangesSinceParams, ChatArtefactsParams, ChatChangesParams,
-    ChatHistoryParams, ChatHistoryReply, ChatServersParams, ChatSubagentsParams, ChatsListParams,
-    Done, ErrorBody, ErrorCode, ErrorData, ErrorMessage, HelloParams, HelloReply, HelperEvent,
-    HelperMessage, LayoutGetParams, LayoutGetReply, LayoutSetParams, METHODS, Method,
+    API_VERSION, ArtefactOpenParams, ArtefactSaveAnswersParams, ArtefactSetScriptsParams,
+    ArtefactsListParams, BackgroundGetParams, BackgroundSetParams, BackupAccessParams,
+    BackupRunParams, BackupSetFolderParams, ChangesSinceParams, ChatArtefactsParams,
+    ChatChangesParams, ChatHistoryParams, ChatHistoryReply, ChatServersParams, ChatSubagentsParams,
+    ChatsListParams, Done, ErrorBody, ErrorCode, ErrorData, ErrorMessage, HelloParams, HelloReply,
+    HelperEvent, HelperMessage, LayoutGetParams, LayoutGetReply, LayoutSetParams, METHODS, Method,
     OutsideFollowParams, PageLogParams, ProjectSummaryParams, ProjectUpdateCostParams, Protocol,
     ReplyMessage, ReportGetParams, ReportGetReply, RequestID, RequestMessage, ScreenSetParams,
     SearchFindParams, ServersFoundParams, ServersImagesParams, ServersListParams,
@@ -374,7 +374,8 @@ async fn call(
         ChatArtefactsParams::NAME
         | ArtefactsListParams::NAME
         | ArtefactOpenParams::NAME
-        | ArtefactSetScriptsParams::NAME => artefacts::call(api, request).await,
+        | ArtefactSetScriptsParams::NAME
+        | ArtefactSaveAnswersParams::NAME => artefacts::call(api, request).await,
         ChangesSinceParams::NAME => {
             let params: ChangesSinceParams = params(request)?;
             let limit = page_size(params.limit, LARGEST_PAGE)?;

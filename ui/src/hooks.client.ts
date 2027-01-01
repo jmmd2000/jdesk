@@ -1,4 +1,5 @@
 import type { HandleClientError } from "@sveltejs/kit";
+import { keepDrafts } from "$lib/composer/drafts.svelte";
 import { keepPageSecret } from "$lib/data/signIn";
 import { pageLog } from "$lib/helper.svelte";
 import { describeError } from "$lib/pageLog/pageLines";
@@ -9,6 +10,7 @@ const notFound = 404;
 export function init(): void {
   watchPage();
   keepPageSecret();
+  keepDrafts();
 }
 
 export const handleError: HandleClientError = ({ error, status }) => {

@@ -188,6 +188,11 @@ function builtMethods(record: FakeRecord, turns: FakeTurns, artefactServer: Arte
       record.save({ table: "artefact", row: { ...record.findArtefact(artefactID), scripts_allowed: allowed } });
       return done;
     },
+    "artefact.saveAnswers": ({ artefact_id: artefactID, answers, sent_answers: sentAnswers }) => {
+      const artefact = record.findArtefact(artefactID);
+      record.save({ table: "artefact", row: { ...artefact, answers: answers ?? artefact.answers, sent_answers: sentAnswers ?? artefact.sent_answers } });
+      return done;
+    },
     "changes.since": ({ change, limit }) => {
       const page = record.changedSince(change, checkLimit(limit, largestPage));
       return page;

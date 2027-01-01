@@ -22,7 +22,7 @@ async function throwErrors(page: Page, times: number): Promise<void> {
 test("a stylesheet that does not load is in the log with its name", async ({ page, helper, problems }) => {
   await page.route("**/*.css", route => route.abort());
   await page.reload();
-  await expect.poll(() => helper.readLog()).toMatch(/warn page \/: a style did not load, \/_app\/immutable\/assets\/[\w.-]+\.css \(/);
+  await expect.poll(() => helper.readLog()).toMatch(/warn page \/: a style did not load, \/_app\/immutable\/assets\/[\w.-]+\.css[ ,]/);
   expect(problems.length).toBeGreaterThan(0);
   problems.length = 0;
 });

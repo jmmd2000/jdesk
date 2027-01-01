@@ -89,3 +89,42 @@ An address works once, within 60 seconds. It keeps the scripts setting of the mo
 **Scripts** are on. `artefact.setScripts` turns them off for every version of one page. With them on, the policy has `sandbox allow-scripts` and `script-src 'unsafe-inline'`. It never has `allow-same-origin`.
 
 **`Connection-Allowlist`** covers what a content policy does not: WebRTC, name lookups and links. An empty list allows no connection, and WebRTC is blocked unless the header allows it. Chrome has it from version 152. A browser without it passes over it, and the content policy alone then holds. See [Chrome's announcement](https://developer.chrome.com/blog/connection-allowlist-announcement) and [Chrome's guide](https://developer.chrome.com/docs/modern-web-guidance/guides/security/restrict-outbound-connections).
+
+## Answers
+
+A page can say what the user filled in on it, and jdesk can take that to the chat that made the page. It works on any page: a form, a choice between mockups, a checklist. There are two messages, and a page has no other way to reach jdesk.
+
+| Message                                                        | When                        | What jdesk does                                                                    |
+| -------------------------------------------------------------- | --------------------------- | ---------------------------------------------------------------------------------- |
+| `parent.postMessage({ type: "answers", answers: { … } }, "*")` | Each time an answer changes | Shows them under the page and keeps them                                           |
+| `parent.postMessage({ type: "ready" }, "*")`                   | Once, when the page opens   | Posts the last answers back as `{ type: "answers", answers: … }`, if there are any |
+
+```mermaid
+sequenceDiagram
+  actor User
+  participant Page
+  participant Interface
+  participant Helper
+  Page->>Interface: ready
+  Interface->>Page: the last answers
+  User->>Page: fills something in
+  Page->>Interface: answers
+  Interface->>Helper: artefact.saveAnswers, half a second after the last change
+  User->>Interface: View
+  Note over Interface: The exact text, which no longer changes
+  User->>Interface: Send
+  Interface->>Helper: chat.prompt, as any message of the user
+  Interface->>Helper: artefact.saveAnswers, with what was sent
+```
+
+**Only the user sends.** Nothing that a page posts sends a message, and "Send" is only in the interface's own dialog. The text on show stays as it is when the page changes its answers. The dialog then says so and offers the newer text.
+
+**The message** names the file and the version, and says that the names are the page's own words. Each answer is one line, with the name and the value as JSON. A character that can't be seen is written out, such as `\u202e`. So are `@` and `$`, as `\u0040` and `\u0024`. Claude Code puts a file in the prompt by itself when the text has `@` and its path, and Codex does the same with a skill for `$` and its name. A `/` or a `!` in an answer runs nothing, because the message starts with its own fixed line.
+
+**What is heard.** Only the window of the frame itself, so not a frame inside the page. The answers are a flat list of names, each with a text, a number, yes or no, or a list of texts. There are at most 200 names and 8 KB as they are sent. Anything else is passed over, and the helper checks the answers again.
+
+**What is kept.** `artefact.answers` has the last answers, over all versions of the file, and `artefact.sent_answers` the last ones that were sent. A new version of a page gets the answers of the one before, and uses the names it knows. With two windows the last save wins. Answers that were not sent are in no summary, handover or search.
+
+**No answers** come from a page with its scripts off, in a tab of its own or in a small picture. A page has nothing to send until it has posted in the frame that is open, so kept answers never go out as those of another version. An archived chat takes none.
+
+A form's `submit` event never fires, because the sandbox has no `allow-forms`.

@@ -12,7 +12,8 @@ const REMOVE: &str = include_str!("../../../../packaging/windows/remove-alerts.p
 const ICON: &[u8] = include_bytes!("../../../../ui/static/icon-192.png");
 
 impl Windows {
-    /// Registers jdesk when an alert has been turned on, and takes it away when the last one is off. Two calls at the
+    /// Registers jdesk when an alert is on, and takes it away when the last one is turned off. A helper calls it at its
+    /// start too, because the data can be older than what Windows has. Two calls at the
     /// same time go one after the other, and the second sees what counts by then.
     pub async fn match_registration(self: Arc<Self>) {
         let mut registered = self.is_registered.lock().await;

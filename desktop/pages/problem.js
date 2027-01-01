@@ -6,3 +6,4 @@ for (const name of ["title", "advice", "command", "details"]) {
   element.textContent = texts.get(name);
   element.hidden = !texts.get(name);
 }
+document.getElementById("keep").hidden = !texts.has("keep");

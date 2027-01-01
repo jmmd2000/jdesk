@@ -5,7 +5,7 @@
   import "$lib/styles/tokens.css";
   import "$lib/styles/base.css";
   import { onMount } from "svelte";
-  import { goto, onNavigate } from "$app/navigation";
+  import { beforeNavigate, goto, onNavigate } from "$app/navigation";
   import { resolve } from "$app/paths";
   import { page } from "$app/state";
   import DeleteDialog from "$lib/archive/DeleteDialog.svelte";
@@ -27,6 +27,7 @@
   import { serverImages } from "$lib/mcp/serverImages.svelte";
   import { lookedAt } from "$lib/shell/lookedAt.svelte";
   import NotConnected from "$lib/shell/NotConnected.svelte";
+  import { loadOtherBuild, lookForOtherBuild } from "$lib/shell/otherBuild";
   import PassingMessage from "$lib/shell/PassingMessage.svelte";
   import Shortcuts from "$lib/shell/Shortcuts.svelte";
   import type { DockSide } from "$lib/shell/layout";
@@ -82,6 +83,12 @@
     void goto(asked.chatID === null ? resolve("/desk") : resolve("/chat/[id]", { id: asked.chatID }), { replaceState: true });
   });
 
+  // Another build comes with a new start of the helper.
+  $effect(() => {
+    if (helper.readyConnection > 1 || helper.status === "outdated") void lookForOtherBuild(helper.status === "outdated");
+  });
+
+  beforeNavigate(loadOtherBuild);
   onNavigate(navigation => artefactMotion.follow(navigation));
 
   /** While a panel is being moved, every dock is open to take it. */

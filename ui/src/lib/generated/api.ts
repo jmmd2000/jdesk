@@ -14,6 +14,7 @@ export interface Methods {
   "artefacts.list": { params: ArtefactsListParams; result: ArtefactsListReply };
   "artefact.open": { params: ArtefactOpenParams; result: ArtefactOpenReply };
   "artefact.setScripts": { params: ArtefactSetScriptsParams; result: Done };
+  "artefact.saveAnswers": { params: ArtefactSaveAnswersParams; result: Done };
   "changes.since": { params: ChangesSinceParams; result: ChangesSinceReply };
   "usage.get": { params: UsageGetParams; result: UsageGetReply };
   "search.find": { params: SearchFindParams; result: SearchFindReply };
@@ -184,6 +185,9 @@ export type ArtefactOpenReply = {
 
 /** Stops the scripts of an HTML artefact in every version of it, or lets them run again. */
 export type ArtefactSetScriptsParams = { artefact_id: string; allowed: boolean };
+
+/** Keeps what the user filled in on an HTML artefact, what of it went to the chat, or both. One that is left out stays as it is. */
+export type ArtefactSaveAnswersParams = { artefact_id: string; answers?: { [key in string]: Answer } | null; sent_answers?: { [key in string]: Answer } | null };
 
 /** Asks for a page of the rows written after a change number, the oldest change first. */
 export type ChangesSinceParams = {
@@ -1665,10 +1669,16 @@ export type Artefact = {
   kind: ArtefactKind;
   /** Whether the scripts of an HTML artefact run, in every version of it. They do until the user turns them off. */
   scripts_allowed: boolean;
+  /** What the user last filled in on an HTML artefact, in any version of it. */
+  answers: { [key in string]: Answer } | null;
+  /** The answers that last went to the chat in a message. */
+  sent_answers: { [key in string]: Answer } | null;
   created_at: number;
   change: number;
   extra: { [key in string]: JsonValue };
 };
+
+export type Answer = boolean | number | string | Array<string>;
 
 export type ArtefactKind = "markdown" | "image" | "text" | "html" | "other";
 

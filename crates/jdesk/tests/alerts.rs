@@ -19,7 +19,7 @@ use std::time::Duration;
 use agent::{Desk, ends, says, with_program};
 use serde_json::{Value, json};
 
-/// Longer than the helper gathers news for one alert.
+/// Longer than the helper waits before it shows an alert, also just after another one.
 const LONG_ENOUGH: Duration = Duration::from_millis(4500);
 
 /// The alert is written elsewhere first, so a test never reads half of one.
@@ -132,6 +132,27 @@ fn windows_knows_of_jdesk_while_any_alert_is_on() {
 }
 
 #[test]
+fn a_helper_that_starts_with_an_alert_on_tells_windows_again() {
+    let mut alerted = Alerted::open();
+    let app = alerted.folder.path().join("app");
+    alerted.desk.wait_until(|_| text(&app) == "registered\n");
+    // As after an uninstall that kept the data.
+    fs::remove_file(&app).unwrap();
+    alerted.desk.helper.kill();
+    alerted.desk.helper.run();
+    alerted.desk.wait_until(|_| text(&app) == "registered\n");
+
+    fs::remove_file(&app).unwrap();
+    alerted.desk.client = alerted.desk.helper.connect();
+    alerted.turn_alerts(json!({ "needs_answer": false, "finished": false, "failed": false }));
+    alerted.desk.wait_until(|_| text(&app) == "removed\n");
+    alerted.desk.helper.kill();
+    alerted.desk.helper.run();
+    thread::sleep(LONG_ENOUGH);
+    assert_eq!(text(&app), "removed\n");
+}
+
+#[test]
 fn a_chat_that_ends_a_turn_gives_one_alert_unless_the_user_looks_at_it_or_stopped_it() {
     let mut alerted = Alerted::open();
     let id = alerted.desk.start_chat(&script(), "Hello");
@@ -168,15 +189,17 @@ fn a_chat_that_ends_a_turn_gives_one_alert_unless_the_user_looks_at_it_or_stoppe
 }
 
 #[test]
-fn news_of_two_chats_becomes_one_alert() {
+fn news_of_two_chats_just_after_an_alert_becomes_one_alert() {
     let mut alerted = Alerted::open();
     alerted.desk.start_chat(&script(), "Hello");
+    assert_eq!(alerted.wait_for_alerts(1)[0]["line"], "Finished");
     alerted.desk.start_chat(&script(), "Hello");
-    alerted.wait_for_alerts(1);
+    alerted.desk.start_chat(&script(), "Hello");
+    alerted.wait_for_alerts(2);
     thread::sleep(LONG_ENOUGH);
     let alerts = alerted.alerts();
-    assert_eq!(alerts.len(), 1);
-    assert_eq!(alerts[0]["title"], "2 chats");
+    assert_eq!(alerts.len(), 2);
+    assert_eq!(alerts[1]["title"], "2 chats");
     alerted.desk.close();
 }
 

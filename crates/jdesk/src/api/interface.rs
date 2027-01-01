@@ -16,8 +16,11 @@ use tower_http::services::ServeDir;
 use super::{Api, ServerError};
 use crate::error::HelperError;
 
-/// The page that starts the interface. The interface is a single-page app, so every unknown path gets it.
+/// The page that starts the interface. The interface is a single-page app, so every unknown path gets it, except one of
+/// `BUILT_FILES`.
 pub const PAGE: &str = "index.html";
+/// What the build made for the page to load. A file of another build is not there.
+const BUILT_FILES: &str = "/_app/";
 /// Files with a hash in their name, which never change.
 const HASHED_FILES: &str = "/_app/immutable/";
 /// The policy of everything but the page. More than one path can lead to the page's file,
@@ -48,11 +51,11 @@ async fn page_or_file(api: &Api, request: Request) -> Result<Response, ServerErr
     let mut files = ServeDir::new(folder).append_index_html_on_directories(false);
     let found = match files.try_call(request).await {
         Ok(found) if found.status() == StatusCode::NOT_FOUND => {
-            return Ok(page(folder, api.pages.origin()).await);
+            return Ok(missing(&path, folder, api.pages.origin()).await);
         }
         Ok(found) => found,
         Err(error) if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {
-            return Ok(page(folder, api.pages.origin()).await);
+            return Ok(missing(&path, folder, api.pages.origin()).await);
         }
         Err(error) => {
             let error = HelperError::io("read a file in", folder)(error);
@@ -73,6 +76,15 @@ async fn page_or_file(api: &Api, request: Request) -> Result<Response, ServerErr
         HeaderValue::from_static("nosniff"),
     );
     Ok(response)
+}
+
+/// The answer for a path with no file.
+async fn missing(path: &str, folder: &Path, artefact_origin: &str) -> Response {
+    if path.starts_with(BUILT_FILES) {
+        let not_kept = [(header::CACHE_CONTROL, "no-store")];
+        return (StatusCode::NOT_FOUND, not_kept, "There is no such file.").into_response();
+    }
+    page(folder, artefact_origin).await
 }
 
 /// The page is read each time, so a new build shows without a restart of the helper.

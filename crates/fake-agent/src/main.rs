@@ -26,6 +26,7 @@ use crate::script::{Messages, Script, Session, Step};
 
 const SCRIPT_FILE: &str = "fake-agent.json";
 const INVALID_REQUEST: i64 = -32600;
+const AUTH_REQUIRED: i64 = -32000;
 const METHOD_NOT_FOUND: i64 = -32601;
 const RESOURCE_NOT_FOUND: i64 = -32002;
 
@@ -151,6 +152,9 @@ impl Agent {
             "session/resume" if self.crashes_now() => std::process::exit(9),
             "session/resume" if self.script.forgets_sessions => {
                 refuse(id, RESOURCE_NOT_FOUND, "Session not found");
+            }
+            "session/new" if self.script.refuses_sign_in => {
+                refuse(id, AUTH_REQUIRED, "Authentication required");
             }
             "session/new" if self.script.refuses_sessions => {
                 refuse(id, INVALID_REQUEST, &format!("Not these: {params}"));

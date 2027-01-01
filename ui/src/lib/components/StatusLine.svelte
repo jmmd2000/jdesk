@@ -1,11 +1,19 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
 
-  /** A line under the top bar about the state of what is below it, with a button for what can be done. */
-  let { title, children, action }: { title: string; children?: Snippet; action?: Snippet } = $props();
+  interface Props {
+    title: string;
+    children?: Snippet;
+    action?: Snippet;
+    /** The line is under what it is about, in place of over it. */
+    isAtFoot?: boolean;
+  }
+
+  /** A line about the state of what is below it, with a button for what can be done. */
+  let { title, children, action, isAtFoot = false }: Props = $props();
 </script>
 
-<div role="status">
+<div role="status" class={{ isAtFoot }}>
   <p><b>{title}</b> {@render children?.()}</p>
   {@render action?.()}
 </div>
@@ -24,6 +32,12 @@
 
     @media (width < 720px) {
       padding: 5px 16px;
+    }
+
+    &.isAtFoot {
+      padding: 5px 12px 5px 16px;
+      border-top: 1px solid var(--border);
+      border-bottom: 0;
     }
   }
 
