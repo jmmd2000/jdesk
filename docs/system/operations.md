@@ -53,7 +53,7 @@ For the installed copy, use `JDESK_INSTANCE=daily jdesk status`.
 
 Two ways lead to the same installer, `jdesk install`:
 
-- **From a release:** [the window](window.md#setup) does it by itself, and the README has [the steps](../../README.md#without-the-window) for a terminal. The archive holds the program, the interface, the list of the adapters and the script `install`. The script checks Node and systemd, and that WSL can start Windows programs. It then fetches the adapters from npm and starts the installer. pnpm checks each package against its checksum in the list. The packages are fetched into a folder in `~/.cache`, which is deleted at the end. When the installed adapters have the same list, the script uses those and fetches nothing.
+- **From a release:** [the window](window.md#setup) does it by itself, and [Installing](../installing.md#without-the-window) has the steps for a terminal. The archive holds the program, the interface, the list of the adapters and the script `install`. The script checks Node and systemd, and that WSL can start Windows programs. It then fetches the adapters from npm and starts the installer. pnpm checks each package against its checksum in the list. The packages are fetched into a folder in `~/.cache`, which is deleted at the end. When the installed adapters have the same list, the script uses those and fetches nothing.
 - **From the repo:** `make install` builds everything first. Run it in a WSL terminal, as a normal user:
 
 ```bash
