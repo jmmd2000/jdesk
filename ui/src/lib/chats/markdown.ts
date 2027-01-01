@@ -87,10 +87,8 @@ function readPart(token: Token): Exclude<MarkdownPart, { type: "html" }> | null 
  * others are taken from the last time.
  */
 export class MarkdownText {
-  /** The HTML of each block of the last time, by its source. */
+  /** The HTML of each block of the last time, by all that marked read in it. */
   private blocks = new Map<string, string>();
-  /** The addresses that the text gives for its links. Another one can change any block. */
-  private addresses = "";
 
   /** Text that can't be drawn, such as when it is nested too deep, is shown as it is. */
   draw(source: string): MarkdownPart[] {
@@ -102,24 +100,21 @@ export class MarkdownText {
   }
 
   private split(source: string): MarkdownPart[] {
-    const tokens = markdown.lexer(source);
-    const addresses = JSON.stringify(tokens.links);
-    const known = addresses === this.addresses ? this.blocks : new Map<string, string>();
     const blocks = new Map<string, string>();
     const parts: MarkdownPart[] = [];
-    for (const token of tokens) {
+    for (const token of markdown.lexer(source)) {
       if (token.type === "space" || token.type === "def") continue;
       const part = readPart(token);
       if (part) {
         parts.push(part);
         continue;
       }
-      const html = known.get(token.raw) ?? drawToken(token);
-      blocks.set(token.raw, html);
+      const key = JSON.stringify(token);
+      const html = this.blocks.get(key) ?? drawToken(token);
+      blocks.set(key, html);
       parts.push({ type: "html", html });
     }
     this.blocks = blocks;
-    this.addresses = addresses;
     return parts;
   }
 }
