@@ -49,7 +49,7 @@ struct Home {
 
 impl Home {
     fn new() -> Home {
-        let parent = tempfile::tempdir().unwrap();
+        let parent = tempfile::Builder::new().suffix("_test").tempdir().unwrap();
         fs::create_dir(parent.path().join("pond")).unwrap();
         Home { parent }
     }
@@ -161,6 +161,14 @@ impl Home {
         let mut settings = with_program(self.parent.path(), "claude", &list);
         settings.extend([
             ("FAKE_AGENT_HOME", self.parent.path().display().to_string()),
+            (
+                "CLAUDE_CONFIG_DIR",
+                self.parent
+                    .path()
+                    .join("claude-config")
+                    .display()
+                    .to_string(),
+            ),
             ("JDESK_LIVE_LIMIT", limit.to_string()),
         ]);
         Desk::open_with(settings)
@@ -562,6 +570,141 @@ fn a_session_from_outside_is_told_of_jdesk_once_and_no_chat_shows_it() {
     let id = open_chat_of(&mut other, "Pond");
     assert_eq!(other.messages(&id), said);
     other.close();
+}
+
+const CLAUDE_SESSION: &str = "ac440538-10a7-4b54-a58c-5062853ca951";
+
+fn claude_transcript(home: &Home) -> std::path::PathBuf {
+    let project = home.parent.path().join("claude-config/projects/pond");
+    fs::create_dir_all(&project).unwrap();
+    let file = project.join(format!("{CLAUDE_SESSION}.jsonl"));
+    fs::write(
+        &file,
+        "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":\"A pond.\"}}\n",
+    )
+    .unwrap();
+    file
+}
+
+#[test]
+fn an_unchanged_claude_transcript_needs_no_read_before_the_next_prompt() {
+    let home = Home::new();
+    let transcript = claude_transcript(&home);
+    let subagents = transcript.with_extension("").join("subagents");
+    fs::create_dir_all(&subagents).unwrap();
+    for number in 0..3_000 {
+        fs::write(subagents.join(format!("agent-{number}.jsonl")), "{}\n").unwrap();
+    }
+    home.write(&[session("claude", CLAUDE_SESSION, &home.folder(), 3)]);
+    let mut desk = home.open();
+    refresh(&mut desk);
+    let id = open_chat_of(&mut desk, CLAUDE_SESSION);
+    send(&mut desk, &id, "And the middle?");
+    wait_for_answer(&mut desk, &id, "Three metres.");
+    let before = home.times_read(CLAUDE_SESSION);
+
+    send(&mut desk, &id, "And the banks?");
+    wait_for_answer(&mut desk, &id, "Steep ones.");
+    assert_eq!(home.times_read(CLAUDE_SESSION), before);
+    desk.close();
+}
+
+#[test]
+fn a_claude_write_in_the_same_second_is_brought_in() {
+    a_changed_claude_transcript_is_brought_in(800_000_000);
+}
+
+#[test]
+fn a_claude_write_with_an_earlier_time_is_brought_in() {
+    a_changed_claude_transcript_is_brought_in(200_000_000);
+}
+
+fn a_changed_claude_transcript_is_brought_in(changed_nanoseconds: u32) {
+    let home = Home::new();
+    let transcript = claude_transcript(&home);
+    let set_time = |nanoseconds| {
+        let written = std::time::UNIX_EPOCH + Duration::new(1_700_000_000, nanoseconds);
+        fs::File::open(&transcript)
+            .unwrap()
+            .set_times(fs::FileTimes::new().set_modified(written))
+            .unwrap();
+    };
+    set_time(500_000_000);
+    home.write(&[session("claude", CLAUDE_SESSION, &home.folder(), 3)]);
+    let mut desk = home.open();
+    refresh(&mut desk);
+    let id = open_chat_of(&mut desk, CLAUDE_SESSION);
+    send(&mut desk, &id, "And the middle?");
+    wait_for_answer(&mut desk, &id, "Three metres.");
+
+    home.add_turn(CLAUDE_SESSION, "10", "From the terminal.");
+    let original = fs::read_to_string(&transcript).unwrap();
+    fs::write(&transcript, original.replace("A pond.", "A lake.")).unwrap();
+    set_time(changed_nanoseconds);
+
+    send(&mut desk, &id, "And the banks?");
+    wait_for_answer(&mut desk, &id, "Steep ones.");
+    assert!(
+        desk.messages(&id)
+            .contains(&"user: From the terminal.".to_string())
+    );
+    assert_eq!(home.times_resumed(), 2);
+    desk.close();
+}
+
+#[test]
+fn typing_in_an_asleep_shared_chat_leaves_its_session_alone() {
+    let home = Home::new();
+    home.write(&[session("claude", CLAUDE_SESSION, &home.folder(), 3)]);
+    let mut desk = home.open();
+    refresh(&mut desk);
+    let id = open_chat_of(&mut desk, CLAUDE_SESSION);
+    send(&mut desk, &id, "And the middle?");
+    wait_for_answer(&mut desk, &id, "Three metres.");
+    desk.helper.restart();
+    desk.client = desk.helper.connect();
+
+    let before = home.times_read(CLAUDE_SESSION);
+    desk.client.result("chat.wake", json!({ "chat_id": id }));
+    assert_eq!(home.times_read(CLAUDE_SESSION), before);
+    send(&mut desk, &id, "And the banks?");
+    wait_for_answer(&mut desk, &id, "Steep ones.");
+    desk.close();
+}
+
+#[test]
+fn typing_in_an_awake_chat_does_not_wait_for_a_history_read() {
+    let home = Home::new();
+    home.write(&[session("claude", "Pond", &home.folder(), 3)]);
+    let mut desk = home.open();
+    refresh(&mut desk);
+    let id = open_chat_of(&mut desk, "Pond");
+    send(&mut desk, &id, "And the middle?");
+    wait_for_answer(&mut desk, &id, "Three metres.");
+
+    let hold = home.parent.path().join("hold-read");
+    let session_id = listed(&mut desk, "Pond").unwrap()["id"].clone();
+    let mut reader = desk.helper.connect();
+    let mut typing = desk.helper.connect();
+    let before = home.times_read("Pond");
+    fs::write(&hold, "").unwrap();
+
+    let wake = thread::scope(|scope| {
+        let read = scope.spawn(move || reader.result("outside.read", json!({ "id": session_id })));
+        desk.wait_until(|_| home.times_read("Pond") > before);
+        let (finished, answer) = std::sync::mpsc::channel();
+        scope.spawn(move || {
+            let wake = typing.ask("chat.wake", json!({ "chat_id": id }));
+            let _ = finished.send(wake);
+        });
+        let wake = answer.recv_timeout(Duration::from_secs(2));
+        fs::remove_file(hold).unwrap();
+        read.join().unwrap();
+        wake
+    });
+
+    assert!(wake.unwrap()["error"].is_null());
+    desk.close();
 }
 
 #[test]

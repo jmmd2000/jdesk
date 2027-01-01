@@ -55,12 +55,12 @@ test("messages wait in order while a turn runs, whatever the turn before did", (
 });
 
 test("the first message is not waiting while its agent starts, and the ones after it are", () => {
-  const chat = chatRow({ queue, state: "working" });
+  const chat = chatRow({ queue, state: "starting" });
   const rows = rowsWithTurns({ status: "ended" });
-  expect(startingPrompt(chat, rows)).toBe(queue[0]);
+  expect(startingPrompt(chat)).toBe(queue[0]);
   expect(waitingMessages(chat, rows)?.prompts).toEqual([queue[1]]);
-  expect(startingPrompt(chat, rowsWithTurns({ status: "running" }))).toBeNull();
-  expect(startingPrompt({ ...chat, queue_held: true }, rows)).toBeNull();
+  expect(startingPrompt({ ...chat, state: "working" })).toBeNull();
+  expect(startingPrompt({ ...chat, queue_held: true })).toBeNull();
 });
 
 test("held messages name the end of this chat's newest turn, also when the clock was put back before it", () => {

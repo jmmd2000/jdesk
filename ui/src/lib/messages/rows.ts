@@ -61,7 +61,7 @@ const chatRow = rowColumns.extend({
   model: z.string().nullable(),
   effort: z.string().nullable(),
   mode: z.string().nullable(),
-  state: z.enum(["approval", "question", "working", "stopping", "idle"]),
+  state: z.enum(["approval", "question", "starting", "working", "stopping", "idle"]),
   agent: agent.nullable(),
   agents: z.array(agent),
   source: segmentSource,

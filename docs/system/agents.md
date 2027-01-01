@@ -85,6 +85,10 @@ The `account` table keeps the name of the plan and whether the sign-in worked wh
 
 An agent that has yet to offer its options, or whose offer is six hours old, is checked in the background when a client asks for the agent list. The check starts a process with no prompt and needs a free place. **Check again** in Settings asks a signed-in agent for its current plan and options straight away. A session that offers the same options leaves the saved offer alone. A completed check records its time so a helper restart keeps the six-hour interval.
 
+Every 20 seconds the helper checks each sign-in file's modification time. A change asks the agent for its models and plan as soon as there is a free place. After a check that fails, the next one comes 5 minutes later, or at the next change. The helper opens no credential file. When there is no file, as with Antigravity's keyring, it runs the CLI's sign-in status command and uses its exit code. This detects a change between signed in and signed out. Use **Check again** after a keyring account switch if both accounts report signed in.
+
+A session with no models leaves a saved offer with models in place. A start that would reject a model from a saved offer asks for a fresh list first. If the check can't get one, the new session decides.
+
 ## Modes
 
 A chat keeps its mode by the agent's own ID. The interface gives the modes of every agent the same names and the same order, in `modes.ts`:

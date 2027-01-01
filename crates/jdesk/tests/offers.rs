@@ -9,7 +9,9 @@ mod agent;
 mod browser;
 mod common;
 
-use agent::{Desk, ends, says};
+use std::fs;
+
+use agent::{Desk, ends, says, with_program};
 use serde_json::{Value, json};
 
 const ASKED: &str = "what it offers";
@@ -102,11 +104,15 @@ fn an_agent_is_asked_only_when_a_place_is_free() {
     desk.close();
 }
 
-fn codex_choice(desk: &mut Desk) -> Value {
+fn choice_of(desk: &mut Desk, kind: &str) -> Value {
     choices(desk)
         .into_iter()
-        .find(|choice| choice["agent"] == "codex")
+        .find(|choice| choice["agent"] == kind)
         .unwrap()
+}
+
+fn codex_choice(desk: &mut Desk) -> Value {
+    choice_of(desk, "codex")
 }
 
 fn script_for_plan(plan: &str, extra_model: Option<&str>) -> Value {
@@ -175,5 +181,116 @@ fn a_chat_session_updates_the_saved_offer_only_when_it_changes() {
     let next = desk.start_chat_with("codex", &script, "Next");
     desk.wait_until(|desk| desk.statuses(&next) == ["running"]);
     assert_eq!(read(), changed);
+    desk.close();
+}
+
+#[test]
+fn an_empty_session_model_list_keeps_the_saved_offer() {
+    let home = tempfile::Builder::new().suffix("_test").tempdir().unwrap();
+    let mut desk =
+        Desk::open_with_script(home.path(), &script_for_plan("Meadow", Some("wide")), "3");
+    desk.client
+        .result("agents.check", json!({ "agent": "codex" }));
+    let saved = codex_choice(&mut desk);
+    assert_eq!(saved["options"]["models"].as_array().unwrap().len(), 4);
+    let mut script = script_for_plan("Meadow", None);
+    script["empty_models"] = json!(true);
+    script["other_prompts"] = json!(["wait_for_cancel", ends()]);
+    let id = desk.start_chat_with("codex", &script, "First");
+    desk.wait_until(|desk| desk.statuses(&id) == ["running"]);
+
+    let segment = desk.rows(&id, "segment").pop().unwrap();
+    assert_eq!(segment["options"]["models"], json!([]));
+    let listed = codex_choice(&mut desk);
+    assert_eq!(listed["options"]["models"], saved["options"]["models"]);
+    assert_eq!(listed["model"], saved["model"]);
+    let stored: String = desk
+        .database()
+        .query_row(
+            "SELECT options FROM offer WHERE agent = 'codex'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    let stored: Value = serde_json::from_str(&stored).unwrap();
+    assert_eq!(stored["models"], saved["options"]["models"]);
+    desk.close();
+}
+
+#[test]
+fn a_new_claude_sign_in_is_seen_from_its_file_time() {
+    checks_sign_in_after_change("claude", Some("claude-config/.credentials.json"));
+}
+
+#[test]
+fn a_new_codex_sign_in_is_seen_from_its_file_time() {
+    checks_sign_in_after_change("codex", Some("codex-config/auth.json"));
+}
+
+#[test]
+fn a_new_antigravity_sign_in_is_seen_from_its_file_time() {
+    checks_sign_in_after_change(
+        "antigravity",
+        Some(".gemini/antigravity-cli/antigravity-oauth-token-unified"),
+    );
+}
+
+#[test]
+fn a_new_antigravity_sign_in_in_the_keyring_is_seen_without_a_file() {
+    checks_sign_in_after_change("antigravity", None);
+}
+
+fn checks_sign_in_after_change(kind: &str, file: Option<&str>) {
+    let home = tempfile::Builder::new().suffix("_test").tempdir().unwrap();
+    let path = home.path();
+    let script = path.join("fake-agent.json");
+    fs::write(&script, json!({ "refuses_sign_in": true }).to_string()).unwrap();
+    let changed = path.join(file.unwrap_or("signed-in"));
+    fs::create_dir_all(changed.parent().unwrap()).unwrap();
+    // The stand-in's exit status represents a login held by the OS.
+    let mut settings = match file {
+        Some(_) => Vec::new(),
+        None => {
+            let status = format!(
+                "test \"$1 $2\" = 'login --status' || exit 2\ntest -f '{}'",
+                changed.display()
+            );
+            with_program(path, "agy", &status)
+        }
+    };
+    settings.extend([
+        ("HOME", path.display().to_string()),
+        ("FAKE_AGENT_HOME", path.display().to_string()),
+        (
+            "CLAUDE_CONFIG_DIR",
+            path.join("claude-config").display().to_string(),
+        ),
+        (
+            "CODEX_HOME",
+            path.join("codex-config").display().to_string(),
+        ),
+    ]);
+    let mut desk = Desk::open_with(settings);
+    desk.client.result("agents.check", json!({ "agent": kind }));
+    assert_eq!(choice_of(&mut desk, kind)["is_signed_in"], false);
+
+    let new_script = path.join("new.json");
+    fs::write(
+        &new_script,
+        script_for_plan("Orchard", Some("wide")).to_string(),
+    )
+    .unwrap();
+    fs::rename(new_script, script).unwrap();
+    fs::write(changed, "Signed in.").unwrap();
+
+    desk.wait_until(|desk| {
+        let choice = choice_of(desk, kind);
+        choice["is_signed_in"] == true
+            && choice["options"]["models"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|model| model["value"] == "wide")
+    });
     desk.close();
 }

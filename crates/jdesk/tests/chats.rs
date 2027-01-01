@@ -393,7 +393,7 @@ fn an_agent_whose_scope_is_not_there_yet_is_ended_too() {
     let programs = tempfile::tempdir().unwrap();
     let slow = "sleep 1\nexec /usr/bin/systemd-run \"$@\"";
     let mut desk = Desk::open_with(with_program(programs.path(), "systemd-run", slow));
-    let refuse = "CREATE TRIGGER refuse BEFORE UPDATE ON chat WHEN NEW.state = 'working'
+    let refuse = "CREATE TRIGGER refuse BEFORE UPDATE ON chat WHEN NEW.state = 'starting'
                   BEGIN SELECT RAISE(ABORT, 'refused'); END";
     desk.database().execute_batch(refuse).unwrap();
     let script = json!({ "ignores_closed_input": true, "prompts": {} });

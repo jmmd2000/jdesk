@@ -4,9 +4,10 @@
 
 ### Fixed
 
+- Messages sent into a running turn share one heading. A chat shows when its agent starts and when a prompt is being sent.
 - A sent message shows at once while the chat gets ready. A refused send puts the draft back.
-- Chats from outside take less work to check for new messages.
-- The agents list refreshes old models and plan names. Settings can check a signed-in agent again.
+- Chats from outside take less work to check for new messages. An unchanged Claude chat can send without reading its history again.
+- The agents list picks up sign-in changes. An empty model list leaves the last offered models available, and a start checks an unfamiliar model with the agent.
 
 ## [0.2.0] - 2027-01-01
 

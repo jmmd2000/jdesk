@@ -1,31 +1,46 @@
 <script lang="ts">
   import { showUnseen } from "$lib/chats/approvals";
+  import { agentNames } from "$lib/chats/labels";
   import type { WaitingMessages } from "$lib/chats/queue";
   import Button from "$lib/components/Button.svelte";
-  import type { QueuedPrompt } from "$lib/messages/rows";
+  import type { Agent, QueuedPrompt } from "$lib/messages/rows";
 
   const summary = ({ text, attachments }: QueuedPrompt) => [text, ...attachments.map(attachment => showUnseen(attachment.name))].filter(part => part !== "").join(" · ");
 
-  let { waiting, release, remove }: { waiting: WaitingMessages; release: () => void; remove: (promptID: string) => void } = $props();
+  let { waiting, agent, release, remove }: { waiting: WaitingMessages; agent: Agent | null; release: () => void; remove: (promptID: string) => void } = $props();
+  const sent = $derived(waiting.prompts.filter(prompt => prompt.goes_in));
+  const queued = $derived(waiting.prompts.filter(prompt => !prompt.goes_in));
+  const agentName = $derived(agent === "claude" ? "Claude" : agent ? agentNames[agent] : "The agent");
+  const sentLabel = $derived(`Sent. ${agentName} reads these after this step.`);
 </script>
 
-<section aria-label={waiting.label}>
-  {#if waiting.isHeld}
-    <header>
-      <i></i>{waiting.label}
-      <Button onclick={release}>Send</Button>
-    </header>
+<section aria-label={queued.length === 0 ? sentLabel : waiting.label}>
+  {#if sent.length > 0}
+    <header><h2>{sentLabel}</h2></header>
+    <ul>
+      {#each sent as prompt (prompt.id)}
+        <li><p>{summary(prompt)}</p></li>
+      {/each}
+    </ul>
   {/if}
-  <ul>
-    {#each waiting.prompts as prompt (prompt.id)}
-      <li>
-        <p>
-          {#if prompt.goes_in}<b>Goes in at the next step:</b>{:else if !waiting.isHeld}<b>{waiting.label}:</b>{/if}{summary(prompt)}
-        </p>
-        {#if !prompt.goes_in}<Button variant="quiet" onclick={() => remove(prompt.id)}>Remove</Button>{/if}
-      </li>
-    {/each}
-  </ul>
+  {#if queued.length > 0}
+    {#if waiting.isHeld}
+      <header>
+        <i></i>{waiting.label}
+        <Button onclick={release}>Send</Button>
+      </header>
+    {/if}
+    <ul>
+      {#each queued as prompt (prompt.id)}
+        <li>
+          <p>
+            {#if !waiting.isHeld}<b>{waiting.label}:</b>{/if}{summary(prompt)}
+          </p>
+          <Button variant="quiet" onclick={() => remove(prompt.id)}>Remove</Button>
+        </li>
+      {/each}
+    </ul>
+  {/if}
 </section>
 
 <style>
@@ -72,6 +87,11 @@
     @media (width < 720px) {
       padding-right: 4px;
     }
+  }
+
+  h2 {
+    margin: 0;
+    font: inherit;
   }
 
   i {

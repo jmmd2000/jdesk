@@ -305,11 +305,14 @@ impl Places {
         }
     }
 
-    /// The user types a prompt for the chat, so it stays awake for longer.
-    pub fn note_typing(&self, chat_id: &str) {
-        if let Some(chat) = self.lock().get_mut(chat_id) {
-            chat.used_at = Instant::now();
-        }
+    /// Keeps an awake chat awake for longer while the user types.
+    pub fn note_typing(&self, chat_id: &str) -> bool {
+        let mut awake = self.lock();
+        let Some(chat) = awake.get_mut(chat_id) else {
+            return false;
+        };
+        chat.used_at = Instant::now();
+        true
     }
 
     pub fn is_awake(&self, chat_id: &str) -> bool {

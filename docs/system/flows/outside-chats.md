@@ -5,7 +5,7 @@ tags: [ai_made, jdesk, docs]
 
 # Chats from outside
 
-How a chat that was started in a terminal, or in another program, gets into jdesk. Only the agents are asked for it. The helper opens no file of theirs.
+How a chat that was started in a terminal, or in another program, gets into jdesk. Only the agents read their own session files. The helper checks file metadata for Claude.
 
 ## The steps
 
@@ -31,7 +31,9 @@ sequenceDiagram
   end
   Client->>Helper: chat.prompt
   Helper->>Helper: Is the session open elsewhere?
-  Helper->>Agent: _session/read from the cursor
+  opt History needs a check
+    Helper->>Agent: _session/read from the cursor
+  end
   Helper->>Own: session/resume, then session/prompt
 ```
 
@@ -93,7 +95,9 @@ A prompt goes into the session that the other program started. That program has 
 flowchart TD
   prompt[A prompt is next] --> open{Is the session open in another program?}
   open -- "yes, or nothing can tell" --> stays["The prompt is not sent: open_elsewhere"]
-  open -- no --> read[Bring in what is new]
+  open -- no --> changed{Does the history need a read?}
+  changed -- no --> send
+  changed -- yes --> read[Bring in what is new]
   read --> behind{Has the session changed since the chat's agent opened it?}
   behind -- yes --> restart[Start the agent again] --> prompt
   behind -- no --> send[Send the prompt]
@@ -107,11 +111,16 @@ flowchart TD
 
 `Agent::open_check` in `crates/jdesk-core/src/agent.rs` says which way is used, and `outside/open_check.rs` in the helper does it. The helper knows its own processes by their scope. A look that fails or takes more than 5 seconds counts as open.
 
+- Typing in a shared chat leaves the session alone. Send checks it before starting the agent.
 - A prompt that the user sends is looked at before it is saved. When the session is open elsewhere, `chat.prompt` fails with `open_elsewhere` and the sending tab puts the draft back.
 - When the agent has to start for it, there is a second look once the agent is ready.
 - A prompt that waits in the queue is looked at when its turn comes. The queue is then held as `open_elsewhere`.
 - A message for the turn that runs is looked at before it is handed over. It waits in the queue when the session is open elsewhere.
 - The answer to a question that stands goes the same way. A summary asks for no look, because it is written from the record.
+
+**Claude's file check.** The helper keeps a mark of the transcript and its sidecars in memory. It records their identity, size, modification time and change time, with nanoseconds. A settled read of the history must see the same mark before and after it runs. The helper can then skip the next read if the mark still matches. A missing file, a time that moves backwards or any other difference sends the check back to the reader.
+
+After a turn changes the mark, the helper starts a read in the background. The agent can still write after the turn ends, so the file time at turn end alone cannot confirm the history. Send checks the mark again before using that read. A new change or an unfinished read can still cost as much as a full history check.
 
 **Closing the other program.** Claude Desktop keeps the process of a chat for hours after the user has left the chat, and Claude lists it as `idle`. `outside.holder` names such a process, and `outside.close` ends it with SIGTERM, waits up to 10 seconds until it is gone, and looks at the session again. The session keeps all of its turns. `outside/holder.rs` has the checks:
 

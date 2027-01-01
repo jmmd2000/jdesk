@@ -5,7 +5,6 @@
   import { agentNames } from "$lib/chats/labels";
   import { startingPrompt } from "$lib/chats/queue";
   import { buildThread } from "$lib/chats/thread";
-  import { findRunningTurn } from "$lib/chats/turns";
   import Button from "$lib/components/Button.svelte";
   import Icon from "$lib/components/Icon.svelte";
   import Notice from "$lib/components/Notice.svelte";
@@ -49,8 +48,7 @@
   // svelte-ignore state_referenced_locally
   const draft = draftFor(chat.id);
   const ownPrompt = $derived(draft.sending && !hasPrompt(draft.sending.id) ? draft.sending : null);
-  const starting = $derived(startingPrompt(chat, rows));
-  const isStarting = $derived(!starting && !chat.queue_held && (chat.state === "idle" || (chat.state === "working" && !findRunningTurn(rows))));
+  const starting = $derived(startingPrompt(chat));
 
   function hasPrompt(promptID: string): boolean {
     return chat.queue.some(prompt => prompt.id === promptID) || rows.messages.some(message => message.id === `${promptID}-message`);
@@ -106,7 +104,7 @@
 
   // A turn that runs changes several times a second, so the chat is marked as seen when the turn ends or waits.
   $effect(() => {
-    const isBusy = chat.state === "working" || chat.state === "stopping";
+    const isBusy = chat.state === "starting" || chat.state === "working" || chat.state === "stopping";
     if (visibility === "hidden" || isBusy || history?.status !== "ready") return;
     const change = Math.max(helper.rows.latestChange(chat.id), chat.activity_change);
     if (change > Math.max(chat.seen_change, toldChange)) void markSeen(change);
@@ -232,7 +230,7 @@
       {#if ownPrompt}
         <div class="starting">
           <Prompt text={ownPrompt.text} attachments={ownPrompt.attachments} />
-          <TurnStatus label={isStarting ? `Starting ${chat.agent ? agentNames[chat.agent] : "the agent"}` : "Sending"} tone="accent" />
+          <TurnStatus label="Sending" tone="accent" />
         </div>
       {/if}
       {#if isPartial && isSlow}<div class="starting"><TurnStatus label="Reading the rest of the chat" tone="accent" /></div>{/if}

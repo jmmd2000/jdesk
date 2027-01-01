@@ -93,7 +93,7 @@
     <SendObstacles {chat} {sender} isQueueHeld={isHeldElsewhere} bind:problem {resend} />
     <HandoverCard {handover} {agents} />
     {#if waiting}
-      <Queue {waiting} release={() => run(release())} remove={promptID => run(helper.actions.removePrompt(chat.id, promptID))} />
+      <Queue {waiting} agent={chat.agent} release={() => run(release())} remove={promptID => run(helper.actions.removePrompt(chat.id, promptID))} />
     {/if}
     <Composer
       draftKey={chat.id}

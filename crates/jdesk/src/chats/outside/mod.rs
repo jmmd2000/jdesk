@@ -12,6 +12,7 @@ mod open_check;
 mod read;
 mod seat;
 mod told_options;
+mod transcript;
 
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -30,8 +31,9 @@ pub use self::follow::{Following, follow};
 pub use self::fork::{fork, go_on};
 pub use self::holder::{closable, close};
 pub use self::open_check::check_not_open;
-pub use self::read::{Opened, add_unread, bring_in, find_news, read};
+pub use self::read::{Found, Opened, add_unread, bring_in, find_news, read};
 pub use self::told_options::note_told_options;
+pub use self::transcript::Transcript;
 
 /// How old the list may be when a client opens the chat list.
 const OLDEST_LIST: Duration = Duration::from_secs(60 * 60);

@@ -112,14 +112,13 @@ async fn ask_one(services: &Services, kind: Agent) -> bool {
     true
 }
 
-/// Asks one agent now, whatever came of the times before. An agent that is not signed in, or that can't start, has told
-/// what was asked.
-pub async fn check(services: &Services, kind: Agent) -> Result<(), ChatError> {
+/// Asks one agent now, whatever came of the times before. Gives its models if the check found any.
+pub async fn check(services: &Services, kind: Agent) -> Result<Option<Offer>, ChatError> {
     if let Err(ChatError::AgentUnavailable(_, problem)) = services.agent(kind).await {
         look_again::now(services, &problem).await;
     }
     let agent = match services.agent(kind).await {
-        Err(ChatError::AgentUnavailable(..)) => return Ok(()),
+        Err(ChatError::AgentUnavailable(..)) => return Ok(None),
         agent => agent?,
     };
     let _asking = services.asked.asking.lock().await;
@@ -129,8 +128,14 @@ pub async fn check(services: &Services, kind: Agent) -> Result<(), ChatError> {
     })?;
     services.asked.note_attempt(kind);
     match read_offer(services, agent, &place).await {
-        Ok(offer) => Ok(services.writer.save_offer(kind, offer, true).await?),
-        Err(AgentError::NotSignedIn(_)) => Ok(()),
+        Ok(offer) => {
+            services
+                .writer
+                .save_offer(kind, offer.clone(), true)
+                .await?;
+            Ok((!offer.options.models.is_empty()).then_some(offer))
+        }
+        Err(AgentError::NotSignedIn(_)) => Ok(None),
         Err(error) => Err(ChatError::AgentFailed(error.to_string())),
     }
 }

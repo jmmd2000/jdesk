@@ -46,7 +46,7 @@ function groupByProject(entries: ListEntry[], findProject: FindProject, placed: 
 function groupByState(entries: ListEntry[]): ChatGroup[] {
   return [
     { key: "needs-you", label: "Needs you", needsAnswer: true, isCounted: true, entries: entries.filter(isWaitingForAnswer) },
-    { key: "working", label: "Working", needsAnswer: false, isCounted: true, entries: entries.filter(entry => entry.state === "working" || entry.state === "stopping") },
+    { key: "working", label: "Working", needsAnswer: false, isCounted: true, entries: entries.filter(entry => entry.state === "starting" || entry.state === "working" || entry.state === "stopping") },
     { key: "idle", label: "Idle", needsAnswer: false, isCounted: true, entries: entries.filter(entry => entry.state === "idle") },
   ];
 }

@@ -17,6 +17,7 @@ mod prepared;
 mod prompt;
 mod quota_reply;
 mod rebuild;
+mod sign_ins;
 mod summaries;
 mod task;
 mod text_writer;
@@ -197,25 +198,29 @@ impl Services {
         let Some((segment, chat)) = last else {
             return Ok(offer);
         };
-        let mut offer = offer.unwrap_or_else(|| Offer {
-            options: segment.options.unwrap_or_default(),
-            ..Offer::default()
-        });
+        let mut offer = match (offer, segment.options) {
+            (Some(saved), Some(options)) if saved.options.models.is_empty() => {
+                Offer { options, ..saved }
+            }
+            (Some(saved), _) => saved,
+            (None, options) => Offer {
+                options: options.unwrap_or_default(),
+                ..Offer::default()
+            },
+        };
         if let Some(commands) = segment.commands {
             offer.commands = commands;
         }
         let chosen = |option, current: Option<String>, default| {
-            let current = current?;
-            if offer
-                .options
-                .choices(option)
-                .iter()
-                .any(|choice| choice.value == current)
-            {
-                Some(current)
-            } else {
-                default
-            }
+            current
+                .filter(|value| {
+                    offer
+                        .options
+                        .choices(option)
+                        .iter()
+                        .any(|choice| choice.value == *value)
+                })
+                .or(default)
         };
         offer.chosen = if chat.agent == Some(kind) {
             ChosenOptions {
@@ -227,6 +232,26 @@ impl Services {
             ChosenOptions::default()
         };
         Ok(Some(offer))
+    }
+
+    /// A missing model needs a fresh offer before a start can be refused. Without a fresh list the new session decides.
+    async fn offer_for_model(
+        &self,
+        kind: Agent,
+        model: &str,
+    ) -> Result<Option<Offer>, HelperError> {
+        let Some(offer) = self.offer(kind).await? else {
+            return Ok(None);
+        };
+        if offer
+            .options
+            .models
+            .iter()
+            .any(|choice| choice.value == model)
+        {
+            return Ok(Some(offer));
+        }
+        Ok(offers::check(self, kind).await.ok().flatten())
     }
 
     /// The version that an agent with no adapter told when its last chat started.
@@ -249,7 +274,10 @@ impl Services {
             return Err(ChatError::Archived);
         }
         self.agent(to.agent).await?;
-        let (Some(model), Some(offer)) = (&to.model, self.offer(to.agent).await?) else {
+        let Some(model) = &to.model else {
+            return Ok(());
+        };
+        let Some(offer) = self.offer_for_model(to.agent, model).await? else {
             return Ok(());
         };
         let models = &offer.options.models;
@@ -348,8 +376,12 @@ impl Chats {
         }
     }
 
-    /// Sends the tick to every chat that is awake, and puts the ones that have been idle for long to sleep.
     pub async fn keep_time(self: Arc<Self>) {
+        tokio::join!(self.tick_chats(), sign_ins::watch(&self.services));
+    }
+
+    /// Sends the tick to every chat that is awake, and puts the ones that have been idle for long to sleep.
+    async fn tick_chats(self: &Arc<Self>) {
         let mut timer = tokio::time::interval(TICK_EVERY);
         timer.set_missed_tick_behavior(MissedTickBehavior::Delay);
         loop {
@@ -565,6 +597,13 @@ impl Chats {
 
     /// Starts the agent of a chat that sleeps, ahead of a prompt that the user types.
     pub async fn wake(&self, chat_id: &str) -> Result<(), ChatError> {
+        if self.services.places.note_typing(chat_id) {
+            return Ok(());
+        }
+        self.wake_ahead(chat_id).await
+    }
+
+    async fn wake_ahead(&self, chat_id: &str) -> Result<(), ChatError> {
         self.ask(chat_id, |reply| Request::WakeAhead { reply })
             .await
     }
@@ -946,7 +985,7 @@ impl Chats {
 
     /// Has the agent open a session with no prompt, which tells whether it is signed in.
     pub async fn check_agent(&self, kind: Agent) -> Result<(), ChatError> {
-        offers::check(&self.services, kind).await
+        offers::check(&self.services, kind).await.map(|_| ())
     }
 
     /// What the user has set up in each agent that is installed.

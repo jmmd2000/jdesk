@@ -359,6 +359,12 @@ impl Agent {
             return;
         };
         add_line("reads.txt", &session.id);
+        if let Some(home) = std::env::var_os("FAKE_AGENT_HOME") {
+            let hold = PathBuf::from(home).join("hold-read");
+            while hold.is_file() {
+                thread::sleep(Duration::from_millis(20));
+            }
+        }
         if session.is_broken {
             refuse(id, -32603, "The history can't be read");
             return;
@@ -447,6 +453,9 @@ impl Agent {
         let mut models = vec!["small", "large", "tiny"];
         models.extend(self.script.extra_model.as_deref());
         let mut options = vec![option("model", "model", &models)];
+        if self.script.empty_models {
+            options[0]["options"] = json!([]);
+        }
         if options[0]["currentValue"] != "tiny" {
             options.push(option(
                 "reasoning_effort",
