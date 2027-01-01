@@ -188,8 +188,9 @@ impl LogWords for HelperError {
             }
             HelperError::NoInterface(_) => "there is no built interface".to_string(),
             HelperError::NoAdapters(_) => "there are no adapters".to_string(),
-            HelperError::BadServerList(_) => {
-                "the list of MCP servers can't be understood".to_string()
+            HelperError::BadServerList(path) => {
+                let place = place_of(path, data);
+                format!("the list of MCP servers in {place} can't be understood")
             }
             other => without_quoted(&other.to_string()),
         }
