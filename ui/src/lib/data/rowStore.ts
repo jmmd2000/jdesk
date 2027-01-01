@@ -38,6 +38,9 @@ export type OpenRequest = { type: "approval"; row: ApprovalRow } | { type: "ques
 export const chatParts = ["changes", "artefacts", "subagents"] as const;
 export type ChatPart = (typeof chatParts)[number];
 
+/** How long new text waits at most before it is drawn, in milliseconds. */
+const textPause = 50;
+
 type LoadStatus = "loading" | "ready" | "failed";
 
 function isChild(chat: ChatRow): chat is ChildChat {
@@ -75,6 +78,8 @@ export class RowStore {
   private currentGalleryStatus: LoadStatus | undefined;
   private savedLayout: LayoutRow | null | undefined;
   private readonly listeners = new Listeners();
+  private textTimer: ReturnType<typeof setTimeout> | undefined;
+  private textToldAt = 0;
 
   subscribe(callback: () => void): () => void {
     return this.listeners.add(callback);
@@ -215,7 +220,18 @@ export class RowStore {
     const isAlreadyHeld = offset + text.length <= message.text.length;
     if (isAheadOfCopy || isAlreadyHeld) return;
     this.messages.set(id, { ...message, text: message.text.slice(0, offset) + text });
-    this.listeners.notify();
+    this.tellOfText();
+  }
+
+  /** An agent can send its text in fifty pieces a second, and each time it is drawn costs the same. */
+  private tellOfText(): void {
+    if (this.textTimer !== undefined) return;
+    const wait = Math.max(0, this.textToldAt + textPause - performance.now());
+    this.textTimer = setTimeout(() => {
+      this.textTimer = undefined;
+      this.textToldAt = performance.now();
+      this.listeners.notify();
+    }, wait);
   }
 
   /** A row before the pages loaded so far can arrive when it changes. It is held, and left out until its page is loaded. */
