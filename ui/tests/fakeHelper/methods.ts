@@ -10,6 +10,7 @@ import { listFiles } from "./files.ts";
 import { handOver, holdText, previewHandover } from "./handover.ts";
 import { FakeOutside } from "./outside.ts";
 import type { FakeRecord } from "./record.ts";
+import { reportText } from "./report.ts";
 import { findText } from "./search.ts";
 import { findServers, listServerImages, listServers, readChatServers, removeServer, saveServer, setServerImage, shareServer } from "./servers.ts";
 import { backUp, backupAccess, readBackground, readSettings, saveSettings, setBackupFolder, turnBackground } from "./settings.ts";
@@ -60,6 +61,8 @@ type PartMethod =
   | "background.get"
   | "background.set"
   | "screen.set"
+  | "page.log"
+  | "report.get"
   | "agents.check";
 
 const done = {};
@@ -358,6 +361,8 @@ function partMethods(record: FakeRecord, turns: FakeTurns, news: News): Handlers
       return done;
     },
     "screen.set": () => done,
+    "page.log": () => done,
+    "report.get": () => ({ text: reportText }),
     "agents.check": ({ agent }) => {
       const choice = agentChoices.find(candidate => candidate.agent === agent);
       if (choice) choice.is_signed_in = true;

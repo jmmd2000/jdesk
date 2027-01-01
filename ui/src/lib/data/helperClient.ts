@@ -1,5 +1,5 @@
 import type { z } from "zod";
-import { API_VERSION } from "$lib/generated/api";
+import { API_VERSION, type PageEvent } from "$lib/generated/api";
 import { replySchemas, type MethodName, type ParamsOf, type ReplyOf } from "$lib/messages/methods";
 import { changedMessage, goneMessage, streamMessage } from "$lib/messages/notifications";
 import { drawnTables, tableRow, type TableRow, type uncheckedRow } from "$lib/messages/rows";
@@ -7,7 +7,7 @@ import { featureMethods, type Feature } from "./features";
 import { hasCode } from "./problems";
 import { Listeners } from "./listeners";
 import { chatParts, type ChatPart, type RowStore } from "./rowStore";
-import { ConnectionLostError, RpcSocket } from "./rpcSocket";
+import { ConnectionLostError, RpcSocket, type Report } from "./rpcSocket";
 
 const chatsPerPage = 100;
 const rowsPerPage = 60;
@@ -16,6 +16,12 @@ const artefactsPerPage = 100;
 
 const heartbeatLimit = 15_000;
 const retryDelay = 2_000;
+const slowRequest = 1_000;
+const slowOpening = 2_000;
+/** One is about the log itself, and Windows is asked for the other. */
+const unmeasured: ReadonlySet<MethodName> = new Set(["page.log", "report.get"]);
+/** What the log has for a connection that this page gave up, because nothing came any more. */
+const silentCode = 4000;
 
 /**
  * - `outdated`: the helper speaks another version of the API. The page is older, and has to be loaded again, or the helper is older, and has to be restarted.
@@ -35,7 +41,9 @@ interface HelperClientOptions {
   readSecret: () => string | null;
   /** Asked when a connection was refused, because the page can't see the reason. */
   isSignedOut: () => Promise<boolean>;
-  report: (problem: string, detail: unknown) => void;
+  report: Report;
+  /** Told of what is slow, and of a connection that is lost and made again. */
+  note: (event: PageEvent) => void;
 }
 
 /** Keeps a row store in step with the helper: it connects, loads, follows changes and catches up after a lost connection. */
@@ -46,6 +54,8 @@ export class HelperClient {
   private currentStatus: ConnectionStatus = "connecting";
   private lastHeartbeat = 0;
   private failedAttempts = 0;
+  /** When the last connection was lost, until there is another one. */
+  private lostAt: number | null = null;
   private connectionCount = 0;
   /** How often the helper has said that its list of agents is new. */
   private agentNews = 0;
@@ -187,7 +197,7 @@ export class HelperClient {
     try {
       await this.loadPage(chatID, history.before);
     } catch (error) {
-      if (!(error instanceof ConnectionLostError)) this.options.report("An older page of the chat could not be loaded", error);
+      if (!(error instanceof ConnectionLostError)) this.options.report("an older page of a chat could not be loaded", "An older page of the chat could not be loaded", error);
     }
   }
 
@@ -195,7 +205,11 @@ export class HelperClient {
   async request<Name extends MethodName>(method: Name, params: ParamsOf<Name>): Promise<ReplyOf<Name>> {
     if (!this.connection) throw new ConnectionLostError(method);
     const schema: z.ZodType<unknown> = replySchemas[method];
-    return schema.parse(await this.connection.request(method, params)) as ReplyOf<Name>;
+    const start = performance.now();
+    const reply = await this.connection.request(method, params);
+    const milliseconds = Math.round(performance.now() - start);
+    if (milliseconds > slowRequest && !unmeasured.has(method)) this.options.note({ kind: "slow_request", method, milliseconds });
+    return schema.parse(reply) as ReplyOf<Name>;
   }
 
   private setStatus(status: ConnectionStatus): void {
@@ -210,15 +224,28 @@ export class HelperClient {
       socket: this.options.createSocket(),
       onOpen: () => void this.synchronise(connection),
       onNotification: (method, params) => this.receive(method, params),
-      onClose: wasOpen => {
+      onClose: (wasOpen, code) => {
         if (this.connection !== connection) return;
         this.connection = null;
+        if (wasOpen) this.noteLost(code);
         if (wasOpen) this.reconnect();
         else void this.checkSignIn();
       },
       report: this.options.report,
     });
     this.connection = connection;
+  }
+
+  private noteLost(code: number): void {
+    this.lostAt ??= performance.now();
+    this.options.note({ kind: "socket_closed", code });
+  }
+
+  private noteReady(isOpening: boolean): void {
+    const now = performance.now();
+    if (isOpening && now > slowOpening) this.options.note({ kind: "slow_opening", milliseconds: Math.round(now) });
+    if (this.lostAt !== null) this.options.note({ kind: "socket_back", after_milliseconds: Math.round(now - this.lostAt) });
+    this.lostAt = null;
   }
 
   private async checkSignIn(): Promise<void> {
@@ -248,7 +275,7 @@ export class HelperClient {
   private checkHeartbeat(): void {
     if (!this.connection || Date.now() - this.lastHeartbeat < heartbeatLimit) return;
     this.setStatus("unreachable");
-    this.connection.close();
+    this.connection.close(silentCode);
   }
 
   private async synchronise(connection: RpcSocket): Promise<void> {
@@ -278,13 +305,14 @@ export class HelperClient {
         if (this.isBehind) await this.catchUp();
       }
       this.failedAttempts = 0;
+      this.noteReady(this.connectionCount === 0);
       this.connectionCount += 1;
       this.currentStatus = "ready";
       this.listeners.notify();
       this.loadWanted();
       this.carryOn();
     } catch (error) {
-      if (!(error instanceof ConnectionLostError)) this.options.report("The chats could not be loaded", error);
+      if (!(error instanceof ConnectionLostError)) this.options.report("the chats could not be loaded", "The chats could not be loaded", error);
       connection.close();
     } finally {
       this.isSynchronising = false;
@@ -310,7 +338,7 @@ export class HelperClient {
       this.store.setLayout(layout);
     } catch (error) {
       if (error instanceof ConnectionLostError) return;
-      this.options.report("The layout could not be loaded", error);
+      this.options.report("the layout could not be loaded", "The layout could not be loaded", error);
       this.store.setLayout(null);
     }
   }
@@ -349,7 +377,7 @@ export class HelperClient {
       await this.catchUp();
       this.carryOn();
     } catch (error) {
-      if (!(error instanceof ConnectionLostError)) this.options.report("The missed changes could not be loaded", error);
+      if (!(error instanceof ConnectionLostError)) this.options.report("the missed changes could not be loaded", "The missed changes could not be loaded", error);
       connection.close();
     } finally {
       this.isSynchronising = false;
@@ -402,7 +430,7 @@ export class HelperClient {
     } catch (error) {
       // A chat that was deleted goes when its history is asked for.
       if (error instanceof ConnectionLostError || hasCode(error, "unknown_chat")) return;
-      this.options.report(`The ${part} of the chat could not be loaded`, error);
+      this.options.report("a part of a chat could not be loaded", `The ${part} of the chat could not be loaded`, error);
       this.store.setPartStatus(part, chatID, "failed");
     }
   }
@@ -421,7 +449,7 @@ export class HelperClient {
       this.store.setGalleryStatus("ready");
     } catch (error) {
       if (error instanceof ConnectionLostError) return;
-      this.options.report("The artefacts could not be loaded", error);
+      this.options.report("the artefacts could not be loaded", "The artefacts could not be loaded", error);
       this.store.setGalleryStatus("failed");
     }
   }
@@ -435,7 +463,7 @@ export class HelperClient {
         this.forgetChat(chatID);
         return;
       }
-      this.options.report("The chat could not be loaded", error);
+      this.options.report("a chat could not be loaded", "The chat could not be loaded", error);
       if (this.openedChats.has(chatID)) this.store.setHistory(chatID, { status: "failed", before: null });
     }
   }
@@ -489,7 +517,7 @@ export class HelperClient {
         return;
       }
       default:
-        this.options.report("The helper sent an unknown message", method);
+        this.options.report("a message of the helper is not valid", "The helper sent an unknown message", method);
     }
   }
 
@@ -521,7 +549,7 @@ export class HelperClient {
       }
       this.loadWanted();
     } catch (error) {
-      if (!(error instanceof ConnectionLostError)) this.options.report("A chat could not be loaded again", error);
+      if (!(error instanceof ConnectionLostError)) this.options.report("a chat could not be loaded", "A chat could not be loaded again", error);
     }
   }
 
@@ -554,7 +582,7 @@ export class HelperClient {
   private check<Message>(method: string, schema: z.ZodType<Message>, params: unknown): Message | undefined {
     const message = schema.safeParse(params);
     if (message.success) return message.data;
-    this.options.report(`A "${method}" message from the helper is not valid`, message.error);
+    this.options.report("a message of the helper is not valid", `A "${method}" message from the helper is not valid`, message.error);
     return undefined;
   }
 
@@ -565,7 +593,7 @@ export class HelperClient {
       if (!drawnTables.has(entry.table)) continue;
       const row = tableRow.safeParse(entry);
       if (row.success) rows.push(row.data);
-      else this.options.report(`A "${entry.table}" row from the helper is not valid`, row.error);
+      else this.options.report("a row of the helper is not valid", `A "${entry.table}" row from the helper is not valid`, row.error);
     }
     return rows;
   }

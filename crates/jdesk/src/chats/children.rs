@@ -255,7 +255,7 @@ impl Chats {
             // It sleeps later, as any other chat does.
             Err(error) => {
                 let log = &self.services.log;
-                log.warn(&format!("could not follow chat {child_id}: {error}"));
+                log.trouble(&format!("could not follow chat {child_id}"), &error);
             }
         }
     }
@@ -270,9 +270,10 @@ impl Chats {
             Ok(()) | Err(ChatError::UnknownChat) => {}
             Err(error) => {
                 let log = &self.services.log;
-                log.error(&format!(
-                    "could not say why chat {child_id} did not start: {error}"
-                ));
+                log.failure(
+                    &format!("could not say why chat {child_id} did not start"),
+                    &error,
+                );
             }
         }
     }

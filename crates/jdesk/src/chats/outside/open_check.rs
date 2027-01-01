@@ -46,10 +46,13 @@ pub async fn check_not_open(
         Ok(true) => Err(ChatError::OpenElsewhere),
         Err(reason) => {
             let log = &services.log;
-            log.warn(&format!(
-                "could not tell whether another program has a session of {} open: {reason}",
-                session.agent.title()
-            ));
+            log.trouble(
+                &format!(
+                    "could not tell whether another program has a session of {} open",
+                    session.agent.title()
+                ),
+                &reason,
+            );
             Err(ChatError::OpenElsewhere)
         }
     }

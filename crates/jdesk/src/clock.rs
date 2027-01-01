@@ -23,7 +23,14 @@ pub fn now_milliseconds() -> i64 {
 
 /// The time now, written as `2026-12-31T23:59:59Z`.
 pub fn now_text() -> String {
-    let now = OffsetDateTime::now_utc();
+    text_of(now_milliseconds())
+}
+
+/// A time in UTC milliseconds since 1970, written as `now_text` does. A time that no calendar has gives `no time`.
+pub fn text_of(milliseconds: i64) -> String {
+    let Ok(now) = OffsetDateTime::from_unix_timestamp(milliseconds.div_euclid(1000)) else {
+        return "no time".to_string();
+    };
     format!(
         "{}T{:02}:{:02}:{:02}Z",
         now.date(),

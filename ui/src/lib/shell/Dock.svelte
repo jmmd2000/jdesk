@@ -37,6 +37,7 @@
 
     & > :global(section:first-child) {
       padding-top: 0;
+      border-top: 0;
     }
 
     /* As high as the top bar, so their lines meet. */
@@ -53,6 +54,7 @@
       flex: 1 1 0;
       min-height: 0;
       padding-top: 4px;
+      border-top: 0;
     }
 
     & > :global(section.isFolded) {
@@ -79,6 +81,7 @@
         flex: 1 1 0;
         min-height: 0;
         padding-top: 4px;
+        border-top: 0;
       }
 
       & > :global(section:first-child > header) {

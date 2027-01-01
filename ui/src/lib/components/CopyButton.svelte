@@ -2,7 +2,7 @@
   import Button from "./Button.svelte";
 
   /** Copies a text, and says for a moment whether that worked. A plain button stands out from what is under it. */
-  let { text, variant = "quiet" }: { text: string; variant?: "plain" | "quiet" } = $props();
+  let { text, variant = "quiet", isSmall = true }: { text: string; variant?: "plain" | "quiet"; isSmall?: boolean } = $props();
 
   const outcomeTime = 1_500;
   let outcome = $state<"Copied" | "Not copied" | null>(null);
@@ -23,4 +23,4 @@
   }
 </script>
 
-<Button {variant} isSmall onclick={copy}><span aria-live="polite">{outcome ?? "Copy"}</span></Button>
+<Button {variant} {isSmall} onclick={copy}><span aria-live="polite">{outcome ?? "Copy"}</span></Button>

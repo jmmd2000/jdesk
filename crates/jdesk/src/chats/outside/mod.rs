@@ -172,10 +172,10 @@ async fn list_all(services: &Arc<Services>, urgency: Urgency) -> Vec<Agent> {
         if let Err(error) = list::list(services, kind, urgency).await {
             failed.push(kind);
             let log = &services.log;
-            log.warn(&format!(
-                "{} did not list its sessions: {error}",
-                kind.title()
-            ));
+            log.trouble(
+                &format!("{} did not list its sessions", kind.title()),
+                &error,
+            );
         }
     }
     background::start(services);

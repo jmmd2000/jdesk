@@ -65,7 +65,7 @@ impl SignIn {
     /// A file that can't be read counts as the same, and the next sign-in replaces it.
     pub fn open(file: &Path, log: &Log) -> SignIn {
         let sessions = read_sessions(file).unwrap_or_else(|error| {
-            log.warn(&format!("{error}. Every browser has to sign in again"));
+            log.trouble("every browser has to sign in again", &error);
             Vec::new()
         });
         SignIn {

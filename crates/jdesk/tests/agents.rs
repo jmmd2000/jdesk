@@ -193,7 +193,7 @@ fn an_agent_that_is_installed_or_updated_later_runs_with_no_restart() {
     // Node stands in for the adapter too, and writes which Claude it was told to run.
     let ran = parent.path().join("ran");
     let node = format!(
-        "echo \"$CLAUDE_CODE_EXECUTABLE\" > '{}'\nexec '{}' claude",
+        "if [ \"$1\" = --version ]; then echo v26.0.0; exit; fi\necho \"$CLAUDE_CODE_EXECUTABLE\" > '{}'\nexec '{}' claude",
         ran.display(),
         fake_agent()
     );

@@ -103,7 +103,7 @@ pub async fn serve(config: Config) -> Result<(), HelperError> {
     let mut record = RecordWriter::new(contents.clone());
     record.cut_short_all(&mut database, now)?;
     if let Err(error) = database.delete_files_left(&folder) {
-        log.warn(&format!("files of a deleted chat are left: {error}"));
+        log.trouble("files of a deleted chat are left", &error);
     }
     let (writer, mut writer_thread) =
         Writer::start(database, record, contents.clone(), log.clone());
@@ -180,14 +180,16 @@ pub async fn serve(config: Config) -> Result<(), HelperError> {
     chats.read_older_chats(chosen.reads_older_chats());
     chats.end_agents_left_running().await;
     if let Err(error) = chats.delete_prepared_left().await {
-        log.warn(&format!("a prepared chat is left: {error}"));
+        log.trouble("a prepared chat is left", &error);
     }
     if let Err(error) = chats.refresh_stored_offers().await {
-        log.warn(&format!("could not go over the stored commands: {error}"));
+        log.trouble("could not go over the stored commands", &error);
     }
     let artefacts = ArtefactWatch::start(&folder, &readers, writer.clone(), log.clone()).await?;
     let api = Arc::new(Api {
         port,
+        folder: folder.clone(),
+        adapters,
         run_id: random::token()?,
         readers,
         writer: writer.clone(),
@@ -210,9 +212,7 @@ pub async fn serve(config: Config) -> Result<(), HelperError> {
     let control = Arc::new(ControlServer {
         api: api.clone(),
         instance: config.instance,
-        folder: folder.clone(),
         backups: backups.clone(),
-        adapters,
     });
     let control_task = tokio::spawn(control.serve(control_listener));
     let mut api_task = tokio::spawn(api::serve(api_listener, api));
@@ -256,7 +256,7 @@ pub async fn serve(config: Config) -> Result<(), HelperError> {
         }
     };
     if let Err(error) = &ended {
-        log.error(&format!("stopping after a failure: {error}"));
+        log.failure("stopping after a failure", &error);
     }
 
     api_task.abort();

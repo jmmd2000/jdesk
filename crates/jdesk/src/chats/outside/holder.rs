@@ -63,7 +63,7 @@ pub async fn close(
         Ok(Found::Closable(_) | Found::NotClosable) => return Err(ChatError::OpenElsewhere),
         Err(reason) => {
             let log = &services.log;
-            log.warn(&format!("could not tell what has a session open: {reason}"));
+            log.trouble("could not tell what has a session open", &reason);
             return Err(ChatError::OpenElsewhere);
         }
     }

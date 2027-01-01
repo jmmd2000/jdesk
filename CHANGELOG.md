@@ -4,6 +4,9 @@
 
 ### Added
 
+- A report has the versions, the settings and the logs for someone who looks into a problem. It names no chat and no folder of yours. The Settings page shows it and saves it, and `jdesk report` prints it.
+- The window writes a log, `window.log`.
+- What goes wrong in a page and what is slow is in the helper's log, also when a page could not start.
 - One installer for both sides. The window puts the helper in WSL by itself and shows each step. A newer installer updates both.
 - When something stops the setup, such as a missing Node, the page says what to do and tries again.
 - Uninstalling jdesk in Windows can remove it from WSL too. The chats and the backups stay.
@@ -17,6 +20,7 @@
 
 ### Changed
 
+- The logs name no folder and no file of yours, and leave out the words of an agent.
 - An agent starts while you type, so its first answer comes sooner. A chat with Codex also skips a wait of two seconds.
 - A long reply takes half the work to draw as it arrives, and a chat that loads within 0.4 seconds shows with no effect before it.
 - On a new install the models of each agent show as soon as that agent has answered.
@@ -30,6 +34,7 @@
 ### Fixed
 
 - A chat from outside shows its messages at once when it is first opened. They stayed hidden for up to 4 seconds while its tool calls were read.
+- `jdesk status` shows the free space of the Windows drive under WSL's disk, and warns when it is under 20 GB. WSL itself doesn't know that space.
 - A message that is added to an Antigravity chat outside jdesk, in the moment in which jdesk reads that chat, is brought in too.
 - A turn is no longer cut short when the disk is so slow that a backup holds its write up for more than 5 seconds.
 - A page no longer opens without its styles, and an open page takes up a new version of jdesk with the next click.

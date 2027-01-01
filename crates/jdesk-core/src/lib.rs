@@ -21,6 +21,7 @@ pub mod mcp_use;
 pub mod options;
 pub mod outside;
 pub mod own_server;
+pub mod page_log;
 pub mod project;
 pub mod project_summary;
 pub mod quota;

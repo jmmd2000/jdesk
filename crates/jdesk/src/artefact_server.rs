@@ -136,15 +136,11 @@ async fn show(State(server): State<Arc<Server>>, request: Request) -> Response {
     let bytes = match read {
         Ok(Ok(bytes)) => bytes,
         Ok(Err(error)) => {
-            server
-                .log
-                .error(&format!("could not show an artefact: {error}"));
+            server.log.failure("could not show an artefact", &error);
             return not_found();
         }
         Err(error) => {
-            server
-                .log
-                .error(&format!("could not show an artefact: {error}"));
+            server.log.failure("could not show an artefact", &error);
             return not_found();
         }
     };

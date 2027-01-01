@@ -3,28 +3,23 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use jdesk_store::DataFolder;
 use serde::Serialize;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{UnixListener, UnixStream};
 
 use crate::api::{self, Api};
 use crate::backups::Backups;
-use crate::chats::InstalledAdapter;
 use crate::clock;
 use crate::config::Instance;
 use crate::control::{Reply, Request};
 use crate::error::HelperError;
 use crate::scope;
-use crate::status::{Found, Status};
 
 /// What the answers are made from.
 pub struct ControlServer {
     pub api: Arc<Api>,
     pub instance: Instance,
-    pub folder: DataFolder,
     pub backups: Arc<Backups>,
-    pub adapters: Vec<InstalledAdapter>,
 }
 
 impl ControlServer {
@@ -42,7 +37,7 @@ impl ControlServer {
             tokio::spawn(async move {
                 if let Err(error) = server.answer(stream).await {
                     let log = &server.api.log;
-                    log.warn(&format!("a request on the local socket failed: {error}"));
+                    log.trouble("a request on the local socket failed", &error);
                 }
             });
         }
@@ -57,7 +52,8 @@ impl ControlServer {
             .map_err(HelperError::Runtime)?;
 
         let reply = match serde_json::from_str(&line) {
-            Ok(Request::Status) => reply_line(self.status().await),
+            Ok(Request::Status) => reply_line(self.api.status().await),
+            Ok(Request::Report) => reply_line(Ok(self.api.report(None).await)),
             Ok(Request::Open) => reply_line(self.start_address(caller)),
             Ok(Request::Rebuild(chat_id)) => {
                 let rebuilt = self.api.chats.rebuild(&chat_id).await;
@@ -82,27 +78,6 @@ impl ControlServer {
             .write_all(reply.as_bytes())
             .await
             .map_err(HelperError::Runtime)
-    }
-
-    async fn status(&self) -> Result<Status, HelperError> {
-        let address = api::address(self.api.port);
-        let folder = self.folder.clone();
-        let backups = self.backups.clone();
-        let programs = self.api.chats.programs().await;
-        let adapters = self.adapters.clone();
-        let awake = self.api.chats.awake();
-        let alerts_problem = self.api.windows.alerts_problem();
-        self.api
-            .readers
-            .read(move |reader| {
-                let found = Found {
-                    programs,
-                    adapters,
-                    alerts_problem,
-                };
-                Status::gather(reader, address, &folder, &backups, found, awake)
-            })
-            .await
     }
 
     /// Refuses a caller inside a chat's scope. That stops an agent that asks by mistake.

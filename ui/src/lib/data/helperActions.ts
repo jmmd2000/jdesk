@@ -20,6 +20,7 @@ import type {
 } from "$lib/messages/replies";
 import type { Agent, Answers, Attachment, QuestionAnswer, SavedLayout } from "$lib/messages/rows";
 import type { PickedModel } from "$lib/chats/models";
+import { pageSource } from "$lib/pageLog/pageSource";
 import type { HelperClient } from "./helperClient";
 
 export interface NewMessage {
@@ -58,6 +59,12 @@ export class HelperActions {
   /** Has an agent open a session with no message. The list of agents then says whether it is signed in. */
   async checkAgent(agent: Agent): Promise<void> {
     await this.client.request("agents.check", { agent });
+  }
+
+  /** A text about this jdesk with its logs, for someone who looks into a problem. It can take half a minute. */
+  async readReport(): Promise<string> {
+    const reply = await this.client.request("report.get", { source: pageSource });
+    return reply.text;
   }
 
   async readSettings(): Promise<SavedSettings> {

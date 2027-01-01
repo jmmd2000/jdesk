@@ -31,6 +31,8 @@ What has not been tried on a PC yet is under [In progress](#in-progress).
 - **Backups:** the helper copies its database and its content files once a day, to a folder you choose, and the database before every change to its layout. The daily copy can be turned off.
 - **Rebuild:** `jdesk rebuild` makes a chat's record again from the raw lines that its agent sent.
 - **Status:** `jdesk status` prints sizes, free space, the last backup, the chats that are awake and anything that needs attention.
+- **Report:** the versions, the settings and the logs in one text, to save for someone who looks into a problem. It names no chat and no folder.
+- **No telemetry:** jdesk itself sends nothing about you or your PC anywhere. Your agents talk to their own makers.
 
 ## In progress
 
