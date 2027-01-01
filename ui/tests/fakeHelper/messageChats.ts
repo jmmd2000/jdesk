@@ -7,7 +7,7 @@ import { drawTideChart } from "./pictures.ts";
 
 const day = 24 * 60 * 60_000;
 
-export const messageChatIDs = { longMessage: "winter-checks", images: "tide-photos" };
+export const messageChatIDs = { longMessage: "winter-checks", images: "tide-photos", replyPosition: "beacon-checks" };
 
 const checks = [
   ...["Fill the oil tank", "Trim the wicks", "Grease the turning gear", "Clean the lens", "Paint the rail", "Test the bell", "Dry the rope", "Seal the lower door"],
@@ -49,6 +49,19 @@ export const messageChats: FakeChat[] = [
       { agent: "antigravity", age: 7 * day, turns: [{ prompt: "When does winter start on the rock?", steps: [{ reply: "The first storm comes in the last week of October." }] }] },
       { agent: "codex", age: 6 * day, turns: [{ prompt: "Which room is the coldest?", steps: [{ reply: "The lamp room, by four degrees." }] }] },
       { agent: "claude", age: 5 * day, turns: [{ prompt: winterChecks, steps: [{ reply: "The list is in order. The oil comes first, because the boat can't land after the first storm." }] }] },
+    ],
+  },
+  {
+    ...{ id: messageChatIDs.replyPosition, title: "Beacon checks", project: "lighthouse", age: 6 * day },
+    segments: [
+      {
+        agent: "codex",
+        age: 6 * day,
+        turns: Array.from({ length: 8 }, (_, index) => ({
+          prompt: `Inspect beacon ${index + 1}.`,
+          steps: [{ reply: `Beacon ${index + 1} is steady.` }],
+        })),
+      },
     ],
   },
   {

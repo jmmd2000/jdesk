@@ -26,11 +26,48 @@ export function codeLanguage(info: string | undefined): string | undefined {
   return languages.has(language) ? language : undefined;
 }
 
-const coloured = new WeakSet<HTMLElement>();
-let highlighter: ReturnType<typeof loadHighlighter> | undefined;
+export interface ColourRequest {
+  id: number;
+  language: string;
+  source: string;
+}
 
-function loadHighlighter() {
-  return import("./codeHighlighter").then(module => module.codeHighlighter);
+export interface ColourResult {
+  id: number;
+  markup: string | null;
+}
+
+const coloured = new WeakSet<HTMLElement>();
+const pending = new Map<number, (markup: string | null) => void>();
+let worker: Worker | undefined;
+let nextID = 0;
+
+function startWorker(): Worker {
+  const highlighter = new Worker(new URL("./codeWorker.ts", import.meta.url), { type: "module" });
+  highlighter.onmessage = ({ data }: MessageEvent<ColourResult>) => {
+    const receive = pending.get(data.id);
+    pending.delete(data.id);
+    receive?.(data.markup);
+  };
+  const stop = () => {
+    if (worker !== highlighter) return;
+    highlighter.terminate();
+    worker = undefined;
+    for (const receive of pending.values()) receive(null);
+    pending.clear();
+  };
+  highlighter.onerror = stop;
+  highlighter.onmessageerror = stop;
+  return highlighter;
+}
+
+function requestColour(source: string, language: string): Promise<string | null> {
+  const highlighter = (worker ??= startWorker());
+  const id = nextID++;
+  return new Promise(resolve => {
+    highlighter.postMessage({ id, source, language } satisfies ColourRequest);
+    pending.set(id, resolve);
+  });
 }
 
 /** Colours the text of an already escaped code element. Only classed spans may go back into the page. */
@@ -39,10 +76,10 @@ export async function colourCode(element: HTMLElement): Promise<void> {
   if (!language || !languages.has(language) || coloured.has(element)) return;
   coloured.add(element);
   try {
-    const highlight = await (highlighter ??= loadHighlighter());
-    if (!element.isConnected && element.parentElement === null) return;
     const source = element.textContent;
-    const fragment = DOMPurify.sanitize(highlight.highlight(source, { language }).value, {
+    const markup = await requestColour(source, language);
+    if (markup === null || element.parentElement === null || element.textContent !== source) return;
+    const fragment = DOMPurify.sanitize(markup, {
       ALLOWED_TAGS: ["span"],
       ALLOWED_ATTR: ["class"],
       ALLOW_DATA_ATTR: false,

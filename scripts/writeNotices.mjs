@@ -18,6 +18,7 @@ const parts = {
 const interfacePackages = "ui/.svelte-kit/output/client/.vite/licenses.json";
 /** What a package in the interface may say its licence is, with the one that counts. `about.toml` has those of the crates. */
 const acceptedInInterface = {
+  "BSD-3-Clause": "BSD-3-Clause",
   MIT: "MIT",
   "OFL-1.1": "OFL-1.1",
   "(MPL-2.0 OR Apache-2.0)": "Apache-2.0",
@@ -91,7 +92,10 @@ function findPackage(name, version) {
 }
 
 function readInterfacePackages() {
-  return JSON.parse(readFileSync(interfacePackages, "utf-8")).map(({ name, version, identifier }) => {
+  const packages = JSON.parse(readFileSync(interfacePackages, "utf-8"));
+  // Vite lists the packages of the main interface, but leaves out the ones in workers.
+  const { name, version, license } = JSON.parse(readFileSync("ui/node_modules/highlight.js/package.json", "utf-8"));
+  return [...packages, { name, version, identifier: license }].map(({ name, version, identifier }) => {
     const licence = acceptedInInterface[identifier];
     if (!licence) fail(`${name} ${version} has the licence ${identifier}, which is not accepted.`);
     const folder = findPackage(name, version);

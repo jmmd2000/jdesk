@@ -3,7 +3,7 @@ import { chatIDs } from "./fakeHelper/chats";
 import { askHelper, test } from "./page";
 
 async function sampleReply(page: Page) {
-  return page.getByText("Station 60 is spelled the same in both lists.", { exact: true }).evaluateHandle(reply => {
+  return page.getByText("Beacon 8 is steady.", { exact: true }).evaluateHandle(reply => {
     const thread = document.querySelector<HTMLElement>(".scroller");
     if (!thread) throw new Error("Missing chat scroller");
     const frames: { milliseconds: number; top: number; height: number; scroll: number; extent: number; spacing: string; items: string; waiting: string; lanes: string }[] = [];
@@ -39,10 +39,10 @@ async function sampleReply(page: Page) {
 
 test("the chat follows new work without shifting down and leaves a reader higher up in place", async ({ page, context }, testInfo) => {
   const reading = await context.newPage();
-  const address = `/chat/${chatIDs.long}`;
+  const address = `/chat/${chatIDs.replyPosition}`;
   for (const window of [page, reading]) {
     await window.goto(address);
-    await expect(window.getByText("Station 60 is spelled the same in both lists.", { exact: true })).toBeInViewport();
+    await expect(window.getByText("Beacon 8 is steady.", { exact: true })).toBeInViewport();
     await window.evaluate(() => document.fonts.ready);
   }
   await reading.locator(".scroller").evaluate(element => (element.scrollTop -= 250));
@@ -51,9 +51,9 @@ test("the chat follows new work without shifting down and leaves a reader higher
   const following = await sampleReply(page);
   const scrolled = await sampleReply(reading);
   await page.evaluate(() => new Promise(requestAnimationFrame));
-  await askHelper(page, "chat.prompt", { chat_id: chatIDs.long, text: "Check twenty tide readings." });
+  await askHelper(page, "chat.prompt", { chat_id: chatIDs.replyPosition, text: "Check twenty tide readings." });
   await expect(page.getByRole("button", { name: "Stop" })).toBeVisible();
-  await askHelper(page, "chat.prompt", { chat_id: chatIDs.long, text: "Include the earlier reading.", into_turn: true });
+  await askHelper(page, "chat.prompt", { chat_id: chatIDs.replyPosition, text: "Include the earlier reading.", into_turn: true });
   await expect(page.getByText("Include the earlier reading.", { exact: true }).first()).toBeVisible();
   await expect(page.getByText("Readings complete.", { exact: true })).toBeVisible();
   await expect(reading.getByText("Readings complete.", { exact: true })).toBeAttached();
