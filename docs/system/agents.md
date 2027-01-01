@@ -85,7 +85,7 @@ The `account` table keeps the name of the plan and whether the sign-in worked wh
 
 An agent that has yet to offer its options, or whose offer is six hours old, is checked in the background when a client asks for the agent list. The check starts a process with no prompt and needs a free place. **Check again** in Settings asks a signed-in agent for its current plan and options straight away. A session that offers the same options leaves the saved offer alone. A completed check records its time so a helper restart keeps the six-hour interval.
 
-Every 20 seconds the helper checks each sign-in file's modification time. A change asks the agent for its models and plan as soon as there is a free place. After a check that fails, the next one comes 5 minutes later, or at the next change. The helper opens no credential file. When there is no file, as with Antigravity's keyring, it runs the CLI's sign-in status command and uses its exit code. This detects a change between signed in and signed out. Use **Check again** after a keyring account switch if both accounts report signed in.
+Every 20 seconds the helper checks each sign-in file's modification time. A change asks the agent for its models and plan as soon as there is a free place. Codex writes its file again each time it starts, so a file that was checked is left alone for 30 minutes. A file that is new is checked at once, and so is a change between signed in and signed out. A check that fails is tried again after 5 minutes. The helper opens no credential file. When there is no file, as with Antigravity's keyring, it runs the CLI's sign-in status command and uses its exit code. This detects a change between signed in and signed out. Use **Check again** after a keyring account switch if both accounts report signed in.
 
 A session with no models leaves a saved offer with models in place. A start that would reject a model from a saved offer asks for a fresh list first. If the check can't get one, the new session decides.
 
@@ -125,7 +125,7 @@ An agent tells how much of its plan is used as a turn runs in jdesk. What is use
 | Codex       | `quota/status`                             | A new one                                                                  |
 | Antigravity | The prompt `/usage`, which costs no tokens | The same one each time, because Antigravity keeps every session it opens   |
 
-It asks when a client asks for `usage.get` and the figures are over 45 seconds old, which is once a minute while a Usage panel is open and in view. It also asks after a turn, when the figures are over 5 minutes old.
+It asks when a client asks for `usage.get` and the figures are over 5 minutes old. An open Usage panel asks for it once a minute. It also asks after a turn, by the same rule.
 
 The session takes a place among the chats that are awake. With no free place nothing is sent. Only one agent is asked at a time, and one whose answer was no use is left alone for 15 minutes. The old figures stay then.
 
