@@ -118,7 +118,7 @@ fn antigravity_is_asked_again_in_the_session_that_it_was_asked_in_before() {
     };
     assert_eq!(resumed(), Vec::<String>::new());
     for _ in 0..2 {
-        age_figures(&desk, 1);
+        age_figures(&desk, 5);
         figures(&mut desk);
         desk.client.next_with_method("quota_changed");
         let_time_pass();
@@ -168,7 +168,7 @@ fn figures_are_asked_for_again_after_a_restart_only_when_they_are_old() {
         let_time_pass();
         prompts(home.path()).len()
     };
-    assert_eq!(restart(&mut desk, 0), 1);
+    assert_eq!(restart(&mut desk, 4), 1);
     assert_eq!(restart(&mut desk, 1), 2);
     desk.close();
 }
