@@ -37,8 +37,6 @@ pub struct ResumePoint {
     pub next_queue_position: i64,
     /// The IDs of the questions that stand until they are answered.
     pub standing_questions: Vec<String>,
-    /// One more than the highest line number that a row of the segment was made from.
-    pub line_after_rows: i64,
 }
 
 /// What a summary of a chat is made from.
@@ -436,8 +434,9 @@ impl Reader {
             return Ok(None);
         };
 
+        // One `MAX` for each table, because SQLite finds that at the end of an index.
         let positions = union_of(&THREAD_TABLES, |table| {
-            format!("SELECT position FROM {table} WHERE chat_id = ?1")
+            format!("SELECT MAX(position) AS position FROM {table} WHERE chat_id = ?1")
         });
         let last_in_thread: i64 = snapshot.query_row(
             &format!("SELECT COALESCE(MAX(position), 0) FROM ({positions})"),
@@ -481,10 +480,14 @@ impl Reader {
             queue,
             next_queue_position: last_in_queue + 1,
             standing_questions,
-            line_after_rows: line_after_rows(&snapshot, &segment.id)?,
             chat,
             segment,
         }))
+    }
+
+    /// One more than the highest line number that a row of the segment was made from. It reads the ID of every such row.
+    pub fn line_after_rows(&mut self, segment_id: &str) -> Result<i64, StoreError> {
+        line_after_rows(&self.connection, segment_id)
     }
 
     /// The number of turns in the chat, without those that wrote a summary, and its calls that may be to a tool of an MCP
@@ -604,7 +607,7 @@ impl Reader {
             &snapshot,
             Table::Segment,
             "WHERE agent = ?1 AND options IS NOT NULL
-             AND chat_id NOT IN (SELECT id FROM chat WHERE origin = 'prepared')
+             AND (SELECT origin FROM chat WHERE id = segment.chat_id) IS NOT 'prepared'
              ORDER BY change DESC, id LIMIT 1",
             [agent.name()],
         )?
@@ -728,8 +731,11 @@ fn state_of_chat(connection: &Connection, chat_id: &str) -> Result<Vec<Row>, Sto
     let turn = read_rows(
         connection,
         Table::Turn,
-        "JOIN segment ON segment.id = turn.segment_id WHERE segment.chat_id = ?1
-         ORDER BY segment.position DESC, turn.position DESC LIMIT 1",
+        "WHERE id = (SELECT id FROM turn WHERE segment_id = (
+           SELECT segment.id FROM segment
+           WHERE chat_id = ?1 AND EXISTS (SELECT 1 FROM turn WHERE segment_id = segment.id)
+           ORDER BY position DESC LIMIT 1
+         ) ORDER BY position DESC LIMIT 1)",
         [chat_id],
     )?;
     let segment_of_turn = match turn.first() {
@@ -1323,8 +1329,7 @@ mod tests {
             message("s2-70-message", "one", "s-9-turn", 2),
             message("prompt-message", "one", "s-9-turn", 3),
         ]);
-        let resume = reader.resume_point("one").unwrap().unwrap();
-        assert_eq!(resume.line_after_rows, 11);
+        assert_eq!(reader.line_after_rows("s").unwrap(), 11);
     }
 
     #[test]

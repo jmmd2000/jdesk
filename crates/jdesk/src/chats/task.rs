@@ -1102,11 +1102,16 @@ impl ChatTask {
             return Err(ChatError::FolderMissing(folder));
         }
 
+        let segment_id = resume.segment.id.clone();
+        let readers = &self.services.readers;
+        let line_after_rows = readers
+            .read(move |reader| reader.line_after_rows(&segment_id))
+            .await?;
         let trace = Trace::open(
             &TraceFiles::new(&self.services.data, &self.id, &resume.segment.id),
             &agent.command().program,
             resume.segment.next_line,
-            resume.line_after_rows,
+            line_after_rows,
         )
         .map_err(HelperError::Store)?;
         let artefacts = self
