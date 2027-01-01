@@ -1,5 +1,5 @@
-//! The parts of the window that don't need a window: finding the helper, reading its address, what each
-//! link does, and the number on the taskbar icon.
+//! The parts of the window that don't need a window: finding the helper, setting it up, reading its address, what
+//! each link does, and the number on the taskbar icon.
 
 mod address;
 mod computer;
@@ -8,6 +8,9 @@ mod count;
 mod links;
 mod place;
 mod problem;
+mod setup;
+#[cfg(test)]
+mod testing;
 
 pub use address::StartAddress;
 pub use computer::{Computer, Output, RunError, Session, Windows};
@@ -16,3 +19,4 @@ pub use count::waiting_count;
 pub use links::{Destination, destination, is_interface};
 pub use place::Place;
 pub use problem::Problem;
+pub use setup::{Need, Step, need, page, set_up};

@@ -132,6 +132,27 @@ fn windows_knows_of_jdesk_while_any_alert_is_on() {
 }
 
 #[test]
+fn a_helper_that_starts_with_an_alert_on_tells_windows_again() {
+    let mut alerted = Alerted::open();
+    let app = alerted.folder.path().join("app");
+    alerted.desk.wait_until(|_| text(&app) == "registered\n");
+    // As after an uninstall that kept the data.
+    fs::remove_file(&app).unwrap();
+    alerted.desk.helper.kill();
+    alerted.desk.helper.run();
+    alerted.desk.wait_until(|_| text(&app) == "registered\n");
+
+    fs::remove_file(&app).unwrap();
+    alerted.desk.client = alerted.desk.helper.connect();
+    alerted.turn_alerts(json!({ "needs_answer": false, "finished": false, "failed": false }));
+    alerted.desk.wait_until(|_| text(&app) == "removed\n");
+    alerted.desk.helper.kill();
+    alerted.desk.helper.run();
+    thread::sleep(LONG_ENOUGH);
+    assert_eq!(text(&app), "removed\n");
+}
+
+#[test]
 fn a_chat_that_ends_a_turn_gives_one_alert_unless_the_user_looks_at_it_or_stopped_it() {
     let mut alerted = Alerted::open();
     let id = alerted.desk.start_chat(&script(), "Hello");

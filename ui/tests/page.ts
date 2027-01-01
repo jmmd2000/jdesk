@@ -92,6 +92,8 @@ export async function clickAtOnce(button: Locator): Promise<{ x: number; y: numb
 /** Clicks a button of an approval or a question. Playwright's own click can scroll the card first, and a card that just moved takes no answer. */
 export async function clickAnswer(button: Locator): Promise<void> {
   await button.scrollIntoViewIfNeeded();
+  // The page hears of a scroll at its next frame. Until then the button still looks ready.
+  await button.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   await expect(button).toHaveAttribute("aria-disabled", "false");
   await clickAtOnce(button);
 }

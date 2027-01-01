@@ -17,6 +17,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use serde_json::Value;
+
 use self::background::{Background, Switch, check_distribution, wait_until};
 pub use self::places::Places;
 pub use self::record::Record;
@@ -158,10 +160,18 @@ pub fn report(background: &Background) {
     }
 }
 
-/// The restart at the end ends every agent. A helper that gives no answer has no chats to lose.
+/// Fails for the reasons that can pass by themselves, before anything is fetched or changed.
+pub fn may_install() -> Result<(), HelperError> {
+    let places = Places::read(|name| std::env::var(name).ok())?;
+    refuse_while_chats_work(&places.data)
+}
+
+/// The restart at the end ends every agent. A helper that gives no answer has no chats to lose. The one that runs can be of
+/// another version, so nothing else of its answer has to be understood.
 fn refuse_while_chats_work(data: &Path) -> Result<(), HelperError> {
-    let working =
-        control::ask::<Status>(data, &Request::Status).map_or(0, |status| status.working_chats());
+    let status: Value = control::ask(data, &Request::Status).unwrap_or_default();
+    let chats = status["chats"].as_array().into_iter().flatten();
+    let working = chats.filter(|chat| chat["is_working"] == true).count();
     if working > 0 {
         return Err(HelperError::ChatsWorking(working));
     }
