@@ -10,7 +10,7 @@ use jdesk_core::record::{Agent, OutsideSession};
 
 use super::super::Services;
 
-const MOST_SIDECAR_PATHS: usize = 256;
+const MOST_SIDECAR_PATHS: usize = 20_000;
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct Transcript(BTreeMap<PathBuf, FileMark>);

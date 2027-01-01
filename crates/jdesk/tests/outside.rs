@@ -589,7 +589,12 @@ fn claude_transcript(home: &Home) -> std::path::PathBuf {
 #[test]
 fn an_unchanged_claude_transcript_needs_no_read_before_the_next_prompt() {
     let home = Home::new();
-    claude_transcript(&home);
+    let transcript = claude_transcript(&home);
+    let subagents = transcript.with_extension("").join("subagents");
+    fs::create_dir_all(&subagents).unwrap();
+    for number in 0..3_000 {
+        fs::write(subagents.join(format!("agent-{number}.jsonl")), "{}\n").unwrap();
+    }
     home.write(&[session("claude", CLAUDE_SESSION, &home.folder(), 3)]);
     let mut desk = home.open();
     refresh(&mut desk);
