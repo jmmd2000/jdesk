@@ -10,7 +10,7 @@ mod browser;
 mod common;
 
 use agent::Desk;
-use common::log_text;
+use common::{command, log_text};
 use serde_json::{Value, json};
 
 const MARKER: &str = "garnet-heron";
@@ -101,11 +101,34 @@ fn fill_with_markers(desk: &mut Desk) {
 }
 
 #[test]
-fn no_log_has_a_title_a_folder_or_a_message_of_a_chat() {
+fn no_log_and_no_report_has_a_title_a_folder_or_a_message_of_a_chat() {
     let mut desk = Desk::open();
     fill_with_markers(&mut desk);
     let log = log_text(&desk.helper.data());
     assert!(!log.contains(MARKER), "{log}");
+
+    let source = page_log(&[])["source"].clone();
+    let reply = desk
+        .client
+        .result("report.get", json!({ "source": source }));
+    let from_page = reply["text"].as_str().unwrap().to_string();
+    assert!(from_page.contains("Browser        Edge 143"), "{from_page}");
+    let from_terminal = report(&desk);
+    desk.helper.kill();
+    let without_helper = report(&desk);
+    assert!(without_helper.contains("The helper doesn't run"));
+    for text in [from_page, from_terminal, without_helper] {
+        assert!(text.contains("info the log of jdesk"), "{text}");
+        assert!(text.contains("\"keep_awake\": true"), "{text}");
+        assert!(!text.contains(MARKER), "{text}");
+    }
+}
+
+/// What `jdesk report` prints.
+fn report(desk: &Desk) -> String {
+    let output = command(&desk.helper.data()).arg("report").output().unwrap();
+    assert!(output.status.success());
+    String::from_utf8(output.stdout).unwrap()
 }
 
 #[test]

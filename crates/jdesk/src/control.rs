@@ -6,6 +6,7 @@
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
 use std::path::Path;
+use std::time::Duration;
 
 use jdesk_core::record::Patch;
 use serde::de::DeserializeOwned;
@@ -19,6 +20,8 @@ pub const SOCKET_NAME: &str = "helper.sock";
 pub enum Request {
     /// Answered with a `Status`.
     Status,
+    /// Answered with the text of a report.
+    Report,
     /// Answered with a one-time start address.
     Open,
     /// Makes the rows of the chat with this ID again from its trace. Answered with nothing.
@@ -40,9 +43,33 @@ pub fn ask<Answer: DeserializeOwned>(
     data_folder: &Path,
     request: &Request,
 ) -> Result<Answer, HelperError> {
+    ask_on(connect(data_folder)?, data_folder, request)
+}
+
+/// The same, and fails when the answer takes longer than `limit`.
+pub fn ask_within<Answer: DeserializeOwned>(
+    data_folder: &Path,
+    request: &Request,
+    limit: Duration,
+) -> Result<Answer, HelperError> {
+    let stream = connect(data_folder)?;
+    stream
+        .set_read_timeout(Some(limit))
+        .map_err(HelperError::Runtime)?;
+    ask_on(stream, data_folder, request)
+}
+
+fn connect(data_folder: &Path) -> Result<UnixStream, HelperError> {
+    UnixStream::connect(data_folder.join(SOCKET_NAME))
+        .map_err(|_| HelperError::NotRunning(data_folder.to_path_buf()))
+}
+
+fn ask_on<Answer: DeserializeOwned>(
+    mut stream: UnixStream,
+    data_folder: &Path,
+    request: &Request,
+) -> Result<Answer, HelperError> {
     let socket = data_folder.join(SOCKET_NAME);
-    let mut stream = UnixStream::connect(&socket)
-        .map_err(|_| HelperError::NotRunning(data_folder.to_path_buf()))?;
 
     let mut line = serde_json::to_string(request).map_err(HelperError::Protocol)?;
     line.push('\n');

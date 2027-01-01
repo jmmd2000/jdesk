@@ -66,6 +66,19 @@ flowchart LR
 - "a page starts to load" with no "the page has loaded" after it is a page that did not get through. Tauri passes on no reason for a failed load, so none is there.
 - A crash has its place in the code.
 
+## The report
+
+`jdesk report` prints one text for someone who looks into a problem:
+
+```bash
+JDESK_INSTANCE=daily ~/.local/bin/jdesk report > report.txt
+```
+
+- It has the versions of jdesk, its window, Windows, WSL, Linux, Node and the agents, what [`jdesk status`](operations.md#running-the-helper) says, the settings, the newest crashes, and the last 200 KB of each log.
+- The log of the task that starts WSL is in it too, when the [background](operations.md#running-in-the-background) is on.
+- It works when the helper doesn't run or doesn't answer. What only the helper knows is then missing.
+- `report.rs` writes it. Lines that an older jdesk wrote are left out, because they can name folders.
+
 ## What is left out
 
 A log can be shown to someone who looks into a problem. So no log names a chat, a file or a folder of the user's.

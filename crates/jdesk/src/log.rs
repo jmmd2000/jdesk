@@ -10,7 +10,7 @@ use crate::error::HelperError;
 use crate::log_words::{Hidden, LogWords};
 
 /// Starts each file and each run. The lines before the first one of a file can be of an older jdesk, which named folders.
-pub const FIRST_LINE: &str = concat!(" info the log of jdesk ", env!("JDESK_VERSION"));
+pub const FIRST_WORDS: &str = " info the log of jdesk ";
 
 /// One line per event, in `helper.log`. When the file reaches the size limit it becomes `helper.log.1`,
 /// replacing the last one, so the two together never pass twice the limit.
@@ -90,7 +90,8 @@ impl Log {
 }
 
 fn write_first_line(file: &mut File, path: &Path) -> Result<(), HelperError> {
-    let line = format!("{}{FIRST_LINE}\n", clock::now_text());
+    let version = env!("JDESK_VERSION");
+    let line = format!("{}{FIRST_WORDS}{version}\n", clock::now_text());
     file.write_all(line.as_bytes())
         .map_err(HelperError::io("write", path))
 }

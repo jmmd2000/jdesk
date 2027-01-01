@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::backups::Backups;
 use crate::chats::{AwakeChat, InstalledAdapter};
+use crate::log_words::without_quoted;
 
 const LOW_SPACE_BYTES: u64 = 20 * 1024 * 1024 * 1024;
 const DAY_MILLISECONDS: i64 = 24 * 60 * 60 * 1000;
@@ -151,6 +152,18 @@ impl Status {
             chats,
             alerts_problem: found.alerts_problem,
         })
+    }
+
+    /// The same without the folders of the user's.
+    pub fn for_others(mut self) -> Status {
+        for chat in &mut self.chats {
+            chat.folder = "a folder".to_string();
+        }
+        if self.backup_is_elsewhere {
+            self.backup_folder = "a folder of the user's".to_string();
+        }
+        self.alerts_problem = self.alerts_problem.as_deref().map(without_quoted);
+        self
     }
 
     /// How many chats have a turn, a question or a background command under way.

@@ -66,6 +66,7 @@ export interface Methods {
   "background.set": { params: BackgroundSetParams; result: BackgroundReply };
   "screen.set": { params: ScreenSetParams; result: Done };
   "page.log": { params: PageLogParams; result: Done };
+  "report.get": { params: ReportGetParams; result: ReportGetReply };
   "agents.check": { params: AgentsCheckParams; result: Done };
   "setup.get": { params: SetupGetParams; result: SetupGetReply };
 }
@@ -1041,6 +1042,14 @@ export type LoadedKind = "script" | "style" | "font" | "picture";
 
 /** A place in one of jdesk's own scripts. */
 export type CodePlace = { file: string; line: number; column: number };
+
+/**
+ * Asks for a text about this jdesk with its logs, for someone who looks into a problem. It names no chat and no folder. It
+ * can take half a minute, because Windows is asked too.
+ */
+export type ReportGetParams = { source: PageSource };
+
+export type ReportGetReply = { text: string };
 
 /** Has an agent open a session with no prompt, to see whether its sign-in works. `agents.list` then has the answer. */
 export type AgentsCheckParams = { agent: Agent };

@@ -4,6 +4,7 @@
 
 ### Added
 
+- `jdesk report` prints the versions, the settings and the logs for someone who looks into a problem. It names no chat and no folder of yours.
 - The window writes a log, `window.log`.
 - What goes wrong in a page and what is slow is in the helper's log, also when a page could not start.
 - A message that you send while an agent works goes into its turn. It can wait for the turn to end instead.

@@ -28,7 +28,7 @@ pub trait Method {
 }
 
 /// Every method that the helper answers. One that is not in the list is an unknown one.
-pub const METHODS: [&str; 63] = [
+pub const METHODS: [&str; 64] = [
     HelloParams::NAME,
     ChatsListParams::NAME,
     ChatHistoryParams::NAME,
@@ -90,6 +90,7 @@ pub const METHODS: [&str; 63] = [
     BackgroundSetParams::NAME,
     ScreenSetParams::NAME,
     PageLogParams::NAME,
+    ReportGetParams::NAME,
     AgentsCheckParams::NAME,
     SetupGetParams::NAME,
 ];
@@ -1588,4 +1589,22 @@ pub struct PageLogParams {
 impl Method for PageLogParams {
     const NAME: &'static str = "page.log";
     type Reply = Done;
+}
+
+/// Asks for a text about this jdesk with its logs, for someone who looks into a problem. It names no chat and no folder. It
+/// can take half a minute, because Windows is asked too.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct ReportGetParams {
+    pub source: PageSource,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+pub struct ReportGetReply {
+    pub text: String,
+}
+
+impl Method for ReportGetParams {
+    const NAME: &'static str = "report.get";
+    type Reply = ReportGetReply;
 }

@@ -86,6 +86,7 @@ fn main() {
     print_method::<BackgroundSetParams>(&config);
     print_method::<ScreenSetParams>(&config);
     print_method::<PageLogParams>(&config);
+    print_method::<ReportGetParams>(&config);
     print_method::<AgentsCheckParams>(&config);
     print_method::<SetupGetParams>(&config);
     println!("}}\n");
@@ -229,6 +230,8 @@ fn main() {
     print_type::<BrowserWords>(&config);
     print_type::<LoadedKind>(&config);
     print_type::<CodePlace>(&config);
+    print_type::<ReportGetParams>(&config);
+    print_type::<ReportGetReply>(&config);
     print_type::<AgentsCheckParams>(&config);
     print_type::<SetupGetParams>(&config);
     print_type::<SetupGetReply>(&config);

@@ -356,3 +356,6 @@ export type AgentSetup = z.infer<typeof agentSetup>;
 
 /** The set-up of each agent that is installed. */
 export const setupGetReply = z.object({ agents: z.array(agentSetup) });
+
+/** A text about this jdesk with its logs, for someone who looks into a problem. */
+export const reportGetReply = z.object({ text: z.string() });

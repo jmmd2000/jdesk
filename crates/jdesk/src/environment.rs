@@ -47,6 +47,13 @@ impl Environment {
         }
     }
 
+    /// The variables of this program itself.
+    pub fn own() -> Environment {
+        Environment {
+            variables: std::env::vars().collect(),
+        }
+    }
+
     /// The full path of a program, found the way a shell finds it on `PATH`.
     pub fn find_program(&self, name: &str) -> Option<PathBuf> {
         let path = self.variables.get("PATH")?;
@@ -150,12 +157,7 @@ pub async fn read(shell: &Path, limit: Duration, last_good_file: &Path) -> (Envi
     if let Some(environment) = load(last_good_file) {
         return (environment, Source::LastGood);
     }
-    (
-        Environment {
-            variables: std::env::vars().collect(),
-        },
-        Source::Own,
-    )
+    (Environment::own(), Source::Own)
 }
 
 async fn ask_shell(shell: &Path, limit: Duration) -> Option<Environment> {

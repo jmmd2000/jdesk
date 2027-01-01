@@ -30,6 +30,7 @@ mod private_file;
 mod projects;
 mod random;
 mod readers;
+mod report;
 mod scope;
 mod serve;
 mod servers;
@@ -53,6 +54,8 @@ use crate::error::HelperError;
 use crate::install::Places;
 use crate::status::Status;
 
+/// Windows is asked too, which can take half a minute.
+const REPORT_LIMIT: Duration = Duration::from_secs(45);
 const LOOK_EVERY: Duration = Duration::from_millis(200);
 
 #[derive(Parser)]
@@ -79,6 +82,9 @@ enum Command {
     },
     /// Prints the running helper's sizes, free space, last backup and last check
     Status,
+    /// Prints the versions, the settings, the logs and the state of the helper, for someone who looks into a problem. It
+    /// names no chat and no folder, and works with no helper too
+    Report,
     /// Makes a chat's rows again from its trace. It needs a running helper, and copies the database first
     Rebuild {
         /// The chat's ID
@@ -119,6 +125,7 @@ fn main() -> ExitCode {
         Command::Serve => serve(),
         Command::Open { wait } => open(Duration::from_secs(wait)),
         Command::Status => status(),
+        Command::Report => report(),
         Command::Rebuild { chat } => rebuild(chat),
         Command::Hold => hold::hold(),
         Command::Install {
@@ -187,6 +194,24 @@ fn rebuild(chat: String) -> Result<(), HelperError> {
     let config = Config::read(|name| std::env::var(name).ok())?;
     control::ask::<()>(&config.data, &control::Request::Rebuild(chat))?;
     println!("Rebuilt the chat from its trace");
+    Ok(())
+}
+
+fn report() -> Result<(), HelperError> {
+    let config = Config::read(|name| std::env::var(name).ok())?;
+    let answer = control::ask_within(&config.data, &control::Request::Report, REPORT_LIMIT);
+    let text = match answer {
+        Ok(text) => text,
+        Err(HelperError::NotRunning(_)) => {
+            let reason = "The helper doesn't run".to_string();
+            runtime()?.block_on(report::without_helper(config, reason))
+        }
+        Err(_) => {
+            let reason = "The helper runs and gave no answer".to_string();
+            runtime()?.block_on(report::without_helper(config, reason))
+        }
+    };
+    print!("{text}");
     Ok(())
 }
 

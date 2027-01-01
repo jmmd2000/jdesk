@@ -10,6 +10,7 @@ mod headers;
 mod health;
 mod interface;
 mod mcp;
+mod report;
 mod servers;
 mod settings;
 mod sign_in;
@@ -27,13 +28,13 @@ use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{any, get, post};
 use axum::{Extension, Router};
-use jdesk_store::ContentStore;
+use jdesk_store::{ContentStore, DataFolder};
 use serde::Deserialize;
 use tokio::net::TcpListener;
 
 use self::connections::{Limits, Place};
 use crate::artefact_server::ArtefactPages;
-use crate::chats::Chats;
+use crate::chats::{Chats, InstalledAdapter};
 use crate::clock;
 use crate::error::HelperError;
 use crate::log::Log;
@@ -60,6 +61,8 @@ pub struct Api {
     pub port: u16,
     /// New each time the helper starts.
     pub run_id: String,
+    pub folder: DataFolder,
+    pub adapters: Vec<InstalledAdapter>,
     pub readers: Arc<Readers>,
     pub writer: Writer,
     pub contents: Arc<ContentStore>,

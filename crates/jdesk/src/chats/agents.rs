@@ -105,6 +105,17 @@ impl Agents {
         })
     }
 
+    /// The version that a program prints. `None` when it does not tell it.
+    pub async fn version_of(
+        &self,
+        program: &Path,
+        environment: &Environment,
+        session_file: &Path,
+    ) -> Option<Version> {
+        let variables = environment.for_agent(session_file);
+        self.versions.of(program, &variables).await
+    }
+
     fn problem_of(
         &self,
         adapter: &Adapter,

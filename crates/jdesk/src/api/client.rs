@@ -12,10 +12,10 @@ use jdesk_core::api::{
     Done, ErrorBody, ErrorCode, ErrorData, ErrorMessage, HelloParams, HelloReply, HelperEvent,
     HelperMessage, LayoutGetParams, LayoutGetReply, LayoutSetParams, METHODS, Method,
     OutsideFollowParams, PageLogParams, ProjectSummaryParams, ProjectUpdateCostParams, Protocol,
-    ReplyMessage, RequestID, RequestMessage, ScreenSetParams, SearchFindParams, ServersFoundParams,
-    ServersImagesParams, ServersListParams, ServersRemoveParams, ServersSaveParams,
-    ServersSetImageParams, ServersShareParams, SettingsGetParams, SettingsSetParams,
-    SummaryWorkParams, UsageGetParams, UsageGetReply,
+    ReplyMessage, ReportGetParams, ReportGetReply, RequestID, RequestMessage, ScreenSetParams,
+    SearchFindParams, ServersFoundParams, ServersImagesParams, ServersListParams,
+    ServersRemoveParams, ServersSaveParams, ServersSetImageParams, ServersShareParams,
+    SettingsGetParams, SettingsSetParams, SummaryWorkParams, UsageGetParams, UsageGetReply,
 };
 use jdesk_core::page_log::{PAGE_LINES_A_MINUTE, check_page_lines};
 use jdesk_core::record::{Layout, Patch, Table};
@@ -446,6 +446,14 @@ async fn call(
         | BackupAccessParams::NAME => settings::call(api, request).await,
         BackgroundGetParams::NAME | BackgroundSetParams::NAME => {
             background::call(api, request).await
+        }
+        ReportGetParams::NAME => {
+            let ReportGetParams { source } = params(request)?;
+            source
+                .check()
+                .map_err(|error| ApiError::new(ErrorCode::BadParams, error.to_string()))?;
+            let text = api.report(Some(source)).await;
+            result::<ReportGetParams>(api, &ReportGetReply { text })
         }
         LayoutGetParams::NAME => {
             let LayoutGetParams {} = params(request)?;

@@ -862,10 +862,21 @@ impl Chats {
 
     /// `node` and the programs of the agents, for `jdesk status`.
     pub async fn programs(&self) -> Vec<Program> {
-        let node = self.services.environment().find_program(RUNTIME);
+        let Services {
+            agents,
+            session_file,
+            ..
+        } = self.services.as_ref();
+        let environment = self.services.environment();
+        let node = environment.find_program(RUNTIME);
+        let version = match &node {
+            Some(path) => agents.version_of(path, &environment, session_file).await,
+            None => None,
+        };
         let mut programs = vec![Program {
             name: RUNTIME.to_string(),
             path: node.map(|path| path.display().to_string()),
+            version: version.map(|version| version.to_string()),
             ..Program::default()
         }];
         for kind in Agent::ALL {

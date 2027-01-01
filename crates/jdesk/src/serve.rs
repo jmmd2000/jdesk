@@ -185,6 +185,8 @@ pub async fn serve(config: Config) -> Result<(), HelperError> {
     let artefacts = ArtefactWatch::start(&folder, &readers, writer.clone(), log.clone()).await?;
     let api = Arc::new(Api {
         port,
+        folder: folder.clone(),
+        adapters,
         run_id: random::token()?,
         readers,
         writer: writer.clone(),
@@ -207,9 +209,7 @@ pub async fn serve(config: Config) -> Result<(), HelperError> {
     let control = Arc::new(ControlServer {
         api: api.clone(),
         instance: config.instance,
-        folder: folder.clone(),
         backups: backups.clone(),
-        adapters,
     });
     let control_task = tokio::spawn(control.serve(control_listener));
     let mut api_task = tokio::spawn(api::serve(api_listener, api));
