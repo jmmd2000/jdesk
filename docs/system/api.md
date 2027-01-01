@@ -110,7 +110,7 @@ The first message must be `hello`. After an error to it, the helper closes the s
 
 `chats.list` gives the chats, archived ones too, the latest activity first. That is the highest `activity_change`, a change number, and a client that sorts the chats goes by it too. Chats with the same number go by `last_activity_at`. After them in `rows` come every project and every session from outside that is not hidden, on the first page only, and what each chat's state is read from: its newest segment, its newest turn with that turn's segment, its newest summary, and its open approvals and questions.
 
-`chat.history` gives a chat's messages, tool calls, approvals and questions, newest first. After them in `rows` come the turns they belong to, with their segments, subagents and usage. A turn that spans two pages comes with both.
+`chat.history` gives a chat's messages, tool calls, approvals and questions, newest first. After them in `rows` come the turns they belong to, with their segments, subagents and usage. A turn that spans two pages comes with both. The newest page also has what the chat's state is read from, as in `chats.list`.
 
 `chat.changes` gives every tool call that changed a file, with their turns and the chat's segments. A call that failed or was refused changed nothing.
 

@@ -229,7 +229,8 @@ impl Reader {
         })
     }
 
-    /// A page of one chat's thread below the position `before`, newest first. `None` when there is no such chat.
+    /// A page of one chat's thread below the position `before`, newest first. The newest page also has what the chat's state
+    /// is read from, as the chat list does. `None` when there is no such chat.
     pub fn history(
         &mut self,
         chat_id: &str,
@@ -241,6 +242,10 @@ impl Reader {
             return Ok(None);
         }
 
+        let state = match before {
+            None => state_of_chat(&snapshot, chat_id)?,
+            Some(_) => Vec::new(),
+        };
         let before = before.unwrap_or(i64::MAX);
         // Rows that share a position stay on one page, so the page is cut at a position and not at a row.
         let positions = union_of(&THREAD_TABLES, |table| {
@@ -273,6 +278,11 @@ impl Reader {
             None => None,
         };
         rows.extend(turns_of_rows(&snapshot, &rows)?);
+        for row in state {
+            if !rows.contains(&row) {
+                rows.push(row);
+            }
+        }
         Ok(Some(ChatHistoryReply {
             change: change_number(&snapshot)?,
             rows,
@@ -1098,6 +1108,26 @@ mod tests {
         let oldest = reader.history("one", newest.before, 1).unwrap().unwrap();
         assert_eq!(ids(&oldest.rows), ["m1", "s", "t1", "u1"]);
         assert_eq!(oldest.before, None);
+    }
+
+    #[test]
+    fn the_newest_page_of_history_brings_what_still_waits_for_an_answer() {
+        let waits = json!({
+            "chat_id": "one", "turn_id": "t1", "position": 1, "request_id": 1, "kind": "execute",
+            "title": "Run it", "options": [], "asked_at": 1,
+        });
+        let (_parent, _database, mut reader) = store_with(&[
+            chat("one", 1),
+            segment("s", "one", 1),
+            turn("t1", "s", 1),
+            patch(Table::Approval, "open", waits),
+            message("m2", "one", "t1", 2),
+            message("m3", "one", "t1", 3),
+        ]);
+        let newest = reader.history("one", None, 1).unwrap().unwrap();
+        assert_eq!(ids(&newest.rows), ["m3", "s", "t1", "open"]);
+        let older = reader.history("one", newest.before, 1).unwrap().unwrap();
+        assert_eq!(ids(&older.rows), ["m2", "s", "t1"]);
     }
 
     #[test]

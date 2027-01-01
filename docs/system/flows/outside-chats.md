@@ -52,7 +52,7 @@ A session that its agent no longer lists is hidden, unless it is a chat.
 
 After each list the helper goes over the sessions that are not chats yet, the one that changed last first, and one at a time. It keeps only what the user and the main agent said. Tool calls, their output, thoughts, subagents and images are left out as the lines come in, so a large session takes little memory. The session is then a chat. It can be renamed and archived, and `search.find` finds its text.
 
-- `segment.messages_only` marks such a part. The rest comes when the chat is opened.
+- `segment.messages_only` marks such a part. The rest comes when the chat is opened. The messages show at once, and a line says after a second that the rest is being read.
 - A session that changes while it has messages only is read this way again.
 - A session that can't be read is left alone until it changes. `outside_session.updated_when_failed` says so.
 - The reads have a process of their own for each agent, apart from the one that answers the user. No read starts while the user asks that agent for something, or while too little memory is free.

@@ -149,7 +149,7 @@ When the script or the stylesheet doesn't load, the start script in `app.html` l
 - `chat.subagents` brings every subagent of a chat, however old, with its place and without its messages and calls. `chat.history` brings the subagents of the turns in its page.
 - `chat.artefacts` brings a chat's artefacts with all their versions, and `artefacts.list` those of every chat, page by page. Neither has a file's content.
 - `stream` adds text to a reply at an offset. Text already held is ignored. Text past the end of the copy held is dropped, and the next `changed` brings the whole row.
-- A chat's `generation` goes up when the chat is rebuilt or deleted. `gone` says so, or `changes.since` in the row of a rebuilt chat and in `gone` for a deleted one, which is acted on after the last page. The chat's rows are dropped except its own, which holds the messages that wait. Then `chat.history` is asked for again, and after it `chats.list`, for older open approvals and the summary. `unknown_chat` means that the chat was deleted, and its own row goes too.
+- A chat's `generation` goes up when the chat is rebuilt or deleted. `gone` says so, or `changes.since` in the row of a rebuilt chat and in `gone` for a deleted one, which is acted on after the last page. `chat.history` is then asked for again. Its newest page also has the older open approvals and the summary. The page takes the place of all the chat's rows but its own, which holds the messages that wait. What is on screen stays until the page is there. `unknown_chat` means that the chat was deleted, and its own row goes too.
 
 ## Thread
 
