@@ -23,8 +23,8 @@ use crate::error::HelperError;
 
 /// How old the figures may be when a turn of the agent ends.
 const OLDEST_AFTER_TURN: Duration = Duration::from_secs(5 * 60);
-/// How old they may be when a client asks for them. An open Usage panel asks once a minute.
-const OLDEST_WHEN_ASKED: Duration = Duration::from_secs(45);
+/// How old they may be when a client asks for them. An open Usage panel asks once a minute, and each answer takes a start of the agent.
+const OLDEST_WHEN_ASKED: Duration = Duration::from_secs(5 * 60);
 /// How long an agent is left alone after an answer that was no use.
 const AFTER_FAILURE: Duration = Duration::from_secs(15 * 60);
 
