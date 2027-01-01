@@ -29,11 +29,11 @@ test("a theme, a text size and a density that were picked are there from the fir
   await page.getByRole("button", { name: "Compact" }).click();
   await expectNoSidewaysScroll(page);
 
-  // Without the interface's own scripts, only the one in the page itself has run.
+  // Without the interface's own script, only the one in the page itself has run. It loads the page again once, and then says so.
   await page.route("**/_app/**/*.js", route => route.abort());
   await page.reload({ waitUntil: "commit" });
-  await expect.poll(() => page.evaluate(() => document.documentElement.dataset.theme)).toBe("dark");
-  expect(await page.evaluate(() => ({ ...document.documentElement.dataset }))).toMatchObject({ textSize: "largest", density: "compact" });
+  await expect(page.getByText("jdesk did not load.")).toBeVisible();
+  expect(await page.evaluate(() => ({ ...document.documentElement.dataset }))).toMatchObject({ theme: "dark", textSize: "largest", density: "compact" });
   await page.unroute("**/_app/**/*.js");
 
   await openSettings(page);

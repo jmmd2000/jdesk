@@ -128,7 +128,7 @@ An update replaces the files while a page is open. The page then has all it need
 - After `wrong_version` the page loads again at once, unless it was loaded in the last 10 seconds.
 - `keepDrafts` saves the text and the files of the message boxes in `sessionStorage` when a page goes, and brings them back.
 
-When the script or the stylesheet doesn't load, the start script in `app.html` loads the page again, once.
+When the script or the stylesheet doesn't load, the start script in `app.html` loads the page again, once. When the script then fails again, the page says that jdesk did not load, with a button to reload.
 
 ### Sign-in
 
