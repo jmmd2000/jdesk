@@ -390,7 +390,7 @@ fn what_is_added_to_a_session_just_after_it_was_loaded_is_brought_in_too() {
     let home = Home::new();
     let mut lake = session("antigravity", "Lake", &home.folder(), 1);
     lake["later"] = json!({
-        "updated_at": "2026-12-30T12:00:00Z",
+        "updated_at": "2100-01-01T12:00:00Z",
         "updates": [asks("3", "And the shore?")],
     });
     home.write(&[lake]);
