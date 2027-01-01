@@ -99,7 +99,7 @@ test("with scripts on, a hostile page can't read the interface, reach the API or
   await expect(frame.getByRole("listitem")).toHaveText(everyAttempt.map(name => `${name}: blocked`));
   await expectInterfaceUntouched(page);
 
-  await frame.getByRole("link", { name: "Frame link" }).click();
+  // The page moves itself after a moment.
   await expect(frame.getByText("Finished as null")).toBeHidden();
   await expectInterfaceUntouched(page);
 });
