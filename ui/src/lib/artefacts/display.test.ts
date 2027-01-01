@@ -32,7 +32,7 @@ describe("how an artefact is shown", () => {
 
 describe("the version shown", () => {
   const versions = [1, 2, 3].map(position => ({ id: `v${position}`, change: 1, artefact_id: "a", turn_id: null, position, content_hash: "", size: 1, seen_at: position }));
-  const artefact: Artefact = { row: { id: "a", change: 1, chat_id: "chat", path: "a.md", kind: "markdown", scripts_allowed: false, created_at: 0 }, versions };
+  const artefact: Artefact = { row: { id: "a", change: 1, chat_id: "chat", path: "a.md", kind: "markdown", scripts_allowed: false, answers: null, sent_answers: null, created_at: 0 }, versions };
 
   test("is the one the address names, and the newest when it names none that exists", () => {
     expect(pickVersion(artefact, "2").position).toBe(2);

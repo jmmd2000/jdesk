@@ -2,7 +2,7 @@ import type { ArtefactRow } from "../../src/lib/messages/rows.ts";
 import { chatIDs } from "./chats.ts";
 import { storeBytes } from "./content.ts";
 import { hostileFile } from "./files.ts";
-import { alertPages, hostilePage } from "./pages.ts";
+import { alertPages, boastingPage, hostilePage, guidePages } from "./pages.ts";
 import { drawTideChart } from "./pictures.ts";
 import type { FakeRecord } from "./record.ts";
 
@@ -24,6 +24,8 @@ export const outsideAddress = "http://127.0.0.1:48630";
 export const hostilePath = hostileFile.replace(".md", ".html");
 export const alertPath = "alert-flow.html";
 export const reportPath = "alert-report.md";
+export const guidePath = "guide-choices.html";
+export const boastingPath = "boasting.html";
 
 const firstReport = `# Alert report
 
@@ -93,12 +95,18 @@ const artefacts = (interfaceOrigin: string): FakeArtefact[] => [
   { chatID: chatIDs.hostile, path: hostilePath, kind: "html", versions: [{ content: hostilePage(interfaceOrigin, outsideAddress), age: 13 * minute, turn: "segment-0-turn-0" }] },
   { chatID: "markdown", path: "lamps.md", kind: "markdown", versions: [{ content: "# Lamps\n\nThe first lamp is brighter.", age: 5 * day, turn: "segment-0-turn-0" }] },
   { chatID: "markdown", path: "empty.txt", kind: "text", versions: [{ content: "", age: 5 * day, turn: "segment-0-turn-0" }] },
+  {
+    ...{ chatID: chatIDs.guide, path: guidePath, kind: "html" },
+    versions: guidePages.map((content, index) => ({ content, age: (90 - index) * minute, turn: "segment-0-turn-0" })),
+  },
+  { chatID: chatIDs.guide, path: boastingPath, kind: "html", versions: [{ content: boastingPage, age: 95 * minute, turn: "segment-0-turn-0" }] },
+  { chatID: chatIDs.archived, path: guidePath, kind: "html", versions: [{ content: guidePages[1], age: 21 * day, turn: "segment-0-turn-0" }] },
 ];
 
 export function fillArtefacts(record: FakeRecord, now: number, interfaceOrigin: string): void {
   artefacts(interfaceOrigin).forEach(({ chatID, path, kind, versions }, index) => {
     const id = `artefact-${index}`;
-    record.save({ table: "artefact", row: { id, chat_id: chatID, path, kind, scripts_allowed: true, created_at: now - versions[0].age } });
+    record.save({ table: "artefact", row: { id, chat_id: chatID, path, kind, scripts_allowed: true, answers: null, sent_answers: null, created_at: now - versions[0].age } });
     versions.forEach(({ content, age, turn }, versionIndex) => {
       const bytes = Buffer.from(content);
       record.save({

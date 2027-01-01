@@ -11,6 +11,7 @@
 - An MCP server that you have in one agent can be used in every agent, with one switch.
 - "Use it here" closes an idle Claude that still has a chat from outside open, so that the chat can go on in jdesk.
 - An artefact opens beside the chat at full height, from its card.
+- What you fill in on a web page artefact can go to the chat that made it. You see the exact message and send it yourself.
 - Settings for the text size, the density, motion, the clouds, long lines of code, thoughts, and the key that sends a message.
 - The chat list can be one list by last activity, with no groups.
 

@@ -280,3 +280,4 @@ A page is cut at a position or at a change number, never between two rows that s
 | `0035_shared_server.sql`      | `shared_server`                                                                          |
 | `0036_message_into_turn.sql`  | `queued_prompt.goes_in`                                                                  |
 | `0037_told_options.sql`       | `outside_session.model` and `outside_session.effort`                                     |
+| `0038_answers.sql`            | `artefact.answers` and `artefact.sent_answers`                                           |

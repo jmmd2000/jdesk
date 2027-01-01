@@ -9,7 +9,7 @@
 <script lang="ts">
   import Button from "$lib/components/Button.svelte";
   import Icon from "$lib/components/Icon.svelte";
-  import { PressGuard } from "./pressGuard.svelte";
+  import { ignoreHeldKey, PressGuard } from "./pressGuard.svelte";
 
   interface Props {
     /** Null when nothing runs. */
@@ -39,11 +39,6 @@
     guard.restart();
     return () => guard.stop();
   });
-
-  /** A key that is held down would press the button again after the pause. */
-  function ignoreHeldKey(event: KeyboardEvent): void {
-    if (event.repeat && (event.key === "Enter" || event.key === " ")) event.preventDefault();
-  }
 
   function press(event: MouseEvent, action: () => void): void {
     if (guard.allowsClick(event)) action();

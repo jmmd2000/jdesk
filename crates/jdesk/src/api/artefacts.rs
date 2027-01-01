@@ -3,10 +3,10 @@
 use std::sync::Arc;
 
 use jdesk_core::api::{
-    ArtefactOpenParams, ArtefactOpenReply, ArtefactSetScriptsParams, ArtefactsListParams,
-    ChatArtefactsParams, Done, ErrorCode, Method, RequestMessage,
+    ArtefactOpenParams, ArtefactOpenReply, ArtefactSaveAnswersParams, ArtefactSetScriptsParams,
+    ArtefactsListParams, ChatArtefactsParams, Done, ErrorCode, Method, RequestMessage,
 };
-use jdesk_core::artefact::{Artefact, ArtefactKind};
+use jdesk_core::artefact::{Artefact, ArtefactKind, answers_fit};
 use jdesk_core::record::{Patch, Table};
 use jdesk_store::StoreError;
 use serde_json::{Map, Value, json};
@@ -41,9 +41,13 @@ pub async fn call(api: &Api, request: &RequestMessage) -> Result<Value, ApiError
             let address = open(api, params(request)?).await?;
             result::<ArtefactOpenParams>(api, &ArtefactOpenReply { address })
         }
-        _ => {
+        ArtefactSetScriptsParams::NAME => {
             set_scripts(api, params(request)?).await?;
             result::<ArtefactSetScriptsParams>(api, &Done {})
+        }
+        _ => {
+            save_answers(api, params(request)?).await?;
+            result::<ArtefactSaveAnswersParams>(api, &Done {})
         }
     }
 }
@@ -81,10 +85,35 @@ async fn open(api: &Api, params: ArtefactOpenParams) -> Result<String, ApiError>
 
 async fn set_scripts(api: &Api, params: ArtefactSetScriptsParams) -> Result<(), ApiError> {
     let artefact = page(api, &params.artefact_id).await?;
+    let fields = Map::from_iter([("scripts_allowed".to_string(), json!(params.allowed))]);
+    write(api, artefact, fields).await
+}
+
+async fn save_answers(api: &Api, params: ArtefactSaveAnswersParams) -> Result<(), ApiError> {
+    let given = [
+        ("answers", params.answers),
+        ("sent_answers", params.sent_answers),
+    ];
+    let mut fields = Map::new();
+    for (column, answers) in given {
+        let Some(answers) = answers else {
+            continue;
+        };
+        if !answers_fit(&answers) {
+            let text = "there are too many answers, or they are too long";
+            return Err(ApiError::new(ErrorCode::BadParams, text));
+        }
+        fields.insert(column.to_string(), json!(answers));
+    }
+    let artefact = page(api, &params.artefact_id).await?;
+    write(api, artefact, fields).await
+}
+
+async fn write(api: &Api, artefact: Artefact, fields: Map<String, Value>) -> Result<(), ApiError> {
     let row = Patch {
         table: Table::Artefact,
         id: artefact.id,
-        fields: Map::from_iter([("scripts_allowed".to_string(), json!(params.allowed))]),
+        fields,
     };
     let written = api.writer.write(vec![row]).await;
     written.map(|_| ()).map_err(|error| failed(api, &error))

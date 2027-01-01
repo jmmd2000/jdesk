@@ -15,10 +15,10 @@
   import { helper } from "$lib/helper.svelte";
   import type { ArtefactVersionRow } from "$lib/messages/rows";
   import { artefactAddress } from "./artefactAddress";
+  import ArtefactPage from "./ArtefactPage.svelte";
   import { artefactMotion } from "./artefactMotion.svelte";
   import { chooseDisplay, hasCode, newestVersion, pickVersion } from "./display";
   import { openArtefact } from "./openArtefact.svelte";
-  import PageFrame from "./PageFrame.svelte";
   import TextArtefact from "./TextArtefact.svelte";
 
   /** One artefact at one version. `position` is as in the page's address. */
@@ -96,23 +96,25 @@
   </header>
   {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
   <div class={["view", display]} style:view-transition-name={artefactMotion.openName(row.id)}>
-    {#key `${version.content_hash} ${row.scripts_allowed} ${display}`}
-      {#if display === "page"}
-        <PageFrame artefact={row} {version} />
-      {:else if display === "markdown" || display === "text"}
-        <TextArtefact hash={version.content_hash} isMarkdown={display === "markdown"} />
-      {:else if display === "image"}
-        <img src={contentAddress(version.content_hash)} alt={name} />
-      {:else if display === "empty"}
-        <p>Empty file</p>
-      {:else}
-        <p>
-          <Icon name="file" />{formatSize(version.size)}
-          <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- the helper serves the file, not the app -->
-          <a href={contentAddress(version.content_hash)} download={row.path.split("/").at(-1)}>Download</a>
-        </p>
-      {/if}
-    {/key}
+    {#if display === "page"}
+      <ArtefactPage artefact={row} {version} />
+    {:else}
+      {#key `${version.content_hash} ${display}`}
+        {#if display === "markdown" || display === "text"}
+          <TextArtefact hash={version.content_hash} isMarkdown={display === "markdown"} />
+        {:else if display === "image"}
+          <img src={contentAddress(version.content_hash)} alt={name} />
+        {:else if display === "empty"}
+          <p>Empty file</p>
+        {:else}
+          <p>
+            <Icon name="file" />{formatSize(version.size)}
+            <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- the helper serves the file, not the app -->
+            <a href={contentAddress(version.content_hash)} download={row.path.split("/").at(-1)}>Download</a>
+          </p>
+        {/if}
+      {/key}
+    {/if}
   </div>
 </article>
 
@@ -220,6 +222,8 @@
 
     &.page {
       overflow: hidden;
+      display: flex;
+      flex-direction: column;
     }
   }
 

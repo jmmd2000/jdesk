@@ -1,7 +1,9 @@
 //! Files that an agent makes for the user to look at.
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value};
+use serde_json::{Map, Number, Value};
 use ts_rs::TS;
 
 use crate::attachment::{as_text, image_type};
@@ -16,9 +18,35 @@ pub struct Artefact {
     pub kind: ArtefactKind,
     /// Whether the scripts of an HTML artefact run, in every version of it. They do until the user turns them off.
     pub scripts_allowed: bool,
+    /// What the user last filled in on an HTML artefact, in any version of it.
+    pub answers: Option<Answers>,
+    /// The answers that last went to the chat in a message.
+    pub sent_answers: Option<Answers>,
     pub created_at: i64,
     pub change: i64,
     pub extra: Map<String, Value>,
+}
+
+/// What the user filled in on a page, by the names that the page gave.
+pub type Answers = BTreeMap<String, Answer>;
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(untagged)]
+pub enum Answer {
+    YesOrNo(bool),
+    Number(#[ts(type = "number")] Number),
+    Text(String),
+    Texts(Vec<String>),
+}
+
+const MOST_ANSWERS: usize = 200;
+/// In bytes of JSON.
+const LARGEST_ANSWERS: usize = 8 * 1024;
+
+/// Whether the answers are few and short enough to keep.
+pub fn answers_fit(answers: &Answers) -> bool {
+    let size = serde_json::to_vec(answers).map(|json| json.len());
+    answers.len() <= MOST_ANSWERS && size.is_ok_and(|size| size <= LARGEST_ANSWERS)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]

@@ -5,38 +5,30 @@
   import { withSession, type PickedModel } from "$lib/chats/models";
   import { isOpenElsewhere, waitingMessages } from "$lib/chats/queue";
   import { findRunningTurn } from "$lib/chats/turns";
-  import type { NewMessage } from "$lib/data/helperActions";
   import { describeProblem, hasCode } from "$lib/data/problems";
   import { helper } from "$lib/helper.svelte";
   import { Handover } from "$lib/handover/handover.svelte";
   import HandoverCard from "$lib/handover/HandoverCard.svelte";
   import type { ChatRow } from "$lib/messages/rows";
-  import { whileWorking } from "$lib/preferences.svelte";
-  import { chatCopies } from "$lib/outside/chatCopies.svelte";
-  import OpenElsewhere from "$lib/outside/OpenElsewhere.svelte";
-  import { FolderTrust } from "$lib/trust/folderTrust.svelte";
-  import TrustQuestion from "$lib/trust/TrustQuestion.svelte";
   import { agentList } from "./agentList.svelte";
-  import { AheadStart } from "./aheadStart";
+  import { ChatSender } from "./chatSender.svelte";
   import Composer from "./Composer.svelte";
   import { draftFor } from "./drafts.svelte";
   import ModelPicker from "./ModelPicker.svelte";
   import OptionPicker from "./OptionPicker.svelte";
   import Queue from "./Queue.svelte";
+  import SendObstacles from "./SendObstacles.svelte";
 
   /** The message box of a chat, with the messages that wait, the pickers and the way to stop a turn. */
   let { chat }: { chat: ChatRow } = $props();
 
-  const trust = new FolderTrust();
-  const aheadStart = new AheadStart();
   let problem = $state<string | null>(null);
   let composer = $state<Composer>();
-  /** Another program had the chat open when the message in the box was sent. */
-  let isRefused = $state(false);
-  let isTrying = $state(false);
   // A message box belongs to one chat for as long as it exists.
   // svelte-ignore state_referenced_locally
   const handover = new Handover(chat.id);
+  // svelte-ignore state_referenced_locally
+  const sender = new ChatSender(() => chat, draftFor(chat.id));
 
   const rows = $derived(helper.rows.chatRows(chat.id));
   const waiting = $derived(waitingMessages(chat, rows));
@@ -72,68 +64,14 @@
     if (model !== null) void run(helper.actions.setOption(chat.id, "model", model));
   }
 
-  /** Sending can wake a sleeping chat, and its folder is checked again at each start. */
-  async function startTurn(action: () => Promise<void>): Promise<boolean> {
-    const { folder, agent } = chat;
-    if (agent === null) {
-      await action();
-      return true;
-    }
-    const isDone = await trust.run(folder, agent, async () => {
-      await action();
-      return true;
-    });
-    return isDone !== null;
-  }
-
-  /** The message stays in the box while another program has the chat open. */
-  async function send(message: NewMessage, isOtherWay: boolean): Promise<boolean> {
-    isRefused = false;
-    const into_turn = (whileWorking.current === "now") !== isOtherWay;
-    try {
-      return await startTurn(() => helper.actions.sendPrompt(chat.id, { ...message, prompt_id: draftFor(chat.id).promptID(message), into_turn }));
-    } catch (error) {
-      if (!hasCode(error, "open_elsewhere")) throw error;
-      isRefused = true;
-      return false;
-    }
-  }
-
-  function startAhead(): void {
-    if (chat.state === "idle") aheadStart.ask(chat.id, () => helper.actions.wakeChat(chat.id));
-  }
-
   /** Sends what the other program held up: the messages that wait, or the one in the box. */
-  async function retry(): Promise<void> {
-    isTrying = true;
+  async function resend(): Promise<void> {
     if (isHeldElsewhere) await run(release());
     else await composer?.submit();
-    isTrying = false;
-  }
-
-  /** Closes the program that has the chat open, and then sends what it held up. */
-  async function takeOver(holder: string): Promise<void> {
-    isTrying = true;
-    problem = null;
-    try {
-      await helper.actions.closeHolder(chat.id, holder);
-    } catch (error) {
-      isTrying = false;
-      problem = `Not sent. ${describeProblem(error)}.`;
-      return;
-    }
-    await retry();
-  }
-
-  async function copy(): Promise<void> {
-    isTrying = true;
-    const isMade = await chatCopies.make(chat);
-    isTrying = false;
-    if (isMade) await retry();
   }
 
   async function release(): Promise<void> {
-    await startTurn(() => helper.actions.releaseQueue(chat.id));
+    await sender.startTurn(() => helper.actions.releaseQueue(chat.id));
   }
 
   async function run(action: Promise<void>): Promise<void> {
@@ -149,12 +87,7 @@
 
 <div class="composer">
   <div class="column">
-    <TrustQuestion {trust} />
-    {#if chatCopies.chatID === chat.id}
-      <TrustQuestion trust={chatCopies.trust} />
-      {#if chatCopies.problem}<p role="alert">{chatCopies.problem}</p>{/if}
-    {/if}
-    {#if isRefused || isHeldElsewhere}<OpenElsewhere chatID={chat.id} isBusy={isTrying} {retry} {copy} {takeOver} />{/if}
+    <SendObstacles {chat} {sender} isQueueHeld={isHeldElsewhere} bind:problem {resend} />
     <HandoverCard {handover} {agents} />
     {#if waiting}
       <Queue {waiting} release={() => run(release())} remove={promptID => run(helper.actions.removePrompt(chat.id, promptID))} />
@@ -167,8 +100,8 @@
       folder={chat.folder}
       {hasFocus}
       lastMessage={lastMessage(chat, rows)}
-      {send}
-      ontyping={startAhead}
+      send={(message, isOtherWay) => sender.send(message, isOtherWay)}
+      ontyping={() => sender.startAhead()}
       stop={chat.state === "idle" ? null : { isStopping, isDisabled: isStopping || isTurnUnknown, run: () => void run(helper.actions.cancelTurn(chat.id, runningTurnID)) }}
       bind:problem
       bind:this={composer}
@@ -195,16 +128,5 @@
   .column {
     max-width: var(--chat-width);
     margin: 0 auto;
-  }
-
-  p {
-    margin-bottom: 8px;
-    padding: 0 14px;
-    font-size: calc(13px * var(--text-scale));
-    color: var(--text-secondary);
-
-    @media (width < 720px) {
-      font-size: calc(14px * var(--text-scale));
-    }
   }
 </style>
