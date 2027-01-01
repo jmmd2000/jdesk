@@ -40,7 +40,7 @@ describe("rows", () => {
 
   test("only a session that jdesk runs has times", () => {
     const store = storeWithChat();
-    const turn = { change: 1, kind: "prompt", status: "ended", stalled: false, error: null, started_at: 1 } as const;
+    const turn = { change: 1, position: 1, kind: "prompt", status: "ended", stalled: false, error: null, started_at: 1 } as const;
     const segment = {
       change: 1,
       chat_id: "chat-1",
@@ -121,7 +121,7 @@ describe("rows", () => {
       commands: null,
       started_at: 0,
     } as const;
-    const turn = { change: 1, kind: "prompt", status: "ended", stalled: false, error: null, started_at: 0 } as const;
+    const turn = { change: 1, position: 1, kind: "prompt", status: "ended", stalled: false, error: null, started_at: 0 } as const;
     store.apply([
       { table: "chat", row: chatRow() },
       { table: "segment", row: { ...segment, id: "segment-1", chat_id: "chat-1" } },

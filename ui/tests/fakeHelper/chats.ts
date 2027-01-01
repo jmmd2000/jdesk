@@ -460,10 +460,10 @@ function toolCallRow({ chatID, turnID, folder, startedAt, subagent }: TurnPlace,
 }
 
 function saveTurn(record: FakeRecord, place: TurnPlace, turn: FakeTurn): number {
-  const { segmentID, turnID, startedAt } = place;
+  const { segmentID, turnID, startedAt, position } = place;
   record.save({
     table: "turn",
-    row: { id: turnID, segment_id: segmentID, kind: "prompt", status: turn.status ?? "ended", stalled: turn.stalled ?? false, error: turn.error ?? null, started_at: startedAt },
+    row: { id: turnID, segment_id: segmentID, position, kind: "prompt", status: turn.status ?? "ended", stalled: turn.stalled ?? false, error: turn.error ?? null, started_at: startedAt },
   });
   return saveSteps(record, place, [{ prompt: turn.prompt, images: turn.images }, ...turn.steps]);
 }

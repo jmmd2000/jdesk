@@ -92,7 +92,7 @@ export class FakeOutside {
     const position = this.record.nextPosition(chatID);
     const now = Date.now();
     const message = { turn_id: turnID, chat_id: chatID, subagent_id: null, attachments: [], final: true };
-    this.record.save({ table: "turn", row: { id: turnID, segment_id: this.record.findSegment(chatID).id, kind: "prompt", status: "ended", stalled: false, error: null, started_at: now } });
+    this.record.save({ table: "turn", row: { id: turnID, segment_id: this.record.findSegment(chatID).id, position, kind: "prompt", status: "ended", stalled: false, error: null, started_at: now } });
     this.record.save({ table: "message", row: { ...message, id: `${turnID}-prompt`, position, role: "user", text: line.prompt } });
     this.record.save({ table: "message", row: { ...message, id: `${turnID}-reply`, position: position + 1, role: "agent", text: line.reply } });
     this.record.updateChat(chatID, { last_activity_at: now });
