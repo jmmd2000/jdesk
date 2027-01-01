@@ -1,21 +1,25 @@
 # Changelog
 
-## [Unreleased]
+## [0.2.1] - 2027-01-01
 
 ### Added
 
 - Code blocks have syntax colours in replies, documents and Markdown artefacts.
+- `/` opens the list of your own skills anywhere in a message.
+- Settings can check an agent again after you have signed in.
+
+### Changed
+
+- Messages that go into a running turn stand under one heading.
+- "Starting" shows only while an agent starts.
 
 ### Fixed
 
-- A running chat keeps its place as calls finish and waiting messages join the turn.
-
-- A slash after whitespace in a message offers your own skills.
-
-- Messages sent into a running turn share one heading. A chat shows when its agent starts and when a prompt is being sent.
-- A sent message shows at once while the chat gets ready. A refused send puts the draft back.
-- Chats from outside take less work to check for new messages. An unchanged Claude chat can send without reading its history again.
-- The agents list picks up sign-in changes. An empty model list leaves the last offered models available, and a start checks an unfamiliar model with the agent.
+- A message in a very long Claude chat reaches the agent at once, when nothing else has written to that chat.
+- A message shows as soon as you send it. When it can't be sent, it goes back into the message box.
+- A chat stays in place while an agent works.
+- A new sign-in is noticed within a minute, with the models and the plan that come with it.
+- An agent can start a subagent with any model that the other agent offers now.
 
 ## [0.2.0] - 2027-01-01
 
