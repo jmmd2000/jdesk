@@ -386,6 +386,24 @@ fn a_session_that_has_to_be_loaded_is_brought_in_again_when_it_has_changed() {
 }
 
 #[test]
+fn what_is_added_to_a_session_just_after_it_was_loaded_is_brought_in_too() {
+    let home = Home::new();
+    let mut lake = session("antigravity", "Lake", &home.folder(), 1);
+    lake["later"] = json!({
+        "updated_at": "2026-12-30T12:00:00Z",
+        "updates": [asks("3", "And the shore?")],
+    });
+    home.write(&[lake]);
+    let mut desk = home.open();
+    refresh(&mut desk);
+    let id = open_chat_of(&mut desk, "Lake");
+    let messages = desk.messages(&id);
+    assert_eq!(messages.last().unwrap(), "user: And the shore?");
+    assert_eq!(messages.len(), 3);
+    desk.close();
+}
+
+#[test]
 fn a_chat_goes_on_in_a_copy_that_jdesk_runs() {
     let home = Home::new();
     let mut pond = session("claude", "Pond", &home.folder(), 3);

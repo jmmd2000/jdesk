@@ -5,7 +5,10 @@ use rusqlite::{Connection, OptionalExtension, TransactionBehavior};
 
 use crate::{DataFolder, StopSign, StoreError, backup};
 
-/// How long slow work waits for its turn to write.
+/// How long a chat's write waits for the other connection. That one writes in small steps, so only a disk that stands still
+/// keeps it long. A write that gives up costs the chat its turn.
+const WRITE_WAIT: Duration = Duration::from_secs(60 * 60);
+/// How long slow work waits for its turn to write. What fails is done at its next run.
 const UPKEEP_WAIT: Duration = Duration::from_secs(30);
 
 /// Each entry takes the schema from one version to the next. Never change or remove one: add another.
@@ -107,7 +110,7 @@ impl Database {
         let mut connection = Connection::open(folder.database_file())?;
         connection.pragma_update(None, "journal_mode", "WAL")?;
         connection.pragma_update(None, "foreign_keys", true)?;
-        connection.busy_timeout(Duration::from_secs(5))?;
+        connection.busy_timeout(WRITE_WAIT)?;
         // A transaction that reads first and then writes fails at once if the other connection wrote in between.
         connection.set_transaction_behavior(TransactionBehavior::Immediate);
 
