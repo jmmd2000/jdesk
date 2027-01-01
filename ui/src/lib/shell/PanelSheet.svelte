@@ -99,10 +99,15 @@
     display: flex;
     flex-direction: column;
     overflow: hidden auto;
+
+    & > :global(section:first-child) {
+      border-top: 0;
+    }
   }
 
   section {
     padding: 12px 16px 16px;
+    border-top: 1px solid var(--border);
   }
 
   h3 {

@@ -56,6 +56,11 @@
     flex-direction: column;
     min-width: 0;
     padding-top: 12px;
+    border-top: 1px solid var(--border);
+
+    &.isFixed {
+      border-top: 0;
+    }
 
     &.canShrink {
       flex: 0 1 auto;

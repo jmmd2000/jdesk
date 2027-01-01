@@ -520,7 +520,7 @@ A panel is one component that draws itself inside `Panel`. There are seven: Chat
 - A click on a panel's header folds and unfolds it, as its arrow does.
 - While a panel is dragged, every dock is open to take it.
 - The inner edge of a side dock or of an open artefact changes its width. See [Widths](#widths).
-- Space and a strong heading part the panels that are above each other. Those beside each other have a line between them.
+- A line parts the panels of a dock, above each other as well as beside each other.
 - The right and bottom docks close when they have no panel to show, and have no button in the top bar then. The left dock stays, because it holds the way to the Desk.
 - Subagents, Changes, Artefacts, Summary and MCP belong to the open chat. One with nothing to show is left out and keeps its place, and a page without a chat has none of them. `filledPanels` says which have something. A part that didn't load counts, because its panel has "Retry".
 - "Panels" lists what can be shown on the page. The summary is also in it while one can be written, and stays open until another chat is opened.
