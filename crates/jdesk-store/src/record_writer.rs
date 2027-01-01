@@ -32,6 +32,7 @@ pub struct RecordWriter {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Applied {
     Written(Written),
+    AccountChanged,
     /// New text of a message whose row does not have it yet.
     Streamed(Stream),
 }
@@ -111,7 +112,9 @@ impl RecordWriter {
                     segment_id,
                     account,
                 } => {
-                    database.save_account(&segment_id, &account, at)?;
+                    if database.save_account(&segment_id, &account, at)? {
+                        applied.push(Applied::AccountChanged);
+                    }
                 }
                 RecordWrite::CutShort { chat_id } => {
                     applied.extend(pending.save(database)?.into_iter().map(Applied::Written));

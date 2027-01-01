@@ -24,7 +24,7 @@ It covers what ACP describes:
 - approvals and question forms
 - subagents with a session of their own
 - context size, cost and the token counts of a turn
-- the name of the account's plan, from `auth/status_update`
+- the name of the account's plan, from `auth/status` or `auth/status_update`
 - the plan's meters, from `quota/status_update`
 
 A field or a kind of update that is not known is kept in a row's `extra`.
@@ -81,7 +81,9 @@ The helper uses the sign-in that the agent has stored, and never starts a new on
 
 When the user has to sign in again, `chat.last_error` or the error of the turn says so and names the command: `claude auth login`, `codex login` or `agy`. That covers an answer of `unauthenticated`, a sign-in call that fails or gets no reply in time, and the error code -32000 from any request.
 
-The `account` table keeps the name of the plan and whether the sign-in worked when it was last used, and `agents.list` gives both. A session that opens shows that it works, and an error that asks for a sign-in shows that it does not. An agent that has not been used yet is asked in the background, with no prompt. Nothing else of the account is kept.
+The `account` table keeps the name of the plan and whether the sign-in worked when it was last used, and `agents.list` gives both. A session that opens shows that it works, and an error that asks for a sign-in shows that it does not. The helper gets the plan from ACP in chat sessions and in sessions it opens beside the chats. It keeps only the plan label from the active account and tells clients when the plan changes.
+
+An agent that has yet to offer its options, or whose offer is six hours old, is checked in the background when a client asks for the agent list. The check starts a process with no prompt and needs a free place. **Check again** in Settings asks a signed-in agent for its current plan and options straight away. A session that offers the same options leaves the saved offer alone. A completed check records its time so a helper restart keeps the six-hour interval.
 
 ## Modes
 

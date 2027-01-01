@@ -5,13 +5,14 @@ use std::time::Duration;
 
 use agent_client_protocol::v1::ConnectionTo;
 use agent_client_protocol::{Agent as AgentRole, Error, is_incoming_transport_closed};
-use jdesk_core::agent::{Agent, SignIn, asks_for_sign_in, sign_in_text};
+use jdesk_core::agent::{Agent, SignIn, account_from_status, asks_for_sign_in, sign_in_text};
 use jdesk_core::translate::error_text;
 use serde_json::{Value, json};
 use tokio::time::timeout;
 
 use super::connection::ask;
 use crate::error::HelperError;
+use crate::writer::Writer;
 
 pub const PROTOCOL_VERSION: i64 = 1;
 
@@ -44,6 +45,7 @@ pub enum AgentError {
 pub async fn greet(
     agent: &dyn Agent,
     client: &ConnectionTo<AgentRole>,
+    writer: &Writer,
 ) -> Result<Value, AgentError> {
     let params = json!({
         "protocolVersion": PROTOCOL_VERSION,
@@ -57,6 +59,9 @@ pub async fn greet(
         return Err(AgentError::WrongProtocol(reply["protocolVersion"].clone()));
     }
     let status = ask(client, "auth/status", json!({})).await.ok();
+    if let Some(account) = status.as_ref().and_then(account_from_status) {
+        let _ = writer.save_account(agent.kind(), account);
+    }
     if agent.sign_in(status.as_ref()) == SignIn::Needed {
         return Err(not_signed_in(agent));
     }

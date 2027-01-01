@@ -30,9 +30,9 @@ pub async fn write(
     let own_servers = services.servers.own_names(&agent).await?;
     let session = agent.text_session(&own_servers);
     let opening = Opening {
-        earlier: None,
         meta: session.meta,
         command: Some(session.command),
+        ..Opening::default()
     };
     let session = SideSession::open(services, Arc::clone(&agent), place, opening).await?;
     let mode = agent.ask_first_mode();

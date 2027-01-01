@@ -1,8 +1,8 @@
-//! Asks each agent what it offers before its first chat, so that a new chat has models to pick from.
+//! Checks what each agent offers in a session with no chat.
 
-use std::collections::BTreeSet;
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use futures_util::future::join_all;
 use jdesk_core::agent::Agent as AgentRules;
@@ -16,26 +16,39 @@ use super::error::ChatError;
 use super::look_again;
 use super::places::SidePlace;
 use crate::acp::AgentError;
+use crate::clock;
 
 /// How long the slash commands may take after the session is open. An agent may have none.
 const COMMANDS_LIMIT: Duration = Duration::from_secs(2);
+const CHECK_INTERVAL: Duration = Duration::from_hours(6);
+const CHECK_INTERVAL_MILLISECONDS: i64 = CHECK_INTERVAL.as_millis() as i64;
+
+pub fn is_old(seen_at: Option<i64>) -> bool {
+    let now = clock::now_milliseconds();
+    seen_at.is_none_or(|seen| now.saturating_sub(seen) >= CHECK_INTERVAL_MILLISECONDS || seen > now)
+}
 
 /// What has been asked since the helper started.
 #[derive(Default)]
 pub struct Asked {
     /// Held while agents are asked, because they can take every place that is free.
     asking: AsyncMutex<()>,
-    /// The agents that did not tell. They are asked again only after the helper's next start.
-    failed: Mutex<BTreeSet<&'static str>>,
+    attempts: Mutex<HashMap<&'static str, Instant>>,
 }
 
 impl Asked {
-    fn has_failed(&self, agent: Agent) -> bool {
-        self.lock().contains(agent.name())
+    fn is_recent(&self, agent: Agent) -> bool {
+        self.lock()
+            .get(agent.name())
+            .is_some_and(|at| at.elapsed() < CHECK_INTERVAL)
     }
 
-    fn lock(&self) -> std::sync::MutexGuard<'_, BTreeSet<&'static str>> {
-        self.failed.lock().unwrap_or_else(PoisonError::into_inner)
+    fn note_attempt(&self, agent: Agent) {
+        self.lock().insert(agent.name(), Instant::now());
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<&'static str, Instant>> {
+        self.attempts.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
@@ -45,7 +58,7 @@ pub fn ask_in_background(services: &Arc<Services>, agents: Vec<Agent>) {
     let asked = &services.asked;
     let agents: Vec<Agent> = agents
         .into_iter()
-        .filter(|agent| !asked.has_failed(*agent))
+        .filter(|agent| !asked.is_recent(*agent))
         .collect();
     if agents.is_empty() {
         return;
@@ -66,12 +79,16 @@ pub fn ask_in_background(services: &Arc<Services>, agents: Vec<Agent>) {
 
 /// Gives false when no place is free.
 async fn ask_one(services: &Services, kind: Agent) -> bool {
+    if services.asked.is_recent(kind) {
+        return true;
+    }
     let Ok(agent) = services.agent(kind).await else {
         return true;
     };
     let Some(place) = services.places.take_free(&format!("offer-{}", kind.name())) else {
         return false;
     };
+    services.asked.note_attempt(kind);
     let answer = read_offer(services, agent, &place).await;
     drop(place);
     if services.places.is_closed() {
@@ -79,9 +96,8 @@ async fn ask_one(services: &Services, kind: Agent) -> bool {
     }
     let log = &services.log;
     let saved = match answer {
-        Ok(offer) => services.writer.save_offer(kind, offer).await,
+        Ok(offer) => services.writer.save_offer(kind, offer, true).await,
         Err(error) => {
-            services.asked.lock().insert(kind.name());
             log.trouble(
                 &format!("{} did not tell what it offers", kind.title()),
                 &error,
@@ -111,11 +127,9 @@ pub async fn check(services: &Services, kind: Agent) -> Result<(), ChatError> {
     let place = place.ok_or_else(|| {
         ChatError::AgentFailed("Too many chats are awake. Try again when one sleeps".to_string())
     })?;
+    services.asked.note_attempt(kind);
     match read_offer(services, agent, &place).await {
-        Ok(offer) => {
-            services.asked.lock().remove(kind.name());
-            Ok(services.writer.save_offer(kind, offer).await?)
-        }
+        Ok(offer) => Ok(services.writer.save_offer(kind, offer, true).await?),
         Err(AgentError::NotSignedIn(_)) => Ok(()),
         Err(error) => Err(ChatError::AgentFailed(error.to_string())),
     }
@@ -127,8 +141,11 @@ async fn read_offer(
     agent: Arc<dyn AgentRules>,
     place: &SidePlace,
 ) -> Result<Offer, AgentError> {
-    let session =
-        SideSession::open(services, Arc::clone(&agent), place, Opening::default()).await?;
+    let opening = Opening {
+        is_offer_check: true,
+        ..Opening::default()
+    };
+    let session = SideSession::open(services, Arc::clone(&agent), place, opening).await?;
     let commands = session
         .agent
         .wait_for_update("available_commands_update", COMMANDS_LIMIT)

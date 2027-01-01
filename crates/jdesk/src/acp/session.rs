@@ -424,6 +424,14 @@ impl Start {
             fields["introduction"] = json!(self.introduction_hash);
         }
         self.write_segment(&segment_id, fields).await?;
+        if let Err(error) = self
+            .writer
+            .observe_offer(self.agent.as_ref(), &session["configOptions"])
+            .await
+        {
+            self.lines
+                .note_error(&format!("the agent's offer was not saved: {error}"));
+        }
         let config = self.apply_options(client, &session_id, &session).await?;
         let chosen = ChosenOptions {
             mode: Some(self.options.mode.clone()),
@@ -441,7 +449,7 @@ impl Start {
 
     /// Says hello and gives the agent's reply to `initialize`.
     async fn greet(&self, client: &ConnectionTo<AgentRole>) -> Result<Value, AgentError> {
-        let reply = greet(self.agent.as_ref(), client).await?;
+        let reply = greet(self.agent.as_ref(), client, &self.writer).await?;
         let info = &reply["agentInfo"];
         if let (Some(name), Some(version)) = (info["name"].as_str(), info["version"].as_str()) {
             self.lines.set_adapter(format!("{name}@{version}"));

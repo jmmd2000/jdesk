@@ -17,6 +17,7 @@ use crate::error::HelperError;
 pub struct Opening<'a> {
     /// A session to go on with, if the agent still has it.
     pub earlier: Option<&'a str>,
+    pub is_offer_check: bool,
     /// The `_meta` of a new one.
     pub meta: Option<Value>,
     /// Starts the agent in place of its own command.
@@ -39,9 +40,18 @@ impl SideSession {
         opening: Opening<'_>,
     ) -> Result<SideSession, AgentError> {
         let kind = agent.kind();
+        let is_offer_check = opening.is_offer_check;
         let opened = SideSession::try_open(services, agent, place, opening).await;
         if let Some(is_signed_in) = shows_sign_in(&opened) {
             services.writer.save_sign_in(kind, is_signed_in).await?;
+        }
+        if let Ok(session) = &opened
+            && !is_offer_check
+            && let Err(error) = session.agent.note_opened(&session.opened).await
+        {
+            services
+                .log
+                .failure("could not save what an agent offers", &error);
         }
         opened
     }
@@ -56,6 +66,7 @@ impl SideSession {
             earlier,
             meta,
             command,
+            ..
         } = opening;
         let folder = services
             .data

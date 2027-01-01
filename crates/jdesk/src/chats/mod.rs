@@ -188,8 +188,7 @@ impl Services {
         agents
     }
 
-    /// What the agent offered in its last session, or when it was asked with no chat. `None` before either.
-    /// `chosen` has what its last session used, unless the chat has gone on with another agent since.
+    /// What the agent last offered, with its last chat's choices when they are still offered.
     async fn offer(&self, kind: Agent) -> Result<Option<Offer>, HelperError> {
         let read = self
             .readers
@@ -198,20 +197,36 @@ impl Services {
         let Some((segment, chat)) = last else {
             return Ok(offer);
         };
-        let chosen = if chat.agent == Some(kind) {
+        let mut offer = offer.unwrap_or_else(|| Offer {
+            options: segment.options.unwrap_or_default(),
+            ..Offer::default()
+        });
+        if let Some(commands) = segment.commands {
+            offer.commands = commands;
+        }
+        let chosen = |option, current: Option<String>, default| {
+            let current = current?;
+            if offer
+                .options
+                .choices(option)
+                .iter()
+                .any(|choice| choice.value == current)
+            {
+                Some(current)
+            } else {
+                default
+            }
+        };
+        offer.chosen = if chat.agent == Some(kind) {
             ChosenOptions {
-                model: chat.model,
-                effort: chat.effort,
+                model: chosen(OptionKind::Model, chat.model, offer.chosen.model),
+                effort: chosen(OptionKind::Effort, chat.effort, offer.chosen.effort),
                 mode: None,
             }
         } else {
             ChosenOptions::default()
         };
-        Ok(Some(Offer {
-            options: segment.options.unwrap_or_default(),
-            commands: segment.commands.unwrap_or_default(),
-            chosen,
-        }))
+        Ok(Some(offer))
     }
 
     /// The version that an agent with no adapter told when its last chat started.
@@ -262,6 +277,7 @@ impl Services {
             environment: self.environment().for_agent(&self.session_file),
             folder,
             scope: self.scopes.name(name, number),
+            writer: self.writer.clone(),
         }
     }
 }
@@ -826,19 +842,22 @@ impl Chats {
         outside::follow(Arc::clone(self), chat_id)
     }
 
-    /// Every agent, with what its last session offered. One that has offered nothing yet, or whose sign-in has not been
-    /// used yet, is asked in the background, and
-    /// `agents_changed` tells every client once it has answered.
+    /// Every agent with its saved offer, while old offers are checked in the background.
     pub async fn agents(&self) -> Result<Vec<AgentChoice>, HelperError> {
         let mut choices = Vec::new();
-        let mut unknown = Vec::new();
+        let mut stale = Vec::new();
         let mut missing = Vec::new();
         for kind in Agent::ALL {
             let offer = self.services.offer(kind).await?;
             let readers = &self.services.readers;
-            let account =
-                readers.read(move |reader| Ok((reader.plan(kind)?, reader.is_signed_in(kind)?)));
-            let (plan, is_signed_in) = account.await?;
+            let account = readers.read(move |reader| {
+                Ok((
+                    reader.plan(kind)?,
+                    reader.is_signed_in(kind)?,
+                    reader.offer_seen_at(kind)?,
+                ))
+            });
+            let (plan, is_signed_in, seen_at) = account.await?;
             let (agent, problem) = match self.services.agent(kind).await {
                 Ok(agent) => (Some(agent), None),
                 Err(ChatError::AgentUnavailable(_, problem)) => (None, Some(problem)),
@@ -851,8 +870,8 @@ impl Chats {
             let version = installed.and_then(|installed| installed.version);
             let tested = self.services.agents.tested_version(kind);
             let tested = tested.filter(|tested| version.is_some_and(|version| version > *tested));
-            if (offer.is_none() || is_signed_in.is_none()) && agent.is_some() {
-                unknown.push(kind);
+            if (offers::is_old(seen_at) || is_signed_in.is_none()) && agent.is_some() {
+                stale.push(kind);
             }
             let offered = offer.unwrap_or_default();
             let mut choice = AgentChoice {
@@ -883,7 +902,7 @@ impl Chats {
             }
             choices.push(choice);
         }
-        offers::ask_in_background(&self.services, unknown);
+        offers::ask_in_background(&self.services, stale);
         look_again::in_background(&self.services, missing);
         Ok(choices)
     }
