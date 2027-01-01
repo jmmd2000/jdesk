@@ -118,8 +118,8 @@ pub fn install(
         report(&switch.turn_on(&mut record)?);
     }
 
-    // It writes what the service has to know of WSL, and starts nothing new when the helper runs.
-    hold::start_helper()?;
+    hold::write_lasting_variables()?;
+    // This also starts a helper that doesn't run. A start and then a restart would stop it while it is still setting up.
     command::run("systemctl", &["--user", "restart", SERVICE])?;
     if !answers_within(&places.data, start_limit) {
         // The previous program may know no other way to the folder.

@@ -21,12 +21,18 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 
 /// Starts the installed program on `restart`, as systemd would.
+/// A helper that doesn't stop is ended by force after 45 seconds, as the unit asks of systemd.
 const SYSTEMCTL: &str = r#"
 stop_helper() {
   if [ -f "$ROOT/helper.pid" ]; then
     pid=$(/usr/bin/cat "$ROOT/helper.pid")
     kill "$pid" 2> /dev/null
-    while kill -0 "$pid" 2> /dev/null; do /usr/bin/sleep 0.05; done
+    looks=0
+    while kill -0 "$pid" 2> /dev/null; do
+      /usr/bin/sleep 0.05
+      looks=$((looks + 1))
+      if [ "$looks" = 900 ]; then kill -9 "$pid"; fi
+    done
     /usr/bin/rm "$ROOT/helper.pid"
   fi
 }
