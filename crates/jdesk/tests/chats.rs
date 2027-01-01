@@ -365,6 +365,29 @@ fn the_last_lines_of_an_agent_are_kept_when_the_chat_is_behind() {
     desk.close();
 }
 
+/// The upkeep writes too, and on a slow disk the end of one small write can take long.
+#[test]
+fn a_turn_goes_on_when_another_connection_writes_for_long() {
+    let mut desk = Desk::open();
+    let call = json!({ "update": {
+        "sessionUpdate": "tool_call", "toolCallId": "t-1", "title": "Run it", "status": "completed",
+    }});
+    let script = json!({ "prompts": { "Go": [says("One."), { "wait": 1500 }, call, ends()] } });
+    let id = desk.start_chat(&script, "Go");
+    desk.wait_until(|desk| desk.messages(&id).len() == 2);
+    // The text of a reply is saved four times a second.
+    thread::sleep(Duration::from_millis(500));
+    let database = desk.database();
+    database.execute_batch("BEGIN IMMEDIATE").unwrap();
+    thread::sleep(Duration::from_secs(7));
+    database.execute_batch("ROLLBACK").unwrap();
+
+    desk.wait_until(|desk| desk.statuses(&id) != ["running"]);
+    assert_eq!(desk.statuses(&id), ["ended"]);
+    assert_eq!(desk.rows(&id, "tool_call").len(), 1);
+    desk.close();
+}
+
 #[test]
 fn an_agent_whose_scope_is_not_there_yet_is_ended_too() {
     let programs = tempfile::tempdir().unwrap();
