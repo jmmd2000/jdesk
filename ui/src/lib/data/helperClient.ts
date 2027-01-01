@@ -18,6 +18,8 @@ const heartbeatLimit = 15_000;
 const retryDelay = 2_000;
 const slowRequest = 1_000;
 const slowOpening = 2_000;
+/** One is about the log itself, and Windows is asked for the other. */
+const unmeasured: ReadonlySet<MethodName> = new Set(["page.log", "report.get"]);
 /** What the log has for a connection that this page gave up, because nothing came any more. */
 const silentCode = 4000;
 
@@ -204,7 +206,7 @@ export class HelperClient {
     const start = performance.now();
     const reply = await this.connection.request(method, params);
     const milliseconds = Math.round(performance.now() - start);
-    if (milliseconds > slowRequest && method !== "page.log") this.options.note({ kind: "slow_request", method, milliseconds });
+    if (milliseconds > slowRequest && !unmeasured.has(method)) this.options.note({ kind: "slow_request", method, milliseconds });
     return schema.parse(reply) as ReplyOf<Name>;
   }
 

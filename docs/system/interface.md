@@ -80,6 +80,7 @@ The reply to `hello` names every method that the helper answers. `lib/data/featu
 | Outside               | `outside.refresh`      | No refresh button                                                |
 | Search                | `search.find`          | The search page finds chats and artefacts, and no messages       |
 | Set-up                | `setup.get`            | No section                                                       |
+| Report                | `report.get`           | No row for it in the settings                                    |
 | Background            | `background.get`       | Settings has no switch for it                                    |
 | Subagents             | `chat.subagents`       | No Subagents panel. The lanes in the thread come with the thread |
 

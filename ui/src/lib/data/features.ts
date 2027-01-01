@@ -11,6 +11,7 @@ export const featureMethods = {
   outside: "outside.refresh",
   pageLog: "page.log",
   rename: "chat.rename",
+  report: "report.get",
   search: "search.find",
   serverImages: "servers.setImage",
   settings: "settings.get",

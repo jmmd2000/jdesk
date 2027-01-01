@@ -1,13 +1,13 @@
 import { createSubscriber } from "svelte/reactivity";
-import { version as build } from "$app/environment";
 import type { Feature } from "$lib/data/features";
 import { HelperActions } from "$lib/data/helperActions";
 import { HelperClient } from "$lib/data/helperClient";
 import { ConnectionLostError } from "$lib/data/rpcSocket";
 import { RowStore } from "$lib/data/rowStore";
 import { isSignedOut, readPageSecret } from "$lib/data/signIn";
-import { describeError, pageKind, readBrowser } from "$lib/pageLog/pageLines";
+import { describeError, pageKind } from "$lib/pageLog/pageLines";
 import { PageLog } from "$lib/pageLog/pageLog";
+import { pageSource } from "$lib/pageLog/pageSource";
 
 const store = new RowStore();
 const client = new HelperClient({
@@ -21,9 +21,6 @@ const client = new HelperClient({
   },
   note: event => pageLog.note(event),
 });
-
-/** Which page this is, for the helper's log. */
-export const pageSource = { build, browser: readBrowser(navigator.userAgent) };
 
 /** What went wrong in this page, on its way to the helper's log. */
 export const pageLog = new PageLog({

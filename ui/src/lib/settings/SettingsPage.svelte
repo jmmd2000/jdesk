@@ -16,6 +16,7 @@
   import LimitField from "./LimitField.svelte";
   import NewChatSection from "./NewChatSection.svelte";
   import PreferenceRow from "./PreferenceRow.svelte";
+  import ReportRow from "./ReportRow.svelte";
   import { helperSettings } from "./savedSettings.svelte";
   import ServersSection from "./ServersSection.svelte";
   import SettingRow from "./SettingRow.svelte";
@@ -89,7 +90,10 @@
       <BackupsSection chosen={saved.settings.backup} backup={saved.backup} />
       {#if helper.offers("setUp")}<SetUpSection />{/if}
       {#if !screen.isPhone}<SettingsSection title="Shortcuts"><ShortcutList /></SettingsSection>{/if}
-      <SettingsSection title="About"><SettingRow label="Version">{helper.version}</SettingRow></SettingsSection>
+      <SettingsSection title="About">
+        <SettingRow label="Version">{helper.version}</SettingRow>
+        {#if helper.offers("report")}<ReportRow />{/if}
+      </SettingsSection>
     {/if}
   </div>
 </div>
