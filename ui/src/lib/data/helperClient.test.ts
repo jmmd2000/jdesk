@@ -262,6 +262,14 @@ describe("a chat with a new generation", () => {
     expect(store.findChat("chat-1")?.queue).toHaveLength(1);
   });
 
+  test("keeps a row that changed after its page was read", async () => {
+    const socket = await connectWithChat();
+    await socket.say(gone);
+    await socket.say({ method: "changed", params: { change: 21, rows: [{ table: "message", row: { ...message, id: "newer", change: 21, position: 2 } }] } });
+    await socket.answer("chat.history", rebuiltPage);
+    expect(messageIDs()).toEqual(["rebuilt", "newer"]);
+  });
+
   test("that is rebuilt twice has the rows of the last time, whichever page comes first", async () => {
     const socket = await connectWithChat();
     await socket.say(gone);

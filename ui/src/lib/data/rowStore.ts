@@ -333,21 +333,25 @@ export class RowStore {
     this.listeners.notify();
   }
 
-  /** Drops what is held of a chat, except its own row, which has the messages that wait in it. */
-  dropChatRows(chatID: string): void {
+  /**
+   * Drops what is held of a chat, except its own row, which has the messages that wait in it. A row that changed after `upToChange` stays.
+   */
+  dropChatRows(chatID: string, upToChange = Infinity): void {
     const isOwn = (row: { chat_id: string }) => row.chat_id === chatID;
+    const isOld = (row: { change: number }) => row.change <= upToChange;
+    const isDropped = (row: { chat_id: string; change: number }) => isOwn(row) && isOld(row);
     const segmentIDs = new Set([...this.segments.values()].filter(isOwn).map(segment => segment.id));
     const artefactIDs = new Set([...this.artefacts.values()].filter(isOwn).map(artefact => artefact.id));
-    removeRows(this.turns, turn => segmentIDs.has(turn.segment_id));
-    removeRows(this.artefactVersions, version => artefactIDs.has(version.artefact_id));
-    removeRows(this.segments, isOwn);
-    removeRows(this.messages, isOwn);
-    removeRows(this.toolCalls, isOwn);
-    removeRows(this.subagents, isOwn);
-    removeRows(this.summaries, isOwn);
-    removeRows(this.approvals, isOwn);
-    removeRows(this.questions, isOwn);
-    removeRows(this.artefacts, isOwn);
+    removeRows(this.turns, turn => isOld(turn) && segmentIDs.has(turn.segment_id));
+    removeRows(this.artefactVersions, version => isOld(version) && artefactIDs.has(version.artefact_id));
+    removeRows(this.segments, isDropped);
+    removeRows(this.messages, isDropped);
+    removeRows(this.toolCalls, isDropped);
+    removeRows(this.subagents, isDropped);
+    removeRows(this.summaries, isDropped);
+    removeRows(this.approvals, isDropped);
+    removeRows(this.questions, isDropped);
+    removeRows(this.artefacts, isDropped);
     this.histories.delete(chatID);
     for (const part of chatParts) this.partStatuses[part].delete(chatID);
     // A chat that was rebuilt still has its artefacts, so the gallery is read again.

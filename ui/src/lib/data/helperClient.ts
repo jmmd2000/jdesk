@@ -553,7 +553,7 @@ export class HelperClient {
     }
   }
 
-  /** Puts the newest page in the place of everything held of the chat. What is on screen stays until the page is there. */
+  /** Puts the newest page in the place of what is held of the chat, except what changed after the page was read. That comes before the page. */
   private async reloadChat(chatID: string): Promise<void> {
     const reload = Symbol(chatID);
     this.reloads.set(chatID, reload);
@@ -561,7 +561,7 @@ export class HelperClient {
       const page = await this.request("chat.history", { chat_id: chatID, before: null, limit: rowsPerPage });
       // The chat was rebuilt once more meanwhile, so the page may hold rows that no longer exist.
       if (this.reloads.get(chatID) !== reload) return;
-      this.store.dropChatRows(chatID);
+      this.store.dropChatRows(chatID, page.change);
       if (this.openedChats.has(chatID)) this.store.setHistory(chatID, { status: "ready", before: page.before });
       this.store.apply(this.readRows(page.rows));
     } catch (error) {
