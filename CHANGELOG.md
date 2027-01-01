@@ -17,6 +17,7 @@
 ### Changed
 
 - An agent starts while you type, so its first answer comes sooner. A chat with Codex also skips a wait of two seconds.
+- On a new install the models of each agent show as soon as that agent has answered.
 - A Windows alert comes within a second. Only the news of the 3 seconds after it is put together.
 - The scripts of an HTML artefact run unless you turn them off. It still has no network.
 - The set-up check is on the Settings page, and no longer looks for a push guard.

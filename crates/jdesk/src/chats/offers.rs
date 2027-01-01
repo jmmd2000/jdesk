@@ -5,6 +5,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
+use futures_util::future::join_all;
 use jdesk_core::agent::Agent as AgentRules;
 use jdesk_core::options::{Offer, chosen_options, session_options, slash_commands};
 use jdesk_core::record::Agent;
@@ -37,8 +38,8 @@ impl Asked {
     }
 }
 
-/// Asks these agents one after the other, on a task of its own. An agent that finds no free place is left for the next
-/// call.
+/// Asks these agents at the same time, on a task of its own. One that finds no free place is asked once the others are
+/// done, and is left for the next call when there is still none.
 pub fn ask_in_background(services: &Arc<Services>, agents: Vec<Agent>) {
     let asked = &services.asked;
     let agents: Vec<Agent> = agents
@@ -50,24 +51,28 @@ pub fn ask_in_background(services: &Arc<Services>, agents: Vec<Agent>) {
     }
     let services = Arc::clone(services);
     tokio::spawn(async move {
-        for kind in agents {
-            ask_one(&services, kind).await;
+        let asked = join_all(agents.iter().map(|kind| ask_one(&services, *kind))).await;
+        for (kind, has_asked) in agents.into_iter().zip(asked) {
+            if !has_asked {
+                ask_one(&services, kind).await;
+            }
         }
         services.asked.is_asking.store(false, Ordering::Relaxed);
     });
 }
 
-async fn ask_one(services: &Services, kind: Agent) {
+/// Gives false when no place is free.
+async fn ask_one(services: &Services, kind: Agent) -> bool {
     let Ok(agent) = services.agent(kind).await else {
-        return;
+        return true;
     };
     let Some(place) = services.places.take_free(&format!("offer-{}", kind.name())) else {
-        return;
+        return false;
     };
     let answer = read_offer(services, agent, &place).await;
     drop(place);
     if services.places.is_closed() {
-        return;
+        return true;
     }
     let log = &services.log;
     let saved = match answer {
@@ -78,13 +83,14 @@ async fn ask_one(services: &Services, kind: Agent) {
                 "{} did not tell what it offers: {error}",
                 kind.title()
             ));
-            return;
+            return true;
         }
     };
     match saved {
         Ok(()) => log.info(&format!("asked {} what it offers", kind.title())),
         Err(error) => log.error(&format!("could not save what an agent offers: {error}")),
     }
+    true
 }
 
 /// Asks one agent now, whatever came of the times before. An agent that is not signed in, or that can't start, has told
