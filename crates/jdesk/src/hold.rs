@@ -67,13 +67,19 @@ pub fn release(file: &Path) -> Result<(), HelperError> {
 
 /// Starts the helper from a terminal or from the window, when the task has not done it.
 pub fn start_helper() -> Result<(), HelperError> {
-    let file = own_session_file()?;
-    if !is_held(&file) {
-        write(&file, &lasting_lines()?)?;
-    }
+    write_lasting_variables()?;
     need_user_systemd()?;
     command::run("systemctl", &["--user", "start", SERVICE])?;
     Ok(())
+}
+
+/// Writes what the service has to know of WSL, unless an open session has written it.
+pub fn write_lasting_variables() -> Result<(), HelperError> {
+    let file = own_session_file()?;
+    if is_held(&file) {
+        return Ok(());
+    }
+    write(&file, &lasting_lines()?)
 }
 
 /// Fails when the user's own systemd doesn't run. WSL starts it once, when the distro starts, and that can go wrong.
