@@ -20,6 +20,7 @@
 
 - A check of Codex's sign-in no longer starts the next one. Codex was started every 20 seconds.
 - An open Usage panel asks each agent for its figures every 5 minutes.
+- An install goes on when Windows gives no answer.
 
 ## [0.2.1] - 2027-01-01
 
