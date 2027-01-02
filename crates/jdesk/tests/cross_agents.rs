@@ -610,6 +610,15 @@ fn the_child_uses_an_offered_effort_and_keeps_it_when_it_continues() {
         "max"
     );
     assert!(desk.trace_has(id, "to_agent", "session/resume"));
+
+    // A child whose model was changed to one with no levels still goes on.
+    let id = children[1]["id"].as_str().unwrap();
+    let pick = json!({ "chat_id": id, "option": "model", "value": "tiny" });
+    desk.client.result("chat.setOption", pick);
+    desk.client
+        .result("chat.prompt", json!({ "chat_id": id, "text": "Continue" }));
+    desk.wait_until(|desk| desk.statuses(id).len() == 2 && desk.statuses(id)[1] != "running");
+    assert_eq!(desk.statuses(id), ["ended", "ended"]);
     cancel(&mut desk, &parent);
     desk.close();
 }

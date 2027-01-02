@@ -579,7 +579,8 @@ impl Start {
                 .iter()
                 .any(|choice| choice.value == *value);
             if option == OptionKind::Effort && !is_offered {
-                if self.is_child {
+                // A child that goes on may have another model by now.
+                if self.is_child && self.segment.session_id.is_none() {
                     let offered = offered
                         .efforts
                         .iter()
