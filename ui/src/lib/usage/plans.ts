@@ -17,6 +17,8 @@ export const vendorPages: Record<Agent, { address: string; label: string }> = {
 /** One window of a plan, or a pool that is used up. */
 export interface PlanLine {
   key: string;
+  /** The name of its pool, for a plan whose pools have limits of their own. */
+  pool: string | null;
   label: string;
   /** Null when the figure is not known. */
   percent: number | null;
@@ -73,8 +75,28 @@ function lineLabel(meter: QuotaMeter, meters: QuotaMeter[]): string {
   return pool === null ? name : `${name}, ${pool}`;
 }
 
-function planLine(meter: QuotaMeter, meters: QuotaMeter[], now: number): PlanLine[] {
-  const line = { key: `${meter.pool} ${meter.meter}`, label: lineLabel(meter, meters), percent: null, ending: "", passed: null, isNear: false, isUsedUp: false };
+/** Whether the plan has more than one pool, each with limits of several lengths. */
+function hasPoolsOfLimits(meters: QuotaMeter[]): boolean {
+  const pools = Object.values(Object.groupBy(meters, meter => meter.pool));
+  return pools.length > 1 && pools.every(pool => new Set(pool?.map(meter => meter.window)).size > 1);
+}
+
+/** The pools stay in their order, and the shortest window comes first in each. */
+function sortInPools(meters: QuotaMeter[]): QuotaMeter[] {
+  const pools = [...new Set(meters.map(meter => meter.pool))];
+  return pools.flatMap(pool => meters.filter(meter => meter.pool === pool).toSorted((one, other) => (windowLength(one.window) ?? Infinity) - (windowLength(other.window) ?? Infinity)));
+}
+
+function planLines(meters: QuotaMeter[], now: number): PlanLine[] {
+  if (!hasPoolsOfLimits(meters)) return meters.flatMap(meter => planLine(meter, meters, null, now));
+  return sortInPools(meters).flatMap(meter => {
+    const ownPool = meters.filter(other => other.pool === meter.pool);
+    return planLine(meter, ownPool, poolName(meter.pool), now);
+  });
+}
+
+function planLine(meter: QuotaMeter, meters: QuotaMeter[], pool: string | null, now: number): PlanLine[] {
+  const line = { key: `${meter.pool} ${meter.meter}`, pool, label: lineLabel(meter, meters), percent: null, ending: "", passed: null, isNear: false, isUsedUp: false };
   // The window ended after the vendor reported it, so its figure is of the window before.
   if (meter.resets_at !== null && meter.resets_at <= now) return [{ ...line, ending: "Reset" }];
   const isUsedUp = meter.state === "exhausted" && meter.used_percent === null;
@@ -89,7 +111,7 @@ export function listPlans(quota: QuotaMeter[], now: number): Plan[] {
   return agentOrder
     .map(agent => {
       const meters = quota.filter(meter => meter.agent === agent);
-      return { agent, lines: meters.flatMap(meter => planLine(meter, meters, now)) };
+      return { agent, lines: planLines(meters, now) };
     })
     .filter(plan => plan.lines.length > 0);
 }

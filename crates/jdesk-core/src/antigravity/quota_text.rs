@@ -9,7 +9,6 @@
 use crate::quota::{MeterNews, milliseconds};
 
 /// The meters in the text. `None` when it holds no limit that can be read.
-///
 pub fn read_quota_text(text: &str) -> Option<Vec<MeterNews>> {
     let mut meters = Vec::new();
     let mut pool = None;
@@ -48,11 +47,20 @@ fn read_meter(pool: &str, line: &str) -> Option<MeterNews> {
         pool: pool.to_string(),
         meter: name.to_string(),
         label: name.to_string(),
-        window: (name == "Weekly Limit").then(|| "P7D".to_string()),
+        window: window_of(name).map(str::to_string),
         used_percent: Some(100.0 - remaining),
         resets_at: read_reset_time(rest.trim()),
         state: None,
     })
+}
+
+/// The text gives no length, only the name of the limit.
+fn window_of(name: &str) -> Option<&'static str> {
+    match name {
+        "Five Hour Limit" => Some("PT5H"),
+        "Weekly Limit" => Some("P7D"),
+        _ => None,
+    }
 }
 
 /// Reads a time such as `(resets 2030-01-07 00:42 GMT)`, in UTC milliseconds.

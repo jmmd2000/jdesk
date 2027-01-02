@@ -592,6 +592,7 @@ The open chat comes first, then each agent's plan. The mark on a plan's bar is h
 - "Updated" is the time of the oldest figure in the panel.
 - The open chat shows its context and its tokens by agent. Input counts what was read for the first time, and Cached what came from the cache.
 - In a chat, the plans of the chat's agent and of its subagents' agents are open. The others are closed to one line with the highest percentage. A click opens or closes one until another chat is opened. On a page without a chat all are open.
+- Antigravity has two pools of models with limits of their own. Each pool is a small heading with its limits under it. A closed plan shows the fullest of its limits, and its tooltip names it.
 - Each open plan links to the vendor's page. Antigravity has no usage page, so its link goes to the vendor's site.
 
 ## Changes

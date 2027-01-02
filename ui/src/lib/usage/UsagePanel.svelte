@@ -71,7 +71,9 @@
               <button type="button" aria-expanded={isOpen} onclick={() => (clicked = { ...clicked, [plan.agent]: !isOpen })}>
                 <AgentMark agent={plan.agent} />{agentNames[plan.agent]}
                 <span class={["arrow", { isOpen }]}><Icon name="right" size={14} /></span>
-                {#if !isOpen}<span class="highest">{highest.percent === null ? highest.ending : `${highest.percent}%`}</span>{/if}
+                {#if !isOpen}<span class="highest" title={highest.pool === null ? highest.label : `${highest.pool}, ${highest.label}`}
+                    >{highest.percent === null ? highest.ending : `${highest.percent}%`}</span
+                  >{/if}
               </button>
               {#if isOpen}
                 <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- the address is outside the app -->
@@ -81,7 +83,8 @@
               {/if}
             </h3>
             {#if isOpen}
-              {#each plan.lines as line (line.key)}
+              {#each plan.lines as line, index (line.key)}
+                {#if line.pool !== null && line.pool !== plan.lines[index - 1]?.pool}<h4>{line.pool}</h4>{/if}
                 <Meter
                   label={line.label}
                   percent={line.percent}
@@ -141,6 +144,19 @@
     @media (width < 720px) {
       height: 44px;
       font-size: calc(14px * var(--text-scale));
+    }
+  }
+
+  h4 {
+    height: 16px;
+    margin-block: 4px -6px;
+    line-height: 16px;
+    font-size: calc(12px * var(--text-scale));
+    font-weight: 600;
+    color: var(--text);
+
+    @media (width < 720px) {
+      font-size: calc(13px * var(--text-scale));
     }
   }
 
