@@ -170,7 +170,11 @@ A prompt is a filled bubble on the right. What the agent says is plain text on t
 
 While an agent starts for a message, the message is drawn as sent, with "Starting" and the agent's name under it. A chat's agent is stopped after a time with nothing to do, so the first message after that waits a few seconds.
 
-A finished reply, a code block and a command each have a Copy button. It shows on hover and focus, and always on a touch screen. A reply is copied as its Markdown, and code without the line break at its end, because a terminal would run it at once. The button says for a moment "Copied", or "Not copied" when the browser refuses.
+A finished reply and a code block each have a Copy button. It shows on hover and focus, and always on a touch screen. A reply is copied as its Markdown, and code without the line break at its end, because a terminal would run it at once. The button says for a moment "Copied", or "Not copied" when the browser refuses.
+
+A step with text opens in place with a click or Enter. It requests its command or input and its output when it opens. The command keeps its line breaks. Output is plain text, with terminal control codes and recognised secrets removed. Each part has its own Copy button. Long output starts with a 32 KiB excerpt, at the end for a command. Show all and Copy output can fetch the whole result. A step without saved text stays a plain row.
+
+Codex streams command output while the command runs. Claude Code reports the output at completion. jdesk also displays any partial output that Antigravity sends over ACP, but live command output from it has not been verified.
 
 A chat opens at its end and stays there while it grows. Scrolling near the top loads the page before, and what is on screen stays where it is. While the end is out of view, "Newest" over the message box leads to it. It has a dot once a row of the chat has changed since then.
 

@@ -124,6 +124,7 @@ pub struct ToolCallChange {
     /// The command that the input names, for a tool that runs one.
     pub command: Option<String>,
     pub output: Option<String>,
+    pub output_piece: Option<String>,
     pub diffs: Option<Vec<WholeDiff>>,
     pub images: Vec<Image>,
     pub extra: Map<String, Value>,
@@ -339,6 +340,11 @@ pub enum RecordWrite {
         text: String,
     },
     ToolOutput {
+        id: String,
+        text: String,
+        is_final: bool,
+    },
+    AppendToolOutput {
         id: String,
         text: String,
     },

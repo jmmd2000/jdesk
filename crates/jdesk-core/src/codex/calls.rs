@@ -12,9 +12,6 @@ use crate::change::{Change, NewRequest, PromptEnd, ToolCallChange, ToolKey};
 use crate::line::{RawLine, SentRequests};
 use crate::subagents::{SubagentSessions, is_new_process};
 
-/// Printed text up to this many bytes is given with every piece. Longer text is given once, when its command ends.
-const LONGEST_LIVE_OUTPUT: usize = 4096;
-
 /// The tool calls of one agent process.
 #[derive(Debug, Default)]
 pub struct Calls {
@@ -56,29 +53,31 @@ impl Calls {
     /// Gives the call what its command has printed so far. Output that came as content is whole already, and stays.
     fn add_printed_text(&mut self, call: &mut ToolCallChange, raw_output: &Value) {
         let key = call.key();
+        let has_ended = call.is_running() == Some(false);
         if let Some(piece) = take_printed_piece(&mut call.extra) {
             self.printed
                 .entry(key.clone())
                 .or_default()
                 .push_str(&piece);
+            if !has_ended && !piece.is_empty() {
+                call.output_piece = Some(piece);
+            }
         }
-        let has_ended = call.is_running() == Some(false);
-        let Some(text) = self.printed.get(&key) else {
+        if !has_ended {
+            return;
+        }
+        let Some(text) = self.printed.remove(&key) else {
             return;
         };
 
         // The raw output of a command holds only its exit code.
         let is_raw = call.output.is_some() && !call.extra.contains_key("rawOutput");
-        let is_due = has_ended || text.len() <= LONGEST_LIVE_OUTPUT;
-        if is_due && (call.output.is_none() || is_raw) {
-            call.output = Some(text.clone());
+        if call.output.is_none() || is_raw {
+            call.output = Some(text);
             if is_raw {
                 call.extra
                     .insert("rawOutput".to_string(), raw_output.clone());
             }
-        }
-        if has_ended {
-            self.printed.remove(&key);
         }
     }
 

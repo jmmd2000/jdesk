@@ -4,6 +4,8 @@
 
 ### Added
 
+- Open a step to read and copy its full command, input and output. Long commands show the latest output first.
+
 - Status shows how often jdesk started each agent automatically in the last hour.
 
 ### Changed

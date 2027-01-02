@@ -170,7 +170,7 @@
   .runningTool {
     --running-height: 34px;
 
-    height: var(--running-height);
+    min-height: var(--running-height);
     display: grid;
     align-items: center;
 
@@ -185,9 +185,13 @@
     border: 1px solid var(--border);
     border-radius: var(--radius-medium);
 
-    /* The border is part of the row's height. */
-    & > :global(div) {
+    & > :global(.row) {
       height: calc(var(--running-height) - 2px);
+    }
+
+    &:has(> :global(button[aria-expanded="true"])) {
+      padding-inline: 0;
+      border-color: transparent;
     }
   }
 </style>

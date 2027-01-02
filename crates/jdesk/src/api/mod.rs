@@ -14,6 +14,7 @@ mod report;
 mod servers;
 mod settings;
 mod sign_in;
+mod tool_text;
 
 use std::net::Ipv4Addr;
 use std::path::PathBuf;
@@ -106,6 +107,7 @@ pub async fn serve(listener: TcpListener, api: Arc<Api>) {
         .route("/api", any(connect))
         .route("/content", post(content::upload))
         .route("/content/{hash}", get(content::serve))
+        .route("/tool-calls/{id}", get(tool_text::serve))
         .fallback(interface::serve)
         .layer(middleware::from_fn_with_state(api.clone(), check_headers))
         // Agents call it, and a program sends no `Origin`. It checks the other headers itself.

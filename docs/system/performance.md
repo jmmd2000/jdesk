@@ -100,3 +100,9 @@ Each automatic start checks a bounded in-memory list. The budget adds no databas
 ## Gallery previews
 
 In Chromium a scroll through 60 web pages at 1440 × 900 held at most eight preview frames. Its 95th-percentile frame interval was 16.8 ms. A preview near the viewport reads its cached source, asks for a one-use address if it has static content and loads one frame. It releases the frame when the tile leaves the area. A gallery at rest schedules no preview requests.
+
+## Step output
+
+A command in a fake session produced 10 MiB of text. In Chromium with a debug helper, opening the step fetched 33,713 bytes and appeared in 764 ms, with no main-thread long task and a 22 ms longest frame gap. Show all fetched 10,769,219 bytes and appeared in 2.92 seconds, with one main-thread long task of 1.37 seconds while laying out the full text. The full response is bigger than the input because JSON escapes its line breaks.
+
+Opening a step reads one row and, for long text, its content file. The helper redacts the whole result before it cuts an excerpt, including secrets that span the cut. At most two step reads run together. An open step keeps one read in flight and takes the newest update after it. A Codex command appends each output piece to a spool and updates its row. The full text is kept once the command ends.

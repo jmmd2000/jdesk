@@ -3,23 +3,23 @@
   import { formatDuration, minutesBetween } from "$lib/chats/times";
   import { workOf } from "$lib/chats/workStrip";
   import { clock } from "$lib/clock.svelte";
-  import CopyButton from "$lib/components/CopyButton.svelte";
   import Icon, { type IconName } from "$lib/components/Icon.svelte";
   import { helper } from "$lib/helper.svelte";
   import type { ToolCallRow } from "$lib/messages/rows";
+  import ToolDetails from "./ToolDetails.svelte";
 
   let { toolCall, writes = new Map() }: { toolCall: ToolCallRow; writes?: ArtefactWrites } = $props();
 
+  let isOpen = $state(false);
   const hasTimes = $derived(helper.rows.hasTimes(toolCall.turn_id));
 
   const work = $derived(workOf(toolCall, writes));
   const icons: Record<string, IconName> = { read: "file", edit: "pen", delete: "file", move: "file", search: "search" };
 </script>
 
-<div>
+{#snippet summary()}
   <span class={["icon", work]}><Icon name={work === "artefact" ? "picture" : (icons[toolCall.kind] ?? "terminal")} /></span>
   <span class="title">{toolCall.title}</span>
-  {#if toolCall.kind === "execute"}<span class="copy"><CopyButton text={toolCall.title} /></span>{/if}
   {#if toolCall.status === "failed"}
     <span class="end">Failed</span>
   {:else if !hasTimes}
@@ -29,12 +29,25 @@
   {:else if toolCall.long_running}
     <span class="end long"><i></i>Running for {minutesBetween(toolCall.started_at, clock.minute)} min</span>
   {:else}
-    <span class="end">{formatDuration(clock.now - toolCall.started_at)}</span>
+    <span class="end long"><i></i>Running {formatDuration(clock.now - toolCall.started_at)}</span>
   {/if}
-</div>
+{/snippet}
+
+{#if toolCall.has_text}
+  <button type="button" class="row" aria-expanded={isOpen} onclick={() => (isOpen = !isOpen)}>
+    {@render summary()}
+    <span class="arrow" class:isOpen><Icon name="right" size={14} /></span>
+  </button>
+  {#if isOpen}<ToolDetails {toolCall} />{/if}
+{:else}
+  <div class="row">{@render summary()}</div>
+{/if}
 
 <style>
-  div {
+  .row {
+    width: 100%;
+    min-width: 0;
+    text-align: left;
     height: calc(34px * var(--text-scale) - var(--row-tightening));
     display: flex;
     align-items: center;
@@ -86,27 +99,27 @@
     }
   }
 
-  /* As wide as its longest text, so the title keeps its room. */
-  .copy {
-    flex: none;
-    width: 84px;
-    margin-left: auto;
-    display: flex;
-    justify-content: flex-end;
-    opacity: 0;
-    transition: opacity 120ms var(--ease);
+  button.row {
+    border-radius: var(--radius-small);
 
-    div:hover > &,
-    &:focus-within {
-      opacity: 1;
+    &:hover {
+      color: var(--text);
+      background: var(--fill);
     }
+  }
 
-    & + .end {
+  .arrow {
+    flex: none;
+    display: grid;
+    margin-left: auto;
+    color: var(--text-tertiary);
+
+    .end + & {
       margin-left: 0;
     }
 
-    @media (pointer: coarse) {
-      opacity: 1;
+    &.isOpen {
+      transform: rotate(90deg);
     }
   }
 

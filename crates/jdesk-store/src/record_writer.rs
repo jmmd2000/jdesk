@@ -1,7 +1,8 @@
 //! Carries out what the chat logic asks of the record, and moves large content out of the rows.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use base64::Engine;
@@ -26,6 +27,7 @@ pub struct RecordWriter {
     contents: Arc<ContentStore>,
     /// By message ID.
     growing: BTreeMap<String, GrowingText>,
+    growing_tools: HashSet<String>,
 }
 
 /// One thing that `apply` did, for clients to be told of in this order.
@@ -42,6 +44,7 @@ pub enum Applied {
 struct Pending {
     patches: Vec<Patch>,
     prompts_to_drop: Vec<String>,
+    tool_spools_to_drop: Vec<PathBuf>,
 }
 
 impl RecordWriter {
@@ -49,6 +52,7 @@ impl RecordWriter {
         RecordWriter {
             contents,
             growing: BTreeMap::new(),
+            growing_tools: HashSet::new(),
         }
     }
 
@@ -90,8 +94,20 @@ impl RecordWriter {
                     let fields = self.preview_and_hash(database, "input", &text, at)?;
                     pending.patches.push(patch(Table::ToolCall, id, fields));
                 }
-                RecordWrite::ToolOutput { id, text } => {
+                RecordWrite::AppendToolOutput { id, text } => {
+                    self.contents.append_tool_output(&id, &text)?;
+                    self.growing_tools.insert(id.clone());
+                    let fields =
+                        Map::from_iter([("output_preview".to_string(), json!(preview(&text)))]);
+                    pending.patches.push(patch(Table::ToolCall, id, fields));
+                }
+                RecordWrite::ToolOutput { id, text, is_final } => {
                     let fields = self.preview_and_hash(database, "output", &text, at)?;
+                    if is_final && self.growing_tools.remove(&id) {
+                        pending
+                            .tool_spools_to_drop
+                            .push(self.contents.tool_spool(&id));
+                    }
                     pending.patches.push(patch(Table::ToolCall, id, fields));
                 }
                 RecordWrite::ToolDiffs { id, diffs } => {
@@ -118,7 +134,12 @@ impl RecordWriter {
                 }
                 RecordWrite::CutShort { chat_id } => {
                     applied.extend(pending.save(database)?.into_iter().map(Applied::Written));
-                    pending.patches = self.cut_short_patches(database, Some(&chat_id), at)?;
+                    pending.patches = self.cut_short_patches(
+                        database,
+                        Some(&chat_id),
+                        at,
+                        &mut pending.tool_spools_to_drop,
+                    )?;
                 }
             }
         }
@@ -150,10 +171,12 @@ impl RecordWriter {
         database: &mut Database,
         at: i64,
     ) -> Result<Vec<Written>, StoreError> {
-        let mut patches = self.cut_short_patches(database, None, at)?;
+        let mut tool_spools_to_drop = Vec::new();
+        let mut patches = self.cut_short_patches(database, None, at, &mut tool_spools_to_drop)?;
         patches.extend(asleep_patches(database)?);
         let mut pending = Pending {
             patches,
+            tool_spools_to_drop,
             ..Pending::default()
         };
         let written = pending.save(database)?;
@@ -322,6 +345,7 @@ impl RecordWriter {
         database: &Database,
         chat_id: Option<&str>,
         at: i64,
+        tool_spools_to_drop: &mut Vec<PathBuf>,
     ) -> Result<Vec<Patch>, StoreError> {
         let running = |sql: &str| -> Result<Vec<String>, StoreError> {
             let ids = database
@@ -372,7 +396,16 @@ impl RecordWriter {
                 continue;
             };
             for id in running(sql)? {
-                patches.push(patch(table, id, fields.clone()));
+                let mut fields = fields.clone();
+                if table == Table::ToolCall
+                    && let Some(bytes) = self.contents.read_live_tool_output(&id)?
+                {
+                    let text = String::from_utf8_lossy(&bytes);
+                    fields.extend(self.preview_and_hash(database, "output", &text, at)?);
+                    self.growing_tools.remove(&id);
+                    tool_spools_to_drop.push(self.contents.tool_spool(&id));
+                }
+                patches.push(patch(table, id, fields));
             }
         }
         Ok(patches)
@@ -433,6 +466,10 @@ impl Pending {
         }
         for chunk in chunks {
             written.push(database.write(chunk)?);
+        }
+        for file in self.tool_spools_to_drop.drain(..) {
+            // The final row is saved. The next start also clears a spool that could not be removed.
+            let _ = fs::remove_file(file);
         }
         Ok(written)
     }
@@ -554,6 +591,7 @@ mod tests {
             },
             RecordWrite::ToolOutput {
                 id: "c".to_string(),
+                is_final: true,
                 text: too_long.clone(),
             },
         ]);
@@ -567,6 +605,7 @@ mod tests {
 
         store.apply(vec![RecordWrite::ToolOutput {
             id: "c".to_string(),
+            is_final: true,
             text: "short again".to_string(),
         }]);
         assert_eq!(store.tool_call().output_hash, None);
@@ -1139,7 +1178,7 @@ mod tests {
                     }
                 }
                 if run.state.phase == Phase::Asleep {
-                    let left = run.store.writer.cut_short_patches(&run.store.database, Some("one"), 0).unwrap();
+                    let left = run.store.writer.cut_short_patches(&run.store.database, Some("one"), 0, &mut Vec::new()).unwrap();
                     prop_assert_eq!(left, []);
                     prop_assert!(run.store.writer.growing.is_empty());
                     prop_assert!(run.store.spool_is_empty());

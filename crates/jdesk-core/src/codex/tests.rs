@@ -92,13 +92,13 @@ fn what_a_command_prints_is_its_output() {
     let output = |thread: &Thread| thread.rows(Table::ToolCall)[0].fields["output"].clone();
     assert_eq!(output(&thread), "fern\n");
 
-    // A long text is not written again with each piece.
     let long = "moss\n".repeat(1000);
     thread.update(MAIN, command_prints("exec-1", &long));
     thread.update(MAIN, command_prints("exec-1", "reed\n"));
-    assert_eq!(output(&thread), "fern\n");
+    let whole = format!("fern\n{long}reed\n");
+    assert_eq!(output(&thread), whole);
     thread.update(MAIN, command_ends("exec-1"));
-    assert_eq!(output(&thread), format!("fern\n{long}reed\n"));
+    assert_eq!(output(&thread), whole);
     let extra = &thread.rows(Table::ToolCall)[0].fields["extra"];
     assert_eq!(extra["rawOutput"], json!({ "exit_code": 0 }));
     assert_eq!(extra["_meta"]["terminal_exit"]["exit_code"], 0);
@@ -299,13 +299,16 @@ fn a_new_process_forgets_the_commands_of_the_last_one() {
         other => panic!("not an update: {other:?}"),
     };
     agent.translate(&piece("fern "), &sent);
-    let joined = output(agent.translate(&piece("moss"), &sent));
-    assert_eq!(joined.as_deref(), Some("fern moss"));
+    agent.translate(&piece("moss"), &sent);
 
     sent.note_sent(r#"{"id":1,"method":"initialize"}"#);
     agent.translate(&raw(&json!({ "id": 1, "result": {} })), &sent);
-    let fresh = output(agent.translate(&piece("moss"), &sent));
-    assert_eq!(fresh.as_deref(), Some("moss"));
+    agent.translate(&piece("moss"), &sent);
+    let ended = raw(&update_line(MAIN, command_ends("exec-1")));
+    assert_eq!(
+        output(agent.translate(&ended, &sent)).as_deref(),
+        Some("moss")
+    );
 }
 
 /// Whatever is named here is sent without the user asking for it.
