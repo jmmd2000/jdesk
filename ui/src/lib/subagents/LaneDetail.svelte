@@ -10,5 +10,5 @@
 {#if lane.type === "child"}
   <ChildEntries chat={lane.chat} />
 {:else}
-  <LaneBody work={lane.work} note={[lane.subagent.kind, lane.subagent.effort && `${lane.subagent.effort} effort`].filter(Boolean).join(", ")} {wantedCallID} />
+  <LaneBody work={lane.work} note={lane.subagent.kind ?? undefined} {wantedCallID} />
 {/if}

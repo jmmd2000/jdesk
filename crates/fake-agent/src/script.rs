@@ -34,6 +34,7 @@ pub struct Script {
     pub ignores_options: bool,
     pub plan: Option<String>,
     pub extra_model: Option<String>,
+    pub recommended_effort: Option<String>,
     #[serde(default)]
     pub empty_models: bool,
     /// The slash commands, which are sent once a session is open.

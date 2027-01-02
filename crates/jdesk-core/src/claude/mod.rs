@@ -11,7 +11,7 @@ use std::sync::{Mutex, PoisonError};
 
 use serde_json::{Value, json};
 
-use crate::adapter::{Adapter, with_cursors};
+use crate::adapter::{Adapter, with_cursors, with_effort_profiles};
 use crate::agent::{
     Account, Agent, AgentCommand, Holder, ModeSetting, OpenCheck, SignIn, SignInCall,
     StandardAgent, TextSession, Translated,
@@ -123,7 +123,7 @@ impl Agent for ClaudeAgent {
     }
 
     fn client_capabilities(&self) -> Value {
-        with_cursors(self.standard.client_capabilities())
+        with_effort_profiles(with_cursors(self.standard.client_capabilities()), &[])
     }
 
     fn sign_in(&self, status: Option<&Value>) -> SignIn {

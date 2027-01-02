@@ -66,7 +66,7 @@ const tries: FakeSubagent[] = [
     steps: [{ prompt: "Read how an alert is sent. Change nothing." }, readStep("src/alerts/queue.ts", 2), { reply: "The queue sends each alert once, and drops it when it fails." }],
   },
   {
-    ...{ id: "tries-tests", title: "Write the sender tests", kind: "general-purpose", model: "opus", after: 3, seconds: 31, call: "Agent" },
+    ...{ id: "tries-tests", title: "Write the sender tests", kind: "general-purpose", model: "opus", effort: "medium", after: 3, seconds: 31, call: "Agent" },
     steps: [
       { prompt: "Write tests for the sender. Cover a send that fails three times." },
       readStep("src/alerts/sender.ts", 4),
@@ -102,7 +102,7 @@ export const subagentChats: FakeChat[] = [
     ],
   },
   {
-    ...{ id: "alert-tries-codex", title: "Lint the queue", project: "lighthouse", age: 2 * minute, activity: "eslint isn't installed in this folder", model: "gpt-5-codex" },
+    ...{ id: "alert-tries-codex", title: "Lint the queue", project: "lighthouse", age: 2 * minute, activity: "eslint isn't installed in this folder", model: "gpt-5-codex", effort: "low" },
     child: { parentID: subagentChatIDs.manySubagents, status: "failed", seconds: 18 },
     segments: [{ agent: "codex", age: 2 * minute, turns: [{ prompt: "Run the linter on the alerts.", status: "failed", error: "eslint isn't installed in this folder", steps: [] }] }],
   },

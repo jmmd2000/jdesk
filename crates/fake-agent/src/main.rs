@@ -456,12 +456,34 @@ impl Agent {
         if self.script.empty_models {
             options[0]["options"] = json!([]);
         }
+        if let Some(recommended) = &self.script.recommended_effort
+            && let Some(models) = options[0]["options"].as_array_mut()
+            && let Some(large) = models.iter_mut().find(|model| model["value"] == "large")
+        {
+            large["_meta"] = json!({"jetbrains": {"air": {
+                "version": 1,
+                "reasoningEfforts": {"values": ["high", "max"], "recommended": recommended}
+            }}});
+        }
         if options[0]["currentValue"] != "tiny" {
-            options.push(option(
-                "reasoning_effort",
-                "thought_level",
-                &["low", "high"],
-            ));
+            let is_large =
+                options[0]["currentValue"] == "large" && self.script.recommended_effort.is_some();
+            let levels = if is_large {
+                &["high", "max"]
+            } else {
+                &["low", "high"]
+            };
+            let mut effort = option("reasoning_effort", "thought_level", levels);
+            if is_large && !chosen.contains_key("reasoning_effort") {
+                effort["currentValue"] = json!("max");
+            }
+            options.push(effort);
+        }
+        if options[0]["currentValue"] == "large"
+            && let Some(recommended) = &self.script.recommended_effort
+        {
+            options[1]["_meta"] =
+                json!({"jetbrains": {"air": {"version": 1, "recommendedValue": recommended}}});
         }
         options.push(option("mode", "mode", &["free", "default", "plan"]));
         options.push(option(

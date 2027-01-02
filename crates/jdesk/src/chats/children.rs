@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use jdesk_core::agent::Agent as AgentRules;
 use jdesk_core::child_mode::child_mode;
-use jdesk_core::options::OptionKind;
+use jdesk_core::options::Offer;
 use jdesk_core::record::{Agent, ChatStatus, HoldReason, Table};
 use jdesk_core::subagent_tools::{
     ChildNews, MOST_IN_A_TURN, OfferedAgent, START_TOOL, StartArguments,
@@ -54,6 +54,12 @@ pub enum ChildError {
         .0.title(), .0.title()
     )]
     NotTrusted(Agent),
+    #[error("{} has no effort level {effort:?} for this model. Available levels: {offered}.", .agent.title())]
+    UnknownEffort {
+        agent: Agent,
+        effort: String,
+        offered: String,
+    },
     #[error("The subagent has no title or no prompt.")]
     Empty,
     #[error("The call names no subagent.")]
@@ -94,10 +100,26 @@ impl Chats {
             if agent == own || self.services.agent(agent).await.is_err() {
                 continue;
             }
-            let offer = self.services.offer(agent).await?.unwrap_or_default();
+            let saved = self
+                .services
+                .readers
+                .read(move |reader| reader.offer(agent))
+                .await?;
+            let offer = match saved {
+                Some(offer) if !offer.options.models.is_empty() => offer,
+                _ => self.services.offer(agent).await?.unwrap_or_default(),
+            };
             offered.push(OfferedAgent {
                 agent,
                 models: offer.options.models,
+                efforts: offer
+                    .options
+                    .efforts
+                    .into_iter()
+                    .map(|choice| choice.value)
+                    .collect(),
+                current_model: offer.chosen.model,
+                model_efforts: offer.options.model_efforts.unwrap_or_default(),
             });
         }
         Ok(offered)
@@ -131,6 +153,7 @@ impl Chats {
             "parent_turn_id": parent.turn_id,
             "mode": mode,
             "model": wanted.model,
+            "effort": wanted.effort,
             "queue_held": true,
             "queue_held_reason": HoldReason::NoPlace,
             "created_at": now,
@@ -205,18 +228,12 @@ impl Chats {
             .agent(kind)
             .await
             .map_err(|_| ChildError::Unavailable(kind))?;
-        if let Some(model) = &wanted.model
-            && let Some(offer) = self.services.offer_for_model(kind, model).await?
-        {
-            let models = offer.options.choices(OptionKind::Model);
-            if !models.iter().any(|choice| choice.value == *model) {
-                let names: Vec<&str> = models.iter().map(|choice| choice.value.as_str()).collect();
-                return Err(ChildError::UnknownModel {
-                    agent: kind,
-                    model: model.clone(),
-                    offered: names.join(", "),
-                });
-            }
+        let offer = match &wanted.model {
+            Some(model) => self.services.offer_for_model(kind, model).await?,
+            None => None,
+        };
+        if let Some(offer) = offer {
+            check_options(kind, wanted, &offer)?;
         }
         let folder = Path::new(&parent.resume.chat.folder);
         let trust = &self.services.trust;
@@ -351,4 +368,40 @@ impl Chats {
         let resume = readers.read(move |reader| reader.resume_point(&id)).await?;
         resume.ok_or(ChatError::UnknownChat)
     }
+}
+
+fn check_options(kind: Agent, wanted: &StartArguments, offer: &Offer) -> Result<(), ChildError> {
+    let models = &offer.options.models;
+    if let Some(model) = &wanted.model
+        && !models.iter().any(|choice| choice.value == *model)
+    {
+        let names: Vec<&str> = models.iter().map(|choice| choice.value.as_str()).collect();
+        return Err(ChildError::UnknownModel {
+            agent: kind,
+            model: model.clone(),
+            offered: names.join(", "),
+        });
+    }
+    let Some(effort) = &wanted.effort else {
+        return Ok(());
+    };
+    let levels = wanted
+        .model
+        .as_ref()
+        .and_then(|model| offer.options.model_efforts.as_ref()?.get(model));
+    if let Some(levels) = levels
+        && !levels.contains(effort)
+    {
+        let offered = if levels.is_empty() {
+            "none".to_string()
+        } else {
+            levels.join(", ")
+        };
+        return Err(ChildError::UnknownEffort {
+            agent: kind,
+            effort: effort.clone(),
+            offered,
+        });
+    }
+    Ok(())
 }

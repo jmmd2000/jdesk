@@ -16,7 +16,9 @@ use futures_util::{SinkExt, StreamExt};
 use jdesk_core::agent::Agent;
 use jdesk_core::chat::{Clocks, Event, StartOptions};
 use jdesk_core::mcp_use::StartedServer;
-use jdesk_core::options::{ChosenOptions, OptionKind, chosen_options, option_id, session_options};
+use jdesk_core::options::{
+    ChosenOptions, OptionKind, chosen_options, option_id, recommended_effort, session_options,
+};
 use jdesk_core::record::{Patch, Segment, Table};
 use jdesk_store::{DataFolder, Trace, TraceFiles};
 use serde_json::{Map, Value, json};
@@ -62,6 +64,7 @@ pub struct Start {
     pub home: Option<PathBuf>,
     pub scope: String,
     pub options: StartOptions,
+    pub is_child: bool,
     /// The chat's newest segment.
     pub segment: Segment,
     /// The version of the agent that its adapter runs. `None` for an agent with no adapter.
@@ -557,10 +560,16 @@ impl Start {
                 config = reply["configOptions"].clone();
             }
         }
-        for (option, value) in [
-            (OptionKind::Model, &self.options.model),
-            (OptionKind::Effort, &self.options.effort),
-        ] {
+        for option in [OptionKind::Model, OptionKind::Effort] {
+            let value = match option {
+                OptionKind::Model => self.options.model.as_deref(),
+                OptionKind::Effort => self
+                    .options
+                    .effort
+                    .as_deref()
+                    .or_else(|| self.is_child.then(|| recommended_effort(&config)).flatten()),
+                OptionKind::Mode => None,
+            };
             let Some(value) = value else {
                 continue;
             };
@@ -570,7 +579,29 @@ impl Start {
                 .iter()
                 .any(|choice| choice.value == *value);
             if option == OptionKind::Effort && !is_offered {
+                if self.is_child {
+                    let offered = offered
+                        .efforts
+                        .iter()
+                        .map(|choice| choice.value.as_str())
+                        .collect::<Vec<_>>();
+                    let available = if offered.is_empty() {
+                        "none".to_string()
+                    } else {
+                        offered.join(", ")
+                    };
+                    return Err(AgentError::Refused {
+                        what: format!("to use effort {value:?}"),
+                        reason: format!("the model offers {available}"),
+                    });
+                }
                 // The level was chosen for another model. This one keeps its own.
+                continue;
+            }
+            if self.is_child
+                && option == OptionKind::Effort
+                && chosen_options(&config).effort.as_deref() == Some(value)
+            {
                 continue;
             }
             let name = option.name();

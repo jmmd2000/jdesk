@@ -4,6 +4,8 @@
 
 ### Added
 
+- A subagent can start at a chosen reasoning level. Its level appears with its model.
+
 - Open a step to read and copy its full command, input and output. Long commands show the latest output first.
 
 - Status shows how often jdesk started each agent automatically in the last hour.

@@ -3,6 +3,8 @@
 //! A start returns at once and a wait can be repeated, because no agent lets one call run for as long as a subagent may
 //! work, and Antigravity runs its calls one after the other.
 
+use std::collections::BTreeMap;
+
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -22,6 +24,9 @@ pub struct OfferedAgent {
     pub agent: Agent,
     /// Empty when the agent has never said what it offers. A subagent then runs on the agent's own model.
     pub models: Vec<OptionChoice>,
+    pub efforts: Vec<String>,
+    pub current_model: Option<String>,
+    pub model_efforts: BTreeMap<String, Vec<String>>,
 }
 
 /// The arguments of `START_TOOL`.
@@ -29,6 +34,7 @@ pub struct OfferedAgent {
 pub struct StartArguments {
     pub agent: Agent,
     pub model: Option<String>,
+    pub effort: Option<String>,
     pub title: String,
     pub prompt: String,
 }
@@ -144,6 +150,7 @@ pub fn tools(offered: &[OfferedAgent]) -> Value {
                 "properties": {
                     "agent": { "type": "string", "enum": agents },
                     "model": { "type": "string", "description": "The ID of a model of that agent. Leave it out for the agent's own choice." },
+                    "effort": { "type": "string", "description": "Omit for recommended/default." },
                     "title": { "type": "string", "description": "What it does, in three to six words. The user reads it." },
                     "prompt": { "type": "string", "description": "The whole task." },
                 },
@@ -170,16 +177,46 @@ pub fn tools(offered: &[OfferedAgent]) -> Value {
 
 /// The agents with their models, a line for each.
 fn describe_offer(offered: &[OfferedAgent]) -> String {
-    let lines = offered.iter().map(|OfferedAgent { agent, models }| {
-        let names: Vec<&str> = models.iter().map(|model| model.value.as_str()).collect();
-        let models = match names.is_empty() {
-            true => "only its own choice of model".to_string(),
-            false => names.join(", "),
+    let lines = offered.iter().map(|offer| {
+        let mut grouped: BTreeMap<&[String], Vec<&str>> = BTreeMap::new();
+        for model in &offer.models {
+            let levels = offer
+                .model_efforts
+                .get(&model.value)
+                .map(Vec::as_slice)
+                .unwrap_or_else(|| {
+                    if offer.current_model.as_ref() == Some(&model.value) {
+                        &offer.efforts
+                    } else {
+                        &[]
+                    }
+                });
+            grouped.entry(levels).or_default().push(&model.value);
+        }
+        let models = if grouped.is_empty() {
+            "only its own choice of model".to_string()
+        } else {
+            grouped
+                .into_iter()
+                .map(|(levels, models)| {
+                    let models = models.join(", ");
+                    if levels.is_empty() {
+                        models
+                    } else {
+                        format!("{models} [{}]", levels.join("/"))
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join(", ")
         };
-        format!("- {} ({}): {models}", agent.name(), agent.title())
+        format!(
+            "- {} ({}): {models}",
+            offer.agent.name(),
+            offer.agent.title()
+        )
     });
     let lines: Vec<String> = lines.collect();
-    format!("The agents and their models:\n{}", lines.join("\n"))
+    format!("Models [efforts]:\n{}", lines.join("\n"))
 }
 
 #[cfg(test)]

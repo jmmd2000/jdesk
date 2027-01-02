@@ -3,7 +3,7 @@
 //! Every agent sends these as ACP config options. An agent picks the ID of each option itself, such as
 //! `reasoning_effort`, so an option is known by its category.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -40,6 +40,10 @@ impl OptionKind {
 pub struct SessionOptions {
     pub models: Vec<OptionChoice>,
     pub efforts: Vec<OptionChoice>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    /// Effort levels advertised for each model, when the agent supplies profiles.
+    pub model_efforts: Option<BTreeMap<String, Vec<String>>>,
     /// The permission modes.
     pub modes: Vec<OptionChoice>,
 }
@@ -86,6 +90,7 @@ pub fn session_options(config: &Value) -> SessionOptions {
     SessionOptions {
         models: choices(OptionKind::Model),
         efforts: choices(OptionKind::Effort),
+        model_efforts: model_efforts(config),
         modes: choices(OptionKind::Mode),
     }
 }
@@ -120,18 +125,68 @@ fn find_option(config: &Value, kind: OptionKind) -> Option<&Value> {
 
 /// The choices of one option. An agent may put them in groups.
 fn choices_of(option: &Value) -> Vec<OptionChoice> {
-    let mut choices = Vec::new();
-    for entry in option["options"].as_array().into_iter().flatten() {
-        if entry["options"].is_array() {
-            choices.extend(choices_of(entry));
-        } else if let Some(value) = entry["value"].as_str() {
-            choices.push(OptionChoice {
+    entries(option)
+        .into_iter()
+        .filter_map(|entry| {
+            let value = entry["value"].as_str()?;
+            Some(OptionChoice {
                 value: value.to_string(),
                 name: entry["name"].as_str().unwrap_or(value).to_string(),
-            });
+            })
+        })
+        .collect()
+}
+
+fn entries(option: &Value) -> Vec<&Value> {
+    let mut found = Vec::new();
+    for entry in option["options"].as_array().into_iter().flatten() {
+        if entry["options"].is_array() {
+            found.extend(entries(entry));
+        } else {
+            found.push(entry);
         }
     }
-    choices
+    found
+}
+
+fn model_efforts(config: &Value) -> Option<BTreeMap<String, Vec<String>>> {
+    let option = find_option(config, OptionKind::Model)?;
+    let profiles: BTreeMap<_, _> = entries(option)
+        .into_iter()
+        .filter_map(|entry| {
+            let model = entry["value"].as_str()?;
+            let source = entry
+                .pointer("/_meta/jetbrains/air/reasoningEfforts/values")?
+                .as_array()?;
+            let values = source
+                .iter()
+                .map(|one| one.as_str().map(str::to_string))
+                .collect::<Option<Vec<_>>>()?;
+            Some((model.to_string(), values))
+        })
+        .collect();
+    (!profiles.is_empty()).then_some(profiles)
+}
+
+/// An advertised recommendation for the current model that the session can select.
+pub fn recommended_effort(config: &Value) -> Option<&str> {
+    let option = find_option(config, OptionKind::Effort)?;
+    let recommended = option
+        .pointer("/_meta/jetbrains/air/recommendedValue")
+        .and_then(Value::as_str)
+        .or_else(|| {
+            let model = find_option(config, OptionKind::Model)?;
+            let chosen = model["currentValue"].as_str()?;
+            entries(model)
+                .into_iter()
+                .find(|entry| entry["value"] == chosen)?
+                .pointer("/_meta/jetbrains/air/reasoningEfforts/recommended")?
+                .as_str()
+        })?;
+    entries(option)
+        .iter()
+        .any(|entry| entry["value"] == recommended)
+        .then_some(recommended)
 }
 
 /// A command that is typed with a `/` in front.

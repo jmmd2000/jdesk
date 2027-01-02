@@ -16,8 +16,8 @@ sequenceDiagram
   participant Places
   participant Child as Child's agent
   Note over Parent: session/new came with the server and a token
-  Parent->>Server: start_subagent, with an agent, a title and a prompt
-  Server->>Server: check the turn, the count, the model and the folder
+  Parent->>Server: start_subagent, with an agent, a title, a prompt and optional model and effort
+  Server->>Server: check the turn, the count, the options and the folder
   Server-->>Parent: the child's ID
   Server->>Places: a place for the child
   Places-->>Child: start, and send the prompt
@@ -65,8 +65,15 @@ A start that breaks one gives the agent a sentence that says so, and nothing is 
 - The parent is no child itself.
 - The agent is another one than the parent's, and it is on this PC.
 - The model is one that the agent offers. With none, the agent uses its own.
+- An effort level must be one that the selected model offers. The tool lists levels advertised by the adapter. If the levels are unknown until the session opens, the helper checks them then. A refused level leaves a failed child and the prompt stays unsent.
 - The [folder is trusted](../auth-and-security.md#trusted-folders) for the child's agent. The question can't be asked from here, so the sentence tells the agent to have the user start a chat with that agent in the folder.
 - "Subagents in other agents" is on in the settings. It counts at once, also for a parent that has the server.
+
+## The effort of a child
+
+`start_subagent` takes an optional `effort`. If it is left out, the helper applies the selected model's recommended level when the adapter advertises one. Otherwise, the agent uses its own setting. Codex and Claude supply per-model levels and recommendations in their ACP AIR extension. Selecting an effort uses the session that is already open for the child.
+
+The chat keeps its level when it goes on. The model and level appear together in the card, list, map and chat header. For a subagent that runs inside its parent's agent, the record only has a level when the agent reports one.
 
 ## The mode of a child
 

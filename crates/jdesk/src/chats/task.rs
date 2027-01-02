@@ -1331,6 +1331,7 @@ impl ChatTask {
             home: services.environment().home(),
             scope: services.scopes.name(&self.id, process),
             options,
+            is_child: awake.start.chat.parent_chat_id.is_some(),
             segment: awake.start.segment.clone(),
             engine_version: awake.engine_version.clone(),
             lines: Arc::clone(&awake.lines),

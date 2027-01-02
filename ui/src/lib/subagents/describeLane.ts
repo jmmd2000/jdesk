@@ -6,5 +6,5 @@ import { childModel, subagentModel } from "./childModel";
 export function describeLane(lane: Lane): { title: string; model: string; line: string } {
   if (lane.type === "child") return { title: chatTitle(lane.chat), model: childModel(lane.chat), line: lane.chat.activity ?? "" };
   const { agent, subagent, work } = lane;
-  return { title: subagentTitle(subagent, work), model: subagentModel(agent, subagent.model), line: subagentLine(subagent, work) };
+  return { title: subagentTitle(subagent, work), model: subagentModel(agent, subagent.model, subagent.effort), line: subagentLine(subagent, work) };
 }
