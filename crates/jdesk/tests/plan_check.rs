@@ -70,9 +70,7 @@ fn every_agent_is_asked_once_when_a_client_wants_figures() {
     // The second request comes while the agents are asked, or after one has answered.
     figures(&mut desk);
     figures(&mut desk);
-    for _ in 0..3 {
-        desk.client.next_with_method("quota_changed");
-    }
+    desk.wait_until(|desk| figures(desk).len() == 3);
 
     let mut used: Vec<_> = figures(&mut desk)
         .iter()
