@@ -4,6 +4,8 @@
 
 ### Added
 
+- A subagent can start at a chosen reasoning level. Its level appears with its model.
+
 - Open a step to read and copy its full command, input and output. Long commands show the latest output first.
 
 - Status shows how often jdesk started each agent automatically in the last hour.
@@ -13,6 +15,8 @@
 - Artefacts open in the gallery with larger previews. Close returns to the tile, and the arrow keys move between files.
 
 ### Fixed
+
+- Ctrl-clicking a jdesk link opens it in the app window.
 
 - Every nearby web page gets its preview, in the app's theme.
 

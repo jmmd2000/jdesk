@@ -1386,6 +1386,8 @@ export type OptionKind = "model" | "effort" | "mode";
 export type SessionOptions = {
   models: Array<OptionChoice>;
   efforts: Array<OptionChoice>;
+  /** Effort levels advertised for each model, when the agent supplies profiles. */
+  model_efforts?: { [key in string]: Array<string> };
   /** The permission modes. */
   modes: Array<OptionChoice>;
 };

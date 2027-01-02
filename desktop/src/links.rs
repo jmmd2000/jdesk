@@ -40,6 +40,15 @@ pub fn destination(url: &Url, helper_port: Option<u16>) -> Destination {
     }
 }
 
+/// Where a request for a new window opens from the current window.
+pub fn new_window_destination(url: &Url, helper_port: Option<u16>) -> Destination {
+    match destination(url, helper_port) {
+        Destination::Window if is_interface(url, helper_port) => Destination::Window,
+        Destination::Browser => Destination::Browser,
+        _ => Destination::Nowhere,
+    }
+}
+
 /// Whether this is a page of the helper that the window is signed in to.
 pub fn is_interface(url: &Url, helper_port: Option<u16>) -> bool {
     url.scheme() == "http"
@@ -75,6 +84,28 @@ mod tests {
             "https://example.com/",
         ] {
             assert_eq!(destination_of(address), Destination::Browser, "{address}");
+        }
+    }
+
+    #[test]
+    fn new_window_requests_keep_helper_links_in_the_window() {
+        for (address, expected) in [
+            (
+                "http://127.0.0.1:18420/chat/garden?message=two#work",
+                Destination::Window,
+            ),
+            ("https://example.com/guide", Destination::Browser),
+            ("http://127.0.0.1:18421/preview", Destination::Browser),
+            ("http://tauri.localhost/", Destination::Nowhere),
+            ("http://tauri.localhost/problem.html", Destination::Nowhere),
+            ("about:blank", Destination::Nowhere),
+        ] {
+            let url = Url::parse(address).unwrap();
+            assert_eq!(
+                new_window_destination(&url, Some(18420)),
+                expected,
+                "{address}"
+            );
         }
     }
 

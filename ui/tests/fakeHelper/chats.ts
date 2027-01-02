@@ -8,8 +8,6 @@ import { outsideChatIDs, outsideChats } from "./outsideChats.ts";
 import type { FakeRecord } from "./record.ts";
 import { explorer, subagentChatIDs, subagentChats, tester } from "./subagentChats.ts";
 
-// Made-up projects and chats. None of them is real.
-
 const minute = 60_000;
 const day = 24 * 60 * minute;
 
@@ -29,6 +27,7 @@ export interface FakeSubagent {
   title: string | null;
   kind: string | null;
   model?: string;
+  effort?: string;
   /** Seconds after its turn started. */
   after?: number;
   /** How long it worked. With none, it is still running. */
@@ -88,6 +87,7 @@ export interface FakeChat {
   /** Messages that wait. They are held when no turn runs. */
   queue?: string[];
   model?: string;
+  effort?: string;
   /** The first turn of another chat started this one. */
   child?: { parentID: string; status: TurnRow["status"]; seconds: number | null };
   segments: FakeSegment[];
@@ -471,7 +471,7 @@ function saveTurn(record: FakeRecord, place: TurnPlace, turn: FakeTurn): number 
 /** Saves a subagent after the call that starts it, then what it did. */
 function saveSubagent(record: FakeRecord, place: TurnPlace, subagent: FakeSubagent): number {
   const { chatID, turnID, startedAt } = place;
-  const { id, title, kind, seconds, call, stopReason = "end_turn", model = null, after = 0, parentID = null } = subagent;
+  const { id, title, kind, seconds, call, stopReason = "end_turn", model = null, effort = null, after = 0, parentID = null } = subagent;
   let { position } = place;
   let agentToolID: string | null = null;
   if (call !== undefined) {
@@ -487,7 +487,7 @@ function saveSubagent(record: FakeRecord, place: TurnPlace, subagent: FakeSubage
   record.save({
     table: "subagent",
     row: {
-      ...{ id, chat_id: chatID, turn_id: turnID, position, agent_tool_id: agentToolID, parent_subagent_id: parentID, title, kind, model, effort: null },
+      ...{ id, chat_id: chatID, turn_id: turnID, position, agent_tool_id: agentToolID, parent_subagent_id: parentID, title, kind, model, effort },
       ...{ prompt_start: prompt ?? null, answer_start: isRunning ? null : (answer ?? null) },
       ...{ state: isRunning ? "running" : "idle", stop_reason: isRunning ? null : stopReason, started_at: start, ended_at: isRunning ? null : start + seconds * 1000 },
     },
@@ -583,7 +583,7 @@ export function saveChat(record: FakeRecord, chat: FakeChat, now: number): void 
     row: {
       ...{ id: chat.id, project_id: chat.project, folder: chatFolder(chat), title: chat.title, title_by_user: null },
       ...{ origin: chat.origin ?? "jdesk", archived_at: chat.archivedAge === undefined ? null : now - chat.archivedAge, last_error: null, last_activity_at: now - chat.age },
-      ...{ state: chat.state ?? "idle", agent, ...firstChoices(agent ?? "claude"), ...(chat.model && { model: chat.model }) },
+      ...{ state: chat.state ?? "idle", agent, ...firstChoices(agent ?? "claude"), ...(chat.model && { model: chat.model }), ...(chat.effort && { effort: chat.effort }) },
       ...{ queue, queue_held: isIdle && queue.length > 0, activity: chat.activity ?? null, turn_started_at: isIdle ? null : now - 42_000 },
       agents: [...new Set(chat.segments.map(segment => segment.agent).reverse())],
       ...{ source, is_shared: source !== "live", queue_held_reason: null },
@@ -595,6 +595,5 @@ export function saveChat(record: FakeRecord, chat: FakeChat, now: number): void 
 
 export function fillRecord(record: FakeRecord, now: number): void {
   for (const project of projects) record.save({ table: "project", row: { id: project, name: project, path: `${homeFolder}/${project}` } });
-  // The chats are listed in the order in which something last happened in them.
   for (const chat of chats.toSorted((first, second) => second.age - first.age)) saveChat(record, chat, now);
 }

@@ -13,7 +13,7 @@ use std::time::Duration;
 
 use serde_json::{Map, Value, json};
 
-use crate::adapter::{Adapter, with_cursors};
+use crate::adapter::{Adapter, with_cursors, with_effort_profiles};
 use crate::agent::{
     Account, Agent, AgentCommand, Holder, ModeSetting, OpenCheck, SignIn, SignInCall,
     StandardAgent, TextSession, Translated,
@@ -131,7 +131,10 @@ impl Agent for CodexAgent {
     }
 
     fn client_capabilities(&self) -> Value {
-        with_cursors(self.standard.client_capabilities())
+        with_effort_profiles(
+            with_cursors(self.standard.client_capabilities()),
+            &["recommendedValue"],
+        )
     }
 
     /// Codex answers `unknown` when it needs more than a tenth of a second, which is usual at a start.

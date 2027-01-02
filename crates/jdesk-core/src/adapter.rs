@@ -58,3 +58,12 @@ pub fn with_cursors(mut capabilities: Value) -> Value {
     capabilities["session"] = json!({ "cursors": {} });
     capabilities
 }
+
+/// Opts into AIR model profiles and, when requested, recommended values in session options.
+pub fn with_effort_profiles(mut capabilities: Value, requested: &[&str]) -> Value {
+    capabilities["_meta"]["jetbrains"]["air"] = json!({
+        "version": 1,
+        "capabilities": requested,
+    });
+    capabilities
+}

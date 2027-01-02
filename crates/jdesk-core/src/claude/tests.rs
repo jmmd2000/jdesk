@@ -472,6 +472,7 @@ fn asks_for_what_the_record_needs_and_offers_no_files_or_terminal() {
         "elicitation": { "form": {} },
         "subagents": {},
         "session": { "cursors": {} },
+        "_meta": { "jetbrains": { "air": { "version": 1, "capabilities": [] } } },
     });
     assert_eq!(agent().client_capabilities(), capabilities);
 }

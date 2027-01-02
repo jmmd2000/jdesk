@@ -553,3 +553,82 @@ fn a_server_of_the_users_with_the_same_name_still_asks() {
     }
     desk.close_and_read_log();
 }
+
+#[test]
+fn the_child_uses_an_offered_effort_and_keeps_it_when_it_continues() {
+    let home = tempfile::Builder::new().suffix("_test").tempdir().unwrap();
+    let script = json!({
+        "commands": [],
+        "recommended_effort": "high",
+        "prompts": {
+            "Ask for effort": [
+                start_at_effort("Refused", Some("low")),
+                start_at_effort("Explicit", Some("max")),
+                start_at_effort("Recommended", None),
+                "wait_for_cancel",
+                ends()
+            ],
+            "Refused": [says("This prompt must not be sent."), ends()],
+            "Explicit": [says("An explicit level."), ends()],
+            "Recommended": [says("A recommended level."), ends()],
+            "Continue": [says("The same level."), ends()]
+        }
+    });
+    fs::write(home.path().join("fake-agent.json"), script.to_string()).unwrap();
+    let mut desk = desk(home.path(), "4");
+    desk.client
+        .result("agents.check", json!({ "agent": "codex" }));
+    let parent = desk.start_chat(&script, "Ask for effort");
+    desk.wait_until(|desk| {
+        let answers = desk.messages(&parent);
+        answers
+            .iter()
+            .any(|answer| answer.contains("no effort level"))
+            || children(desk, &parent).len() == 3
+    });
+    let answers = desk.messages(&parent);
+    assert!(
+        answers
+            .iter()
+            .any(|answer| answer.contains("no effort level") && answer.contains("high, max"))
+    );
+    wait_for_children(&mut desk, &parent, &["ended", "ended"]);
+    let children = children(&mut desk, &parent);
+    assert_eq!(children[0]["effort"], "max");
+    assert_eq!(children[1]["effort"], "high");
+
+    desk.wait_until(|desk| desk.scopes().len() == 1);
+    let id = children[0]["id"].as_str().unwrap();
+    desk.client
+        .result("chat.prompt", json!({ "chat_id": id, "text": "Continue" }));
+    desk.wait_until(|desk| desk.statuses(id) == ["ended", "ended"]);
+    assert_eq!(
+        desk.listed("chat")
+            .iter()
+            .find(|row| row["id"] == id)
+            .unwrap()["effort"],
+        "max"
+    );
+    assert!(desk.trace_has(id, "to_agent", "session/resume"));
+
+    // A child whose model was changed to one with no levels still goes on.
+    let id = children[1]["id"].as_str().unwrap();
+    let pick = json!({ "chat_id": id, "option": "model", "value": "tiny" });
+    desk.client.result("chat.setOption", pick);
+    desk.client
+        .result("chat.prompt", json!({ "chat_id": id, "text": "Continue" }));
+    desk.wait_until(|desk| desk.statuses(id).len() == 2 && desk.statuses(id)[1] != "running");
+    assert_eq!(desk.statuses(id), ["ended", "ended"]);
+    cancel(&mut desk, &parent);
+    desk.close();
+}
+
+fn start_at_effort(prompt: &str, effort: Option<&str>) -> Value {
+    let mut call = starts("codex", prompt);
+    let args = &mut call["call_tool"]["arguments"];
+    args["model"] = json!("large");
+    if let Some(effort) = effort {
+        args["effort"] = json!(effort);
+    }
+    call
+}

@@ -14,6 +14,7 @@
   import SessionFollower from "$lib/outside/SessionFollower.svelte";
   import { screen } from "$lib/screen.svelte";
   import ChatNotFound from "$lib/shell/ChatNotFound.svelte";
+  import { childModel } from "$lib/subagents/childModel";
   import TopBar from "$lib/shell/TopBar.svelte";
   import { openChat } from "$lib/shell/openChat.svelte";
 
@@ -36,7 +37,11 @@
 {#if chat && screen.isPhone && openArtefact.isWanted}
   <ArtefactScreen />
 {:else if chat}
-  <TopBar title={chatTitle(chat)} place={chatPlace(chat, helper.rows.findProject(chat.project_id))} back={parentAddress ? { address: parentAddress, label: "Parent chat" } : undefined}>
+  <TopBar
+    title={chatTitle(chat)}
+    place={[chat.child && childModel(chat), chatPlace(chat, helper.rows.findProject(chat.project_id))].filter(Boolean).join(" · ")}
+    back={parentAddress ? { address: parentAddress, label: "Parent chat" } : undefined}
+  >
     {#snippet controls()}
       <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- parentAddress is resolved -->
       {#if parentAddress}<Button onclick={() => goto(parentAddress)}>Parent chat</Button>{/if}
