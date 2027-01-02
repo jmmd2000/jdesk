@@ -57,6 +57,10 @@ impl Agents {
         }
     }
 
+    pub fn is_fake(&self) -> bool {
+        self.fake.is_some()
+    }
+
     /// Gives a new agent. It remembers what it hears, so each process of a chat needs one of its own.
     /// `session_file` is that of [`Environment::for_agent`].
     pub async fn find(
@@ -64,11 +68,14 @@ impl Agents {
         kind: AgentKind,
         environment: &Environment,
         session_file: &Path,
+        may_probe: impl FnOnce() -> bool,
     ) -> Result<Arc<dyn Agent>, AgentProblem> {
         if let Some(program) = &self.fake {
             return Ok(new_agent(kind, fake_command(kind, program)));
         }
-        let found = self.look_for(kind, environment, session_file).await;
+        let found = self
+            .look_for(kind, environment, session_file, may_probe)
+            .await;
         let found = found.ok_or_else(|| not_installed(kind))?;
         if let Some(problem) = found.problem {
             return Err(problem);
@@ -84,6 +91,7 @@ impl Agents {
         kind: AgentKind,
         environment: &Environment,
         session_file: &Path,
+        may_probe: impl FnOnce() -> bool,
     ) -> Option<FoundAgent> {
         if self.fake.is_some() {
             return None;
@@ -97,7 +105,7 @@ impl Agents {
             });
         };
         let variables = environment.for_agent(session_file);
-        let version = self.versions.of(&path, &variables).await;
+        let version = self.versions.of(&path, &variables, may_probe).await;
         Some(FoundAgent {
             problem: self.problem_of(&adapter, version, environment),
             path,
@@ -113,7 +121,7 @@ impl Agents {
         session_file: &Path,
     ) -> Option<Version> {
         let variables = environment.for_agent(session_file);
-        self.versions.of(program, &variables).await
+        self.versions.of(program, &variables, || true).await
     }
 
     fn problem_of(
@@ -309,7 +317,10 @@ mod tests {
         async fn problem(&self, kind: AgentKind) -> Option<AgentProblem> {
             let environment = Environment::with_path(&self.programs());
             let no_session = self.folder.path().join("windows.env");
-            let found = self.agents.find(kind, &environment, &no_session).await;
+            let found = self
+                .agents
+                .find(kind, &environment, &no_session, || true)
+                .await;
             found.err()
         }
     }

@@ -255,7 +255,9 @@ fn checks_sign_in_after_change(kind: &str, file: Option<&str>) {
                 "test \"$1 $2\" = 'login --status' || exit 2\ntest -f '{}'",
                 changed.display()
             );
-            with_program(path, "agy", &status)
+            let mut settings = with_program(path, "agy", &status);
+            settings.push(("JDESK_TEST_FAST_SIGN_INS", "1".to_string()));
+            settings
         }
     };
     settings.extend([

@@ -14,9 +14,9 @@ use jdesk_core::quota::{MeterNews, read_meters};
 use jdesk_core::record::Agent;
 use serde_json::json;
 
-use super::Services;
 use super::beside::{Opening, SideSession};
 use super::places::SidePlace;
+use super::{Reason, Services};
 use crate::acp::AgentError;
 use crate::clock;
 use crate::error::HelperError;
@@ -118,6 +118,7 @@ async fn check_one(
         return Ok(());
     }
     match answer {
+        Err(AgentError::AutomaticStartLimit) => Ok(()),
         Ok(meters) => {
             checks.tries().failed_at.remove(kind.name());
             services.writer.save_meters(kind, meters).await
@@ -154,6 +155,7 @@ async fn ask(
     };
     if agent.answers_quota_status() {
         let opening = Opening {
+            reason: Some(Reason::PlanFigures),
             meta: agent.bare_session(),
             ..Opening::default()
         };
@@ -177,6 +179,7 @@ async fn ask(
         place,
         Opening {
             earlier: earlier.as_deref(),
+            reason: Some(Reason::PlanFigures),
             ..Opening::default()
         },
     );

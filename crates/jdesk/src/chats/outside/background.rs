@@ -86,9 +86,16 @@ async fn read_all(services: &Services) -> Result<(), HelperError> {
             tokio::time::sleep(PAUSE).await;
             continue;
         }
-        let mut lease = match seat.take(services).await {
+        let mut lease = match seat
+            .take(services, Some(super::super::Reason::OutsideChats))
+            .await
+        {
             Ok(lease) => lease,
             Err(ChatError::LowMemory) => continue,
+            Err(ChatError::Agent(crate::acp::AgentError::AutomaticStartLimit)) => {
+                unusable.push(agent);
+                continue;
+            }
             Err(error) => {
                 let log = &services.log;
                 log.trouble(

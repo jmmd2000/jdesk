@@ -6,9 +6,9 @@ use jdesk_core::agent::{Agent, AgentCommand, Translated};
 use jdesk_core::line::{LinePlace, RawLine, SentRequests};
 use serde_json::{Value, json};
 
-use super::Services;
 use super::places::SidePlace;
 use super::quota_reply::said_by_agent;
+use super::{Reason, Services};
 use crate::acp::{AgentError, SideAgent, shows_sign_in};
 use crate::error::HelperError;
 
@@ -17,6 +17,7 @@ use crate::error::HelperError;
 pub struct Opening<'a> {
     /// A session to go on with, if the agent still has it.
     pub earlier: Option<&'a str>,
+    pub reason: Option<Reason>,
     pub is_offer_check: bool,
     /// The `_meta` of a new one.
     pub meta: Option<Value>,
@@ -66,6 +67,7 @@ impl SideSession {
             earlier,
             meta,
             command,
+            reason,
             ..
         } = opening;
         let folder = services
@@ -77,7 +79,7 @@ impl SideSession {
             return Err(AgentError::NotTrusted(folder));
         }
         let command = command.unwrap_or_else(|| agent.command());
-        let start = services.side_start(agent, command, &place.name, folder.clone());
+        let start = services.side_start(agent, command, &place.name, folder.clone(), reason)?;
         let agent = SideAgent::start(start).await?;
         if let Some(id) = earlier {
             let params = json!({ "sessionId": id, "cwd": folder, "mcpServers": [] });

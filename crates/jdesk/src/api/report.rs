@@ -17,6 +17,7 @@ impl Api {
             programs: self.chats.programs().await,
             adapters: self.adapters.clone(),
             alerts_problem: self.windows.alerts_problem(),
+            automatic_starts: self.chats.automatic_starts(),
         };
         let awake = self.chats.awake();
         self.readers

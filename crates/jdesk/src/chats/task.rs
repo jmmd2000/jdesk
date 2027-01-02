@@ -469,10 +469,14 @@ impl ChatTask {
                 let _ = reply.send(self.hand_over(to, &preview_id).await);
             }
             Request::BringIn { is_forced, reply } => {
-                let _ = reply.send(self.bring_in(is_forced).await);
+                let reason = (!is_forced).then_some(super::Reason::OutsideChats);
+                let _ = reply.send(self.bring_in(is_forced, reason).await);
             }
             Request::NoteToldOptions { reply } => {
-                let _ = reply.send(self.note_told_options().await);
+                let _ = reply.send(
+                    self.note_told_options(Some(super::Reason::OutsideChats))
+                        .await,
+                );
             }
             Request::Fork { reply } => {
                 let _ = reply.send(self.fork().await);
@@ -629,7 +633,7 @@ impl ChatTask {
         self.check_has_no_work()?;
         if self.resume_point().await?.segment.messages_only {
             // The new agent's part goes after it, and nothing would bring in the rest later.
-            self.bring_in(true).await?;
+            self.bring_in(true, None).await?;
         }
         let chat = self.resume_point().await?;
         self.services.check_can_take_over(&chat, &to).await?;
@@ -764,7 +768,11 @@ impl ChatTask {
             .map(|session| (chat, session)))
     }
 
-    async fn bring_in(&mut self, is_forced: bool) -> Result<(), ChatError> {
+    async fn bring_in(
+        &mut self,
+        is_forced: bool,
+        reason: Option<super::Reason>,
+    ) -> Result<(), ChatError> {
         if self.state.is_working() {
             return Ok(());
         }
@@ -772,9 +780,9 @@ impl ChatTask {
             return Ok(());
         };
         if chat.segment.source != SegmentSource::Live {
-            return self.bring_in_read(&chat, &session, is_forced).await;
+            return self.bring_in_read(&chat, &session, is_forced, reason).await;
         }
-        let (found, mark) = self.live_news(&chat, &session, is_forced).await?;
+        let (found, mark) = self.live_news(&chat, &session, is_forced, reason).await?;
         let is_behind = found.has_messages() || found.is_other_history();
         // With a command of a turn left running, the news waits.
         if is_behind && self.rest().await.is_err() {
@@ -788,15 +796,16 @@ impl ChatTask {
         chat: &ResumePoint,
         session: &OutsideSession,
         is_forced: bool,
+        reason: Option<super::Reason>,
     ) -> Result<(), ChatError> {
-        let read = outside::bring_in(&self.services, chat, session, is_forced).await;
+        let read = outside::bring_in(&self.services, chat, session, is_forced, reason).await;
         if !read.as_ref().is_err_and(ChatError::is_read_already) {
             return read;
         }
         // The background has read the messages again in the meantime.
         match self.shared().await? {
             Some((chat, session)) => {
-                outside::bring_in(&self.services, &chat, &session, is_forced).await
+                outside::bring_in(&self.services, &chat, &session, is_forced, reason).await
             }
             None => Ok(()),
         }
@@ -828,7 +837,7 @@ impl ChatTask {
         }
         let chat = self.resume_point().await?;
         if chat.segment.source != SegmentSource::Live {
-            if let Err(error) = self.note_told_options().await {
+            if let Err(error) = self.note_told_options(None).await {
                 // The session goes on with what its agent chooses then.
                 let log = &self.services.log;
                 log.trouble(
@@ -847,9 +856,9 @@ impl ChatTask {
         session: &OutsideSession,
     ) -> Result<(), ChatError> {
         if chat.segment.source != SegmentSource::Live {
-            return self.bring_in_read(chat, session, false).await;
+            return self.bring_in_read(chat, session, false, None).await;
         }
-        let (found, mark) = self.live_news(chat, session, false).await?;
+        let (found, mark) = self.live_news(chat, session, false, None).await?;
         // An agent that has just started knows the history as it is now.
         let has_just_started = self.looked_process != self.state.process;
         let is_behind = found.has_messages() || found.is_other_history() && !has_just_started;
@@ -884,7 +893,13 @@ impl ChatTask {
         let cursor = chat.segment.read_cursor.clone();
         let services = Arc::clone(&self.services);
         let result = tokio::spawn(async move {
-            let found = outside::find_news(&services, &chat, &session).await;
+            let found = outside::find_news(
+                &services,
+                &chat,
+                &session,
+                Some(super::Reason::OutsideChats),
+            )
+            .await;
             (found, mark)
         });
         self.transcript_look = Some(TranscriptLook {
@@ -907,6 +922,7 @@ impl ChatTask {
         chat: &ResumePoint,
         session: &OutsideSession,
         is_forced: bool,
+        reason: Option<super::Reason>,
     ) -> Result<(outside::Found, Option<outside::Transcript>), ChatError> {
         let mut current = outside::Transcript::of(&self.services, session).await;
         if !is_forced && self.has_checked(chat, current.as_ref()) {
@@ -924,7 +940,7 @@ impl ChatTask {
                 return Ok((found, current));
             }
         }
-        let found = outside::find_news(&self.services, chat, session).await?;
+        let found = outside::find_news(&self.services, chat, session, reason).await?;
         if current.is_some()
             && !found.has_messages()
             && current != outside::Transcript::of(&self.services, session).await
@@ -980,13 +996,13 @@ impl ChatTask {
         }
     }
 
-    async fn note_told_options(&self) -> Result<(), ChatError> {
+    async fn note_told_options(&self, reason: Option<super::Reason>) -> Result<(), ChatError> {
         if self.state.is_working() {
             return Ok(());
         }
         match self.shared().await? {
             Some((chat, session)) => {
-                outside::note_told_options(&self.services, &chat.chat, &session).await
+                outside::note_told_options(&self.services, &chat.chat, &session, reason).await
             }
             None => Ok(()),
         }
@@ -1002,7 +1018,7 @@ impl ChatTask {
         self.rest().await?;
         // The copy has everything up to now, so the chat has to have it too.
         if chat.segment.source != SegmentSource::Load {
-            self.bring_in(false).await?;
+            self.bring_in(false, None).await?;
         }
         let chat = self.resume_point().await?;
         outside::fork(&self.services, &chat, &session).await

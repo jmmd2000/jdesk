@@ -82,3 +82,17 @@ A second test used the real reader on a 303 MB transcript and sent prompts to a 
 - **Pages of a thread.** A chat opens with its newest rows, and the older ones come when the user scrolls to them.
 - **One block of a growing reply.** New text is drawn at most 20 times a second, and only the last block of the Markdown is read and drawn again.
 - **No effect before a fast chat.** The [loading effect](interface.md) starts after 400 ms.
+
+## Automatic agent starts
+
+Three fresh helpers ran with fake agents for ten minutes. The Codex stand-in rewrote its sign-in file at each start. The counts from the stand-ins matched the helper's last-hour counters.
+
+| Window        | Claude | Codex | Antigravity |
+| ------------- | -----: | ----: | ----------: |
+| Closed        |      1 |     1 |           1 |
+| Open and idle |      4 |     4 |           4 |
+| Chat at work  |      4 |     4 |           4 |
+
+The closed helper checked each sign-in once. Each open page also asked for a list of outside chats and two readings of the plan figures. The working chat started Claude once for the user's prompt, in addition to the automatic starts in the table.
+
+Each automatic start checks a bounded in-memory list. The budget adds no database reads or writes. A sign-in look reads file metadata every 20 seconds. An agent with no sign-in file can run its status command once every five minutes.

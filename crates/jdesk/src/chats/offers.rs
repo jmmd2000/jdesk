@@ -10,11 +10,11 @@ use jdesk_core::options::{Offer, chosen_options, session_options, slash_commands
 use jdesk_core::record::Agent;
 use tokio::sync::Mutex as AsyncMutex;
 
-use super::Services;
 use super::beside::{Opening, SideSession};
 use super::error::ChatError;
 use super::look_again;
 use super::places::SidePlace;
+use super::{Reason, Services};
 use crate::acp::AgentError;
 use crate::clock;
 
@@ -89,7 +89,7 @@ async fn ask_one(services: &Services, kind: Agent) -> bool {
         return false;
     };
     services.asked.note_attempt(kind);
-    let answer = read_offer(services, agent, &place).await;
+    let answer = read_offer(services, agent, &place, Some(Reason::Offers)).await;
     drop(place);
     if services.places.is_closed() {
         return true;
@@ -97,6 +97,7 @@ async fn ask_one(services: &Services, kind: Agent) -> bool {
     let log = &services.log;
     let saved = match answer {
         Ok(offer) => services.writer.save_offer(kind, offer, true).await,
+        Err(AgentError::AutomaticStartLimit) => return true,
         Err(error) => {
             log.trouble(
                 &format!("{} did not tell what it offers", kind.title()),
@@ -113,7 +114,11 @@ async fn ask_one(services: &Services, kind: Agent) -> bool {
 }
 
 /// Asks one agent now, whatever came of the times before. Gives its models if the check found any.
-pub async fn check(services: &Services, kind: Agent) -> Result<Option<Offer>, ChatError> {
+pub async fn check(
+    services: &Services,
+    kind: Agent,
+    reason: Option<Reason>,
+) -> Result<Option<Offer>, ChatError> {
     if let Err(ChatError::AgentUnavailable(_, problem)) = services.agent(kind).await {
         look_again::now(services, &problem).await;
     }
@@ -127,7 +132,7 @@ pub async fn check(services: &Services, kind: Agent) -> Result<Option<Offer>, Ch
         ChatError::AgentFailed("Too many chats are awake. Try again when one sleeps".to_string())
     })?;
     services.asked.note_attempt(kind);
-    match read_offer(services, agent, &place).await {
+    match read_offer(services, agent, &place, reason).await {
         Ok(offer) => {
             services
                 .writer
@@ -145,9 +150,11 @@ async fn read_offer(
     services: &Services,
     agent: Arc<dyn AgentRules>,
     place: &SidePlace,
+    reason: Option<Reason>,
 ) -> Result<Offer, AgentError> {
     let opening = Opening {
         is_offer_check: true,
+        reason,
         ..Opening::default()
     };
     let session = SideSession::open(services, Arc::clone(&agent), place, opening).await?;

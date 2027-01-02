@@ -16,8 +16,13 @@ pub async fn note_told_options(
     services: &Services,
     chat: &Chat,
     session: &OutsideSession,
+    reason: Option<super::super::Reason>,
 ) -> Result<(), ChatError> {
-    let mut lease = services.outside.seat(session.agent).take(services).await?;
+    let mut lease = services
+        .outside
+        .seat(session.agent)
+        .take(services, reason)
+        .await?;
     let kinds = lease.agent.told_options();
     if kinds.is_empty() {
         return Ok(());

@@ -172,6 +172,12 @@ async fn list_all(services: &Arc<Services>, urgency: Urgency) -> Vec<Agent> {
             continue;
         }
         if let Err(error) = list::list(services, kind, urgency).await {
+            if matches!(
+                error,
+                super::error::ChatError::Agent(crate::acp::AgentError::AutomaticStartLimit)
+            ) {
+                continue;
+            }
             failed.push(kind);
             let log = &services.log;
             log.trouble(

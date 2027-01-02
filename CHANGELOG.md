@@ -2,7 +2,13 @@
 
 ## [Unreleased]
 
+### Added
+
+- Status shows how often jdesk started each agent automatically in the last hour.
+
 ### Fixed
+
+- jdesk caps automatic starts at 20 per agent in any hour.
 
 - A check of Codex's sign-in no longer starts the next one. Codex was started every 20 seconds.
 - An open Usage panel asks each agent for its figures every 5 minutes.

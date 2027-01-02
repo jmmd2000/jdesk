@@ -57,6 +57,7 @@ enum Job {
 struct Asked {
     job: Job,
     at: i64,
+    reason: Option<super::Reason>,
 }
 
 impl Summaries {
@@ -103,7 +104,7 @@ pub async fn ask(services: &Arc<Services>, chat_id: &str) -> Result<(), ChatErro
     if chat_parts(&input.entries, LONGEST_PART).is_empty() {
         return Err(ChatError::NothingSaid);
     }
-    add(services, vec![Job::Chat(chat_id.to_string())]);
+    add(services, vec![Job::Chat(chat_id.to_string())], None);
     Ok(())
 }
 
@@ -117,7 +118,11 @@ pub fn after_sleep(services: &Arc<Services>, chat_id: &str) {
     let chat_id = chat_id.to_string();
     tokio::spawn(async move {
         match has_new_turn(&services, &chat_id).await {
-            Ok(true) => add(&services, vec![Job::Chat(chat_id)]),
+            Ok(true) => add(
+                &services,
+                vec![Job::Chat(chat_id)],
+                Some(super::Reason::Summaries),
+            ),
             Ok(false) => {}
             Err(error) => {
                 let log = &services.log;
@@ -150,17 +155,20 @@ async fn settings(services: &Services) -> Result<SummarySettings, HelperError> {
 }
 
 /// Adds the jobs in this order. One that waits already is not added again.
-fn add(services: &Arc<Services>, jobs: Vec<Job>) {
+fn add(services: &Arc<Services>, jobs: Vec<Job>, reason: Option<super::Reason>) {
     let is_running = {
         let mut work = services.summaries.lock();
         let is_running = !work.asked.is_empty();
         for job in jobs {
-            if work.asked.iter().any(|asked| asked.job == job) {
+            if let Some(asked) = work.asked.iter_mut().find(|asked| asked.job == job) {
+                if reason.is_none() {
+                    asked.reason = None;
+                }
                 continue;
             }
             work.failed.remove(&job);
             let at = clock::now_milliseconds();
-            work.asked.push_back(Asked { job, at });
+            work.asked.push_back(Asked { job, at, reason });
         }
         is_running
     };
@@ -175,14 +183,16 @@ async fn work_through(services: Arc<Services>) {
     loop {
         let next = {
             let work = services.summaries.lock();
-            work.asked.front().map(|asked| asked.job.clone())
+            work.asked
+                .front()
+                .map(|asked| (asked.job.clone(), asked.reason))
         };
-        let Some(job) = next else {
+        let Some((job, reason)) = next else {
             return;
         };
         let result = match &job {
-            Job::Chat(chat_id) => sum_up(&services, chat_id).await,
-            Job::Project(project_id) => sum_up_project(&services, project_id).await,
+            Job::Chat(chat_id) => sum_up(&services, chat_id, reason).await,
+            Job::Project(project_id) => sum_up_project(&services, project_id, reason).await,
         };
         if services.places.is_closed() {
             return;
@@ -190,8 +200,12 @@ async fn work_through(services: Arc<Services>) {
         let is_last = {
             let mut work = services.summaries.lock();
             if let Err(error) = result {
-                let log = &services.log;
-                log.trouble("a summary was not written", &error);
+                if !matches!(
+                    error,
+                    ChatError::Agent(crate::acp::AgentError::AutomaticStartLimit)
+                ) {
+                    services.log.trouble("a summary was not written", &error);
+                }
                 work.failed.insert(job, error.to_string());
             }
             work.asked.pop_front();
@@ -204,7 +218,11 @@ async fn work_through(services: Arc<Services>) {
     }
 }
 
-async fn sum_up(services: &Arc<Services>, chat_id: &str) -> Result<(), ChatError> {
+async fn sum_up(
+    services: &Arc<Services>,
+    chat_id: &str,
+    reason: Option<super::Reason>,
+) -> Result<(), ChatError> {
     let settings = settings(services).await?;
     if !settings.is_on {
         return Err(ChatError::SummariesOff);
@@ -219,7 +237,7 @@ async fn sum_up(services: &Arc<Services>, chat_id: &str) -> Result<(), ChatError
     };
     let parts = chat_parts(&input.entries, LONGEST_PART);
     let place = take_place(services).await?;
-    let raw = write_summary(services, &place, &settings.model, &parts).await?;
+    let raw = write_summary(services, &place, &settings.model, &parts, reason).await?;
     drop(place);
 
     let row = json!({
@@ -253,9 +271,10 @@ async fn write_summary(
     place: &SidePlace,
     model: &ChosenModel,
     parts: &[String],
+    reason: Option<super::Reason>,
 ) -> Result<String, ChatError> {
     let ask = async |prompt: String| {
-        let reply = text_writer::write(services, place, model, &prompt).await?;
+        let reply = text_writer::write(services, place, model, &prompt, reason).await?;
         read_reply(&reply).ok_or(ChatError::NoSummary)
     };
     match parts {
@@ -309,7 +328,11 @@ pub async fn of_project(
             tried != Some(newest)
         };
         if is_new_try {
-            add(services, vec![Job::Project(project_id.to_string())]);
+            add(
+                services,
+                vec![Job::Project(project_id.to_string())],
+                Some(super::Reason::Summaries),
+            );
         }
     }
 
@@ -368,7 +391,7 @@ pub async fn update_project(services: &Arc<Services>, project_id: &str) -> Resul
     let new = chats.into_iter().filter(|chat| chat.has_new_turn);
     let mut jobs: Vec<Job> = new.map(|chat| Job::Chat(chat.id)).collect();
     jobs.push(Job::Project(project_id.to_string()));
-    add(services, jobs);
+    add(services, jobs, None);
     Ok(())
 }
 
@@ -389,9 +412,13 @@ pub fn title_of(chats: &[ProjectChat], chat_id: &str) -> String {
 }
 
 /// Makes the summary of a project from those of its chats. It never reads the project's old one.
-async fn sum_up_project(services: &Arc<Services>, project_id: &str) -> Result<(), ChatError> {
+async fn sum_up_project(
+    services: &Arc<Services>,
+    project_id: &str,
+    reason: Option<super::Reason>,
+) -> Result<(), ChatError> {
     // A chat that is deleted meanwhile must not stay in it, so it is then made again without that chat.
-    while !make_project_summary(services, project_id).await? {}
+    while !make_project_summary(services, project_id, reason).await? {}
 
     let chats = project_chats(services, project_id).await?;
     let work = services.summaries.lock();
@@ -412,6 +439,7 @@ async fn sum_up_project(services: &Arc<Services>, project_id: &str) -> Result<()
 async fn make_project_summary(
     services: &Arc<Services>,
     project_id: &str,
+    reason: Option<super::Reason>,
 ) -> Result<bool, ChatError> {
     let settings = settings(services).await?;
     if !settings.is_on {
@@ -454,7 +482,7 @@ async fn make_project_summary(
         }
         _ => {
             done.reverse();
-            shorten(services, &writer, &done).await?
+            shorten(services, &writer, &done, reason).await?
         }
     };
     let summary = ProjectSummary {
@@ -473,11 +501,12 @@ async fn shorten(
     services: &Arc<Services>,
     model: &ChosenModel,
     done: &[(String, String)],
+    reason: Option<super::Reason>,
 ) -> Result<String, ChatError> {
     let place = take_place(services).await?;
     let mut lists = Vec::new();
     for prompt in done_prompts(done, LONGEST_PART) {
-        let reply = text_writer::write(services, &place, model, &prompt).await?;
+        let reply = text_writer::write(services, &place, model, &prompt, reason).await?;
         lists.push(read_done(&reply).ok_or(ChatError::NoSummary)?);
     }
     Ok(lists.join("\n"))

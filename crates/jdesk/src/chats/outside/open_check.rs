@@ -33,7 +33,11 @@ pub async fn check_not_open(
                 .map(|holders| !holders.is_empty())
         }
         OpenCheck::Resume => {
-            let lease = services.outside.seat(session.agent).take(services).await?;
+            let lease = services
+                .outside
+                .seat(session.agent)
+                .take(services, None)
+                .await?;
             is_refused(lease, session).await
         }
         OpenCheck::Processes { program, shared } => {
