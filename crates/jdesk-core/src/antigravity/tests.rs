@@ -300,6 +300,14 @@ fn reads_the_plan_from_the_text_of_its_command() {
 }
 
 #[test]
+fn each_limit_that_has_a_length_gets_it() {
+    let text = "### Quota\n- **Gemini Models**\n  - Weekly Limit Remaining: 97%\n  - Five Hour Limit Remaining: 84%";
+    let meters = agent().quota_from_text(text).unwrap();
+    let windows: Vec<_> = meters.iter().map(|meter| meter.window.as_deref()).collect();
+    assert_eq!(windows, [Some("P7D"), Some("PT5H")]);
+}
+
+#[test]
 fn text_with_no_limit_does_not_count_as_an_empty_plan() {
     for text in [
         "",

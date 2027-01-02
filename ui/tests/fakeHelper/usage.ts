@@ -1,12 +1,13 @@
 import type { ChatUsage, QuotaMeter, UsageGetReply } from "../../src/lib/generated/api.ts";
 import { chatIDs } from "./chats.ts";
 
-// Made-up plan figures, in the shape each agent gives them: two windows, a pool of credits beside a window, and one window read from text.
+// Made-up plan figures, in the shape each agent gives them: two windows, a pool of credits beside a window, and two pools with two windows each.
 
 const hour = 3_600_000;
 const day = 24 * hour;
 
 function quota(now: number): QuotaMeter[] {
+  const antigravity = { agent: "antigravity", state: null, seen_at: now - 9 * 60_000 } as const;
   const claude = { agent: "claude", pool: "plan", state: "available", seen_at: now - 60_000 } as const;
   const codex = { agent: "codex", seen_at: now - 4 * 60_000 } as const;
   return [
@@ -15,7 +16,10 @@ function quota(now: number): QuotaMeter[] {
     { ...claude, pool: "extra_usage", meter: "", label: "Extra usage", window: null, used_percent: null, resets_at: null, state: "unavailable" },
     { ...codex, pool: "codex", meter: "primary", label: "30d limit", window: "P30D", used_percent: 41, resets_at: now + 14 * day, state: null },
     { ...codex, pool: "credits", meter: "", label: "Credits", window: null, used_percent: null, resets_at: null, state: "exhausted" },
-    { agent: "antigravity", pool: "plan", meter: "weekly", label: "Weekly limit", window: "P7D", used_percent: 15, resets_at: now + 3 * day, state: null, seen_at: now - 9 * 60_000 },
+    { ...antigravity, pool: "Gemini Models", meter: "Weekly Limit", label: "Weekly Limit", window: "P7D", used_percent: 15, resets_at: now + 3 * day },
+    { ...antigravity, pool: "Gemini Models", meter: "Five Hour Limit", label: "Five Hour Limit", window: "PT5H", used_percent: 27, resets_at: now + 2 * hour },
+    { ...antigravity, pool: "Claude and GPT models", meter: "Weekly Limit", label: "Weekly Limit", window: "P7D", used_percent: 50, resets_at: now + 3 * day },
+    { ...antigravity, pool: "Claude and GPT models", meter: "Five Hour Limit", label: "Five Hour Limit", window: "PT5H", used_percent: 100, resets_at: now + 2 * hour },
   ];
 }
 

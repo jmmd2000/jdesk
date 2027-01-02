@@ -22,6 +22,20 @@ describe("a plan's lines", () => {
     expect(lines(meter({ window: "P1M" }))[0].label).toBe("5-hour limit");
   });
 
+  test("pools with limits of their own keep them together, the shortest first", () => {
+    const week = { meter: "week", window: "P7D", label: "Weekly limit" };
+    const first = { pool: "First models" };
+    const second = { pool: "Second models" };
+    const shown = lines(meter({ ...first, ...week }), meter(first), meter({ ...second, ...week }), meter(second));
+    expect(shown.map(line => [line.pool, line.label])).toEqual([
+      ["First models", "5 hours"],
+      ["First models", "Week"],
+      ["Second models", "5 hours"],
+      ["Second models", "Week"],
+    ]);
+    expect(lines(meter({}), meter(week), meter({ ...week, pool: "seven_day_opus" })).map(line => line.pool)).toEqual([null, null, null]);
+  });
+
   test("a window that has reset since it was reported gives no figure and no warning", () => {
     expect(lines(meter({ used_percent: 97, resets_at: now - 1 }))[0]).toMatchObject({ percent: null, isNear: false, ending: "Reset" });
   });
