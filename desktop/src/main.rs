@@ -10,7 +10,7 @@ use std::time::Instant;
 
 use jdesk_window::{
     Destination, Need, Place, Problem, Session, Windows, connect, destination, is_interface, log,
-    need, page, set_up, waiting_count,
+    need, new_window_destination, page, set_up, waiting_count,
 };
 use tauri::image::Image;
 use tauri::path::BaseDirectory;
@@ -129,6 +129,7 @@ fn main() -> tauri::Result<()> {
 
 fn open_window(app: &AppHandle) -> tauri::Result<()> {
     let for_links = app.clone();
+    let for_new_windows = app.clone();
     let window = WebviewWindowBuilder::new(app, WINDOW, WebviewUrl::App("index.html".into()))
         .title("jdesk")
         .inner_size(1280.0, 800.0)
@@ -144,10 +145,17 @@ fn open_window(app: &AppHandle) -> tauri::Result<()> {
             PageLoadEvent::Finished => log::note("the page has loaded"),
         })
         .on_navigation(move |url| may_open_here(&for_links, url))
-        .on_new_window(|url, _| {
-            // No helper has a page here, so a web address goes to the browser.
-            if destination(&url, None) == Destination::Browser {
-                open_in_browser(&url);
+        .on_new_window(move |url, _| {
+            match new_window_destination(&url, for_new_windows.state::<Helper>().port()) {
+                Destination::Window => {
+                    if let Some(window) = for_new_windows.get_webview_window(WINDOW)
+                        && let Err(error) = window.navigate(url)
+                    {
+                        log::note(&format!("could not open a page in the window: {error}"));
+                    }
+                }
+                Destination::Browser => open_in_browser(&url),
+                Destination::StartPage | Destination::Nowhere => {}
             }
             NewWindowResponse::Deny
         })

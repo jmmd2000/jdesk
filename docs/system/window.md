@@ -88,7 +88,7 @@ An update must not ask. Tauri's installer can run the uninstaller of the old ver
 
 ## Links
 
-`links.rs` decides what each address does. The helper's own address opens in the window, any other web address in the default browser, and the rest nowhere. [Auth and security](auth-and-security.md#the-window) has the rules.
+`links.rs` decides what each address does. The helper's own address opens in the window, any other web address in the default browser, and the rest nowhere. A request to open a helper link in a new window, such as a Ctrl-click, opens it in the current window. [Auth and security](auth-and-security.md#the-window) has the rules.
 
 ## Links to a chat
 

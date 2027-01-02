@@ -16,6 +16,8 @@
 
 ### Fixed
 
+- Ctrl-clicking a jdesk link opens it in the app window.
+
 - Every nearby web page gets its preview, in the app's theme.
 
 - jdesk caps automatic starts at 20 per agent in any hour.
