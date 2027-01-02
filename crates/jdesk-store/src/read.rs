@@ -288,8 +288,6 @@ impl Reader {
         }))
     }
 
-    /// Every tool call of a chat that changed a file, with the chat's segments and the calls' turns. A call that failed or
-    /// was refused changed nothing. `None` when there is no such chat.
     pub fn tool_call(&self, id: &str) -> Result<Option<ToolCall>, StoreError> {
         let rows = read_rows(&self.connection, Table::ToolCall, "WHERE id = ?1", [id])?;
         Ok(rows.into_iter().find_map(|row| match row {
@@ -298,6 +296,8 @@ impl Reader {
         }))
     }
 
+    /// Every tool call of a chat that changed a file, with the chat's segments and the calls' turns. A call that failed or
+    /// was refused changed nothing. `None` when there is no such chat.
     pub fn chat_changes(&mut self, chat_id: &str) -> Result<Option<ChatRowsReply>, StoreError> {
         let snapshot = self.connection.transaction()?;
         if read_rows(&snapshot, Table::Chat, "WHERE id = ?1", [chat_id])?.is_empty() {

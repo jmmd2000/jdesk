@@ -29,7 +29,7 @@
   {:else if toolCall.long_running}
     <span class="end long"><i></i>Running for {minutesBetween(toolCall.started_at, clock.minute)} min</span>
   {:else}
-    <span class="end long"><i></i>Running {formatDuration(clock.now - toolCall.started_at)}</span>
+    <span class="end">{formatDuration(clock.now - toolCall.started_at)}</span>
   {/if}
 {/snippet}
 

@@ -19,6 +19,7 @@ use super::{Api, ServerError};
 use crate::error::HelperError;
 
 const PREVIEW_BYTES: usize = 32 * 1024;
+/// Each read can hold a whole output in memory, so only a few run at once.
 static READS: Semaphore = Semaphore::const_new(2);
 
 #[derive(Deserialize)]
@@ -51,9 +52,8 @@ pub async fn serve(
     let Some(call) = call else {
         return Ok(StatusCode::NOT_FOUND.into_response());
     };
-    let Ok(place) = READS.try_acquire() else {
-        return Ok(StatusCode::SERVICE_UNAVAILABLE.into_response());
-    };
+    // Nothing closes it, and without a place the read would only run beside more of the others.
+    let place = READS.acquire().await.ok();
     let contents = Arc::clone(&api.contents);
     let read = tokio::task::spawn_blocking(move || {
         let _place = place;

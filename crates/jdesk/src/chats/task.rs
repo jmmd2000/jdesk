@@ -120,6 +120,8 @@ pub enum Request {
     BringIn {
         /// Also when the agent's time for the session has not changed.
         is_forced: bool,
+        /// Why the helper looks on its own. `None` when the user asked for it.
+        reason: Option<super::Reason>,
         reply: Reply,
     },
     /// Take the model and the effort level that the session last ran on. A chat that works is left as it is.
@@ -468,8 +470,11 @@ impl ChatTask {
             } => {
                 let _ = reply.send(self.hand_over(to, &preview_id).await);
             }
-            Request::BringIn { is_forced, reply } => {
-                let reason = (!is_forced).then_some(super::Reason::OutsideChats);
+            Request::BringIn {
+                is_forced,
+                reason,
+                reply,
+            } => {
                 let _ = reply.send(self.bring_in(is_forced, reason).await);
             }
             Request::NoteToldOptions { reply } => {

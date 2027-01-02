@@ -7,6 +7,9 @@
 
   let { toolCall }: { toolCall: ToolCallRow } = $props();
 
+  /** A command can print all the time, and each read takes its whole output. */
+  const pauseBetweenReads = 500;
+
   const isCommand = $derived(toolCall.kind === "execute");
   const source = $derived(toolCall.change);
   let text = $state<ToolText | undefined>();
@@ -17,14 +20,22 @@
 
   let reading: AbortController | undefined;
   let next: boolean | undefined;
+  let readAgainAt = 0;
 
-  $effect(() => () => reading?.abort());
+  let pause: ReturnType<typeof setTimeout> | undefined;
+
+  $effect(() => () => {
+    clearTimeout(pause);
+    reading?.abort();
+  });
 
   $effect(() => {
     void source;
     void attempt;
     next = all;
-    if (!reading) void read();
+    if (reading) return;
+    clearTimeout(pause);
+    pause = setTimeout(() => void read(), Math.max(0, readAgainAt - performance.now()));
   });
 
   async function read(): Promise<void> {
@@ -47,7 +58,8 @@
       if (!controller.signal.aborted) failed = true;
     } finally {
       reading = undefined;
-      if (!controller.signal.aborted && next !== undefined) void read();
+      readAgainAt = performance.now() + pauseBetweenReads;
+      if (!controller.signal.aborted && next !== undefined) pause = setTimeout(() => void read(), pauseBetweenReads);
     }
   }
   async function wholeOutput(): Promise<string> {

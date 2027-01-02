@@ -135,7 +135,6 @@
     }
   }
 
-  /* The wait is too short to show. */
   div {
     min-width: 0;
   }
@@ -149,6 +148,7 @@
     text-align: left;
   }
 
+  /* The wait is too short to show. */
   div > :global(button[aria-disabled="true"]:enabled) {
     opacity: 1;
   }

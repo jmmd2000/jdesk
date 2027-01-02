@@ -364,7 +364,8 @@ fn read_columns(table: Table) -> &'static [ReadColumn] {
             (
                 "has_text",
                 Boolean,
-                "(tool_call.input_preview IS NOT NULL OR tool_call.output_preview IS NOT NULL                  OR tool_call.input_hash IS NOT NULL OR tool_call.output_hash IS NOT NULL)",
+                "(tool_call.input_preview IS NOT NULL OR tool_call.output_preview IS NOT NULL \
+                 OR tool_call.input_hash IS NOT NULL OR tool_call.output_hash IS NOT NULL)",
             ),
         ],
         Table::Turn => &[(

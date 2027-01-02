@@ -840,7 +840,7 @@ impl Chats {
         match outside::read(&self.services, session_id).await? {
             Opened::New(chat_id) => Ok(chat_id),
             Opened::Known(chat_id) => {
-                self.bring_in(&chat_id, true).await?;
+                self.bring_in(&chat_id, true, None).await?;
                 Ok(chat_id)
             }
         }
@@ -872,9 +872,18 @@ impl Chats {
     }
 
     /// Brings in what other programs have added to the chat's session. A chat that works is left as it is.
-    async fn bring_in(&self, chat_id: &str, is_forced: bool) -> Result<(), ChatError> {
-        self.ask(chat_id, |reply| Request::BringIn { is_forced, reply })
-            .await
+    async fn bring_in(
+        &self,
+        chat_id: &str,
+        is_forced: bool,
+        reason: Option<Reason>,
+    ) -> Result<(), ChatError> {
+        self.ask(chat_id, |reply| Request::BringIn {
+            is_forced,
+            reason,
+            reply,
+        })
+        .await
     }
 
     /// Whether what is new in the chat's session can be read again and again.
