@@ -1,5 +1,7 @@
 <script lang="ts">
   import { goto } from "$app/navigation";
+  import { resolve } from "$app/paths";
+  import { page } from "$app/state";
   import { showUnseen } from "$lib/chats/approvals";
   import { formatSize } from "$lib/chats/attachments";
   import { formatWhen } from "$lib/chats/times";
@@ -14,7 +16,7 @@
   import type { Artefact } from "$lib/data/rowStore";
   import { helper } from "$lib/helper.svelte";
   import type { ArtefactVersionRow } from "$lib/messages/rows";
-  import { artefactAddress } from "./artefactAddress";
+  import { artefactAddress, galleryAddress } from "./artefactAddress";
   import ArtefactPage from "./ArtefactPage.svelte";
   import { artefactMotion } from "./artefactMotion.svelte";
   import { chooseDisplay, hasCode, newestVersion, pickVersion } from "./display";
@@ -22,7 +24,14 @@
   import TextArtefact from "./TextArtefact.svelte";
 
   /** One artefact at one version. `position` is as in the page's address. */
-  let { artefact, position }: { artefact: Artefact; position: string | null } = $props();
+  interface Props {
+    artefact: Artefact;
+    position: string | null;
+    inGallery?: boolean;
+    onclose?: () => void;
+  }
+
+  let { artefact, position, inGallery = false, onclose = () => void openArtefact.close() }: Props = $props();
 
   type View = "preview" | "code";
   const views: { value: View; name: string }[] = [
@@ -60,8 +69,10 @@
 
   /** The newest version has no number in the address, so the pane follows a newer one. */
   function showVersion(number: number): void {
-    // eslint-disable-next-line svelte/no-navigation-without-resolve -- artefactAddress resolves it
-    void goto(artefactAddress(row, number === newest.position ? undefined : number), { replaceState: true, keepFocus: true, noScroll: true });
+    const picked = number === newest.position ? undefined : number;
+    const address = inGallery ? galleryAddress(row.id, picked) : artefactAddress(row, picked);
+    // eslint-disable-next-line svelte/no-navigation-without-resolve -- both address functions resolve the route
+    void goto(address, { replaceState: true, keepFocus: true, noScroll: true, state: page.state });
   }
 
   async function attempt(action: () => Promise<void>): Promise<void> {
@@ -82,22 +93,23 @@
   }
 </script>
 
-<article aria-label={name}>
+<article aria-label={name} class:inGallery>
   <header>
     <b title={name}>{name}</b>
     {#if artefact.versions.length > 1}
       <span class="version"><Picker label="Version {version.position}" menuLabel="Versions" items={versionItems} size="medium">Version {version.position}</Picker></span>
     {/if}
     {#if canShowCode}<span class="views"><Segments label="View" options={views} value={view} onpick={picked => (view = picked)} /></span>{/if}
+    {#if inGallery}<a class="openChat" href={resolve("/chat/[id]", { id: row.chat_id })}>Open chat</a>{/if}
     <span class="controls">
       {#if menuItems.length > 0}<Picker label="More" menuLabel="Artefact" items={menuItems} size="icon" isAtEnd><Icon name="more" /></Picker>{/if}
-      <Button variant="quiet" isSquare aria-label="Close" onclick={() => openArtefact.close()}><Icon name="close" /></Button>
+      <Button variant="quiet" isSquare aria-label="Close" onclick={onclose}><Icon name="close" /></Button>
     </span>
   </header>
   {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
   <div class={["view", display]} style:view-transition-name={artefactMotion.openName(row.id)}>
     {#if display === "page"}
-      <ArtefactPage artefact={row} {version} />
+      <ArtefactPage artefact={row} {version} {inGallery} />
     {:else}
       {#key `${version.content_hash} ${display}`}
         {#if display === "markdown" || display === "text"}
@@ -130,6 +142,58 @@
 
     @media (width < 720px) {
       border-left: 0;
+    }
+  }
+
+  .inGallery {
+    border-left: 0;
+
+    @media (width < 720px) {
+      & header {
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr) auto;
+        grid-template-areas:
+          "name name controls"
+          "version chat views";
+        gap: 4px 8px;
+      }
+
+      & b {
+        grid-area: name;
+      }
+
+      & .version {
+        grid-area: version;
+      }
+
+      & .openChat {
+        grid-area: chat;
+        justify-self: start;
+        padding-inline: 0;
+      }
+
+      & .views {
+        grid-area: views;
+        margin: 0;
+      }
+
+      & .controls {
+        grid-area: controls;
+        justify-self: end;
+      }
+    }
+  }
+
+  .openChat {
+    padding: 6px 8px;
+    color: var(--text-secondary);
+    font-size: calc(13px * var(--text-scale));
+    text-decoration: none;
+    white-space: nowrap;
+
+    &:hover {
+      color: var(--text);
+      text-decoration: underline;
     }
   }
 

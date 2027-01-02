@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onDestroy } from "svelte";
+  import { chatTitle } from "$lib/chats/labels";
   import { draftFor } from "$lib/composer/drafts.svelte";
   import { helper } from "$lib/helper.svelte";
   import type { Answers, ArtefactRow, ArtefactVersionRow } from "$lib/messages/rows";
@@ -10,7 +11,7 @@
   import PageFrame from "./PageFrame.svelte";
 
   /** A page that an agent made, and the way for what the user fills in on it to its chat. An artefact gets a component of its own. */
-  let { artefact, version }: { artefact: ArtefactRow; version: ArtefactVersionRow } = $props();
+  let { artefact, version, inGallery = false }: { artefact: ArtefactRow; version: ArtefactVersionRow; inGallery?: boolean } = $props();
 
   const kept = new KeptAnswers(() => artefact);
   // svelte-ignore state_referenced_locally
@@ -49,7 +50,16 @@
   <AnswersBar answers={posted} sent={kept.sent} hasFailedToSave={kept.hasFailed} isArchived={chat.archived_at !== null} onview={() => (viewed = newest)} />
 {/if}
 {#if chat && viewed}
-  <AnswersView {chat} {draft} message={viewed} isOld={newest !== null && newest.text !== viewed.text} onupdate={() => (viewed = newest)} onsent={finish} onclose={() => (viewed = null)} />
+  <AnswersView
+    {chat}
+    {draft}
+    sendLabel={inGallery ? `Send to ${chatTitle(chat)}` : undefined}
+    message={viewed}
+    isOld={newest !== null && newest.text !== viewed.text}
+    onupdate={() => (viewed = newest)}
+    onsent={finish}
+    onclose={() => (viewed = null)}
+  />
 {/if}
 
 <style>

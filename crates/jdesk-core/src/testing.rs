@@ -123,7 +123,18 @@ impl Thread {
                     .push_str(&text);
             }
             RecordWrite::ToolInput { id, text } => self.set_field(&id, "input", text),
-            RecordWrite::ToolOutput { id, text } => self.set_field(&id, "output", text),
+            RecordWrite::ToolOutput { id, text, .. } => self.set_field(&id, "output", text),
+            RecordWrite::AppendToolOutput { id, text } => {
+                let row = self.row_mut(Table::ToolCall, &id);
+                let mut output = row
+                    .fields
+                    .get("output")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_string();
+                output.push_str(&text);
+                row.fields.insert("output".to_string(), json!(output));
+            }
             _ => {}
         }
     }

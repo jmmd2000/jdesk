@@ -272,7 +272,11 @@ fn a_chat_that_works_or_has_lost_lines_is_not_rebuilt() {
         "Hello": [says("Hello."), ends()],
     }});
     let works = desk.start_chat(&script, "Wait");
-    desk.wait_until(|desk| desk.messages(&works).len() == 2);
+    desk.wait_until(|desk| {
+        desk.messages(&works)
+            .last()
+            .is_some_and(|text| text == "agent: Waiting.")
+    });
     let refused = rebuild(&desk, &works);
     assert!(String::from_utf8_lossy(&refused.stderr).contains("work to do"));
 

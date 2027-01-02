@@ -60,7 +60,7 @@ pub async fn read(services: &Services, id: &str) -> Result<Opened, ChatError> {
         return Ok(Opened::Known(chat_id));
     }
     let seat = services.outside.seat(session.agent);
-    let mut lease = seat.take(services).await?;
+    let mut lease = seat.take(services, None).await?;
     // Another one may have brought it in while this one waited for the agent.
     let session = find(services, id).await?.ok_or(ChatError::SessionGone)?;
     match session.chat_id.clone() {
@@ -174,8 +174,13 @@ pub async fn bring_in(
     chat: &ResumePoint,
     session: &OutsideSession,
     is_forced: bool,
+    reason: Option<super::super::Reason>,
 ) -> Result<(), ChatError> {
-    let mut lease = services.outside.seat(session.agent).take(services).await?;
+    let mut lease = services
+        .outside
+        .seat(session.agent)
+        .take(services, reason)
+        .await?;
     let segment = &chat.segment;
     if segment.messages_only {
         add(services, &mut lease, session, Some(chat)).await?;
@@ -309,8 +314,13 @@ pub async fn find_news(
     services: &Services,
     chat: &ResumePoint,
     session: &OutsideSession,
+    reason: Option<super::super::Reason>,
 ) -> Result<Found, ChatError> {
-    let mut lease = services.outside.seat(session.agent).take(services).await?;
+    let mut lease = services
+        .outside
+        .seat(session.agent)
+        .take(services, reason)
+        .await?;
     if !services.outside.seat(session.agent).can_read() {
         if has_same_time(&mut lease, session).await? {
             return Ok(Found::default());

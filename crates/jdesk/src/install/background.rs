@@ -81,8 +81,13 @@ impl Switch<'_> {
         files::remove_if_present(&self.places.session_file)?;
         let log = self.scripts.start_log_file()?;
         let old_length = read_log(&log).len();
-        self.scripts
-            .register_start_task(&distribution, &self.places.program)?;
+        // Windows may have started the task also when its answer did not come, and the session tells.
+        let registered = self
+            .scripts
+            .register_start_task(&distribution, &self.places.program);
+        if !matches!(registered, Err(HelperError::NoAnswer(_))) {
+            registered?;
+        }
         if wait_until(SESSION_LIMIT, || hold::is_held(&self.places.session_file)) {
             return Ok(Background::On);
         }

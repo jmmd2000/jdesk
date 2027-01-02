@@ -24,7 +24,7 @@ pub async fn list(services: &Services, kind: Agent, urgency: Urgency) -> Result<
     let seat = services.outside.seat(kind);
     let mut lease = match urgency {
         Urgency::Background => seat.wait(services).await?,
-        Urgency::UserWaits => seat.take(services).await?,
+        Urgency::UserWaits => seat.take(services, None).await?,
     };
     let listed = ask(&mut lease).await?;
     // It holds the agent until the list is saved, so that a session that is read meanwhile is not set back.

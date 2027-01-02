@@ -2,11 +2,15 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use super::folders::{linux_path, windows_path};
 use crate::command;
 use crate::error::HelperError;
 use crate::install::files;
+
+/// How long a script may take. Each one ends within a few seconds on a busy PC.
+const SCRIPT_LIMIT: Duration = Duration::from_secs(60);
 
 /// The task's name in Task Scheduler.
 pub const TASK_NAME: &str = "jdesk helper";
@@ -134,7 +138,12 @@ impl Scripts {
     pub fn start_log_file(&self) -> Result<PathBuf, HelperError> {
         let ask = "[Console]::OutputEncoding = [Text.Encoding]::UTF8; [Environment]::GetFolderPath('LocalApplicationData')";
         let arguments = ["-NoProfile", "-NonInteractive", "-Command", ask];
-        let folder = command::run_with("powershell.exe", &arguments, self.environment.as_ref())?;
+        let folder = command::run_windows(
+            "powershell.exe",
+            &arguments,
+            self.environment.as_ref(),
+            SCRIPT_LIMIT,
+        )?;
         Ok(linux_path(&folder)?.join("jdesk/start-wsl.log"))
     }
 
@@ -150,7 +159,12 @@ impl Scripts {
             &path,
         ];
         all.extend(arguments);
-        command::run_with("powershell.exe", &all, self.environment.as_ref())
+        command::run_windows(
+            "powershell.exe",
+            &all,
+            self.environment.as_ref(),
+            SCRIPT_LIMIT,
+        )
     }
 }
 

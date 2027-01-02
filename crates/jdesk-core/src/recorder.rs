@@ -809,10 +809,16 @@ fn write_tool_content(id: &str, change: &ToolCallChange, writes: &mut Vec<Record
             text: text.clone(),
         });
     }
-    if let Some(text) = &change.output {
+    if let Some(piece) = &change.output_piece {
+        writes.push(RecordWrite::AppendToolOutput {
+            id: id.to_string(),
+            text: piece.clone(),
+        });
+    } else if let Some(text) = &change.output {
         writes.push(RecordWrite::ToolOutput {
             id: id.to_string(),
             text: text.clone(),
+            is_final: change.is_running() == Some(false),
         });
     }
     if let Some(diffs) = &change.diffs {

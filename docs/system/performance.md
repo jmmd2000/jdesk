@@ -82,3 +82,27 @@ A second test used the real reader on a 303 MB transcript and sent prompts to a 
 - **Pages of a thread.** A chat opens with its newest rows, and the older ones come when the user scrolls to them.
 - **One block of a growing reply.** New text is drawn at most 20 times a second, and only the last block of the Markdown is read and drawn again.
 - **No effect before a fast chat.** The [loading effect](interface.md) starts after 400 ms.
+
+## Automatic agent starts
+
+Three fresh helpers ran with fake agents for ten minutes. The Codex stand-in rewrote its sign-in file at each start. The counts from the stand-ins matched the helper's last-hour counters.
+
+| Window        | Claude | Codex | Antigravity |
+| ------------- | -----: | ----: | ----------: |
+| Closed        |      1 |     1 |           1 |
+| Open and idle |      4 |     4 |           4 |
+| Chat at work  |      4 |     4 |           4 |
+
+The closed helper checked each sign-in once. Each open page also asked for a list of outside chats and two readings of the plan figures. The working chat started Claude once for the user's prompt, in addition to the automatic starts in the table.
+
+Each automatic start checks a bounded in-memory list. The budget adds no database reads or writes. A sign-in look reads file metadata every 20 seconds. An agent with no sign-in file can run its status command once every five minutes.
+
+## Gallery previews
+
+In Chromium a scroll through 60 web pages at 1440 × 900 held at most eight preview frames. Its 95th-percentile frame interval was 16.8 ms. A preview near the viewport reads its cached source, asks for a one-use address if it has static content and loads one frame. It releases the frame when the tile leaves the area. A gallery at rest schedules no preview requests.
+
+## Step output
+
+A command in a fake session produced 10 MiB of text. In Chromium with a debug helper, opening the step fetched 33,713 bytes and appeared in 764 ms, with no main-thread long task and a 22 ms longest frame gap. Show all fetched 10,769,219 bytes and appeared in 2.92 seconds, with one main-thread long task of 1.37 seconds while laying out the full text. The full response is bigger than the input because JSON escapes its line breaks.
+
+Opening a step reads one row and, for long text, its content file. The helper redacts the whole result before it cuts an excerpt, including secrets that span the cut. At most two step reads run together. An open step keeps one read in flight and takes the newest update half a second after it. A Codex command appends each output piece to a spool. Its row is updated at most every 250 ms, as for the text of a message. The full text is kept once the command ends.

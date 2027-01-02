@@ -532,10 +532,20 @@ pub struct ToolCall {
     pub status: String,
     /// The paths the call touched.
     pub locations: Vec<String>,
+    #[serde(skip_serializing)]
+    #[ts(skip)]
     pub input_preview: Option<String>,
+    #[serde(skip_serializing)]
+    #[ts(skip)]
     pub input_hash: Option<String>,
+    #[serde(skip_serializing)]
+    #[ts(skip)]
     pub output_preview: Option<String>,
+    #[serde(skip_serializing)]
+    #[ts(skip)]
     pub output_hash: Option<String>,
+    #[serde(default)]
+    pub has_text: bool,
     /// They count as changes only when `status` is `completed`.
     pub diffs: Vec<FileDiff>,
     /// The content hashes of the images in the output.

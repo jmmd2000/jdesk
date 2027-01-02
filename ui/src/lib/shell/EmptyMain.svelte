@@ -4,12 +4,12 @@
   import { clouds } from "$lib/preferences.svelte";
 
   /** The main area when no chat fills it: its content, with the clouds behind unless they are off. */
-  let { children }: { children?: Snippet } = $props();
+  let { children, scroller = $bindable() }: { children?: Snippet; scroller?: HTMLDivElement } = $props();
 </script>
 
 <div class="empty">
   {#if clouds.current === "on"}<div class="clouds"><Clouds /></div>{/if}
-  <div class="content">{@render children?.()}</div>
+  <div class="content" bind:this={scroller}>{@render children?.()}</div>
 </div>
 
 <style>

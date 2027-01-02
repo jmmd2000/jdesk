@@ -2,6 +2,7 @@
 //! the API asks of them.
 
 mod agents;
+mod automatic_starts;
 mod beside;
 mod callers;
 mod children;
@@ -52,6 +53,7 @@ use tokio::task::JoinHandle;
 use tokio::time::MissedTickBehavior;
 
 use self::agents::FoundAgent;
+use self::automatic_starts::{AutomaticStarts, Reason};
 use self::callers::Callers;
 use self::offers::Asked;
 use self::outside::{Opened, Outside};
@@ -61,7 +63,7 @@ use self::prepared::{Prepared, SetUp};
 use self::prompt::Prompt;
 use self::summaries::Summaries;
 use self::task::{ChatTask, Reply, Request};
-use crate::acp::SideStart;
+use crate::acp::{AgentError, SideStart};
 use crate::clock;
 use crate::environment::Environment;
 use crate::error::HelperError;
@@ -80,6 +82,7 @@ use crate::windows::Windows;
 use crate::writer::Writer;
 
 pub use self::agents::{Agents, InstalledAdapter};
+pub use self::automatic_starts::StartCount;
 pub use self::children::ChildError;
 pub use self::error::ChatError;
 pub use self::handover::NewAgent;
@@ -151,6 +154,7 @@ pub struct Services {
     windows: Arc<Windows>,
     /// How many agents have been started beside the chats. Each scope needs a name of its own.
     side_agents: AtomicU32,
+    automatic_starts: AutomaticStarts,
 }
 
 impl Services {
@@ -168,7 +172,12 @@ impl Services {
 
     async fn agent(&self, kind: Agent) -> Result<Arc<dyn AgentRules>, ChatError> {
         let environment = self.environment();
-        let agent = self.agents.find(kind, &environment, &self.session_file);
+        let agent = self
+            .agents
+            .find(kind, &environment, &self.session_file, || {
+                self.automatic_starts
+                    .take(kind, Reason::Versions, &self.log)
+            });
         let agent = agent.await;
         agent.map_err(|problem| ChatError::AgentUnavailable(kind, problem))
     }
@@ -176,7 +185,12 @@ impl Services {
     /// The agent's program on this PC, also when jdesk can't use it.
     async fn installed(&self, kind: Agent) -> Option<FoundAgent> {
         let environment = self.environment();
-        let found = self.agents.look_for(kind, &environment, &self.session_file);
+        let found = self
+            .agents
+            .look_for(kind, &environment, &self.session_file, || {
+                self.automatic_starts
+                    .take(kind, Reason::Versions, &self.log)
+            });
         found.await
     }
 
@@ -251,7 +265,7 @@ impl Services {
         {
             return Ok(Some(offer));
         }
-        Ok(offers::check(self, kind).await.ok().flatten())
+        Ok(offers::check(self, kind, None).await.ok().flatten())
     }
 
     /// The version that an agent with no adapter told when its last chat started.
@@ -297,16 +311,22 @@ impl Services {
         command: AgentCommand,
         name: &str,
         folder: PathBuf,
-    ) -> SideStart {
+        reason: Option<Reason>,
+    ) -> Result<SideStart, AgentError> {
+        if let Some(reason) = reason
+            && !self.automatic_starts.take(agent.kind(), reason, &self.log)
+        {
+            return Err(AgentError::AutomaticStartLimit);
+        }
         let number = self.side_agents.fetch_add(1, Ordering::Relaxed) + 1;
-        SideStart {
+        Ok(SideStart {
             agent,
             command,
             environment: self.environment().for_agent(&self.session_file),
             folder,
             scope: self.scopes.name(name, number),
             writer: self.writer.clone(),
-        }
+        })
     }
 }
 
@@ -365,6 +385,7 @@ impl Chats {
             outside: Outside::new(settings.outside),
             windows: settings.windows,
             side_agents: AtomicU32::new(0),
+            automatic_starts: AutomaticStarts::default(),
         };
         Chats {
             services: Arc::new(services),
@@ -405,6 +426,10 @@ impl Chats {
     pub fn set_limits(&self, idle: Duration, live_limit: usize) {
         *self.idle.lock().unwrap_or_else(PoisonError::into_inner) = idle;
         self.services.places.set_limit(live_limit);
+    }
+
+    pub fn automatic_starts(&self) -> Vec<StartCount> {
+        self.services.automatic_starts.counts()
     }
 
     pub fn awake(&self) -> Vec<AwakeChat> {
@@ -815,7 +840,7 @@ impl Chats {
         match outside::read(&self.services, session_id).await? {
             Opened::New(chat_id) => Ok(chat_id),
             Opened::Known(chat_id) => {
-                self.bring_in(&chat_id, true).await?;
+                self.bring_in(&chat_id, true, None).await?;
                 Ok(chat_id)
             }
         }
@@ -847,9 +872,18 @@ impl Chats {
     }
 
     /// Brings in what other programs have added to the chat's session. A chat that works is left as it is.
-    async fn bring_in(&self, chat_id: &str, is_forced: bool) -> Result<(), ChatError> {
-        self.ask(chat_id, |reply| Request::BringIn { is_forced, reply })
-            .await
+    async fn bring_in(
+        &self,
+        chat_id: &str,
+        is_forced: bool,
+        reason: Option<Reason>,
+    ) -> Result<(), ChatError> {
+        self.ask(chat_id, |reply| Request::BringIn {
+            is_forced,
+            reason,
+            reply,
+        })
+        .await
     }
 
     /// Whether what is new in the chat's session can be read again and again.
@@ -991,7 +1025,7 @@ impl Chats {
 
     /// Has the agent open a session with no prompt, which tells whether it is signed in.
     pub async fn check_agent(&self, kind: Agent) -> Result<(), ChatError> {
-        offers::check(&self.services, kind).await.map(|_| ())
+        offers::check(&self.services, kind, None).await.map(|_| ())
     }
 
     /// What the user has set up in each agent that is installed.

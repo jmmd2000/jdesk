@@ -41,11 +41,13 @@ static PATTERNS: LazyLock<Vec<(Regex, String)>> = LazyLock::new(|| {
 /// The text with each secret that can be told by its shape or its name replaced. Text that has been through it already
 /// stays the same.
 pub fn hide_secrets(text: &str) -> String {
-    let mut text = text.to_string();
+    let mut text = Cow::Borrowed(text);
     for (pattern, shown) in PATTERNS.iter() {
-        text = pattern.replace_all(&text, shown).into_owned();
+        if let Cow::Owned(hidden) = pattern.replace_all(&text, shown) {
+            text = Cow::Owned(hidden);
+        }
     }
-    text
+    text.into_owned()
 }
 
 /// Secrets whose text is known. It has no `Debug`, so that none can be printed by mistake.

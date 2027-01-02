@@ -14,8 +14,8 @@ use jdesk_core::record::Agent;
 use serde_json::Value;
 use tokio::sync::{Mutex, OwnedMutexGuard};
 
-use super::super::Services;
 use super::super::error::ChatError;
+use super::super::{Reason, Services};
 use crate::acp::{AgentError, Filter, SideAgent};
 use crate::error::HelperError;
 
@@ -62,7 +62,11 @@ impl Seat {
     }
 
     /// Starts the agent if it is not there. Fails when too little memory is free, and when the helper stops.
-    pub async fn take(&self, services: &Services) -> Result<Lease, ChatError> {
+    pub async fn take(
+        &self,
+        services: &Services,
+        reason: Option<Reason>,
+    ) -> Result<Lease, ChatError> {
         let agent = services.agent(self.kind).await?;
         let mut seated = self.hold().await;
         if seated.is_none() {
@@ -72,7 +76,7 @@ impl Seat {
             if !services.places.has_memory() {
                 return Err(ChatError::LowMemory);
             }
-            let started = start(services, Arc::clone(&agent), self.task).await?;
+            let started = start(services, Arc::clone(&agent), self.task, reason).await?;
             let can_read = can_read_sessions(&started.agent.initialized);
             self.can_read.store(can_read, Ordering::Relaxed);
             *seated = Some(started);
@@ -83,7 +87,7 @@ impl Seat {
     /// Does the same for work in the background, which waits until there is memory.
     pub async fn wait(&self, services: &Services) -> Result<Lease, ChatError> {
         loop {
-            match self.take(services).await {
+            match self.take(services, Some(Reason::OutsideChats)).await {
                 Err(ChatError::LowMemory) => tokio::time::sleep(MEMORY_PAUSE).await,
                 taken => return taken,
             }
@@ -134,6 +138,7 @@ async fn start(
     services: &Services,
     agent: Arc<dyn AgentRules>,
     task: &str,
+    reason: Option<Reason>,
 ) -> Result<Seated, ChatError> {
     let name = format!("{task}-{}", agent.kind().name());
     let folder = services
@@ -141,7 +146,7 @@ async fn start(
         .open_empty_folder(&name)
         .map_err(HelperError::Store)?;
     let command = agent.command();
-    let start = services.side_start(agent, command, &name, folder);
+    let start = services.side_start(agent, command, &name, folder, reason)?;
     Ok(Seated {
         agent: SideAgent::start(start).await?,
         used_at: Instant::now(),

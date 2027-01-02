@@ -99,12 +99,12 @@ pub async fn serve(
     Ok((headers, bytes).into_response())
 }
 
-fn sessions(api: &Api, headers: &HeaderMap) -> Vec<Session> {
+pub(super) fn sessions(api: &Api, headers: &HeaderMap) -> Vec<Session> {
     let cookies = sign_in::cookie_values(headers, api.port);
     api.sign_in.sessions_of(&cookies, clock::now_milliseconds())
 }
 
-fn not_signed_in() -> Response {
+pub(super) fn not_signed_in() -> Response {
     let text = "Not signed in. Run `jdesk open` for a start address.";
     (StatusCode::UNAUTHORIZED, text).into_response()
 }

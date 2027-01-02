@@ -11,7 +11,7 @@ const segmentColumns = {
 };
 const turnColumns = { position: 1, slept: false, stop_reason: null, cancel_step: null, plan: null, ended_at: null, prompt_start: null, ...noExtra };
 const messageColumns = { agent_message_id: null, text_bytes: null, content_hash: null, ...noExtra };
-const toolCallColumns = { input_preview: null, input_hash: null, output_preview: null, output_hash: null, attachments: [], ...noExtra };
+const toolCallColumns = { has_text: false, attachments: [], ...noExtra };
 const requestColumns = { request_id: 1, subagent_id: null, ...noExtra };
 
 /** Fills in the columns that the interface doesn't read. */

@@ -2,6 +2,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::fs;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use base64::Engine;
@@ -26,6 +27,8 @@ pub struct RecordWriter {
     contents: Arc<ContentStore>,
     /// By message ID.
     growing: BTreeMap<String, GrowingText>,
+    /// The newest piece of each running call's output that its row does not have yet, by the call's ID.
+    growing_tools: BTreeMap<String, Option<String>>,
 }
 
 /// One thing that `apply` did, for clients to be told of in this order.
@@ -42,6 +45,7 @@ pub enum Applied {
 struct Pending {
     patches: Vec<Patch>,
     prompts_to_drop: Vec<String>,
+    tool_spools_to_drop: Vec<PathBuf>,
 }
 
 impl RecordWriter {
@@ -49,6 +53,7 @@ impl RecordWriter {
         RecordWriter {
             contents,
             growing: BTreeMap::new(),
+            growing_tools: BTreeMap::new(),
         }
     }
 
@@ -90,8 +95,18 @@ impl RecordWriter {
                     let fields = self.preview_and_hash(database, "input", &text, at)?;
                     pending.patches.push(patch(Table::ToolCall, id, fields));
                 }
-                RecordWrite::ToolOutput { id, text } => {
+                RecordWrite::AppendToolOutput { id, text } => {
+                    self.contents.append_tool_output(&id, &text)?;
+                    self.growing_tools
+                        .insert(id, Some(preview(&text).to_string()));
+                }
+                RecordWrite::ToolOutput { id, text, is_final } => {
                     let fields = self.preview_and_hash(database, "output", &text, at)?;
+                    if is_final && self.growing_tools.remove(&id).is_some() {
+                        pending
+                            .tool_spools_to_drop
+                            .push(self.contents.tool_spool(&id));
+                    }
                     pending.patches.push(patch(Table::ToolCall, id, fields));
                 }
                 RecordWrite::ToolDiffs { id, diffs } => {
@@ -118,7 +133,12 @@ impl RecordWriter {
                 }
                 RecordWrite::CutShort { chat_id } => {
                     applied.extend(pending.save(database)?.into_iter().map(Applied::Written));
-                    pending.patches = self.cut_short_patches(database, Some(&chat_id), at)?;
+                    pending.patches = self.cut_short_patches(
+                        database,
+                        Some(&chat_id),
+                        at,
+                        &mut pending.tool_spools_to_drop,
+                    )?;
                 }
             }
         }
@@ -126,12 +146,13 @@ impl RecordWriter {
         Ok(applied)
     }
 
-    /// Whether a message has text that `save_growing` would save.
+    /// Whether a message or a call has text that `save_growing` would save.
     pub fn has_unsaved_text(&self) -> bool {
         self.growing.values().any(|growing| growing.unsaved)
+            || self.growing_tools.values().any(Option::is_some)
     }
 
-    /// Saves the newest text of each message that is still being written.
+    /// Saves the newest text of each message that is still being written and of each call that still prints.
     pub fn save_growing(&mut self, database: &mut Database) -> Result<Vec<Written>, StoreError> {
         let mut pending = Pending::default();
         for (id, growing) in &mut self.growing {
@@ -139,6 +160,14 @@ impl RecordWriter {
                 growing.unsaved = false;
                 let patch = patch(Table::Message, id.clone(), growing.fields());
                 pending.patches.push(patch);
+            }
+        }
+        for (id, unsaved) in &mut self.growing_tools {
+            if let Some(newest) = unsaved.take() {
+                let fields = Map::from_iter([("output_preview".to_string(), json!(newest))]);
+                pending
+                    .patches
+                    .push(patch(Table::ToolCall, id.clone(), fields));
             }
         }
         pending.save(database)
@@ -150,10 +179,12 @@ impl RecordWriter {
         database: &mut Database,
         at: i64,
     ) -> Result<Vec<Written>, StoreError> {
-        let mut patches = self.cut_short_patches(database, None, at)?;
+        let mut tool_spools_to_drop = Vec::new();
+        let mut patches = self.cut_short_patches(database, None, at, &mut tool_spools_to_drop)?;
         patches.extend(asleep_patches(database)?);
         let mut pending = Pending {
             patches,
+            tool_spools_to_drop,
             ..Pending::default()
         };
         let written = pending.save(database)?;
@@ -322,6 +353,7 @@ impl RecordWriter {
         database: &Database,
         chat_id: Option<&str>,
         at: i64,
+        tool_spools_to_drop: &mut Vec<PathBuf>,
     ) -> Result<Vec<Patch>, StoreError> {
         let running = |sql: &str| -> Result<Vec<String>, StoreError> {
             let ids = database
@@ -372,7 +404,16 @@ impl RecordWriter {
                 continue;
             };
             for id in running(sql)? {
-                patches.push(patch(table, id, fields.clone()));
+                let mut fields = fields.clone();
+                if table == Table::ToolCall
+                    && let Some(bytes) = self.contents.read_live_tool_output(&id)?
+                {
+                    let text = String::from_utf8_lossy(&bytes);
+                    fields.extend(self.preview_and_hash(database, "output", &text, at)?);
+                    self.growing_tools.remove(&id);
+                    tool_spools_to_drop.push(self.contents.tool_spool(&id));
+                }
+                patches.push(patch(table, id, fields));
             }
         }
         Ok(patches)
@@ -433,6 +474,10 @@ impl Pending {
         }
         for chunk in chunks {
             written.push(database.write(chunk)?);
+        }
+        for file in self.tool_spools_to_drop.drain(..) {
+            // The final row is saved. The next start also clears a spool that could not be removed.
+            let _ = fs::remove_file(file);
         }
         Ok(written)
     }
@@ -554,6 +599,7 @@ mod tests {
             },
             RecordWrite::ToolOutput {
                 id: "c".to_string(),
+                is_final: true,
                 text: too_long.clone(),
             },
         ]);
@@ -567,6 +613,7 @@ mod tests {
 
         store.apply(vec![RecordWrite::ToolOutput {
             id: "c".to_string(),
+            is_final: true,
             text: "short again".to_string(),
         }]);
         assert_eq!(store.tool_call().output_hash, None);
@@ -752,6 +799,39 @@ mod tests {
 
         let again = store.writer.apply(&mut store.database, take(), 9);
         assert!(matches!(again, Err(StoreError::PromptMissing(_))));
+    }
+
+    #[test]
+    fn what_a_call_prints_is_saved_with_the_growing_text_and_not_with_each_piece() {
+        let mut store = store(&[turn("t", "s", 1), tool_call("c", "one", "t", 1)]);
+        let print = |text: &str| RecordWrite::AppendToolOutput {
+            id: "c".to_string(),
+            text: text.to_string(),
+        };
+        store.apply(vec![print("fern\n")]);
+        store.apply(vec![print("moss\n")]);
+        assert_eq!(store.tool_call().output_preview, None);
+        assert!(store.writer.has_unsaved_text());
+
+        let written = store.writer.save_growing(&mut store.database).unwrap();
+        assert_eq!(written.len(), 1);
+        assert_eq!(store.tool_call().output_preview.as_deref(), Some("moss\n"));
+        assert!(!store.writer.has_unsaved_text());
+        let live = store.contents.read_live_tool_output("c").unwrap();
+        assert_eq!(live.as_deref(), Some(&b"fern\nmoss\n"[..]));
+
+        store.apply(vec![print("reed\n")]);
+        store.apply(vec![RecordWrite::ToolOutput {
+            id: "c".to_string(),
+            text: "fern\nmoss\nreed\n".to_string(),
+            is_final: true,
+        }]);
+        assert!(!store.writer.has_unsaved_text());
+        assert_eq!(
+            store.tool_call().output_preview.as_deref(),
+            Some("fern\nmoss\nreed\n")
+        );
+        assert!(store.spool_is_empty());
     }
 
     #[test]
@@ -1139,7 +1219,7 @@ mod tests {
                     }
                 }
                 if run.state.phase == Phase::Asleep {
-                    let left = run.store.writer.cut_short_patches(&run.store.database, Some("one"), 0).unwrap();
+                    let left = run.store.writer.cut_short_patches(&run.store.database, Some("one"), 0, &mut Vec::new()).unwrap();
                     prop_assert_eq!(left, []);
                     prop_assert!(run.store.writer.growing.is_empty());
                     prop_assert!(run.store.spool_is_empty());

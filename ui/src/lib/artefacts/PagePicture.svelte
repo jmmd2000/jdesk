@@ -1,16 +1,15 @@
 <script lang="ts">
-  import { untrack } from "svelte";
   import type { Attachment } from "svelte/attachments";
+  import { readContentText } from "$lib/data/content";
   import { helper } from "$lib/helper.svelte";
   import type { ArtefactRow, ArtefactVersionRow } from "$lib/messages/rows";
-  import { livePictures } from "./livePictures.svelte";
+  import { themeChoice } from "$lib/theme.svelte";
 
-  /** A page that an agent made, drawn small, with its scripts off. It is only there while it is in view and there is room for one more. */
+  /** A page that an agent made, drawn near the viewport with scripts off. */
   let { artefact, version }: { artefact: ArtefactRow; version: ArtefactVersionRow } = $props();
 
   /** The width of the window that the page thinks it has. */
-  const pageWidth = 640;
-  const key = $props.id();
+  const pageWidth = 480;
 
   let isInView = $state(false);
   let width = $state(0);
@@ -21,27 +20,31 @@
   // The rows are new objects at each change to the chat, and only another version is another page.
   const artefactID = $derived(artefact.id);
   const position = $derived(version.position);
-  const isLive = $derived(livePictures.isLive(key));
+  const hash = $derived(version.content_hash);
   const scale = $derived(width / pageWidth);
 
   const watchView: Attachment<HTMLElement> = element => {
-    const observer = new IntersectionObserver(([entry]) => (isInView = entry.isIntersecting));
+    const observer = new IntersectionObserver(([entry]) => (isInView = entry.isIntersecting), { rootMargin: "120px" });
     observer.observe(element);
     return () => observer.disconnect();
   };
 
-  $effect(() => {
-    if (!isInView) return;
-    untrack(() => livePictures.ask(key));
-    return () => livePictures.leave(key);
-  });
+  const sizeFrame: Attachment<HTMLIFrameElement> = frame => {
+    frame.style.width = `${pageWidth}px`;
+    $effect(() => {
+      frame.style.height = `${height / scale}px`;
+      frame.style.scale = String(scale);
+    });
+  };
 
   // An address works once, so each time the page is drawn anew it needs another.
   $effect(() => {
-    if (!isLive) return;
+    if (!isInView) return;
     let isWanted = true;
-    helper.actions
-      .openArtefact(artefactID, position)
+    const id = artefactID;
+    const number = position;
+    readContentText(hash)
+      .then(text => (isWanted && hasStaticContent(text) ? helper.actions.openArtefact(id, number) : null))
       .then(opened => {
         if (isWanted) address = opened;
       })
@@ -53,23 +56,24 @@
       isLoaded = false;
     };
   });
+  /** Looks for content that can show with scripts off, without parsing the page into a document. */
+  function hasStaticContent(source: string): boolean {
+    const markup = source.replace(/<!--[\s\S]*?(?:-->|$)|<(script|style|title|template|head)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi, "");
+    if (/<(?:img|svg|input|video|audio|hr)\b/i.test(markup)) return true;
+    return (
+      markup
+        .replace(/<[^<>]*>/g, "")
+        .replace(/&(?:nbsp|#160|#xA0);/gi, "")
+        .trim() !== ""
+    );
+  }
 </script>
 
 <!-- `inert` keeps the keys and the pointer out of the page. -->
 <span inert {@attach watchView} bind:clientWidth={width} bind:clientHeight={height}>
   {#if address && scale > 0}
     <!-- The empty sandbox stops the scripts, also those of a page that may run them when it is open. -->
-    <iframe
-      title={artefact.path}
-      sandbox=""
-      referrerpolicy="no-referrer"
-      src={address}
-      class={{ isLoaded }}
-      style:width="{pageWidth}px"
-      style:height="{height / scale}px"
-      style:scale
-      onload={() => (isLoaded = true)}
-    ></iframe>
+    <iframe title={artefact.path} sandbox="" referrerpolicy="no-referrer" src={address} class={{ isLoaded, dark: themeChoice.isDark }} {@attach sizeFrame} onload={() => (isLoaded = true)}></iframe>
   {/if}
 </span>
 
@@ -85,6 +89,11 @@
     border: 0;
     background: var(--background);
     transform-origin: 0 0;
+    color-scheme: light;
+
+    &.dark {
+      color-scheme: dark;
+    }
     opacity: 0;
     transition: opacity 160ms var(--ease);
 

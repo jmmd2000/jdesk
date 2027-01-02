@@ -341,3 +341,7 @@ The Rust types in `crates/jdesk-core/src/` are the source, most of them in `api.
 The copy can't say everything. It has no whole numbers or ranges, only `number`. JSON that jdesk passes on is `JsonValue`. `RequestMessage` and `ReplyMessage` don't tie a method to its parameters and result, so `Methods` lists the pairs.
 
 `API_VERSION` in `api.rs` goes up when a change breaks an older interface.
+
+## Step text
+
+`GET /tool-calls/<id>` gives the command or input, an output excerpt and whether more exists. Add `?all=true` to read the whole output. Only a signed-in client can read it. Both parts are text with terminal control codes and recognised secrets removed. The thread carries a flag that says whether a step has text. It leaves out the text and its content hashes.

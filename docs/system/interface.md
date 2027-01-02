@@ -170,7 +170,11 @@ A prompt is a filled bubble on the right. What the agent says is plain text on t
 
 While an agent starts for a message, the message is drawn as sent, with "Starting" and the agent's name under it. A chat's agent is stopped after a time with nothing to do, so the first message after that waits a few seconds.
 
-A finished reply, a code block and a command each have a Copy button. It shows on hover and focus, and always on a touch screen. A reply is copied as its Markdown, and code without the line break at its end, because a terminal would run it at once. The button says for a moment "Copied", or "Not copied" when the browser refuses.
+A finished reply and a code block each have a Copy button. It shows on hover and focus, and always on a touch screen. A reply is copied as its Markdown, and code without the line break at its end, because a terminal would run it at once. The button says for a moment "Copied", or "Not copied" when the browser refuses.
+
+A step with text opens in place with a click or Enter. It requests its command or input and its output when it opens. The command keeps its line breaks. Output is plain text, with terminal control codes and recognised secrets removed. Each part has its own Copy button. Long output starts with a 32 KiB excerpt, at the end for a command. Show all and Copy output can fetch the whole result. A step without saved text stays a plain row.
+
+Codex streams command output while the command runs. Claude Code reports the output at completion. jdesk also displays any partial output that Antigravity sends over ACP, but live command output from it has not been verified.
 
 A chat opens at its end and stays there while it grows. Scrolling near the top loads the page before, and what is on screen stays where it is. While the end is out of view, "Newest" over the message box leads to it. It has a dot once a row of the chat has changed since then.
 
@@ -620,7 +624,9 @@ An open artefact is in the address of its chat, as `?artefact=<id>&version=<numb
 - `ArtefactColumn` shows it beside the chat at full height. The right dock makes room and comes back when the artefact closes. This is not saved in the layout. "Right dock", and a panel there that is shown from "Panels", close the artefact.
 - Its bar has the name, a menu of the versions, "Preview" and "Code" for a page and for Markdown, and a menu with "Scripts", "Open in tab" and "Copy code".
 - The small picture in the gallery, the panel or the thread grows into the open artefact, and the artefact shrinks back when it closes. `artefactMotion` gives the picture that was clicked and the open artefact one name, and the browser's view transition does the rest. It waits for the page and not for the content. There is none with reduced motion.
-- On a phone the artefact has a screen of its own.
+- On a phone an artefact opened from a chat has a screen of its own.
+- An artefact opened from Artefacts fills the main area at its own address. Close, Escape and Back return to the tile at the same scroll position. Left and Right move through the gallery in order. Open chat leads to the chat that made the file. The answers dialog names that chat on its Send button.
+- Gallery tiles show the top of a web page at a readable scale. A tile near the viewport requests its source and a one-use address. The frame uses the app's colour scheme and has scripts off. A page that fills itself with script keeps the sheet preview.
 - The content is fetched when the artefact is opened.
 
 `chooseDisplay` decides how a version is shown:

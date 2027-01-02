@@ -4,7 +4,7 @@ use jdesk_store::{DataFolder, MetaKey, Reader, StoreError, TableSize, folder_byt
 use serde::{Deserialize, Serialize};
 
 use crate::backups::Backups;
-use crate::chats::{AwakeChat, InstalledAdapter};
+use crate::chats::{AwakeChat, InstalledAdapter, StartCount};
 use crate::log_words::without_quoted;
 
 const LOW_SPACE_BYTES: u64 = 20 * 1024 * 1024 * 1024;
@@ -49,6 +49,8 @@ pub struct Status {
     /// Why alerts can't be sent. An older helper sends none.
     #[serde(default)]
     pub alerts_problem: Option<String>,
+    #[serde(default)]
+    pub automatic_starts: Vec<StartCount>,
 }
 
 fn yes() -> bool {
@@ -96,6 +98,7 @@ pub struct Found {
     pub programs: Vec<Program>,
     pub adapters: Vec<InstalledAdapter>,
     pub alerts_problem: Option<String>,
+    pub automatic_starts: Vec<StartCount>,
 }
 
 impl Status {
@@ -156,6 +159,7 @@ impl Status {
             adapters: found.adapters,
             chats,
             alerts_problem: found.alerts_problem,
+            automatic_starts: found.automatic_starts,
         })
     }
 
@@ -321,6 +325,24 @@ impl Status {
             lines.push(format!("  {state:<8} {}  in {}", chat.id, chat.folder));
         }
 
+        if !self.automatic_starts.is_empty() {
+            lines.push(String::new());
+            lines.push("Automatic starts in the last hour".to_string());
+            for count in &self.automatic_starts {
+                let reasons = count.reasons();
+                let details = if reasons.is_empty() {
+                    String::new()
+                } else {
+                    format!(" ({reasons})")
+                };
+                lines.push(format!(
+                    "  {}: {}{details}",
+                    count.agent.title(),
+                    count.total
+                ));
+            }
+        }
+
         let mut warnings = self.warnings(now);
         warnings.extend(access_warning);
         if !warnings.is_empty() {
@@ -404,6 +426,7 @@ mod tests {
             }],
             chats: Vec::new(),
             alerts_problem: None,
+            automatic_starts: Vec::new(),
         }
     }
 

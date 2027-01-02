@@ -175,6 +175,7 @@ const toolCallRow = rowColumns.extend({
   locations: z.array(z.string()),
   diffs: z.array(fileDiff),
   long_running: z.boolean(),
+  has_text: z.boolean().optional(),
   started_at: z.number(),
   ended_at: z.number().nullable(),
 });

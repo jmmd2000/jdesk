@@ -19,6 +19,8 @@ pub const PROTOCOL_VERSION: i64 = 1;
 /// Why an agent did not do what it was asked before or beside a chat's turns. The user reads the text.
 #[derive(Debug, thiserror::Error)]
 pub enum AgentError {
+    #[error("The agent has reached its hourly limit for automatic starts.")]
+    AutomaticStartLimit,
     #[error("The agent speaks version {0} of ACP, and jdesk speaks version {PROTOCOL_VERSION}.")]
     WrongProtocol(Value),
     /// The text names the command that signs in.

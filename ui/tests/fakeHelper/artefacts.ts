@@ -107,8 +107,25 @@ const artefacts = ({ interfaceOrigin, outsideOrigin }: HostileTargets): FakeArte
   { chatID: chatIDs.archived, path: guidePath, kind: "html", versions: [{ content: guidePages[1], age: 21 * day, turn: "segment-0-turn-0" }] },
 ];
 
-export function fillArtefacts(record: FakeRecord, now: number, targets: HostileTargets): void {
-  artefacts(targets).forEach(({ chatID, path, kind, versions }, index) => {
+function schedulePages(count: number): FakeArtefact[] {
+  const page = (path: string, content: string): FakeArtefact => ({
+    chatID: chatIDs.guide,
+    path,
+    kind: "html",
+    versions: [{ content, age: 3 * minute, turn: "segment-0-turn-0" }],
+  });
+  const staticPages = Array.from({ length: count }, (_, number) =>
+    page(
+      `schedule-${number + 1}.html`,
+      `<!doctype html><meta charset="utf-8"><style>:root{color-scheme:light dark}body{font:20px system-ui;padding:20px}</style><h1>Tide schedule</h1><p style="font-weight: 500;">West pier opens at six.</p><p>Schedule ${number + 1}</p>`
+    )
+  );
+  if (count === 0) return staticPages;
+  return [...staticPages, page("script-only.html", `<!doctype html><title>Tides</title><div id="schedule"></div><script>document.getElementById("schedule").textContent="The tide is in."</script>`)];
+}
+
+export function fillArtefacts(record: FakeRecord, now: number, targets: HostileTargets, previewPages = 0): void {
+  [...artefacts(targets), ...schedulePages(previewPages)].forEach(({ chatID, path, kind, versions }, index) => {
     const id = `artefact-${index}`;
     record.save({ table: "artefact", row: { id, chat_id: chatID, path, kind, scripts_allowed: true, answers: null, sent_answers: null, created_at: now - versions[0].age } });
     versions.forEach(({ content, age, turn }, versionIndex) => {

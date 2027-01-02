@@ -6,7 +6,7 @@ use std::time::Duration;
 use jdesk_core::api::{ChangesSinceReply, ChatHistoryReply, ChatRowsReply, ChatsListReply};
 use jdesk_core::handover::{Past, Said};
 use jdesk_core::mcp_use::{CallInTurn, StoredCall};
-use jdesk_core::record::{Agent, Chat, Layout, QueuedPrompt, Role, Row, Segment, Table};
+use jdesk_core::record::{Agent, Chat, Layout, QueuedPrompt, Role, Row, Segment, Table, ToolCall};
 use jdesk_core::recorder::NextPositions;
 use jdesk_core::summary::Entry;
 use rusqlite::{Connection, OpenFlags, OptionalExtension};
@@ -285,6 +285,14 @@ impl Reader {
             change: change_number(&snapshot)?,
             rows,
             before: next,
+        }))
+    }
+
+    pub fn tool_call(&self, id: &str) -> Result<Option<ToolCall>, StoreError> {
+        let rows = read_rows(&self.connection, Table::ToolCall, "WHERE id = ?1", [id])?;
+        Ok(rows.into_iter().find_map(|row| match row {
+            Row::ToolCall(call) => Some(call),
+            _ => None,
         }))
     }
 

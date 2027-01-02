@@ -120,12 +120,12 @@ export interface FakeHelperPorts {
 }
 
 /** Resolves once both of its ports answer. */
-export async function startFakeHelper({ interface: port, artefacts: artefactPort, outside }: FakeHelperPorts): Promise<void> {
+export async function startFakeHelper({ interface: port, artefacts: artefactPort, outside }: FakeHelperPorts, previewPages = 0): Promise<void> {
   const interfaceOrigin = `http://127.0.0.1:${port}`;
   const record = new FakeRecord();
   fillRecord(record, Date.now());
   fillSummaries(record, Date.now());
-  fillArtefacts(record, Date.now(), { interfaceOrigin, outsideOrigin: `http://127.0.0.1:${outside}` });
+  fillArtefacts(record, Date.now(), { interfaceOrigin, outsideOrigin: `http://127.0.0.1:${outside}` }, previewPages);
   const artefactServer = new ArtefactServer(artefactPort, [interfaceOrigin, ...developmentOrigins]);
 
   const signIns = new FakeSignIns(port);

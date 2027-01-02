@@ -3,6 +3,10 @@
 //! Each known field is taken out of the message. What is left goes in the row's `extra`, so a field that is unknown,
 //! or that holds the wrong type, is kept and never fails.
 
+use std::borrow::Cow;
+use std::sync::LazyLock;
+
+use regex::Regex;
 use serde_json::{Map, Value, json};
 
 use crate::agent::Translated;
@@ -324,7 +328,7 @@ fn read_locations(fields: &mut Fields) -> Option<Vec<String>> {
 }
 
 /// The command in a tool's raw input. Agents send it as text or as a list of arguments, under `command`.
-fn read_command(input: &Value) -> Option<String> {
+pub fn read_command(input: &Value) -> Option<String> {
     match &input["command"] {
         Value::String(command) => Some(command.clone()),
         Value::Array(parts) => {
@@ -333,6 +337,20 @@ fn read_command(input: &Value) -> Option<String> {
         }
         _ => None,
     }
+}
+
+/// Removes terminal escapes before the text is redacted or copied.
+pub fn strip_terminal_codes(text: &str) -> Cow<'_, str> {
+    static ESCAPES: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\|\z)|\x1b[PX^_][^\x1b]*(?:\x1b\\|\z)|\x1b[ -/]*[@-Z\\-_]")
+            .expect("the terminal escape pattern is fixed")
+    });
+    let plain = ESCAPES.replace_all(text, "");
+    let keep = |character: char| !character.is_control() || matches!(character, '\r' | '\n' | '\t');
+    if plain.chars().all(keep) {
+        return plain;
+    }
+    Cow::Owned(plain.chars().filter(|character| keep(*character)).collect())
 }
 
 /// A list of arguments as one line, with quotes around each one that needs them.

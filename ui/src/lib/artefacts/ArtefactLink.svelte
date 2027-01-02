@@ -14,17 +14,20 @@
   }
 
   /** Opens an artefact beside its chat. */
-  let { artefact, position, isCurrent = false, picture, children, ...attributes }: Props = $props();
+  let { artefact, position, isCurrent = false, picture, href, onclick, children, ...attributes }: Props = $props();
 </script>
 
 <!-- eslint-disable svelte/no-navigation-without-resolve -- artefactAddress resolves it -->
 <a
   {...attributes}
-  href={artefactAddress(artefact, position)}
+  href={href ?? artefactAddress(artefact, position)}
   aria-current={isCurrent ? "true" : undefined}
   data-sveltekit-keepfocus
   data-sveltekit-noscroll
-  onclick={() => artefactMotion.startFrom(picture)}>{@render children?.()}</a
+  onclick={event => {
+    artefactMotion.startFrom(picture);
+    onclick?.(event);
+  }}>{@render children?.()}</a
 >
 
 <!-- eslint-enable svelte/no-navigation-without-resolve -->

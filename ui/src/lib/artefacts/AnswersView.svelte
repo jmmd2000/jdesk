@@ -13,6 +13,7 @@
   interface Props {
     chat: ChatRow;
     draft: Draft;
+    sendLabel?: string;
     /** It changes only with `onupdate`. */
     message: AnswersMessage;
     /** The page has other answers by now. */
@@ -23,7 +24,7 @@
   }
 
   /** The message with the answers of a page, as it goes to the chat. Nothing else sends them. */
-  let { chat, draft, message, isOld, onupdate, onsent, onclose }: Props = $props();
+  let { chat, draft, message, sendLabel = "Send", isOld, onupdate, onsent, onclose }: Props = $props();
 
   // svelte-ignore state_referenced_locally
   const sender = new ChatSender(() => chat, draft);
@@ -82,7 +83,7 @@
       {/if}
       <Button onclick={onclose}>Cancel</Button>
       <div role="presentation" onpointerdown={() => guard.startPress()} onkeydown={ignoreHeldKey}>
-        <Button variant="primary" disabled={isSending} aria-disabled={!guard.isReady} onclick={press}>Send</Button>
+        <Button variant="primary" disabled={isSending} aria-disabled={!guard.isReady} onclick={press}>{sendLabel}</Button>
       </div>
     {/snippet}
   </AskFrame>
@@ -132,6 +133,19 @@
     @media (width < 720px) {
       flex-basis: 100%;
     }
+  }
+
+  div {
+    min-width: 0;
+  }
+
+  div > :global(button) {
+    max-width: 100%;
+    height: auto;
+    min-height: 28px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-align: left;
   }
 
   /* The wait is too short to show. */

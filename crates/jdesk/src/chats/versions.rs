@@ -40,10 +40,14 @@ impl Versions {
         &self,
         program: &Path,
         environment: &HashMap<String, String>,
+        may_probe: impl FnOnce() -> bool,
     ) -> Option<Version> {
         let file = mark(program)?;
         if let Some(version) = self.known(program, &file) {
             return Some(version);
+        }
+        if !may_probe() {
+            return None;
         }
         let version = ask(program, environment).await?;
         let mut told = self.told.lock().unwrap_or_else(PoisonError::into_inner);

@@ -261,6 +261,30 @@ impl ContentStore {
         self.spool.join(format!("{message_id}.text"))
     }
 
+    pub(crate) fn tool_spool(&self, id: &str) -> PathBuf {
+        self.spool.join(format!("{id}.tool"))
+    }
+
+    pub(crate) fn append_tool_output(&self, id: &str, text: &str) -> Result<(), StoreError> {
+        let path = self.tool_spool(id);
+        OpenOptions::new()
+            .append(true)
+            .create(true)
+            .mode(0o600)
+            .open(&path)
+            .and_then(|mut file| file.write_all(text.as_bytes()))
+            .map_err(StoreError::io("append to", &path))
+    }
+
+    pub fn read_live_tool_output(&self, id: &str) -> Result<Option<Vec<u8>>, StoreError> {
+        let path = self.tool_spool(id);
+        match fs::read(&path) {
+            Ok(bytes) => Ok(Some(bytes)),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(StoreError::io("read", &path)(error)),
+        }
+    }
+
     /// Deletes every spool file. Only for the start of the helper, when nothing is being written.
     pub(crate) fn clear_spool(&self) -> Result<(), StoreError> {
         for file in files_under(&self.spool)? {

@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use tokio::sync::oneshot;
 
-use super::super::Chats;
+use super::super::{Chats, Reason};
 
 const READ_EVERY: Duration = Duration::from_secs(2);
 
@@ -20,8 +20,12 @@ pub fn follow(chats: Arc<Chats>, chat_id: String) -> Following {
     let (keep, mut dropped) = oneshot::channel();
     tokio::spawn(async move {
         let mut has_failed = false;
+        let mut is_first_look = true;
         loop {
-            match chats.bring_in(&chat_id, false).await {
+            // The user has just opened the chat, so the first look is not one that the helper makes on its own.
+            let reason = (!is_first_look).then_some(Reason::OutsideChats);
+            is_first_look = false;
+            match chats.bring_in(&chat_id, false, reason).await {
                 Ok(()) => has_failed = false,
                 Err(error) if !has_failed => {
                     has_failed = true;

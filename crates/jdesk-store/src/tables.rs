@@ -355,11 +355,19 @@ fn read_columns(table: Table) -> &'static [ReadColumn] {
             // A write sets it with `last_activity_at`, so no patch can name it.
             ("activity_change", Integer, "chat.activity_change"),
         ],
-        Table::ToolCall => &[(
-            "subagent_title",
-            Text,
-            "(SELECT title FROM subagent WHERE id = tool_call.subagent_id)",
-        )],
+        Table::ToolCall => &[
+            (
+                "subagent_title",
+                Text,
+                "(SELECT title FROM subagent WHERE id = tool_call.subagent_id)",
+            ),
+            (
+                "has_text",
+                Boolean,
+                "(tool_call.input_preview IS NOT NULL OR tool_call.output_preview IS NOT NULL \
+                 OR tool_call.input_hash IS NOT NULL OR tool_call.output_hash IS NOT NULL)",
+            ),
+        ],
         Table::Turn => &[(
             "prompt_start",
             Text,

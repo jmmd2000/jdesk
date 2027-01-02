@@ -7,11 +7,11 @@ use jdesk_core::options::{OptionKind, option_id, session_options};
 use jdesk_core::settings::ChosenModel;
 use serde_json::{Value, json};
 
-use super::Services;
 use super::beside::{Opening, SideSession};
 use super::error::ChatError;
 use super::places::SidePlace;
 use super::plan_check;
+use super::{Reason, Services};
 use crate::acp::AgentError;
 
 /// How long the model may take for one text.
@@ -25,12 +25,14 @@ pub async fn write(
     place: &SidePlace,
     model: &ChosenModel,
     prompt: &str,
+    reason: Option<Reason>,
 ) -> Result<String, ChatError> {
     let agent = services.agent(model.agent).await?;
     let own_servers = services.servers.own_names(&agent).await?;
     let session = agent.text_session(&own_servers);
     let opening = Opening {
         meta: session.meta,
+        reason,
         command: Some(session.command),
         ..Opening::default()
     };

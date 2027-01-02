@@ -9,7 +9,7 @@ use jdesk_core::record::Agent;
 use tokio::process::Command;
 use tokio::time::{MissedTickBehavior, interval, timeout};
 
-use super::{Services, agents, offers};
+use super::{Reason, Services, agents, offers};
 use crate::environment::Environment;
 
 const CHECK_EVERY: Duration = Duration::from_secs(20);
@@ -26,19 +26,37 @@ enum SignIn {
 }
 
 pub async fn watch(services: &Services) {
-    join_all(Agent::ALL.map(|kind| watch_one(services, kind))).await;
+    let (check_every, rest, status_every) =
+        if services.agents.is_fake() && std::env::var_os("JDESK_TEST_FAST_SIGN_INS").is_some() {
+            (
+                Duration::from_millis(50),
+                Duration::ZERO,
+                Duration::from_secs(2),
+            )
+        } else {
+            (CHECK_EVERY, REST_AFTER_CHECK, RETRY_AFTER)
+        };
+    join_all(Agent::ALL.map(|kind| watch_one(services, kind, check_every, rest, status_every)))
+        .await;
 }
 
-async fn watch_one(services: &Services, kind: Agent) {
-    let mut timer = interval(CHECK_EVERY);
+async fn watch_one(
+    services: &Services,
+    kind: Agent,
+    check_every: Duration,
+    rest: Duration,
+    status_every: Duration,
+) {
+    let mut timer = interval(check_every);
     timer.set_missed_tick_behavior(MissedTickBehavior::Delay);
     let mut seen = Seen::default();
+    let mut next_status = Instant::now();
     loop {
         timer.tick().await;
         if services.places.is_closed() {
             return;
         }
-        let Some(current) = sample(services, kind).await else {
+        let Some(current) = sample(services, kind, &mut next_status, status_every).await else {
             continue;
         };
         if !seen.needs_check(&current, Instant::now()) {
@@ -48,8 +66,10 @@ async fn watch_one(services: &Services, kind: Agent) {
             seen.sign_in = Some(current);
             continue;
         }
-        let is_checked = offers::check(services, kind).await.is_ok();
-        seen = Seen::after_check(current, is_checked, Instant::now());
+        let is_checked = offers::check(services, kind, Some(Reason::SignIns))
+            .await
+            .is_ok();
+        seen = Seen::after_check(current, is_checked, Instant::now(), rest);
     }
 }
 
@@ -63,9 +83,14 @@ struct Seen {
 }
 
 impl Seen {
-    fn after_check(sign_in: SignIn, is_checked: bool, now: Instant) -> Self {
+    fn after_check(
+        sign_in: SignIn,
+        is_checked: bool,
+        now: Instant,
+        rest_after_check: Duration,
+    ) -> Self {
         let rest = if is_checked {
-            REST_AFTER_CHECK
+            rest_after_check
         } else {
             RETRY_AFTER
         };
@@ -122,7 +147,12 @@ impl SignIn {
     }
 }
 
-async fn sample(services: &Services, kind: Agent) -> Option<SignIn> {
+async fn sample(
+    services: &Services,
+    kind: Agent,
+    next_status: &mut Instant,
+    status_every: Duration,
+) -> Option<SignIn> {
     let environment = services.environment();
     for file in credential_files(&environment, kind) {
         if let Ok(info) = tokio::fs::metadata(&file).await
@@ -132,6 +162,11 @@ async fn sample(services: &Services, kind: Agent) -> Option<SignIn> {
             return Some(SignIn::File(file, modified));
         }
     }
+    let now = Instant::now();
+    if now < *next_status {
+        return None;
+    }
+    *next_status = now + status_every;
     sign_in_status(services, &environment, kind)
         .await
         .map(SignIn::Status)
@@ -175,6 +210,12 @@ async fn sign_in_status(
         Agent::Codex => ["login", "status"],
         Agent::Antigravity => ["login", "--status"],
     };
+    if !services
+        .automatic_starts
+        .take(kind, Reason::SignIns, &services.log)
+    {
+        return None;
+    }
     let mut command = Command::new(program);
     let status = command
         .args(arguments)
@@ -205,7 +246,7 @@ mod tests {
     #[test]
     fn a_file_that_its_own_check_writes_again_is_left_alone_for_a_while() {
         let start = Instant::now();
-        let seen = Seen::after_check(file(1), true, start);
+        let seen = Seen::after_check(file(1), true, start, REST_AFTER_CHECK);
         for (number, seconds) in (20..30 * 60).step_by(20).enumerate() {
             let now = start + Duration::from_secs(seconds);
             assert!(!seen.needs_check(&file(2 + number as u64), now));
@@ -218,7 +259,7 @@ mod tests {
     fn a_sign_in_after_a_sign_out_is_checked_at_once() {
         let now = Instant::now();
         assert!(Seen::default().needs_check(&file(1), now));
-        let signed_out = Seen::after_check(SignIn::Status(false), true, now);
+        let signed_out = Seen::after_check(SignIn::Status(false), true, now, REST_AFTER_CHECK);
         assert!(!signed_out.needs_check(&SignIn::Status(false), now));
         assert!(signed_out.needs_check(&SignIn::Status(true), now));
         assert!(signed_out.needs_check(&file(1), now));
@@ -227,7 +268,7 @@ mod tests {
     #[test]
     fn a_failed_check_is_tried_again_after_a_rest() {
         let start = Instant::now();
-        let seen = Seen::after_check(file(1), false, start);
+        let seen = Seen::after_check(file(1), false, start, REST_AFTER_CHECK);
         assert!(!seen.needs_check(&file(1), start + CHECK_EVERY));
         assert!(!seen.needs_check(&file(2), start + CHECK_EVERY));
         assert!(seen.needs_check(&file(1), start + RETRY_AFTER));

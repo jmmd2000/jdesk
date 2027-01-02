@@ -453,7 +453,7 @@ function toolCallRow({ chatID, turnID, folder, startedAt, subagent }: TurnPlace,
   return {
     ...{ id: `${turnID}-${position}`, turn_id: turnID, chat_id: chatID, position, agent_tool_id: `agent-${turnID}-${position}` },
     ...{ subagent_id: subagent?.id ?? null, subagent_title: subagent?.title ?? null },
-    ...{ kind: step.kind, title: step.title, status: step.seconds === undefined ? "in_progress" : "completed" },
+    ...{ kind: step.kind, title: step.title, status: step.seconds === undefined ? "in_progress" : "completed", has_text: step.title === "npm test -- alerts" },
     ...{ locations: step.file ? [step.file] : [], diffs: step.file && step.diff ? [fileDiff(`${folder}/${step.file}`, step.diff)] : [] },
     ...{ long_running: step.isLong ?? false, started_at: startedAt, ended_at: step.seconds === undefined ? null : startedAt + step.seconds * 1000 },
   };

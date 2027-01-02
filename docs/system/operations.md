@@ -41,6 +41,8 @@ It works once, within 5 minutes. The installed copy's command is `JDESK_INSTANCE
 
 `status` prints the address, the size of the database and its tables, the backups and the logs, the free space, the last backup and check, `node` and the agents with their paths and versions, the adapters with theirs and the version of the agent each was tested with, the chats that are awake and whether each is working, and any warnings, such as why alerts can't be sent. It needs a running helper.
 
+The automatic starts section counts launches and launch attempts in the last hour of the running helper. It lists the reasons for each agent. When an agent reaches 20, further automatic starts wait for earlier ones to age out. The log records the reasons once an hour while the limit is reached. Send and explicit checks can still start the agent.
+
 In WSL, the free space is that of the Windows drive that holds WSL's disk file. WSL itself doesn't know it, so `status` asks Windows, which takes about a second. The line is left out when Windows can't tell. Under 20 GB there is a warning.
 
 When the backup folder is on a Windows drive, `status` also reads the folder's permissions and warns if another account can open it.

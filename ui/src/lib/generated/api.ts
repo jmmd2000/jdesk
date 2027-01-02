@@ -1501,10 +1501,7 @@ export type ToolCall = {
   status: string;
   /** The paths the call touched. */
   locations: Array<string>;
-  input_preview: string | null;
-  input_hash: string | null;
-  output_preview: string | null;
-  output_hash: string | null;
+  has_text: boolean;
   /** They count as changes only when `status` is `completed`. */
   diffs: Array<FileDiff>;
   /** The content hashes of the images in the output. */
