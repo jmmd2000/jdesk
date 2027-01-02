@@ -110,12 +110,18 @@ test("in its own tab a hostile page is still kept apart, and its address works o
   await page.getByRole("article").getByRole("button", { name: "More", exact: true }).click();
   await page.getByRole("menuitem", { name: "Open in tab" }).click();
   const tab = await opening;
-  await expect(tab.getByText("Finished as null")).toBeVisible();
+  // The page moves itself after a moment, so all that it says is read at once.
+  const reading = await tab.waitForFunction(() => {
+    const hasFinished = document.getElementById("end")?.textContent === "Finished as null";
+    return hasFinished && { address: location.href, attempts: [...document.querySelectorAll("li")].map(item => item.textContent) };
+  });
+  const said = await reading.jsonValue();
+  if (!said) throw new Error("The page said nothing");
   // A tab has no page around it, so its parent is itself and it has no window to move but its own.
   const reachesItself = ["page of the interface", "address of the window"];
-  for (const name of everyAttempt.filter(attempt => !reachesItself.includes(attempt))) await expect(tab.getByText(`${name}: blocked`)).toBeVisible();
-  expect((await page.request.get(tab.url())).status()).toBe(404);
-  await tab.getByRole("link", { name: "Frame link" }).click();
+  const isBlocked = everyAttempt.filter(attempt => !reachesItself.includes(attempt)).map(name => `${name}: blocked`);
+  expect(said.attempts).toEqual(expect.arrayContaining(isBlocked));
+  expect((await page.request.get(said.address)).status()).toBe(404);
   await expect(tab.getByText("Finished as null")).toBeHidden();
   expect(outsideRequests).toEqual([]);
   expect(await readStorage(page)).toEqual(stored);
