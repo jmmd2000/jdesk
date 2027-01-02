@@ -96,3 +96,7 @@ Three fresh helpers ran with fake agents for ten minutes. The Codex stand-in rew
 The closed helper checked each sign-in once. Each open page also asked for a list of outside chats and two readings of the plan figures. The working chat started Claude once for the user's prompt, in addition to the automatic starts in the table.
 
 Each automatic start checks a bounded in-memory list. The budget adds no database reads or writes. A sign-in look reads file metadata every 20 seconds. An agent with no sign-in file can run its status command once every five minutes.
+
+## Gallery previews
+
+In Chromium a scroll through 60 web pages at 1440 × 900 held at most eight preview frames. Its 95th-percentile frame interval was 16.8 ms. A preview near the viewport reads its cached source, asks for a one-use address if it has static content and loads one frame. It releases the frame when the tile leaves the area. A gallery at rest schedules no preview requests.

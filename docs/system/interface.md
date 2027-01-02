@@ -620,7 +620,9 @@ An open artefact is in the address of its chat, as `?artefact=<id>&version=<numb
 - `ArtefactColumn` shows it beside the chat at full height. The right dock makes room and comes back when the artefact closes. This is not saved in the layout. "Right dock", and a panel there that is shown from "Panels", close the artefact.
 - Its bar has the name, a menu of the versions, "Preview" and "Code" for a page and for Markdown, and a menu with "Scripts", "Open in tab" and "Copy code".
 - The small picture in the gallery, the panel or the thread grows into the open artefact, and the artefact shrinks back when it closes. `artefactMotion` gives the picture that was clicked and the open artefact one name, and the browser's view transition does the rest. It waits for the page and not for the content. There is none with reduced motion.
-- On a phone the artefact has a screen of its own.
+- On a phone an artefact opened from a chat has a screen of its own.
+- An artefact opened from Artefacts fills the main area at its own address. Close, Escape and Back return to the tile at the same scroll position. Left and Right move through the gallery in order. Open chat leads to the chat that made the file. The answers dialog names that chat on its Send button.
+- Gallery tiles show the top of a web page at a readable scale. A tile near the viewport requests its source and a one-use address. The frame uses the app's colour scheme and has scripts off. A page that fills itself with script keeps the sheet preview.
 - The content is fetched when the artefact is opened.
 
 `chooseDisplay` decides how a version is shown:

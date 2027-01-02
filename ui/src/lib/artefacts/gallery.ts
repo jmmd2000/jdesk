@@ -1,3 +1,4 @@
+import { z } from "zod";
 import type { Artefact } from "$lib/data/rowStore";
 import type { ChatRow, ProjectRow } from "$lib/messages/rows";
 
@@ -20,4 +21,27 @@ export function groupByProject(artefacts: Artefact[], chats: ChatRow[], projects
     if (project) groups.set(project.id, group);
   }
   return [...groups.values(), unfiled].filter(group => group.items.length > 0);
+}
+
+const galleryReturn = z.object({ opened: z.string(), id: z.string(), scroll: z.number().nonnegative() });
+const returnKey = "galleryReturn";
+
+export function keepGalleryPlace(opened: string, place: App.PageState["galleryReturn"]): void {
+  if (place) sessionStorage.setItem(returnKey, JSON.stringify({ opened, ...place }));
+}
+
+export function keptGalleryPlace(opened: string): App.PageState["galleryReturn"] {
+  const saved = sessionStorage.getItem(returnKey);
+  if (!saved) return undefined;
+  try {
+    const place = galleryReturn.safeParse(JSON.parse(saved));
+    if (place.success && place.data.opened === opened) return place.data;
+  } catch {
+    sessionStorage.removeItem(returnKey);
+  }
+  return undefined;
+}
+
+export function forgetGalleryPlace(): void {
+  sessionStorage.removeItem(returnKey);
 }

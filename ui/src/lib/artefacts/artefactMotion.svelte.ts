@@ -1,6 +1,6 @@
 import type { OnNavigate } from "@sveltejs/kit";
 import { tick } from "svelte";
-import { openArtefact } from "./openArtefact.svelte";
+import { page } from "$app/state";
 import { stillness } from "$lib/preferences.svelte";
 
 const nameOf = (address: URL | undefined) => address?.searchParams.get("artefact") ?? null;
@@ -25,7 +25,7 @@ class ArtefactMotion {
   }
 
   pictureName(artefactID: string, picture: string): string | null {
-    const isOpen = openArtefact.artefact?.row.id === artefactID;
+    const isOpen = page.url.searchParams.get("artefact") === artefactID;
     return this.movingID === artefactID && this.clicked === picture && !isOpen ? "artefact" : null;
   }
 

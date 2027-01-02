@@ -6,7 +6,13 @@
 
 - Status shows how often jdesk started each agent automatically in the last hour.
 
+### Changed
+
+- Artefacts open in the gallery with larger previews. Close returns to the tile, and the arrow keys move between files.
+
 ### Fixed
+
+- Every nearby web page gets its preview, in the app's theme.
 
 - jdesk caps automatic starts at 20 per agent in any hour.
 
